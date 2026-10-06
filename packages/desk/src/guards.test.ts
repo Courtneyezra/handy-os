@@ -905,6 +905,8 @@ describe('guards', () => {
       'How will we get access to the property?',
       'Will you leave a key with a neighbour?',
       'Is there space for the van outside?',
+      'Is there a car park nearby?',
+      'Is there a car park near you we could use?',
     ];
     // A sentence that also asks the proposed subject is no cover for a day-of-job question in it.
     const alongside: Array<[string, 'job' | 'postcode']> = [

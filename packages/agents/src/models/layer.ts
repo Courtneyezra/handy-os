@@ -12,11 +12,14 @@
  * site (answer 194):
  *
  *   structured   The gateway (`models/gateway.ts`) when the switch is on, else Anthropic's Messages
- *                API through the project's client (server/anthropic.ts) exactly as before M1b. A
- *                call the gateway cannot serve - unreachable, no credit, or no endpoint free that
- *                will neither store nor train on it - is NEVER retried on the direct key, which
- *                carries neither setting: a customer's words never fall back to a route without
- *                them. The failure takes the desk's existing path and the turn is held for a person.
+ *                API through the project's client (server/anthropic.ts) exactly as before M1b. The
+ *                gateway unreachable on one of the three calls inside a customer's turn - the
+ *                router, a specialist, the composer - falls back SILENTLY to the direct Anthropic
+ *                key, so a gateway outage or an empty gateway account does not stop the desk
+ *                replying (answer 198). A refusal because no provider is free that will neither
+ *                store nor train on the call is NOT an outage and never reaches the standby: it
+ *                takes the desk's existing refusal path (answer 199), which would be pointless if
+ *                the same words then went down a route the policy had just refused.
  *   describe     A photo or a video, in words. The provider behind it (Gemini in
  *                handyservices-app, with the gateway carrying an image when its switch is on and a
  *                video keeping the direct line, ruling 195) reads the file from the durable media
@@ -56,17 +59,28 @@ import {
 // A type alone: the SDK itself is still loaded on the first call and not before.
 import type Anthropic from '@anthropic-ai/sdk';
 import { gatewayEnabled } from './gateway-switch';
-import { GatewayModelClient } from './gateway';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall } from './spend-meter';
 import { tracedDescribe, tracedStructured, tracedTranscribe } from './traced';
+import { type ModelCallRecord } from '@handy-os/desk';
+
+/** The three calls that sit inside a customer's turn, and so have the standby behind them (answer 198). */
+const IN_TURN_ROLES: ReadonlySet<ModelCallRecord['role']> = new Set<ModelCallRecord['role']>([
+  'router',
+  'specialist',
+  'composer',
+]);
 
 // ---------------------------------------------------------------- structured: Anthropic's Messages API
 
 /** The project's Anthropic client, loaded on first use so a test run without a key never imports it. */
 export class AnthropicModelClient implements ModelClient {
   private client: Anthropic | null = null;
-  constructor(private readonly balance?: BalanceSink) {}
+  /** What the record calls this road: the route before M1b, or the standby the layer fell back to. */
+  constructor(
+    private readonly route: 'direct' | 'standby' = 'direct',
+    private readonly balance?: BalanceSink,
+  ) {}
 
   private async get(): Promise<Anthropic> {
     if (!this.client) {
@@ -109,7 +123,7 @@ export class AnthropicModelClient implements ModelClient {
           Date.now() - t0,
           call.context,
         ),
-        route: 'direct' as const,
+        route: this.route,
       };
       // The eval runners' spend meter (./spend-meter.ts): a no-op unless this process switched it on.
       noteModelCall({
@@ -149,15 +163,15 @@ export class AnthropicModelClient implements ModelClient {
       const thrown = (err as { message?: unknown } | null | undefined)?.message;
       const error = typeof thrown === 'string' ? thrown : String(thrown ?? err);
       const failure = await failureKindOf(err);
-      // The one account the desk cannot do without: an Anthropic key with no credit stops the
-      // desk replying (ruling 198), so the sink is told whenever the failure reads as one.
+      // The one account the desk cannot do without: an Anthropic key with no credit is the
+      // standby gone too (ruling 198), so the sink is told whenever the failure reads as one.
       if (failure === 'provider' && readsAsDryAccount(error))
         tell(this.balance, { source: 'anthropic', dry: true, detail: error.slice(0, 300) });
       return {
         output: null,
         record: {
           ...emptyRecord(call.role, call.model, call.effort, Date.now() - t0, call.context),
-          route: 'direct',
+          route: this.route,
         },
         refused: false,
         error,
@@ -225,6 +239,49 @@ export async function failureKindOf(err: unknown): Promise<'provider' | 'output'
   return err instanceof APIError ? 'provider' : 'output';
 }
 
+// ---------------------------------------------------------------- structured: the gateway, with the standby behind it
+
+/**
+ * The default route once the switch is on: the gateway, and the direct key silently behind it for
+ * the three calls inside a customer's turn (answer 198). Pure routing - neither half speaks a
+ * provider here.
+ */
+export class GatewayFirstClient implements ModelClient {
+  private readonly standby: ModelClient;
+  private gateway: ModelClient | null;
+
+  /** Both halves are injectable so the routing can be proved with no credentials and no network. */
+  constructor(
+    private readonly deps: { gateway?: ModelClient; standby?: ModelClient; balance?: BalanceSink } = {},
+  ) {
+    this.gateway = deps.gateway ?? null;
+    this.standby = deps.standby ?? new AnthropicModelClient('standby', deps.balance);
+  }
+
+  /** The gateway, loaded on first use so no key is read and nothing is imported until a call is made. */
+  private async route(): Promise<ModelClient> {
+    if (!this.gateway) {
+      const { GatewayModelClient } = await import('./gateway');
+      this.gateway = new GatewayModelClient({ balance: this.deps.balance });
+    }
+    return this.gateway;
+  }
+
+  async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
+    const out = await (await this.route()).structured(call);
+    if (out.failure !== 'provider' || !IN_TURN_ROLES.has(call.role)) return out;
+    console.warn(
+      `[comms-v2 models] the gateway could not serve the ${call.role} call (${out.error}); the direct standby takes it`,
+    );
+    const fallback = await this.standby.structured(call);
+    // The gateway's own latency is part of what the turn cost, so it is added to the standby's.
+    return {
+      ...fallback,
+      record: { ...fallback.record, durationMs: fallback.record.durationMs + (out.record?.durationMs ?? 0) },
+    };
+  }
+}
+
 // ---------------------------------------------------------------- describe and transcribe: routes handed in
 
 /**
@@ -257,8 +314,8 @@ class TranslatingModelLayer implements ModelLayer {
     this.text =
       routes.text ??
       (gatewayEnabled(env)
-        ? new GatewayModelClient({ balance: routes.balance })
-        : new AnthropicModelClient(routes.balance));
+        ? new GatewayFirstClient({ balance: routes.balance })
+        : new AnthropicModelClient('direct', routes.balance));
   }
   // Each route is a span of the desk's trace where one is being taken (./traced.ts); otherwise the call goes straight through.
   structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {

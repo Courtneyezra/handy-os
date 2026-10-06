@@ -417,7 +417,7 @@ export const MODEL_CALL: Census<ModelCallRecord> = {
   caseId: { kind: 'minted', why: "the case file's id" },
   turnId: { kind: 'minted', why: 'a turn id' },
   runId: { kind: 'minted', why: 'a run id' },
-  route: { kind: 'authored', why: 'direct or gateway' },
+  route: { kind: 'authored', why: 'direct, gateway or standby' },
   cached: { kind: 'value', why: 'a flag' },
   reportedModel: { kind: 'minted', why: 'the model id the gateway reported' },
 };

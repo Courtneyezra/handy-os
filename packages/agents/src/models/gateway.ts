@@ -64,7 +64,7 @@ import { type ModelCallRecord } from '@handy-os/desk';
 
 export const GATEWAY_NAME = 'openrouter';
 export const GATEWAY_BASE_URL = 'https://openrouter.ai/api/v1';
-/** Long enough for a composer call with a full case file, short enough that a hung gateway is held for a person while the customer is still there. */
+/** Long enough for a composer call with a full case file, short enough that a hung gateway reaches the standby while the customer is still there. */
 export const GATEWAY_TIMEOUT_MS = 90_000;
 
 /**
@@ -131,7 +131,8 @@ export class GatewayError extends Error {
   /**
    * No compliant provider was free for this call. Structural: the gateway answers 404 (and, for
    * some accounts, 403) when no endpoint matches the data policy the call was sent with, and says
-   * so in the body. A refusal is NOT an outage: it takes the desk's existing refusal path.
+   * so in the body. A refusal is NOT an outage: it takes the desk's existing refusal path and
+   * never the standby, which would send the same words down a route the policy just refused.
    */
   get policyRefusal(): boolean {
     if (this.status !== 404 && this.status !== 403) return false;
@@ -350,7 +351,8 @@ export function strictness(schema: unknown): { strict: true } | Record<string, n
  * The gateway as a `ModelClient`. Never throws: every outcome is a `StructuredResult`, so the desk
  * reads a refusal, an unusable answer and an unreachable gateway exactly as it reads them today.
  *
- * `failure: 'provider'` is what tells `model-health.ts` that the desk could not answer; a policy refusal is neither, and an answer that does not fit our own
+ * `failure: 'provider'` is what tells the layer to reach for the standby and `model-health.ts` that
+ * the desk could not answer; a policy refusal is neither, and an answer that does not fit our own
  * schema is `output`, as it is on the direct route.
  */
 export class GatewayModelClient implements ModelClient {

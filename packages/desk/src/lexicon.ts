@@ -1196,7 +1196,7 @@ const RE_DAY_OF_JOB = new RegExp(
   [
     SUBJECT_WORDS.someone_in!.source,
     // Parking, and room for the van.
-    String.raw`(?<!car )\bpark(?:ing)?\b(?!\s+(?:bays?|lots?|lines?|sensors?|areas?))`,
+    String.raw`\bpark(?:ing)?\b(?!\s+(?:bays?|lots?|lines?|sensors?|areas?))`,
     String.raw`\b(?:space|room|somewhere|anywhere)\s+(?:for|to\s+(?:put|leave|park))\s+(?:the|a|our|his|my|your)\s+(?:van|car|vehicle)\b`,
     // Access to the property itself.
     String.raw`\b(?:access|get\s+in(?:to)?)\s+(?:to\s+|into\s+)?(?:the|your)\s+(?:property|house|home|flat|building|place)\b`,

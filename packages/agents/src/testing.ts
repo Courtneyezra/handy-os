@@ -43,12 +43,13 @@ export class RecordingGate implements OutboundGate {
 
   async send(message: GateMessage): Promise<GateResult> {
     this.asked.push(message);
-    // A send retried with the same key is answered from the record and never sent twice.
+    // A send retried with the same key is answered from the record and never sent twice; a refused one is not remembered.
     const before = this.byKey.get(message.idempotencyKey);
     if (before) return { ...before, duplicate: true } as GateResult;
     const result: GateResult = this.refuseWith
       ? { outcome: 'refused', reason: this.refuseWith, detail: 'the stub gate was told to refuse' }
       : { outcome: 'sent', turnId: `turn_${randomUUID()}`, channel: message.channel ?? 'whatsapp' };
+    if (result.outcome === 'refused') return result;
     this.byKey.set(message.idempotencyKey, result);
     if (result.outcome === 'sent') this.sent.push(message);
     return result;

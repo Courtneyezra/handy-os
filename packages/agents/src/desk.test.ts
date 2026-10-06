@@ -108,7 +108,11 @@ describe('a lead is scoped automatically', () => {
   });
 
   it('sends a redelivered turn once: the key at the gate is the turn, not the run', async () => {
-    const door = tapDoor(["Thanks. What's the postcode for the job?", 'Thanks, a mixer tap, got it.']);
+    const door = tapDoor([
+      "Thanks. What's the postcode for the job?",
+      'Thanks, a mixer tap, got it.',
+      'Lovely, a mixer it is.',
+    ]);
     const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const later = appendTurn(
       file,
@@ -135,6 +139,28 @@ describe('a lead is scoped automatically', () => {
     expect(door.gate.sent).toHaveLength(2);
     expect(door.gate.asked.at(-1)!.idempotencyKey).toBe(door.gate.asked.at(-2)!.idempotencyKey);
     expect(again.landedTurnId).toBe(first.landedTurnId);
+    // What is on each conversation as said is what the gate actually sent, never the retry's new words.
+    expect(file.turns.at(-1)!.body).toBe(door.gate.sent.at(-1)!.body);
+    expect(again.bubbles).toEqual([]);
+    expect(unsaved.turns.some((t) => t.direction === 'outbound' && /Lovely/.test(t.body))).toBe(false);
+    expect(unsaved.sends).toHaveLength(file.sends.length - 1);
+  });
+
+  it('sends a turn whose first attempt the gate refused, once what refused it has lifted', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"]);
+    door.gate.refuseWith = 'person_in_control';
+    const { file, turn } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    expect(door.gate.sent).toHaveLength(0);
+    const retry = structuredClone(file);
+    retry.held = [];
+    door.gate.refuseWith = null;
+    const again = await door.desk.handleTurn(
+      retry,
+      retry.turns.find((t) => t.id === turn.id)!,
+    );
+    expect(again.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(1);
+    expect(retry.turns.at(-1)!.body).toBe(door.gate.sent[0]!.body);
   });
 
   it('sends one run once, and keeps the conversation it answered', async () => {

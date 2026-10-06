@@ -7,8 +7,8 @@
  */
 
 /**
- * What a call says about a provider account's credit (ruling 198: an account with no credit stops
- * the desk replying, so somebody is told). The layer reports; whoever is handed the signal keeps the
+ * What a call says about a provider account's credit (ruling 198: an account with no credit is the
+ * standby gone too, so somebody is told). The layer reports; whoever is handed the signal keeps the
  * state and does the paging, because that needs a store and this package holds none.
  */
 export interface BalanceSignal {

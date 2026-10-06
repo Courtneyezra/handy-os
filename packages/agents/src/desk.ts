@@ -301,7 +301,7 @@ interface RunContext {
   turnId: string;
   specialists: SpecialistReturn[];
   lateArrivals: (() => Turn[]) | null;
-  /** The call offer's answer this turn (which time suits, the slot booked, the ring now): it goes alone wherever the turn ends with nothing sent. */
+  /** The call offer's answer this turn (which time suits, the slot booked, the ring now) until it has gone: it goes alone wherever the turn ends without it. */
   offerAnswerLine: FixedLine | null;
 }
 
@@ -756,8 +756,8 @@ export class Desk implements DeskLike {
 
   /**
    * Once a slot is booked or a call rung, the customer is told on every road out of the turn: where
-   * nothing went, the call offer's answer goes alone (ruling 247: a fixed line never freezes), and
-   * where it cannot go, it is held for a person to tell them.
+   * the reply did not carry it, the call offer's answer goes alone (ruling 247: a fixed line never
+   * freezes), and where it cannot go, it is held for a person to tell them.
    */
   private async withOfferAnswer(
     file: CaseFile,
@@ -766,7 +766,7 @@ export class Desk implements DeskLike {
     r: DeskResult,
   ): Promise<DeskResult> {
     const party = partyOf(file, turn.partyId);
-    if (!ctx.offerAnswerLine || r.delivered || !party) return r;
+    if (!ctx.offerAnswerLine || !party) return r;
     return this.offerLineAlone(file, party, turn, ctx, ctx.offerAnswerLine, r);
   }
 
@@ -2075,6 +2075,30 @@ export class Desk implements DeskLike {
         undefined,
         summary,
       );
+    if (sent.duplicate) {
+      ctx.offerAnswerLine = null;
+      return {
+        ...this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          "an earlier attempt of this turn's reply went: nothing new was sent, and these words are not recorded as said",
+        ),
+        decision: 'send',
+        channel: sent.channel,
+        windowState: window.state,
+        factIds,
+        kbIds: Array.from(new Set(kbIds)),
+        guards: guards.guards,
+        approver: DESK_APPROVER,
+        delivered: true,
+        landedTurnId: sent.turnId,
+        composerCalls,
+        summary,
+      };
+    }
+    if (ctx.offerAnswerLine && sentLines(composed).includes(ctx.offerAnswerLine)) ctx.offerAnswerLine = null;
 
     // 8. The ledger and the stage, from what the business itself said.
     this.afterSend(
@@ -2121,7 +2145,8 @@ export class Desk implements DeskLike {
    * conversation as an outbound turn with the send's record, so later turns see it. One run sends
    * once: the conversation refuses a second send under its run id. The send's key at the gate is
    * the turn it answers and the kind of words, so the same send retried on a redelivered turn is
-   * never sent twice. Never throws for a refusal: the reason comes back.
+   * never sent twice; such a retry comes back `duplicate`, and its new words are never recorded as
+   * said. Never throws for a refusal: the reason comes back.
    */
   private async send(
     file: CaseFile,
@@ -2138,7 +2163,9 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
     },
-  ): Promise<{ ok: true; turnId: string; channel: ReplyChannel } | { ok: false; reason: string }> {
+  ): Promise<
+    { ok: true; turnId: string; channel: ReplyChannel; duplicate?: true } | { ok: false; reason: string }
+  > {
     return span(
       'sender',
       'gate',
@@ -2169,7 +2196,9 @@ export class Desk implements DeskLike {
       calls: ModelCallRecord[];
       answers?: string[];
     },
-  ): Promise<{ ok: true; turnId: string; channel: ReplyChannel } | { ok: false; reason: string }> {
+  ): Promise<
+    { ok: true; turnId: string; channel: ReplyChannel; duplicate?: true } | { ok: false; reason: string }
+  > {
     if (!input.bubbles.length) return { ok: false, reason: 'nothing to send' };
     if (file.sentRunIds.includes(input.runId))
       return { ok: false, reason: `run ${input.runId} has already sent` };
@@ -2191,6 +2220,9 @@ export class Desk implements DeskLike {
     }
     const refused = gateRefusal(result);
     if (refused !== null || result.outcome !== 'sent') return { ok: false, reason: refused ?? 'not sent' };
+    // An earlier attempt of this send went: what went is the gate's, and the words written this time never did, so nothing is recorded as said.
+    if (result.duplicate)
+      return { ok: true, turnId: result.turnId, channel: result.channel, duplicate: true };
     // A reply is never dated before the turn it answers: a provider's own timestamp can run ahead of this clock.
     const last = file.turns[file.turns.length - 1];
     const at = new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
@@ -2502,7 +2534,7 @@ export class Desk implements DeskLike {
     const sentLine = await this.sendLine(file, party, turn, line, guards, ctx, calls, kbIds);
     if (!sentLine.ok)
       return { ...base, guards: guards.guards, note: `${why}; gas line not sent: ${sentLine.reason}` };
-    this.afterSend(file, partyId, line.text, null, [line]);
+    if (!sentLine.duplicate) this.afterSend(file, partyId, line.text, null, [line]);
     return {
       ...base,
       decision: 'hold',
@@ -2531,7 +2563,7 @@ export class Desk implements DeskLike {
     calls: ModelCallRecord[],
     kbIds: string[] = [],
   ): Promise<
-    | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
+    | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[]; duplicate?: true }
     | { ok: false; reason: string }
   > {
     const choice = chooseChannel(party, turn, this.now());
@@ -2553,7 +2585,13 @@ export class Desk implements DeskLike {
       answers: messagesOf(turn),
     });
     if (!sent.ok) return { ok: false, reason: `refused: ${sent.reason}` };
-    return { ok: true, turnId: sent.turnId, channel: sent.channel, bubbles: rendered.bubbles };
+    return {
+      ok: true,
+      turnId: sent.turnId,
+      channel: sent.channel,
+      bubbles: rendered.bubbles,
+      ...(sent.duplicate ? { duplicate: true as const } : {}),
+    };
   }
 
   /**
@@ -2594,7 +2632,7 @@ export class Desk implements DeskLike {
         note: `${held.note ? `${held.note}; ` : ''}${why}`,
       };
     }
-    this.afterSend(file, party.personId, line.text, null, [line]);
+    if (!sent.duplicate) this.afterSend(file, party.personId, line.text, null, [line]);
     return {
       ...held,
       channel: sent.channel,

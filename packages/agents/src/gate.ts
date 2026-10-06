@@ -36,7 +36,11 @@ export interface GateMessage {
   channel?: ReplyChannel;
   /** The words, bubbles joined with `BUBBLE_BREAK`. */
   body: string;
-  /** The same for the same send however often it is retried: the run that wrote it. */
+  /**
+   * The same for the same send however often it is retried: the conversation, the turn or offer it
+   * answers and the kind of words. A send that went is answered from the record as `duplicate`; a
+   * refused one is not remembered, so the same send may go once whatever refused it has lifted.
+   */
   idempotencyKey: string;
   /** The desk run that produced the words. An agent's send is refused without one. */
   runId: string;
