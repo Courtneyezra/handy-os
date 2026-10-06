@@ -169,9 +169,9 @@ outstanding: presented, not issued again.
 - The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
   and no bank account. It is kept in the document store under a key with an unguessable token,
   which is the customer's link to it: the invoice message carries that link, the quote page shows
-  it once the balance is presented, and the API serves the PDF at `/public/v1/invoices/:token.pdf`. The phone and mailbox on it are the business's own sender identities.
-  Standard PDF fonts stand in for Poppins, which this repository does not carry. A character those
-  fonts cannot draw is replaced, so a name cannot stop the invoice being presented. Insurance,
+  it once the balance is presented, and the API serves the PDF at `/public/v1/invoices/:token.pdf`.
+  The phone and mailbox on it are the business's own sender identities. Standard PDF fonts stand in
+  for Poppins, which this repository does not carry. A character those fonts cannot draw is replaced, so a name cannot stop the invoice being presented. Insurance,
   review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
   `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set.
 - The amount asked of the provider is fixed when the balance is presented.
