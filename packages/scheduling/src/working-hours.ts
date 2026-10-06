@@ -39,16 +39,24 @@ export function isWithinClock(instant: Date, clock: WorkingClock): boolean {
  */
 export function nextWorkingSlot(from: Date, clock: WorkingClock): Date {
   let t = from.getTime();
+  let jumped = false;
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     const p = ukParts(new Date(t));
     const working = clock.days.includes(p.weekday);
-    if (working && p.hour >= clock.startHour && p.hour < clock.endHour) return new Date(t);
+    if (working && p.hour >= clock.startHour && p.hour < clock.endHour) {
+      // A jump aims at the opening; across the spring clock change it lands an hour late, inside
+      // the window, so step back to the opening hour.
+      if (!jumped) return new Date(t);
+      const opening = t - ((p.hour - clock.startHour) * 60 + p.minute) * MINUTE;
+      return new Date(isWithinClock(new Date(opening), clock) ? opening : t);
+    }
+    jumped = true;
     if (working && p.hour < clock.startHour) {
       // The same day, before opening: jump to opening.
       t += ((clock.startHour - p.hour) * 60 - p.minute) * MINUTE;
     } else {
       // Past close, or a day nobody works: jump to tomorrow's opening hour and look again (a run of
-      // such days is walked a day at a time, and a jump an hour out after a clock change is put
+      // such days is walked a day at a time; a jump an hour early after the autumn change is put
       // right on the next pass).
       t += ((24 - p.hour + clock.startHour) * 60 - p.minute) * MINUTE;
     }

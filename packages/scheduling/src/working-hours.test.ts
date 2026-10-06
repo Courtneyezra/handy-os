@@ -72,6 +72,16 @@ describe('nextWorkingSlot', () => {
     );
   });
 
+  it('holds the opening across the spring clock change on a clock that includes Sunday', () => {
+    // Sat 27 Mar 2027 is GMT; the clocks go forward on Sun 28 Mar, so Sunday's opening is BST.
+    const sundayOpening = uk('2027-03-28T08:00:00');
+    expect(nextWorkingSlot(uk('2027-03-27T21:00:00', '+00:00'), CONTACT_HOURS)).toEqual(sundayOpening);
+    expect(nextWorkingSlot(uk('2027-03-28T00:30:00', '+00:00'), CONTACT_HOURS)).toEqual(sundayOpening);
+    expect(addWorkingMinutes(uk('2027-03-27T21:00:00', '+00:00'), 30, CONTACT_HOURS)).toEqual(
+      uk('2027-03-28T08:30:00'),
+    );
+  });
+
   it('refuses a clock nobody works', () => {
     expect(() => nextWorkingSlot(uk('2026-09-02T10:00:00'), { startHour: 8, endHour: 18, days: [] })).toThrow(
       /no working time/,
