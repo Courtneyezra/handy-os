@@ -272,7 +272,7 @@ describe('GET /v1/handyman/work', () => {
 });
 
 describe('GET /v1/jobs/:jobId', () => {
-  it('gives the job’s handyman the work, the materials, the photos, the customer and the door', async () => {
+  it('gives the job’s handyman the work, and the door only once the job is booked and still open', async () => {
     const sheet = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.grout });
     expect(sheet.viewer).toBe('assigned');
     expect(sheet.job.title).toBe('Re-grout the bathroom tiles');
@@ -290,16 +290,30 @@ describe('GET /v1/jobs/:jobId', () => {
     ]);
     expect(sheet.photos).toHaveLength(3);
     expect(sheet.photos[0]).toMatchObject({ kind: 'customer_photo', url: null });
-    expect(sheet.visit).toEqual({
-      customerName: 'Test Customer',
-      address: { line1: '3 Example Road', line2: null, town: 'Nottingham', postcode: 'NG3 1AA' },
-      accessNotes: 'Side gate is unlocked.',
-      parkingNotes: 'On the street, outside.',
-    });
+    // Quoted, and not booked: the work, never whose home it is.
+    expect(sheet.visit).toBeNull();
+    expect(JSON.stringify(sheet)).not.toMatch(/Test Customer|Example Road|NG3 1AA|Side gate/);
     expect(sheet.lead).toMatchObject({ partyId: seeded.first.parties.contractor, name: 'Test Handyman' });
     // The chain and the event record are the desk's.
     expect(sheet.offers).toEqual([]);
     expect(sheet.timeline).toEqual([]);
+
+    const desk = await read('jobSheet', { as: 'operator', jobId: fixtures.first.jobs.grout });
+    expect(desk.visit).toMatchObject({
+      customerName: 'Test Customer',
+      address: { line1: '3 Example Road', postcode: 'NG3 1AA' },
+      accessNotes: 'Side gate is unlocked.',
+    });
+
+    const booked = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.worktop });
+    expect(booked.viewer).toBe('assigned');
+    expect(booked.job.stage).toBe('scheduled');
+    expect(booked.visit).toEqual({
+      customerName: 'Test Customer',
+      address: { line1: '4 Example Road', line2: null, town: 'Nottingham', postcode: 'NG4 1AA' },
+      accessNotes: 'Side gate is unlocked.',
+      parkingNotes: 'On the street, outside.',
+    });
   });
 
   it('gives the job’s handyman the work and his record, but not the door, once the job is done or cancelled', async () => {
@@ -906,6 +920,30 @@ describe('starting the api', () => {
       vi.unstubAllEnvs();
     }
     expect(() => createApp({ auth })).not.toThrow();
+  });
+});
+
+describe('POST /v1/jobs/:jobId', () => {
+  const post = (path: string, body: unknown, { as, in: business = seeded.first }: Asking = {}) =>
+    createApp({ auth }).request(`${ORIGIN}${path}`, {
+      method: 'POST',
+      headers: {
+        ...(as ? { authorization: `Bearer ${as}` } : {}),
+        [BUSINESS_HEADER]: business.businessId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+  it('refuses progress on a job that is not booked, and refuses it to someone who cannot report it', async () => {
+    const grout = pathOf('jobProgress', fixtures.first.jobs.grout);
+    const handyman = await post(grout, { step: 'on_my_way' }, { as: 'handyman' });
+    expect(handyman.status).toBe(409);
+    expect(await handyman.json()).toEqual({ error: 'not_booked' });
+
+    const operator = await post(grout, { step: 'on_my_way' }, { as: 'operator' });
+    expect(operator.status).toBe(403);
+    expect(await operator.json()).toEqual({ error: 'forbidden' });
   });
 });
 

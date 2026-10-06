@@ -6,8 +6,8 @@
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * work runs in their business and no other (`withBusiness`), and the answer is held to the route's
  * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call,
- * the handyman's message leaves through the one outbound gate, and Ben's putting a held message on
- * its job sends nothing.
+ * the handyman's message leaves through the one outbound gate, Ben's putting a held message on its
+ * job sends nothing, and the job commands take a booked job to done.
  *
  * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
  * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
@@ -19,6 +19,7 @@ import {
   routeHeldTurn,
   sendHandymanMessage,
   type CallTranscriber,
+  type GateDeps,
   type PlaceCallRefusal,
   type Providers,
   type VoiceProvider,
@@ -35,7 +36,7 @@ import {
 } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import { assertRoutingConfigured } from '@handy-os/orchestration';
+import { assertRoutingConfigured, memoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
 import { Hono } from 'hono';
 import {
   DeskActionError,
@@ -44,6 +45,16 @@ import {
   type ReassignBody,
 } from './actions/exceptions';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
+import {
+  commandFailure,
+  postComplete,
+  postExtraAccept,
+  postExtraDecline,
+  postExtraWork,
+  postPhoto,
+  postProgress,
+  type CommandDeps,
+} from './commands';
 import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
@@ -80,6 +91,10 @@ export interface AppOptions {
    * be read, and a send answers 503: nothing is sent.
    */
   providers?: Providers;
+  /** Booking confirmation and the job-lifecycle notices. Absent, a command that would text the customer answers 503. */
+  notices?: GateDeps | null;
+  /** Where photos and signatures are kept. The memory store when not given. */
+  photos?: ObjectStore;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -118,6 +133,8 @@ export function createApp({
   calls,
   quotePage,
   providers,
+  notices = null,
+  photos = memoryObjectStore(),
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -127,7 +144,12 @@ export function createApp({
 
   if (quotePage) {
     // Apart from the routes too: the link's token is the credential, and the provider's webhook its signature.
-    const quotes = createQuotePageRoutes({ ...quotePage, db: auth.db, now: auth.now });
+    const quotes = createQuotePageRoutes({
+      ...quotePage,
+      db: auth.db,
+      now: auth.now,
+      ...(notices && !quotePage.notices ? { notices } : {}),
+    });
     for (const path of ['/public/v1/quotes/*', '/public/v1/invoices/*', '/q/*', '/webhooks/payments/*'])
       app.all(path, (c) => quotes(c.req.raw));
   }
@@ -175,7 +197,7 @@ export function createApp({
   });
   serve('jobSheet', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
-    return isUuid(jobId) ? jobSheet(scope, principal, jobId, now) : null;
+    return isUuid(jobId) ? jobSheet(scope, principal, jobId, now, photos) : null;
   });
   serve('handymanThread', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
@@ -307,6 +329,40 @@ export function createApp({
     if (result === 'absent') return refuse(404, 'not_found');
     return c.json(close.response.parse({ outcome: 'done' }));
   });
+
+  const commands: CommandDeps = { db: auth.db, notices, photos };
+  const command = (
+    key:
+      | 'jobProgress'
+      | 'jobPhoto'
+      | 'jobComplete'
+      | 'jobExtraWork'
+      | 'jobExtraWorkAccept'
+      | 'jobExtraWorkDecline',
+    run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,
+  ) => {
+    const route: ApiRoute = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (route.anyOf.length && !route.anyOf.some((capability) => can(principal, capability)))
+        return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId') ?? '';
+      try {
+        const answer = await run(principal, jobId, c.req.raw);
+        return c.json(route.response.parse(answer));
+      } catch (error) {
+        const refused = commandFailure(error);
+        if (refused) return refused;
+        throw error;
+      }
+    });
+  };
+  command('jobProgress', (principal, jobId, request) => postProgress(commands, principal, jobId, request));
+  command('jobPhoto', (principal, jobId, request) => postPhoto(commands, principal, jobId, request));
+  command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
+  command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
+  command('jobExtraWorkAccept', (principal, jobId) => postExtraAccept(commands, principal, jobId));
+  command('jobExtraWorkDecline', (principal, jobId) => postExtraDecline(commands, principal, jobId));
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error) => {

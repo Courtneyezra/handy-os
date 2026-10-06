@@ -66,7 +66,8 @@ export const PACKAGES = {
   },
   scheduling: {
     dir: 'packages/scheduling',
-    about: 'The one availability resolver and working-hours arithmetic; holds, bookings, reschedule to come.',
+    about:
+      'The one availability resolver and working-hours arithmetic; holds, bookings, and moving a booking when extra work changes it.',
     mayImport: service('scheduling'),
   },
   money: {

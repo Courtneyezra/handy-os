@@ -326,3 +326,132 @@ export async function confirmBooking(
   });
   return { ...answer, booked: true };
 }
+
+/** How far ahead a booking may move when extra work no longer fits the day it is on. */
+const SEARCH_DAYS = 28;
+
+/** The booking is not a confirmed place in the diary. */
+export class BookingNotConfirmedError extends Error {
+  constructor(readonly bookingId: string) {
+    super(`booking ${bookingId} is not confirmed`);
+    this.name = 'BookingNotConfirmedError';
+  }
+}
+
+/** No day in the search can take the work. */
+export class NoDayError extends Error {
+  constructor(readonly bookingId: string) {
+    super(`no day in the diary can take booking ${bookingId}`);
+    this.name = 'NoDayError';
+  }
+}
+
+export interface RewalkResult {
+  bookingId: string;
+  day: string;
+  slot: SlotType;
+  days: string[];
+  minutes: number;
+  /** True only when the first day changed. A longer slot on the same day is not a new date. */
+  dateChanged: boolean;
+  /** False when the booking was already this long: nothing was written. */
+  moved: boolean;
+}
+
+/**
+ * Where the work can sit, preferring the slot it already has so a morning that still fits stays a
+ * morning. A half day tries the other half of the same day before a later day. Longer work takes
+ * whole days. The booking itself is ignored, so growing it is not blocked by the room it already holds.
+ */
+async function placeAt(
+  scope: BusinessScope,
+  booking: BookingRow,
+  minutes: number,
+  now: Date,
+): Promise<{ slot: SlotType; days: string[] } | null> {
+  const capacities = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId: booking.contractorPartyId,
+      from: booking.firstDay,
+      days: SEARCH_DAYS,
+      ignoreBookingId: booking.id,
+    },
+    now,
+  );
+  if (minutes <= SLOT_CAPACITY_MIN.am) {
+    const preferred: 'am' | 'pm' = booking.slot === 'pm' ? 'pm' : 'am';
+    const other = preferred === 'am' ? 'pm' : 'am';
+    for (const capacity of capacities) {
+      for (const slot of [preferred, other] as const) {
+        if (capacity.freeMinutes[slot] >= minutes) return { slot, days: [capacity.day] };
+      }
+    }
+    return null;
+  }
+  for (let i = 0; i < capacities.length; i++) {
+    const days = workingDaysFrom(capacities.slice(i), minutes);
+    if (days) return { slot: 'full_day', days };
+  }
+  return null;
+}
+
+/**
+ * Give a confirmed booking a new length, and another day when the one it is on cannot take it.
+ * The customer is told of a new date by the caller, and only when `dateChanged` is set: the first
+ * day moved. The row change is `booking.moved` either way, because the diary changed.
+ */
+export async function rewalkBooking(
+  scope: BusinessScope,
+  input: { bookingId: string; minutes: number; by: Actor },
+  now: Date = new Date(),
+): Promise<RewalkResult> {
+  if (!Number.isInteger(input.minutes) || input.minutes < 1)
+    throw new RangeError('work takes a whole number of minutes');
+  const booking = await lockedBooking(scope, input.bookingId);
+  if (booking.status !== 'confirmed') throw new BookingNotConfirmedError(booking.id);
+  const held = {
+    bookingId: booking.id,
+    day: booking.firstDay,
+    slot: booking.slot,
+    days: booking.days,
+    minutes: booking.minutes,
+    dateChanged: false,
+    moved: false,
+  };
+  if (booking.minutes === input.minutes) return held;
+
+  await lockDiary(scope, booking.contractorPartyId);
+  const placed = await placeAt(scope, booking, input.minutes, now);
+  if (!placed) throw new NoDayError(booking.id);
+  const day = placed.days[0]!;
+  await scope.tx
+    .update(bookings)
+    .set({
+      slot: placed.slot,
+      days: placed.days,
+      firstDay: day,
+      lastDay: placed.days.at(-1)!,
+      minutes: input.minutes,
+    })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
+  await appendEvent(scope, {
+    type: 'booking.moved',
+    actor: input.by,
+    subjectId: booking.id,
+    payload: { day, slot: placed.slot, days: placed.days.length, minutes: input.minutes },
+    idempotencyKey: `booking.moved:${booking.id}:${day}:${placed.slot}:${input.minutes}`,
+    occurredAt: now,
+    jobId: booking.jobId,
+    partyId: booking.contractorPartyId,
+  });
+  return {
+    bookingId: booking.id,
+    day,
+    slot: placed.slot,
+    days: placed.days,
+    minutes: input.minutes,
+    dateChanged: day !== booking.firstDay,
+    moved: true,
+  };
+}

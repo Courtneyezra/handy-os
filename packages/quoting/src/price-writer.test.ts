@@ -20,8 +20,10 @@ import { assignRole, PermissionDeniedError } from '@handy-os/identity';
 import { eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
 import {
+  acceptOfferedQuote,
   approveOrEditQuote,
   decideHeldQuote,
+  declineOfferedQuote,
   JobNotFoundError,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
@@ -1002,5 +1004,144 @@ describe('VAT on a line', () => {
       [0, 0],
       [0, 0],
     ]);
+  });
+});
+
+describe('extra work found on site', () => {
+  const handyman = () => seeded.first.parties.contractor;
+  const customer = () => seeded.first.parties.customer;
+  const operator = () => seeded.first.parties.operator;
+  const found = (lineKey: string, minutes: number) => ({
+    lines: [{ lineKey, add: { title: 'Board over the hole', category: 'general_fixing' as const, minutes } }],
+  });
+
+  it('offers a new line inside his time steps and leaves the quote that stands', async () => {
+    const { versionId, jobId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      kind: 'extra_work',
+      edit: found('extra-long', 480),
+    });
+    expect(decision.status).toBe('offered');
+    expect(decision.envelope.check).toBe('inside');
+    expect(await jobQuote(seeded.first, jobId)).toMatchObject({
+      current: { id: versionId, status: 'draft' },
+      held: null,
+    });
+    expect(await version(seeded.first, decision.versionId)).toMatchObject({
+      status: 'offered',
+      approvedBy: partyActor(handyman()),
+    });
+    expect((await eventsAbout(decision.versionId)).map((event) => event.type)).toContain(
+      'quote.version_offered',
+    );
+  });
+
+  it('holds an existing line outside the time band, and does not replace the quote that stands', async () => {
+    const { versionId, jobId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      kind: 'extra_work',
+      edit: { lines: [{ lineKey: 'line_1', minutes: 1 }] },
+    });
+    expect(decision.status).toBe('held');
+    expect(decision.envelope.check).toBe('outside');
+    expect(await jobQuote(seeded.first, jobId)).toMatchObject({
+      current: { id: versionId, status: 'draft' },
+      held: { id: decision.versionId, status: 'held' },
+    });
+  });
+
+  it('offers the operator’s extra work too: inside his steps it still waits for the customer', async () => {
+    const { versionId, jobId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: operator(),
+      kind: 'extra_work',
+      edit: found('extra-operator', 30),
+    });
+    expect(decision.status).toBe('offered');
+    expect(await version(seeded.first, decision.versionId)).toMatchObject({
+      status: 'offered',
+      approvedBy: partyActor(operator()),
+    });
+    expect((await jobQuote(seeded.first, jobId))?.current).toMatchObject({ id: versionId, status: 'draft' });
+  });
+
+  it('lets the customer accept it, once: the handyman stays the approver and the old quote is superseded', async () => {
+    const { versionId, jobId } = await draftedJob();
+    const standing = await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    expect(standing.status).toBe('approved');
+    const offered = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      kind: 'extra_work',
+      edit: found('extra-accept', 30),
+    });
+    expect(offered.status).toBe('offered');
+
+    await expect(
+      acceptOfferedQuote(t.db, seeded.first, { versionId: offered.versionId, byPartyId: handyman() }),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+
+    const accepted = await acceptOfferedQuote(t.db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: customer(),
+    });
+    expect(accepted).toMatchObject({ versionId: offered.versionId, status: 'approved' });
+    expect(await version(seeded.first, offered.versionId)).toMatchObject({
+      status: 'approved',
+      approvedBy: partyActor(handyman()),
+    });
+    expect(await jobQuote(seeded.first, jobId)).toMatchObject({
+      current: { id: offered.versionId, status: 'approved' },
+      held: null,
+    });
+    expect((await version(seeded.first, versionId)).status).toBe('superseded');
+    const approved = (await eventsAbout(offered.versionId)).filter(
+      (event) => event.type === 'quote.version_approved',
+    );
+    expect(approved).toEqual([{ type: 'quote.version_approved', actor: partyActor(customer()) }]);
+
+    await acceptOfferedQuote(t.db, seeded.first, { versionId: offered.versionId, byPartyId: customer() });
+    expect(
+      (await eventsAbout(offered.versionId)).filter((event) => event.type === 'quote.version_approved'),
+    ).toHaveLength(1);
+  });
+
+  it('lets the customer decline it and leaves the quote that stands', async () => {
+    const { versionId, jobId } = await draftedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const offered = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      kind: 'extra_work',
+      edit: found('extra-decline', 30),
+    });
+    const declined = await declineOfferedQuote(t.db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: customer(),
+    });
+    expect(declined.status).toBe('declined');
+    expect((await version(seeded.first, offered.versionId)).status).toBe('declined');
+    expect(await jobQuote(seeded.first, jobId)).toMatchObject({
+      current: { id: versionId, status: 'approved' },
+      held: null,
+    });
+  });
+
+  it('approves the draft as it stands without closing an offer that is still open', async () => {
+    const { versionId } = await draftedJob();
+    const offered = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      kind: 'extra_work',
+      edit: found('extra-open', 30),
+    });
+    const approved = await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    expect(approved).toMatchObject({ versionId, status: 'approved' });
+    expect((await version(seeded.first, offered.versionId)).status).toBe('offered');
   });
 });

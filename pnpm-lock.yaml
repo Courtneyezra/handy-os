@@ -465,6 +465,9 @@ importers:
 
   packages/orchestration:
     dependencies:
+      '@handy-os/comms':
+        specifier: workspace:*
+        version: link:../comms
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -480,6 +483,9 @@ importers:
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity
+      '@handy-os/quoting':
+        specifier: workspace:*
+        version: link:../quoting
       '@handy-os/scheduling':
         specifier: workspace:*
         version: link:../scheduling
@@ -516,6 +522,9 @@ importers:
 
   packages/scheduling:
     dependencies:
+      '@handy-os/comms':
+        specifier: workspace:*
+        version: link:../comms
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../contracts

@@ -11,6 +11,8 @@
  *   approveOrEditQuote       the assigned handyman approves, or changes time, materials and lines;
  *                            the engine recalculates; outside the envelope it is held for the operator
  *   decideHeldQuote          the operator approves or declines what was held
+ *   acceptOfferedQuote       the customer accepts extra work; it replaces the quote that stood
+ *   declineOfferedQuote      the customer declines extra work; the quote that stood is untouched
  *   createQuoteLink          the address the customer opens the quote at
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
@@ -94,8 +96,12 @@ export {
   type StructuredRequest,
 } from './model';
 export {
+  acceptOfferedQuote,
+  acceptOfferedWithin,
   approveOrEditQuote,
   decideHeldQuote,
+  declineOfferedQuote,
+  declineOfferedWithin,
   draftQuote,
   JobNotFoundError,
   PRICING_ENGINE,
@@ -111,6 +117,8 @@ export {
   type DraftQuoteInput,
   type HeldDecision,
   type HeldDecisionInput,
+  type OfferedDecision,
+  type OfferedDecisionInput,
   type QuoteDecision,
   type ReissuedQuote,
   type ReissueInput,

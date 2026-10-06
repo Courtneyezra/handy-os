@@ -5,6 +5,7 @@
  * network.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
   invoicePdfPath,
@@ -1011,6 +1012,48 @@ describe('the payment provider’s webhook', () => {
     secrets.delete(seeded.second.businessId);
     expect([elsewhere.status, await elsewhere.json()]).toEqual([404, { error: 'unknown_payment' }]);
     expect(await t.admin(`select 1 from payments where provider_reference = $1`, [reference])).toEqual([]);
+  });
+
+  it('texts the customer the date and the handyman’s name once the date is booked', async () => {
+    const { token } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    const providers = createFakeProviders();
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      documents,
+      notices: { providers },
+    });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    const deliver = () => {
+      const delivery = payments.webhookFor(reference, SECRET, now);
+      return telling(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: delivery.rawBody,
+          headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        }),
+      );
+    };
+    expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'booked' });
+    expect(providers.messaging.sent).toEqual([
+      expect.objectContaining({
+        channel: 'sms',
+        to: seeded.first.customerPhone,
+        body: "You're booked with Sam Sample on Wednesday 7 October 2026. We'll message you when he sets off.",
+      }),
+    ]);
+    // The same payment again books nothing new and texts nothing again.
+    expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'already_settled' });
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect(errors).toEqual([]);
   });
 });
 

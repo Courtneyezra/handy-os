@@ -197,6 +197,20 @@
       "when": 1791321911229,
       "tag": "0027_turns_job",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1791324415431,
+      "tag": "0028_job_progress",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1791324417423,
+      "tag": "0029_guard_job_progress",
+      "breakpoints": true
     }
   ]
 }

@@ -76,3 +76,30 @@ export function addDays(day: string, days: number): string {
 export function weekdayOf(day: string): number {
   return new Date(`${day}T00:00:00.000Z`).getUTCDay();
 }
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/**
+ * A calendar day as a customer reads it: `Wednesday 7 October 2026`. The weekday is the UTC weekday
+ * of that `YYYY-MM-DD`, which is the UK calendar day these strings already are.
+ */
+export function ukDateWords(day: string): string {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  const weekday = WEEKDAY_NAMES[date.getUTCDay()] ?? 'Monday';
+  const month = MONTH_NAMES[date.getUTCMonth()] ?? 'January';
+  return `${weekday} ${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`;
+}

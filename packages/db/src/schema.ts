@@ -58,6 +58,7 @@ import {
   EMAIL_PATTERN,
   ENVELOPE_CHECKS,
   ESTIMATE_CONFIDENCES,
+  EXTRA_WORK_STATUSES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
@@ -77,8 +78,10 @@ import {
   PAYOUT_STATUSES,
   POSTING_DIRECTIONS,
   PRICE_BASES,
+  PROGRESS_STEPS,
   QUOTE_REISSUE_KINDS,
   QUOTE_VERSION_STATUSES,
+  SIGN_OFF_VERDICTS,
   RETENTION_CLASSES,
   ROLES,
   SENDER_CHANNELS,
@@ -406,6 +409,8 @@ export const jobs = pgTable(
     scope: jsonb('scope').notNull().default({}),
     scopeVersion: integer('scope_version').notNull().default(1),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
+    /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
+    progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
     complexity: text('complexity', { enum: JOB_COMPLEXITIES }),
     regulatedFlags: text('regulated_flags')
       .array()
@@ -425,6 +430,7 @@ export const jobs = pgTable(
     index('jobs_property_idx').on(t.businessId, t.propertyId),
     index('jobs_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('jobs_stage_check', t.stage, JOB_STAGES),
+    oneOf('jobs_progress_step_check', t.progressStep, PROGRESS_STEPS),
     oneOf('jobs_complexity_check', t.complexity, JOB_COMPLEXITIES),
   ],
 );
@@ -846,6 +852,8 @@ export const documents = pgTable(
     describedByRunId: text('described_by_run_id'),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull(),
     jobId: uuid('job_id'),
+    /** The task a before or after photo belongs to. Null for a photo of the job as a whole. */
+    taskId: uuid('task_id'),
     /** Who it came from. */
     partyId: uuid('party_id'),
     createdAt: createdAt(),
@@ -853,6 +861,7 @@ export const documents = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('documents_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('documents_task_fk', [t.businessId, t.taskId], [tasks.businessId, tasks.id]),
     within('documents_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
     unique('documents_storage_key').on(t.businessId, t.storageKey),
     oneOf('documents_kind_check', t.kind, DOCUMENT_KINDS),
@@ -1196,6 +1205,10 @@ export const quoteVersions = pgTable(
     uniqueIndex('quote_versions_held_key')
       .on(t.businessId, t.quoteId)
       .where(sql`${t.status} = 'held'`),
+    // One extra-work offer at a time. It is not the version that stands.
+    uniqueIndex('quote_versions_offered_key')
+      .on(t.businessId, t.quoteId)
+      .where(sql`${t.status} = 'offered'`),
     oneOf('quote_versions_status_check', t.status, QUOTE_VERSION_STATUSES),
     oneOf('quote_versions_envelope_check', t.envelopeCheck, ENVELOPE_CHECKS),
     oneOf('quote_versions_reissue_kind_check', t.reissueKind, QUOTE_REISSUE_KINDS),
@@ -1220,6 +1233,11 @@ export const quoteVersions = pgTable(
     check(
       'quote_versions_held_check',
       sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0)`,
+    ),
+    // An offer is inside the handyman's time steps, and he stood behind the inputs.
+    check(
+      'quote_versions_offered_check',
+      sql`${t.status} <> 'offered' or (${t.envelopeCheck} = 'inside' and ${t.approvedBy} is not null)`,
     ),
     check(
       'quote_versions_money_check',
@@ -1475,6 +1493,102 @@ export const bookings = pgTable(
     check(
       'bookings_released_check',
       sql`(${t.status} = 'released') = (${t.releasedAt} is not null) and (${t.releasedAt} is null) = (${t.releasedReason} is null)`,
+    ),
+  ],
+);
+
+/**
+ * The customer's sign-off that the work is finished. One per job. The reason and the leftover notes
+ * stay here: the event that records the row carries only which kind of sign-off it was.
+ *
+ * COMPLETION_SIGNOFF = signature_or_customer_confirmation. A signature or a verdict is enough, and
+ * `not_happy` still completes. The leftover report is answered.
+ */
+export const jobCompletions = pgTable(
+  'job_completions',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    verdict: text('verdict', { enum: SIGN_OFF_VERDICTS }),
+    /** Set when the verdict is not_happy. The customer's words; not copied onto the event. */
+    reason: text('reason'),
+    signatureDocumentId: uuid('signature_document_id'),
+    nothingToReport: boolean('nothing_to_report').notNull().default(false),
+    snags: text('snags'),
+    extras: text('extras'),
+    accessNotes: text('access_notes'),
+    completedBy: text('completed_by').notNull(),
+    completedAt: at('completed_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('job_completions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'job_completions_signature_fk',
+      [t.businessId, t.signatureDocumentId],
+      [documents.businessId, documents.id],
+    ),
+    unique('job_completions_job_key').on(t.businessId, t.jobId),
+    oneOf('job_completions_verdict_check', t.verdict, SIGN_OFF_VERDICTS),
+    isActor('job_completions_completed_by_check', t.completedBy),
+    check(
+      'job_completions_sign_off_check',
+      sql`${t.signatureDocumentId} is not null or ${t.verdict} is not null`,
+    ),
+    check(
+      'job_completions_reason_check',
+      sql`${t.verdict} is distinct from 'not_happy' or (${t.reason} is not null and length(btrim(${t.reason})) > 0)`,
+    ),
+    check(
+      'job_completions_leftover_check',
+      sql`${t.nothingToReport} or (${t.snags} is not null and length(btrim(${t.snags})) > 0) or (${t.extras} is not null and length(btrim(${t.extras})) > 0) or (${t.accessNotes} is not null and length(btrim(${t.accessNotes})) > 0)`,
+    ),
+  ],
+);
+
+/**
+ * Extra work the handyman found on site. The price is a quote version (`offered` while it waits for
+ * the customer, `held` when it is outside his time steps). Accepting it is what replaces the quote
+ * that stands, and only then is the task created.
+ */
+export const extraWork = pgTable(
+  'extra_work',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    status: text('status', { enum: EXTRA_WORK_STATUSES }).notNull(),
+    /** The line key of the extra on that quote version. */
+    lineKey: text('line_key').notNull(),
+    /** The minutes the handyman stepped for the extra. */
+    minutes: integer('minutes').notNull(),
+    /** The booking's minutes when this was proposed, so accepting sizes the diary once. */
+    bookedMinutes: integer('booked_minutes').notNull(),
+    taskId: uuid('task_id'),
+    acceptedBy: uuid('accepted_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('extra_work_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'extra_work_quote_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within('extra_work_task_fk', [t.businessId, t.taskId], [tasks.businessId, tasks.id]),
+    within('extra_work_accepted_by_fk', [t.businessId, t.acceptedBy], [parties.businessId, parties.id]),
+    uniqueIndex('extra_work_open_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} in ('proposed', 'held')`),
+    oneOf('extra_work_status_check', t.status, EXTRA_WORK_STATUSES),
+    check('extra_work_minutes_check', sql`${t.minutes} > 0 and ${t.bookedMinutes} > 0`),
+    check(
+      'extra_work_accepted_check',
+      sql`(${t.status} = 'accepted') = (${t.acceptedBy} is not null and ${t.taskId} is not null)`,
     ),
   ],
 );

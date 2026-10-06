@@ -7,8 +7,9 @@
  * working-hours arithmetic every clock in the system counts with.
  *
  * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held for a customer
- * while they pay, then booked, and the resolver takes both off what a day can offer. Moving or
- * cancelling a booking is a later change.
+ * while they pay, then booked, and the resolver takes both off what a day can offer. Moving a
+ * booking (`rewalkBooking`) is for extra work the customer accepted. Cancelling a booking is a
+ * later change. The customer is told through `sendJobNotice` (SMS).
  */
 export {
   blockDate,
@@ -19,18 +20,22 @@ export {
   type TypedDayInput,
 } from './availability';
 export {
+  BookingNotConfirmedError,
   BookingNotFoundError,
   confirmBooking,
   holdSlot,
   JobAlreadyBookedError,
   loadJobBooking,
+  NoDayError,
   releaseHold,
+  rewalkBooking,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   type BookingRow,
   type ConfirmedBooking,
   type HeldSlot,
   type HoldRequest,
+  type RewalkResult,
 } from './bookings';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {
@@ -80,7 +85,8 @@ export {
   type StandingWeekState,
   type TypedDay,
 } from './standing-availability';
-export { addDays, isDay, UK_TIMEZONE, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
+export { JOB_NOTICE_CHANNEL, sendBookingConfirmation, sendJobNotice, type JobNotice } from './notices';
+export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
 export {
   addWorkingMinutes,
   CONTACT_HOURS,

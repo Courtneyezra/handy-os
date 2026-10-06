@@ -29,10 +29,14 @@
  *   webhook    proves itself by signature over its raw body before a field is read, then one
  *              transaction issues the invoice, records the payment, books the date and moves the
  *              job on. A payment for a checkout that no longer stands books nothing: it is held
- *              unallocated for the desk. Delivered twice, it changes nothing the second time
+ *              unallocated for the desk. Delivered twice, it changes nothing the second time.
+ *              When a date was booked, the customer is texted the date and the handyman's name
+ *              after that transaction, through the one gate. A text that is refused or throws
+ *              does not undo the booking and does not fail the webhook.
  *
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
+import type { GateDeps } from '@handy-os/comms';
 import {
   exceptionKey,
   invoicePdfPath,
@@ -100,6 +104,7 @@ import {
   loadJobBooking,
   openDays,
   releaseHold,
+  sendBookingConfirmation,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
@@ -125,6 +130,11 @@ export interface QuotePageDeps {
   now?: () => Date;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
+  /**
+   * Texts the customer once a date is booked. Absent, the booking still stands and nothing is sent.
+   * JOB_NOTICE_CHANNEL is SMS: the date and the handyman's name.
+   */
+  notices?: GateDeps | null;
 }
 
 /** How far ahead the customer can pick a date: four weeks from tomorrow. */
@@ -609,6 +619,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
 
     const payment = { provider: deps.payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
+    // Set only when confirmBooking kept the date, including a retry of a payment already booked.
+    // An unallocated payment returns before that, so it never texts.
+    let confirmationFor: string | null = null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
       if (event.type === 'payment.failed') {
         const failed = await failCheckout(scope, payment, now);
@@ -630,7 +643,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
       // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
       // the date only if nobody else has it.
-      const { booked } = await confirmBooking(
+      const { booked, bookingId } = await confirmBooking(
         scope,
         { bookingId: settled.bookingId, by: PROVIDER_ACTOR },
         now,
@@ -656,11 +669,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         PROVIDER_ACTOR,
         event.occurredAt,
       );
+      if (booked) confirmationFor = bookingId;
       if (!settled.recorded) return 'already_settled';
       return booked ? 'booked' : 'paid_without_date';
     });
     // A payment that is no checkout of this business's: said so, so it shows in the provider's log and is retried.
     if (outcome === null) return json(404, { error: 'unknown_payment' });
+    if (confirmationFor && deps.notices) {
+      try {
+        await sendBookingConfirmation(deps.db, { businessId }, confirmationFor, deps.notices);
+      } catch (error) {
+        deps.onError?.(error, 'payments/webhook');
+      }
+    }
     return json(200, { ok: true, outcome });
   }
 
