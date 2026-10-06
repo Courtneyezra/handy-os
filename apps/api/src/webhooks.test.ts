@@ -57,11 +57,13 @@ interface TwilioPost {
   token?: string | null;
   /** Change the body after it was signed. */
   tamper?: (body: string) => string;
+  /** A query string, including the `?`, which is part of the signed URL. */
+  search?: string;
 }
 /** POST a form body to a Twilio route, signed the way Twilio signs it. */
 function twilio(route: string, fields: Record<string, string>, post: TwilioPost = {}) {
   const business = post.business ?? seeded.first;
-  const path = `/webhooks/twilio/${business.businessId}/${route}`;
+  const path = `/webhooks/twilio/${business.businessId}/${route}${post.search ?? ''}`;
   const body = new URLSearchParams(fields).toString();
   const token = post.token === undefined ? secrets.get(business.businessId)?.twilioAuthToken : post.token;
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
@@ -498,5 +500,104 @@ describe('the routes', () => {
   it('reported no failure behind any route but the provider that was made unreadable', () => {
     expect(errors).toHaveLength(1);
     expect(String(errors[0])).toMatch(/could not be read/);
+  });
+});
+
+describe('the call bridge webhooks', () => {
+  const voiceFields = (callSid: string, business: SeededBusiness = seeded.second) => ({
+    CallSid: callSid,
+    From: business.customerPhone,
+    To: business.businessPhone,
+  });
+
+  it('refuses an unsigned call, and a call when the business has no token', async () => {
+    const fields = voiceFields(sid('CA'));
+    expect((await twilio('voice', fields, { business: seeded.second, token: null })).status).toBe(403);
+    const saved = secrets.get(seeded.second.businessId)!;
+    secrets.set(seeded.second.businessId, {});
+    try {
+      expect((await twilio('voice', fields, { business: seeded.second })).status).toBe(503);
+    } finally {
+      secrets.set(seeded.second.businessId, saved);
+    }
+  });
+
+  it('rings the assignee from the business number, texts once, and keeps the recording', async () => {
+    const callSid = sid('CA');
+    const first = await twilio('voice', voiceFields(callSid), { business: seeded.second });
+    expect(first.headers.get('content-type')).toBe('text/xml');
+    const body = await first.text();
+    expect(body).toContain(seeded.second.contractorPhone);
+    expect(body).toContain(seeded.second.businessPhone);
+    const replay = await twilio('voice', voiceFields(callSid), { business: seeded.second });
+    expect(await replay.text()).toBe(body);
+
+    const [bridge] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+      callSid,
+    ]);
+    const before = providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone);
+    const missed = await twilio(
+      `bridge/${bridge!.id}/inbound-result`,
+      { DialCallStatus: 'no-answer' },
+      { business: seeded.second, search: '?leg=assignee' },
+    );
+    expect(await missed.text()).toContain('sent you a text');
+    const after = providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone);
+    expect(after.slice(before.length)).toEqual([
+      expect.objectContaining({ channel: 'sms', to: seeded.second.customerPhone }),
+    ]);
+    await twilio(
+      `bridge/${bridge!.id}/inbound-result`,
+      { DialCallStatus: 'no-answer' },
+      { business: seeded.second, search: '?leg=assignee' },
+    );
+    expect(
+      providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone),
+    ).toHaveLength(after.length);
+
+    const recordingSid = sid('RE');
+    expect(
+      (
+        await twilio(
+          'recording-status',
+          { CallSid: callSid, RecordingSid: recordingSid, RecordingStatus: 'completed' },
+          { business: seeded.second },
+        )
+      ).status,
+    ).toBe(204);
+    expect(await t.admin(`select recording from bridge_calls where id = $1`, [bridge!.id])).toEqual([
+      { recording: 'recorded' },
+    ]);
+
+    const foreign = await twilio(`bridge/${bridge!.id}/whisper`, {}, { business: seeded.first });
+    expect(await foreign.text()).toBe('<?xml version="1.0" encoding="UTF-8"?><Response/>');
+  });
+
+  it('screens the assignee, and only his press of 1 connects the call', async () => {
+    const callSid = sid('CA');
+    await twilio('voice', voiceFields(callSid), { business: seeded.second });
+    const [bridge] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+      callSid,
+    ]);
+    const screen = await (
+      await twilio(`bridge/${bridge!.id}/whisper`, {}, { business: seeded.second })
+    ).text();
+    expect(screen).toContain(`/bridge/${bridge!.id}/accept`);
+    const wrong = await twilio(`bridge/${bridge!.id}/accept`, { Digits: '2' }, { business: seeded.second });
+    expect(await wrong.text()).toContain('<Hangup/>');
+    const accepted = await twilio(
+      `bridge/${bridge!.id}/accept`,
+      { Digits: '1' },
+      { business: seeded.second },
+    );
+    expect(await accepted.text()).not.toContain('<Hangup/>');
+    await twilio(
+      `bridge/${bridge!.id}/inbound-result`,
+      { DialCallStatus: 'completed', DialCallDuration: '30' },
+      { business: seeded.second, search: '?leg=assignee' },
+    );
+    expect(await t.admin(`select status from bridge_calls where id = $1`, [bridge!.id])).toEqual([
+      { status: 'completed' },
+    ]);
   });
 });

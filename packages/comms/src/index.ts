@@ -7,6 +7,35 @@
  * and the webhook signers are under `@handy-os/comms/testing`.
  */
 export {
+  beginInboundCall,
+  bridgeUrls,
+  noteBridgeRecording,
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  onBridgeAccepted,
+  onBridgeNotice,
+  onBridgeWhisper,
+  onCustomerAnswered,
+  onCustomerDialEnded,
+  onInboundDialEnded,
+  placeAssignedCall,
+  type AssigneeAnswer,
+  type BridgeDeps,
+  type BridgeLegStatus,
+  type CustomerDialEnd,
+  type PlaceCallRefusal,
+  type PlaceCallResult,
+} from './call-bridge';
+export {
+  DEFAULT_CALL_SETTINGS,
+  DEFAULT_CALL_VOICE,
+  DEFAULT_CUSTOMER_MISSED_TEXT,
+  DEFAULT_MISSED_CALL_TEXT,
+  DEFAULT_RECORDING_NOTICE,
+  loadCallSettings,
+  type CallSettings,
+} from './call-settings';
+export {
   conversationControl,
   conversationOf,
   ensureConversation,
@@ -50,8 +79,16 @@ export {
   type InboundRefusal,
 } from './inbound';
 export { detectOptOut, type OptOutMatch } from './opt-out-detect';
+export {
+  createDeepgramCallTranscriber,
+  transcriptFromDeepgram,
+  type CallTranscriptRequest,
+  type CallTranscriber,
+  type DeepgramConfig,
+} from './providers/deepgram';
 export { createResendProvider, type ResendConfig } from './providers/resend';
 export { createTwilioProvider, type TwilioConfig } from './providers/twilio';
+export { createTwilioVoiceProvider, type VoiceCallRequest, type VoiceProvider } from './providers/voice';
 export {
   ProviderSendError,
   type EmailMessage,
@@ -82,6 +119,13 @@ export {
   type SenderKey,
   type SenderKind,
 } from './sender-registry';
+export {
+  HANGUP_TWIML,
+  MISSED_AND_TEXTED_LINE,
+  MISSED_LINE,
+  NO_ANSWER_LINE,
+  REFUSED_LINE,
+} from './call-twiml';
 export {
   SVIX_TOLERANCE_SECONDS,
   verifySvixSignature,

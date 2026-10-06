@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ASSIGNMENT_ROLES,
+  BRIDGE_STATUSES,
   CALL_DIRECTIONS,
   CALL_STATUSES,
   CHANNELS,
@@ -85,6 +86,7 @@ export const DOMAIN_TABLES = [
   'case_files',
   'sender_identities',
   'calls',
+  'bridge_calls',
   'ledger_entries',
   'ledger_postings',
   'invoices',
@@ -358,6 +360,36 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ from: z.enum(CALL_STATUSES), to: z.enum(CALL_STATUSES) }),
   },
   'call.recording_attached': { subject: 'calls', version: 1, payload: z.strictObject({ documentId: id }) },
+  /** The call's transcript was written onto its conversation turn. The words stay on the turn. */
+  'call.transcript_attached': {
+    subject: 'calls',
+    version: 1,
+    payload: z.strictObject({ turnId: id, documentId: id.optional() }),
+  },
+  'bridge.opened': {
+    subject: 'bridge_calls',
+    version: 1,
+    payload: z.strictObject({ direction: z.enum(CALL_DIRECTIONS), status: z.enum(BRIDGE_STATUSES) }),
+  },
+  'bridge.advanced': {
+    subject: 'bridge_calls',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(BRIDGE_STATUSES), to: z.enum(BRIDGE_STATUSES) }),
+  },
+  /** A provider id or a document pointer was recorded, and the status did not move. */
+  'bridge.noted': { subject: 'bridge_calls', version: 1, payload: none },
+  /** The transcript was handed to the conversation. The words stay on the turn, not here. */
+  'bridge.transcribed': {
+    subject: 'bridge_calls',
+    version: 1,
+    payload: z.strictObject({ documentId: id.optional() }),
+  },
+  /** A call turn's body was filled with the transcript once it was ready. Not handed to the desk again. */
+  'turn.transcript_recorded': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ documentId: id.optional() }),
+  },
   'ledger.entry_posted': {
     subject: 'ledger_entries',
     version: 1,

@@ -3,9 +3,11 @@
  * read the answer. No network.
  */
 import { describe, expect, it } from 'vitest';
+import { createDeepgramCallTranscriber, transcriptFromDeepgram } from './deepgram';
 import { createResendProvider } from './resend';
 import { createTwilioProvider } from './twilio';
 import { ProviderSendError } from './types';
+import { createTwilioVoiceProvider } from './voice';
 
 interface Call {
   url: string;
@@ -154,5 +156,86 @@ describe('the Resend adapter', () => {
     await expect(down.sendEmail({ from: 'a', to: 'b', subject: 'c', text: 'd' })).rejects.toBeInstanceOf(
       ProviderSendError,
     );
+  });
+});
+
+describe('the Twilio voice adapter', () => {
+  it('places a call from the business number and asks which kind of answer it was', async () => {
+    const { fetch, calls } = stubFetch(() => json(201, { sid: 'CAvoice0001' }));
+    const voice = createTwilioVoiceProvider({ accountSid: 'ACtest', authToken: 'token', fetch });
+    expect(
+      await voice.placeCall({
+        to: '+447700900100',
+        from: '+447700900290',
+        answerUrl: 'https://api.example.invalid/answer',
+        statusCallbackUrl: 'https://api.example.invalid/status',
+        timeoutSeconds: 25,
+        machineDetection: true,
+      }),
+    ).toEqual({ sid: 'CAvoice0001' });
+    const body = String(calls[0]?.init.body);
+    expect(body).toContain('To=%2B447700900100');
+    expect(body).toContain('From=%2B447700900290');
+    expect(body).toContain('MachineDetection=Enable');
+    for (const event of ['initiated', 'ringing', 'answered', 'completed']) {
+      expect(body).toContain(`StatusCallbackEvent=${event}`);
+    }
+    const refused = createTwilioVoiceProvider({
+      accountSid: 'ACtest',
+      authToken: 'token',
+      fetch: stubFetch(() => json(400, { message: 'no such number' })).fetch,
+    });
+    await expect(
+      refused.placeCall({
+        to: '+447700900100',
+        from: '+447700900290',
+        answerUrl: 'https://api.example.invalid/answer',
+        statusCallbackUrl: 'https://api.example.invalid/status',
+        timeoutSeconds: 25,
+        machineDetection: true,
+      }),
+    ).rejects.toThrow(/no such number/);
+  });
+});
+
+describe('the Deepgram transcriber', () => {
+  it('labels the two channels in the order the call was recorded', () => {
+    expect(
+      transcriptFromDeepgram(
+        {
+          results: {
+            channels: [
+              { alternatives: [{ transcript: 'On my way.' }] },
+              { alternatives: [{ transcript: '  ' }] },
+              { alternatives: [{ transcript: 'Thanks.' }] },
+            ],
+          },
+        },
+        ['Customer', 'Handyman'],
+      ),
+    ).toBe('[Customer]: On my way.\n[Speaker 3]: Thanks.');
+    expect(transcriptFromDeepgram({ results: { channels: [] } })).toBeNull();
+  });
+
+  it('sends the recording and uses the call’s own speaker labels', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      json(200, { results: { channels: [{ alternatives: [{ transcript: 'Hello' }] }] } }),
+    );
+    const transcriber = createDeepgramCallTranscriber({
+      apiKey: 'dg_test',
+      fetch,
+      speakers: ['Handyman', 'Customer'],
+      readAudio: async () => ({ bytes: Uint8Array.from([1, 2, 3]), contentType: 'audio/wav' }),
+    });
+    expect(
+      await transcriber.transcribe({
+        bridgeId: 'bridge-1',
+        recordingDocumentId: 'doc-1',
+        speakers: ['Customer', 'Handyman'],
+      }),
+    ).toBe('[Customer]: Hello');
+    expect(calls[0]?.url).toContain('/v1/listen?');
+    expect(calls[0]?.url).toContain('multichannel=true');
+    expect(calls[0]?.init.headers).toMatchObject({ authorization: 'Token dg_test' });
   });
 });

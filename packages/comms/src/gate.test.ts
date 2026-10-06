@@ -304,6 +304,7 @@ describe('the sender registry: who may send what', () => {
       ['agent.desk', agentActor('desk')],
       ['system.notification', systemActor('notification')],
       ['system.lead_followup', systemActor('lead_followup')],
+      ['system.call_bridge', systemActor('call_bridge')],
     ] as const)
       expect(
         (await send(reply(customer.partyId, { sender, approver, runId: 'run-1' }))).outcome,

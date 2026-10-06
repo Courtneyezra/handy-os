@@ -127,6 +127,20 @@
       "when": 1791296260497,
       "tag": "0017_checkout_expiry_and_unallocated",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1791308255399,
+      "tag": "0018_bridge_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791308263694,
+      "tag": "0019_guard_bridge_calls",
+      "breakpoints": true
     }
   ]
 }

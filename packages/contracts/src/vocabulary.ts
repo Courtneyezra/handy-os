@@ -188,6 +188,28 @@ export const CALL_STATUSES = [
 ] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
 
+/**
+ * Where a bridged call is. It only moves forward. The open ones (`ringing_assignee`,
+ * `ringing_business`, `connecting`, `connected`) are the call still in progress.
+ */
+export const BRIDGE_STATUSES = [
+  'ringing_assignee',
+  'ringing_business',
+  'connecting',
+  'connected',
+  'completed',
+  'assignee_missed',
+  'customer_missed',
+  'missed',
+  'refused',
+  'failed',
+] as const;
+export type BridgeStatus = (typeof BRIDGE_STATUSES)[number];
+
+/** Where a bridged call's recording stands. Null on the row means it is not being recorded. */
+export const BRIDGE_RECORDINGS = ['pending', 'recorded', 'transcribed', 'untranscribed'] as const;
+export type BridgeRecording = (typeof BRIDGE_RECORDINGS)[number];
+
 export const SETTING_KINDS = ['value', 'switch'] as const;
 export type SettingKind = (typeof SETTING_KINDS)[number];
 

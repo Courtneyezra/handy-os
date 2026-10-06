@@ -37,6 +37,8 @@ import {
   ASSIGNMENT_ROLES,
   BOOKING_RELEASE_REASONS,
   BOOKING_STATUSES,
+  BRIDGE_RECORDINGS,
+  BRIDGE_STATUSES,
   CALL_DIRECTIONS,
   CALL_STATUSES,
   CHANNELS,
@@ -917,6 +919,107 @@ export const calls = pgTable(
     oneOf('calls_direction_check', t.direction, CALL_DIRECTIONS),
     oneOf('calls_status_check', t.status, CALL_STATUSES),
     check('calls_duration_check', sql`${t.durationSeconds} is null or ${t.durationSeconds} >= 0`),
+  ],
+);
+
+/**
+ * One bridged call: the customer and the assigned handyman, both legs from the business number.
+ *
+ * The provider's own call rows stay in `calls` (one sid each). This row is the bridge: who was
+ * rung, where it got to, and which turn holds the transcript. A handyman has one open bridge at a
+ * time. Phone numbers are not stored here; they are read from the parties when a leg is dialled.
+ */
+export const bridgeCalls = pgTable(
+  'bridge_calls',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id'),
+    conversationId: uuid('conversation_id'),
+    customerPartyId: uuid('customer_party_id'),
+    /** The assigned handyman this bridge rings. Null when an inbound call has nobody assigned. */
+    contractorPartyId: uuid('contractor_party_id'),
+    direction: text('direction', { enum: CALL_DIRECTIONS }).notNull(),
+    status: text('status', { enum: BRIDGE_STATUSES }).notNull(),
+    /** The provider's id for the leg it is driving: the call we placed, or the inbound call. */
+    parentCallSid: text('parent_call_sid'),
+    /** The provider's id for the customer's leg, once that leg exists. */
+    customerCallSid: text('customer_call_sid'),
+    /** What the assignee hears before the customer is connected. No phone number. */
+    whisper: text('whisper').notNull(),
+    recording: text('recording', { enum: BRIDGE_RECORDINGS }),
+    recordingDocumentId: uuid('recording_document_id'),
+    transcriptDocumentId: uuid('transcript_document_id'),
+    /** The `calls` row for the leg the provider is driving, once its id is known. */
+    callId: uuid('call_id'),
+    /** The conversation turn the transcript landed on. */
+    turnId: uuid('turn_id'),
+    /** The turn of the one missed-call text, when one was sent. */
+    missedTextTurnId: uuid('missed_text_turn_id'),
+    /** The inbound ladder: the assignee's leg has been tried. */
+    assigneeTried: boolean('assignee_tried').notNull().default(false),
+    /** The inbound ladder: the business handset has been tried. */
+    businessTried: boolean('business_tried').notNull().default(false),
+    durationSeconds: integer('duration_seconds'),
+    runId: text('run_id'),
+    /** Why it did not connect. A code, never a phone number or words a person said. */
+    error: text('error'),
+    occurredAt: at('occurred_at').notNull().defaultNow(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+    endedAt: at('ended_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('bridge_calls_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'bridge_calls_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    within(
+      'bridge_calls_customer_party_fk',
+      [t.businessId, t.customerPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within(
+      'bridge_calls_contractor_party_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within(
+      'bridge_calls_recording_document_fk',
+      [t.businessId, t.recordingDocumentId],
+      [documents.businessId, documents.id],
+    ),
+    within(
+      'bridge_calls_transcript_document_fk',
+      [t.businessId, t.transcriptDocumentId],
+      [documents.businessId, documents.id],
+    ),
+    within('bridge_calls_call_fk', [t.businessId, t.callId], [calls.businessId, calls.id]),
+    within('bridge_calls_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    within(
+      'bridge_calls_missed_text_turn_fk',
+      [t.businessId, t.missedTextTurnId],
+      [turns.businessId, turns.id],
+    ),
+    uniqueIndex('bridge_calls_parent_sid_key')
+      .on(t.businessId, t.parentCallSid)
+      .where(sql`${t.parentCallSid} is not null`),
+    uniqueIndex('bridge_calls_run_key')
+      .on(t.businessId, t.runId)
+      .where(sql`${t.runId} is not null`),
+    // One open bridge per handyman. A lost callback is closed before the next claim, so it cannot
+    // hold this forever.
+    uniqueIndex('bridge_calls_open_contractor_key')
+      .on(t.businessId, t.contractorPartyId)
+      .where(sql`${t.status} in ('ringing_assignee', 'ringing_business', 'connecting', 'connected')`),
+    index('bridge_calls_customer_idx').on(t.businessId, t.customerPartyId),
+    oneOf('bridge_calls_direction_check', t.direction, CALL_DIRECTIONS),
+    oneOf('bridge_calls_status_check', t.status, BRIDGE_STATUSES),
+    oneOf('bridge_calls_recording_check', t.recording, BRIDGE_RECORDINGS),
+    check('bridge_calls_duration_check', sql`${t.durationSeconds} is null or ${t.durationSeconds} >= 0`),
   ],
 );
 

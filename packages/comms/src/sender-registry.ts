@@ -67,6 +67,12 @@ export const SENDER_REGISTRY = {
     purpose: 'marketing',
     kind: 'operational',
   },
+  'system.call_bridge': {
+    what: 'the one text after a call on the business number did not connect',
+    actor: { is: 'system', name: 'call_bridge' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
 } as const satisfies Record<string, SenderEntry>;
 
 export type SenderKey = keyof typeof SENDER_REGISTRY;

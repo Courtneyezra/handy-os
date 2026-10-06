@@ -1,0 +1,147 @@
+/**
+ * The TwiML a bridged call speaks. Both legs are dialled with the business number as caller id.
+ * A recorded call says the notice before the parties are joined; the whisper is for the assignee
+ * only, and it is said before the customer is connected.
+ */
+
+/** How long the assignee's or the office's phone rings before that leg is a miss. */
+export const ASSIGNEE_RING_SECONDS = 25;
+/** How long the customer's phone rings once the assignee is on the line. */
+export const CUSTOMER_RING_SECONDS = 30;
+/** How long the assignee has to press 1 on an inbound call before his leg is a miss. */
+export const SCREEN_SECONDS = 8;
+
+/** What the assignee hears when the customer does not answer. */
+export const NO_ANSWER_LINE = 'No answer.';
+/** What the assignee hears when the customer may no longer be connected. */
+export const REFUSED_LINE = 'Sorry, this customer cannot be connected now.';
+/** What the customer hears when nobody answered and a text was sent. */
+export const MISSED_AND_TEXTED_LINE = 'Sorry we missed you. We have sent you a text.';
+/** What the customer hears when nobody answered and no text could be sent. */
+export const MISSED_LINE = 'Sorry we missed you.';
+
+/** Text made safe inside XML. */
+export function xmlEscape(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export const HANGUP_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
+const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response/>';
+
+export function sayTwiml(voice: string, text: string): string {
+  return spokenTwiml(voice, [text]);
+}
+
+/** One or more sentences, said in order. No sentence is an empty document. */
+export function spokenTwiml(voice: string, lines: readonly string[]): string {
+  const said = lines
+    .filter((line) => line.trim())
+    .map((line) => `<Say voice="${xmlEscape(voice)}">${xmlEscape(line)}</Say>`)
+    .join('');
+  if (!said) return emptyTwiml();
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${said}</Response>`;
+}
+
+export function sayThenHangup(voice: string, text: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="${xmlEscape(voice)}">${xmlEscape(text)}</Say><Hangup/></Response>`;
+}
+
+/** An empty document: the called party is connected without being spoken to. */
+export function emptyTwiml(): string {
+  return EMPTY_TWIML;
+}
+
+export interface DialTwiml {
+  voice: string;
+  /** Said on this leg before the other party is dialled. */
+  before: readonly string[];
+  /** The business number. Shown on the dialled leg. */
+  callerId: string;
+  timeoutSeconds: number;
+  /** Where Twilio posts when this dial ends. */
+  actionUrl: string;
+  /** Record both tracks once the dialled party answers, and where to report the recording. */
+  recordingStatusUrl: string | null;
+  to: string;
+  /** Fetched on the dialled party's leg before the two are joined. The notice, or the whisper. */
+  numberUrl: string | null;
+  /** Where Twilio posts when the dialled party answers. */
+  statusCallbackUrl: string | null;
+}
+
+/**
+ * The screen on the assignee's inbound leg: the line, then one key. Only a press of 1 reaches
+ * `actionUrl`; silence, as from a voicemail, hangs his leg up and the call is a miss.
+ */
+export function screenTwiml(voice: string, line: string, actionUrl: string): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response>` +
+    `<Gather input="dtmf" numDigits="1" timeout="${SCREEN_SECONDS}" action="${xmlEscape(actionUrl)}" method="POST">` +
+    `<Say voice="${xmlEscape(voice)}">${xmlEscape(line)}</Say></Gather><Hangup/></Response>`
+  );
+}
+
+/** Dial one number from the business number, saying `before` on the leg already open. */
+export function dialTwiml(dial: DialTwiml): string {
+  const said = dial.before
+    .filter((line) => line.trim())
+    .map((line) => `<Say voice="${xmlEscape(dial.voice)}">${xmlEscape(line)}</Say>`)
+    .join('');
+  const record = dial.recordingStatusUrl
+    ? ` record="record-from-answer-dual" recordingStatusCallback="${xmlEscape(dial.recordingStatusUrl)}" recordingStatusCallbackEvent="completed" recordingStatusCallbackMethod="POST"`
+    : '';
+  const numberUrl = dial.numberUrl ? ` url="${xmlEscape(dial.numberUrl)}" method="POST"` : '';
+  const status = dial.statusCallbackUrl
+    ? ` statusCallback="${xmlEscape(dial.statusCallbackUrl)}" statusCallbackEvent="answered" statusCallbackMethod="POST"`
+    : '';
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response>${said}` +
+    `<Dial callerId="${xmlEscape(dial.callerId)}" timeout="${dial.timeoutSeconds}" ringTone="uk" action="${xmlEscape(dial.actionUrl)}" method="POST"${record}>` +
+    `<Number${numberUrl}${status}>${xmlEscape(dial.to)}</Number>` +
+    `</Dial></Response>`
+  );
+}
+
+/**
+ * The short whisper the assignee hears: the business, who is calling, and the job. A name the
+ * record does not hold is left out. No phone number is spoken.
+ */
+export function bridgeWhisper(input: {
+  businessName: string;
+  customerName: string | null;
+  jobTitle: string | null;
+}): string {
+  const name = spokenName(input.customerName);
+  const job = input.jobTitle?.trim().slice(0, 60) || null;
+  const who = job ? `${name}, ${job}` : name;
+  return `${input.businessName} call. ${who}. Connecting you now.`;
+}
+
+/**
+ * What the assignee hears on an inbound call before he accepts it: the business and where the job
+ * is. A job with no area is named by its title. No phone number is spoken.
+ */
+export function bridgeScreen(input: {
+  businessName: string;
+  area: string | null;
+  jobTitle: string | null;
+}): string {
+  const about = input.area?.trim().slice(0, 60) || input.jobTitle?.trim().slice(0, 60) || 'a job';
+  return `${input.businessName} call about ${about}, press 1 to accept.`;
+}
+
+/**
+ * A display name that is safe to speak. A blank, "Unknown", a number, or a name too long to be one
+ * is spoken as "A customer". A phone number is never spoken.
+ */
+function spokenName(name: string | null): string {
+  const trimmed = name?.trim() ?? '';
+  if (!trimmed || trimmed === 'Unknown' || trimmed.startsWith('+') || trimmed.length > 40)
+    return 'A customer';
+  return trimmed;
+}
