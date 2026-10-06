@@ -591,14 +591,8 @@ async function standingExtra(
   const kept = offered.lines.filter((line) => before.has(line.lineKey));
   const otherWorkChanged =
     kept.length !== standing.lines.length ||
-    kept.some((line) => {
-      const was = before.get(line.lineKey);
-      return was?.linePence !== line.linePence || was.minutes !== line.minutes;
-    });
-  const extraPence = Math.max(
-    0,
-    added.reduce((sum, line) => sum + line.linePence, 0),
-  );
+    kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes);
+  const extraPence = added.reduce((sum, line) => sum + line.linePence, 0);
   return {
     ...answer,
     notice: {
