@@ -628,6 +628,51 @@ describe('a checkout', () => {
     });
   });
 
+  it('books a payment made inside the lock whose news came after the clock closed the checkout', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const reference = `in_time_${randomUUID()}`;
+      const lapsed = await openAndAsk(scope, ready, 'deposit_then_balance', reference);
+      expect(await expireCheckout(scope, lapsed.id, LOCKED_UNTIL)).toBe(true);
+      // The customer then had the quote refreshed and started paying the new price.
+      const refreshed = await openCheckout(
+        scope,
+        {
+          ...ready,
+          expiresAt: new Date(LOCKED_UNTIL.getTime() + 48 * 3_600_000),
+          lines: REPAIR_LINES,
+          paymentOption: 'pay_in_full',
+          by: TEST,
+        },
+        LOCKED_UNTIL,
+      );
+
+      const paidAt = new Date(LOCKED_UNTIL.getTime() - 30_000);
+      const settled = await settleCheckout(scope, {
+        provider: 'fake',
+        providerReference: reference,
+        amountPence: 4_100,
+        receivedAt: paidAt,
+        by: TEST,
+      });
+      expect(settled).toMatchObject({
+        outcome: 'paid',
+        checkoutId: lapsed.id,
+        kind: 'deposit',
+        recorded: true,
+      });
+      expect(await loadCheckout(scope, lapsed.id)).toMatchObject({ status: 'paid', closedAt: null, paidAt });
+      expect(await accountBalance(scope, 'sales', { jobId: ready.jobId })).toBeGreaterThan(0);
+      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(0);
+      // The job is paid for: the checkout opened since is closed, and its payment withdrawn.
+      expect(await loadCheckout(scope, refreshed.checkout.id)).toMatchObject({ status: 'abandoned' });
+      expect(await loadOpenCheckout(scope, ready.jobId)).toBeNull();
+      expect((await queuedFor(scope, refreshed.checkout.id)).map((job) => job.type)).toContain(
+        'checkout.cancel_payment',
+      );
+    });
+  });
+
   it('never refuses a second payment for a job: whichever lands second is held unallocated', async () => {
     await inFirst(async (scope) => {
       // The deposit checkout is replaced by paying in full; its withdrawal at the provider did not

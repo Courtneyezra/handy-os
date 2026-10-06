@@ -419,8 +419,9 @@ async function holdUnallocated(
 }
 
 /**
- * The money for a checkout has arrived. When the checkout still stands (open, inside its price
- * lock, and the job not yet paid for), the customer has accepted: the invoice is issued from the
+ * The money for a checkout has arrived. When the checkout still stands (received inside its price
+ * lock, while the checkout was open or only since closed by the lock's own clock, and the job not
+ * yet paid for), the customer has accepted: the invoice is issued from the
  * lines they saw, under the terms they saw, and the payment recorded against it, which is the tax
  * point and the posting to the one ledger. Otherwise the money is held unallocated
  * (`holdUnallocated`) and nothing is accepted. A provider tells of one payment more than once; the
@@ -444,7 +445,7 @@ export async function settleCheckout(
     return { outcome: 'unallocated', ...about, ledgerEntryId: checkout.unallocatedEntryId, recorded: false };
   if (checkout.status !== 'paid') {
     const stands =
-      checkout.status === 'open' &&
+      (checkout.status === 'open' || checkout.status === 'expired') &&
       input.receivedAt < checkout.expiresAt &&
       !(await liveInvoiceOf(scope, checkout.jobId));
     if (!stands) return holdUnallocated(scope, checkout, input);
@@ -499,6 +500,8 @@ export async function settleCheckout(
     occurredAt: input.receivedAt,
     jobId: checkout.jobId,
   });
+  const other = await loadOpenCheckout(scope, checkout.jobId);
+  if (other) await close(scope, other, 'abandoned', input.by, input.receivedAt);
   return { ...settled, recorded: true };
 }
 
