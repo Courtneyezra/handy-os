@@ -73,11 +73,13 @@ job-total envelope. Inside his time steps the result is an `offered` version; ou
 `held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
 until the customer accepts it. The job's side is `packages/orchestration`.
 
-On approval the quote link is sent to the customer through the outbound gate (`deliverApprovedQuote`).
+On approval, by the handyman or by Ben from his queue, the quote link is sent to the customer through
+the outbound gate (`deliverApprovedQuote`).
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.
 
 The floor and the ceiling the engine held each line to are stored on the line, so the price can be
-audited from the rows. The step table, the step cap and his labour share are settings.
+audited from the rows. The step table, the step cap and his labour share are settings. His share is
+taken of the labour net of VAT: the VAT is Handy's as the seller. A receipt is added in full on top.
 
 ## Settings
 

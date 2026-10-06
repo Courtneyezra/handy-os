@@ -757,14 +757,6 @@ export const QuoteApprovalResult = z.object({
 });
 export type QuoteApprovalResult = z.infer<typeof QuoteApprovalResult>;
 
-/** The operator's decision on a held version. No price. */
-export const DeskQuoteDecisionResult = z.object({
-  /** `offered` is held extra work he approved: the customer still has to accept it. */
-  status: z.enum(['approved', 'declined', 'offered']),
-  sent: z.boolean(),
-});
-export type DeskQuoteDecisionResult = z.infer<typeof DeskQuoteDecisionResult>;
-
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
   readonly path: string;
@@ -912,12 +904,6 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['quotes.approve_within_guardrails'],
     response: QuoteApprovalResult,
-  },
-  deskQuoteDecision: {
-    path: '/v1/quotes/:versionId/decision',
-    method: 'POST',
-    anyOf: ['approvals.decide'],
-    response: DeskQuoteDecisionResult,
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
   resolveException: {

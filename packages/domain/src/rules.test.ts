@@ -149,22 +149,38 @@ describe('the handyman’s envelope', () => {
 
 describe('the handyman’s pay', () => {
   it('is his share of the labour, in whole pounds, plus a receipt at what it cost', () => {
-    expect(handymanPayPence({ labourPence: 15_000, sharePercent: 50, receiptCostPence: 0 })).toBe(7_500);
+    expect(
+      handymanPayPence({ labourPence: 15_000, vatPence: 0, sharePercent: 50, receiptCostPence: 0 }),
+    ).toBe(7_500);
     // £103.50 of labour at 50% is £51.75, which is £52, plus £4.50 he paid.
-    expect(handymanPayPence({ labourPence: 10_350, sharePercent: 50, receiptCostPence: 450 })).toBe(5_650);
-    expect(handymanPayPence({ labourPence: 0, sharePercent: 0, receiptCostPence: 200 })).toBe(200);
+    expect(
+      handymanPayPence({ labourPence: 10_350, vatPence: 0, sharePercent: 50, receiptCostPence: 450 }),
+    ).toBe(5_650);
+    expect(handymanPayPence({ labourPence: 0, vatPence: 0, sharePercent: 0, receiptCostPence: 200 })).toBe(
+      200,
+    );
+  });
+
+  it('takes his share of the labour net of VAT, and adds a receipt in full', () => {
+    // £120 of labour with £20 of VAT inside it is £100 net; half of that is £50.
+    expect(
+      handymanPayPence({ labourPence: 12_000, vatPence: 2_000, sharePercent: 50, receiptCostPence: 0 }),
+    ).toBe(5_000);
+    expect(
+      handymanPayPence({ labourPence: 12_000, vatPence: 2_000, sharePercent: 50, receiptCostPence: 450 }),
+    ).toBe(5_450);
   });
 
   it('refuses a share that is not a whole percentage, and a negative amount', () => {
-    expect(() => handymanPayPence({ labourPence: 100, sharePercent: 50.5, receiptCostPence: 0 })).toThrow(
-      RangeError,
-    );
-    expect(() => handymanPayPence({ labourPence: 100, sharePercent: 101, receiptCostPence: 0 })).toThrow(
-      RangeError,
-    );
-    expect(() => handymanPayPence({ labourPence: -1, sharePercent: 50, receiptCostPence: 0 })).toThrow(
-      RangeError,
-    );
+    expect(() =>
+      handymanPayPence({ labourPence: 100, vatPence: 0, sharePercent: 50.5, receiptCostPence: 0 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      handymanPayPence({ labourPence: 100, vatPence: 0, sharePercent: 101, receiptCostPence: 0 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      handymanPayPence({ labourPence: -1, vatPence: 0, sharePercent: 50, receiptCostPence: 0 }),
+    ).toThrow(RangeError);
   });
 });
 

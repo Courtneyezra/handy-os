@@ -41,7 +41,6 @@ import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { assertRoutingConfigured, memoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
-  decideHeldQuote,
   deliverApprovedQuote,
   JobNotFoundError,
   loadPricingSettings,
@@ -174,13 +173,6 @@ function editOf(body: unknown): { versionId: string; edit?: unknown } {
   delete record.versionId;
   if (typeof versionId !== 'string' || !isUuid(versionId)) throw new RouteRefusal(400, 'rejected');
   return { versionId, ...(Object.keys(record).length ? { edit: record } : {}) };
-}
-
-function decisionOf(body: unknown): 'approve' | 'decline' {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
-  const { decision } = body as { decision?: unknown };
-  if (decision !== 'approve' && decision !== 'decline') throw new RouteRefusal(400, 'rejected');
-  return decision;
 }
 
 async function sendLink(
@@ -327,29 +319,6 @@ export function createApp({
     }
   });
 
-  const deskDecision = API_ROUTES.deskQuoteDecision;
-  app.post(deskDecision.path, async (c) => {
-    const principal = c.get('principal');
-    if (!deskDecision.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { versionId } = c.req.param();
-    if (!isUuid(versionId)) return refuse(404, 'not_found');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const decision = decisionOf(await c.req.json());
-      const result = await decideHeldQuote(auth.db, principal, {
-        versionId,
-        byPartyId: principal.partyId,
-        decision,
-      });
-      const sent = await sendLink(auth.db, principal, delivery, now, result);
-      return c.json(deskDecision.response.parse({ status: result.status, sent }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
   const message = API_ROUTES.handymanMessage;
   app.post(message.path, async (c) => {
     const principal = c.get('principal');
@@ -418,6 +387,7 @@ export function createApp({
       now,
       note,
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
+      delivery ?? null,
     );
   });
   servePost('reassignException', ({ principal, params, body, now }) =>

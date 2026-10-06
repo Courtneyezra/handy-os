@@ -24,7 +24,7 @@ import {
   type ExceptionResolution,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 const { events, exceptions } = schema;
 
@@ -367,19 +367,34 @@ export const raisePaidWithoutDate = (scope: BusinessScope, input: { jobId: strin
     at: input.at,
   });
 
-export const raiseReceiptToCheck = (
+/** A receipt is checked once. One Ben has already resolved is not raised again by a later version. */
+export async function raiseReceiptToCheck(
   scope: BusinessScope,
   input: { jobId: string; documentId: string; by: Actor; at?: Date },
-) =>
-  raiseException(scope, {
+): Promise<OpenException<'receipt_to_check'> | null> {
+  const key = exceptionKey.receiptToCheck(input.documentId);
+  const [checked] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.publicKey, key),
+        isNotNull(exceptions.resolvedAt),
+      ),
+    )
+    .limit(1);
+  if (checked) return null;
+  return raiseException(scope, {
     jobId: input.jobId,
     kind: 'receipt_to_check',
     reason: 'receipt',
     context: { documentId: input.documentId },
-    key: exceptionKey.receiptToCheck(input.documentId),
+    key,
     by: input.by,
     at: input.at,
   });
+}
 
 export const raiseMessageUnsent = (
   scope: BusinessScope,

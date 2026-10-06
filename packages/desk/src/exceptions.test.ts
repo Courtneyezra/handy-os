@@ -108,6 +108,23 @@ describe('raiseException', () => {
       await inFirst((scope) => resolveException(scope, { key, resolution: 'cleared', by: BY }));
   });
 
+  it('does not raise a receipt again once Ben has checked it', async () => {
+    const jobId = seeded.first.jobId;
+    const receipt = randomUUID();
+    const key = `receipt_to_check:${receipt}`;
+    const raised = await inFirst((scope) =>
+      raiseReceiptToCheck(scope, { jobId, documentId: receipt, by: BY }),
+    );
+    expect(raised?.key).toBe(key);
+    await inFirst((scope) => resolveException(scope, { key, resolution: 'cleared', by: BY }));
+
+    const again = await inFirst((scope) =>
+      raiseReceiptToCheck(scope, { jobId, documentId: receipt, by: BY }),
+    );
+    expect(again).toBeNull();
+    expect((await inFirst(listOpenExceptions)).map((row) => row.key)).not.toContain(key);
+  });
+
   it('gives a refund above £250 to the founder, and one of £250 to the desk', async () => {
     const jobId = seeded.first.jobId;
     const above = await inFirst((scope) =>

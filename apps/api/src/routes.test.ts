@@ -1094,7 +1094,7 @@ describe('the handyman’s quote', () => {
       status: 'draft',
       editable: true,
       pendingDecision: false,
-      payPence: 7_500,
+      payPence: 6_300,
       maxSteps: 1,
     });
     expect(quote.lines.find((line) => line.lineKey === 'line_1')).toMatchObject({
@@ -1121,9 +1121,9 @@ describe('the handyman’s quote', () => {
   it('approves a fresh draft as it stands, and does not send when nothing is there to send through', async () => {
     const { jobId, versionId } = await freshDraft();
     const result = await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId });
-    expect(result).toEqual({ status: 'approved', payPence: 10_500, sent: false });
+    expect(result).toEqual({ status: 'approved', payPence: 8_800, sent: false });
     const quote = await read('handymanQuote', { as: 'handyman', jobId });
-    expect(quote).toMatchObject({ versionId, status: 'approved', editable: false, payPence: 10_500 });
+    expect(quote).toMatchObject({ versionId, status: 'approved', editable: false, payPence: 8_800 });
     expect(JSON.stringify(result)).not.toMatch(PRICE_LEAK);
   });
 
@@ -1164,7 +1164,7 @@ describe('the handyman’s quote', () => {
       { versionId, lines: [{ lineKey: 'line_1', minutes: 75 }] },
       { as: 'handyman', jobId },
     );
-    expect(inside).toMatchObject({ status: 'approved', payPence: 11_500, sent: false });
+    expect(inside).toMatchObject({ status: 'approved', payPence: 9_500, sent: false });
     expect(inside.payPence % 100).toBe(0);
     const stale = await ask(pathOf('handymanQuoteDecision', jobId), {
       as: 'handyman',
@@ -1195,8 +1195,8 @@ describe('the handyman’s quote', () => {
     expect(anotherJobs.status).toBe(404);
   });
 
-  it('files a receipt photo once, holds a time past the steps, and flags the receipt only after Ben approves', async () => {
-    const { jobId, versionId } = await freshDraft();
+  it('files a receipt photo once, holds a time past the steps, and sends the link and flags the receipt once Ben approves', async () => {
+    const { jobId, quoteId, versionId } = await freshDraft();
     const sha = 'ab'.repeat(32);
     const materials = () => [
       { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
@@ -1245,14 +1245,28 @@ describe('the handyman’s quote', () => {
     const waiting = before.items.filter((item) => item.job.jobId === jobId);
     expect(waiting.map((item) => item.kind)).toEqual(['outside_guardrails']);
     expect(JSON.stringify(waiting)).not.toMatch(PRICE_LEAK);
-    const heldVersionId = waiting[0]?.id.replace(/^outside_guardrails:/, '') ?? '';
-
-    const decided = await command(
-      'deskQuoteDecision',
-      { decision: 'approve' },
-      { as: 'operator', versionId: heldVersionId },
+    const providers = createFakeProviders();
+    const decided = await ask(
+      API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(waiting[0]?.id ?? '')),
+      {
+        as: 'operator',
+        method: 'POST',
+        body: { resolution: 'approved' },
+        deliver: { providers, now: () => new Date(Date.now() + 48 * 60 * 60 * 1000) },
+      },
     );
-    expect(decided).toEqual({ status: 'approved', sent: false });
+    expect(decided.status).toBe(200);
+    expect(await decided.json()).toEqual({ id: waiting[0]?.id, outcome: 'resolved' });
+    const [link] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ token: schema.quoteLinks.token })
+        .from(schema.quoteLinks)
+        .where(
+          and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
+        ),
+    );
+    expect(providers.email.sent).toHaveLength(1);
+    expect(providers.email.sent[0]).toMatchObject({ text: `Your quote is ready: ${quoteLink(link!.token)}` });
     const after = await read('deskExceptions', { as: 'operator' });
     const flagged = after.items.filter((item) => item.job.jobId === jobId);
     expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);
