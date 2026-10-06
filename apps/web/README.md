@@ -1,24 +1,25 @@
 # @handy-os/web
 
-The web app. Two dashboards are built, and both only read, and the customer's quote page books and pays:
+The web app. Two dashboards are built, Ben works his queue from one of them, and the customer's quote page books and pays:
 
 - **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
   waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
   materials to bring, the photos, and, while the job is his and open, the customer and the address.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
-  what happened, why it stopped and what can be done. Beside it, every open job (`/desk/jobs`), to
-  look at.
+  what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
+  handyman, offer it round again, take it to the founder or back), each sent to the API. Beside it,
+  every open job (`/desk/jobs`), to look at.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes one payment:
   the deposit, or the whole price. The founder's views, and every other action (answering an offer,
-  approving a quote, deciding an exception) are later changes. `docs/personas.md` says who each screen is for.
+  approving a quote) are later changes. `docs/personas.md` says who each screen is for.
 
 ## How it is put together
 
 | Where          | What                                                                                                       |
 | -------------- | ---------------------------------------------------------------------------------------------------------- |
 | `src/session/` | The session seam: who is signed in at the provider. Clerk behind it                                        |
-| `src/api/`     | The typed client: one read per route of `API_ROUTES` (@handy-os/contracts), each answer held to its schema |
+| `src/api/`     | The typed client: one call per route of `API_ROUTES` (@handy-os/contracts), each answer held to its schema |
 | `src/shell/`   | The frame and the navigation                                                                               |
 | `src/ui/`      | The design system's pieces                                                                                 |
 | `src/screens/` | The screens. Thin: they lay out what a route answered and decide nothing                                   |
@@ -45,9 +46,9 @@ them.
   items already read the offer chain.
 - **Pricing**: the "to approve" list holds only jobs with a draft quote waiting for him, and no draft
   exists yet, so it is empty: hand `createApp` a `DraftQuoteSource` that names them, and put the
-  approve-or-edit control in the card's `actions`. A quote outside its
-  guardrails is an `outside_guardrails` item: hand `createApp` an `ExceptionSource` for it.
-- **Desk**: a held item (a complaint, a refund) is a `held` item, by the same `ExceptionSource` seam.
+  approve-or-edit control in the card's `actions`.
+- **Exceptions**: a lane puts a card on Ben's queue by raising it (`raiseException` in
+  `@handy-os/desk`); the screen reads the open rows and needs no change for a new one.
 - **Scoping**: `jobs.scope` is read for `summary` and `materials` (`readScope` in `apps/api`). Replace
   that read when the scope has its own shape.
 - **Files**: a photo's `url` is null until the file store is wired; the sheet shows a placeholder.
