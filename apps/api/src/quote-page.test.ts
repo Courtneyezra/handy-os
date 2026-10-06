@@ -392,7 +392,7 @@ describe('book and pay in one step', () => {
     // Pressing pay opened the quote, if nothing else had.
     expect((await page(token)).priceLockedUntil).toBe(hoursOn(48).toISOString());
 
-    // The page offers them their payment again, and still their own date.
+    // The page shows the payment in progress, and nothing else to choose.
     const waiting = await page(token);
     expect(waiting.checkout).toEqual({
       ...started,
@@ -400,7 +400,11 @@ describe('book and pay in one step', () => {
       slot: 'am',
       paymentOption: 'deposit_then_balance',
     });
-    expect(waiting.dates[0]).toEqual({ day: WED, slot: undefined, slots: ['am', 'pm'] });
+    expect(waiting.dates).toEqual([]);
+    // Still so once the twenty minutes the date was kept for have passed.
+    now = minutesOn(30);
+    expect((await page(token)).checkout).toMatchObject({ payUrl: started.payUrl });
+    now = NOW;
 
     // Another customer of the same handyman no longer sees that morning.
     const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
@@ -409,35 +413,37 @@ describe('book and pay in one step', () => {
     expect([taken.status, await taken.json()]).toEqual([409, { error: 'slot_unavailable' }]);
   });
 
-  it('is the same payment when pressed twice, and a new one when the choice changes', async () => {
+  it('is the same payment when pressed twice, and takes no other date or way to pay while it is in progress', async () => {
     const { token, jobId } = await quoted();
     const first = await checkout(token, DEPOSIT);
     expect(await checkout(token, DEPOSIT)).toEqual(first);
     expect(await t.admin(`select 1 from checkouts where job_id = $1`, [jobId])).toHaveLength(1);
     expect(await t.admin(`select 1 from bookings where job_id = $1`, [jobId])).toHaveLength(1);
 
-    // They change their mind: Thursday afternoon, and all of it now.
+    // They try to change their mind: Thursday afternoon, and all of it now.
     now = minutesOn(3);
+    for (const choice of [
+      { day: THU, slot: 'pm' as const, paymentOption: 'pay_in_full' as const },
+      { ...DEPOSIT, paymentOption: 'pay_in_full' as const },
+    ]) {
+      const refused = await post(path('checkout', token), choice);
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+    }
+    // Nothing moved: the first payment and its morning stand.
+    expect(await payments.getPayment(referenceOf(first.payUrl))).toMatchObject({ status: 'pending' });
+    expect(
+      await t.admin(`select status, first_day::text as first_day from bookings where job_id = $1`, [jobId]),
+    ).toEqual([{ status: 'held', first_day: WED }]);
+    expect(await t.admin(`select status from checkouts where job_id = $1`, [jobId])).toEqual([
+      { status: 'open' },
+    ]);
+
+    // The provider refuses it: the payment has ended, and they can choose again.
+    payments.failPayment(referenceOf(first.payUrl));
+    expect(await (await webhook(referenceOf(first.payUrl))).json()).toEqual({ ok: true, outcome: 'failed' });
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(23).toISOString() });
     expect(second.payUrl).not.toBe(first.payUrl);
-    // The first payment can no longer be paid: the queue withdraws it at the provider. Its morning is free again.
-    expect(await queuedFor(jobId, 'abandoned')).toEqual([
-      { type: 'checkout.cancel_payment' },
-      { type: 'checkout.expire' },
-    ]);
-    expect(
-      await t.admin(
-        `select status, first_day::text as first_day, released_reason from bookings where job_id = $1 order by held_at`,
-        [jobId],
-      ),
-    ).toEqual([
-      { status: 'released', first_day: WED, released_reason: 'replaced' },
-      { status: 'held', first_day: THU, released_reason: null },
-    ]);
-    expect(
-      await t.admin(`select status from checkouts where job_id = $1 order by created_at`, [jobId]),
-    ).toEqual([{ status: 'abandoned' }, { status: 'open' }]);
   });
 
   it('refuses a request that is not one: the wrong shape, the wrong type, too big, a day he does not work', async () => {
@@ -633,6 +639,11 @@ describe('the payment provider’s webhook', () => {
     expect(await one(`select status from bookings where job_id = $1`, [other.jobId])).toEqual({
       status: 'confirmed',
     });
+    // Paid with no date: it is on the desk's list until someone arranges one.
+    expect(await exceptionsOf(jobId)).toMatchObject([
+      { kind: 'held', reason: 'paid_without_date', since: minutesOn(24).toISOString() },
+    ]);
+    expect(await exceptionsOf(other.jobId)).toEqual([]);
   });
 
   it('books a late payment all the same when nobody took the day', async () => {
@@ -757,24 +768,37 @@ describe('the payment provider’s webhook', () => {
 
   it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
     const { token, jobId } = await quoted();
-    const deposit = referenceOf((await checkout(token, DEPOSIT)).payUrl);
-    now = minutesOn(1);
-    const full = referenceOf((await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' })).payUrl);
-    // Both are paid before the queue withdraws the first.
-    payments.settlePayment(full, minutesOn(2));
-    payments.settlePayment(deposit, minutesOn(2));
-    now = minutesOn(3);
-    expect(await (await webhook(full)).json()).toEqual({ ok: true, outcome: 'booked' });
-    const second = await webhook(deposit);
+    const lapsed = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    // Paid with half a minute of the lock to spare; the provider's news of it is slow.
+    payments.settlePayment(lapsed, minutesOn(-0.5, hoursOn(48)));
+
+    // Meanwhile the quote shows as expired, they refresh it, and pay the new price for another day.
+    now = hoursOn(49);
+    expect((await page(token, 'refresh')).state).toBe('open');
+    const refreshed = referenceOf(
+      (await checkout(token, { day: '2026-10-09', slot: 'pm', paymentOption: 'pay_in_full' })).payUrl,
+    );
+    payments.settlePayment(refreshed, minutesOn(1, hoursOn(49)));
+
+    // The first payment was made while its price stood: it books, at that price.
+    now = minutesOn(2, hoursOn(49));
+    const first = await webhook(lapsed);
+    expect([first.status, await first.json()]).toEqual([200, { ok: true, outcome: 'paid_without_date' }]);
+    const second = await webhook(refreshed);
     expect([second.status, await second.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
     expect(errors).toEqual([]);
-    expect(await ledger(jobId, 'provider_clearing')).toBe(19_788 + 6_900);
-    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900 + 21_500 - 645);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(21_500 - 645);
     expect(await one(`select status, total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
-      status: 'paid',
-      total_gross_pence: 19_788,
+      status: 'open',
+      total_gross_pence: 20_400,
     });
-    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'held', reason: 'unallocated_payment' }]);
+    // Everything a person must settle with the customer is on the desk's list.
+    expect((await exceptionsOf(jobId)).map((item) => item.kind === 'held' && item.reason).sort()).toEqual([
+      'paid_version_replaced',
+      'paid_without_date',
+      'unallocated_payment',
+    ]);
   });
 
   it('says so about a payment that is no checkout of the business the address names', async () => {

@@ -40,14 +40,6 @@ export function countdownLabel(until: string, now: Date): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-const CLOCK = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/London',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-/** The time of day in the UK: "11:20". */
-export const clockLabel = (iso: string): string => CLOCK.format(new Date(iso));
-
 /** A working time as a customer reads it: "about 3 hours", "about 45 minutes". */
 export function durationLabel(minutes: number): string {
   if (minutes < 60) return `about ${minutes} minutes`;

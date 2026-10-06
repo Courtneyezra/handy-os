@@ -178,8 +178,9 @@ export type JobSheet = z.infer<typeof JobSheet>;
  * The core tables give `unassigned`, and `held` for a customer's payment that needs a person: one
  * that arrived for a checkout that no longer stood (`unallocated_payment`), a refund decision, or one
  * that booked a version a later one has since replaced (`paid_version_replaced`), a difference to
- * settle with the customer. The rest are fed by the pricing and desk lanes when they exist; their
- * shape is agreed here so the screen is ready for them.
+ * settle with the customer, or a paid job whose date could not be kept (`paid_without_date`). The
+ * rest are fed by the pricing and desk lanes when they exist; their shape is agreed here so the
+ * screen is ready for them.
  */
 export const EXCEPTION_KINDS = ['unassigned', 'outside_guardrails', 'held'] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
@@ -318,7 +319,10 @@ export const QuotePageView = z.object({
   canRefresh: z.boolean(),
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
-  /** A payment the customer started and has not finished, with the date being kept for it. */
+  /**
+   * A payment in progress: the customer started it and the provider has not said how it ended. While
+   * it stands the page offers no other date or way to pay.
+   */
   checkout: z
     .object({
       day,
@@ -355,12 +359,15 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   quote_expired     the price lock lapsed
  *   quote_changed     the quote is not the one on the screen any more: reload
  *   already_accepted  it is already paid for
+ *   payment_in_progress  a payment is already under way: no other date or way to pay until it is
+ *                     paid, refused, or its price lock lapses
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
   'quote_expired',
   'quote_changed',
   'already_accepted',
+  'payment_in_progress',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 

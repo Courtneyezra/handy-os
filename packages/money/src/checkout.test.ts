@@ -253,7 +253,7 @@ describe('a checkout', () => {
     });
   });
 
-  it('is one per job: a different choice replaces the one that was open', async () => {
+  it('is one per job: another choice replaces it until its payment is asked for, and nothing does after', async () => {
     await inFirst(async (scope) => {
       const ready = await readyToPay(scope);
       const first = await openCheckout(
@@ -261,13 +261,6 @@ describe('a checkout', () => {
         { ...ready, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: TEST },
         NOW,
       );
-      await recordPaymentRequested(scope, {
-        checkoutId: first.checkout.id,
-        provider: 'fake',
-        providerReference: `fake_pay_${first.checkout.id}`,
-        payUrl: 'https://pay.example.invalid/one',
-        by: TEST,
-      });
       const second = await openCheckout(
         scope,
         { ...ready, lines: REPAIR_LINES, paymentOption: 'pay_in_full', by: TEST },
@@ -281,11 +274,47 @@ describe('a checkout', () => {
       });
       expect((await loadOpenCheckout(scope, ready.jobId))?.id).toBe(second.checkout.id);
       expect(await loadCheckout(scope, first.checkout.id)).toMatchObject({ status: 'abandoned' });
-      // The one it replaced can no longer be paid: the queue withdraws its payment at the provider.
-      expect((await queuedFor(scope, first.checkout.id)).map((job) => job.type)).toEqual([
-        'checkout.cancel_payment',
-        'checkout.expire',
-      ]);
+
+      // Once the provider has been asked, the payment is in progress: no other choice is opened.
+      await recordPaymentRequested(scope, {
+        checkoutId: second.checkout.id,
+        provider: 'fake',
+        providerReference: `in_progress_${second.checkout.id}`,
+        payUrl: 'https://pay.example.invalid/in-progress',
+        by: TEST,
+      });
+      expect(
+        await failure(
+          openCheckout(
+            scope,
+            { ...ready, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: TEST },
+            NOW,
+          ),
+        ),
+      ).toMatch(/PaymentInProgressError/);
+      // The same choice is the same payment.
+      expect(
+        await openCheckout(
+          scope,
+          { ...ready, lines: REPAIR_LINES, paymentOption: 'pay_in_full', by: TEST },
+          NOW,
+        ),
+      ).toMatchObject({ created: false, checkout: { id: second.checkout.id } });
+      expect(await loadCheckout(scope, second.checkout.id)).toMatchObject({ status: 'open' });
+
+      // Refused by the provider, it ends, and the customer can choose again.
+      await failCheckout(
+        scope,
+        { provider: 'fake', providerReference: `in_progress_${second.checkout.id}`, by: TEST },
+        NOW,
+      );
+      await expect(
+        openCheckout(
+          scope,
+          { ...ready, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: TEST },
+          NOW,
+        ),
+      ).resolves.toMatchObject({ created: true });
     });
   });
 
@@ -703,36 +732,6 @@ describe('a checkout', () => {
     });
   });
 
-  it('books a payment received before the customer chose again, and closes the choice that replaced it', async () => {
-    await inFirst(async (scope) => {
-      const ready = await readyToPay(scope);
-      const reference = `before_replace_${randomUUID()}`;
-      const paid = await openAndAsk(scope, ready, 'deposit_then_balance', reference);
-      const choseAgainAt = new Date(NOW.getTime() + 10_000);
-      const again = await openCheckout(
-        scope,
-        { ...ready, lines: REPAIR_LINES, paymentOption: 'pay_in_full', by: TEST },
-        choseAgainAt,
-      );
-      expect(await loadCheckout(scope, paid.id)).toMatchObject({
-        status: 'abandoned',
-        closedAt: choseAgainAt,
-      });
-
-      const settled = await settleCheckout(scope, {
-        provider: 'fake',
-        providerReference: reference,
-        amountPence: 4_100,
-        receivedAt: new Date(NOW.getTime() + 5_000),
-        by: TEST,
-      });
-      expect(settled).toMatchObject({ outcome: 'paid', checkoutId: paid.id, kind: 'deposit' });
-      expect(await loadCheckout(scope, again.checkout.id)).toMatchObject({ status: 'abandoned' });
-      expect(await loadOpenCheckout(scope, ready.jobId)).toBeNull();
-      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(0);
-    });
-  });
-
   it('never books a payment on a checkout the provider refused, whenever it says it was received', async () => {
     await inFirst(async (scope) => {
       const ready = await readyToPay(scope);
@@ -755,35 +754,59 @@ describe('a checkout', () => {
 
   it('never refuses a second payment for a job: whichever lands second is held unallocated', async () => {
     await inFirst(async (scope) => {
-      // The deposit checkout is replaced by paying in full; its withdrawal at the provider did not
-      // happen in time, and the customer pays both.
-      for (const firstPaid of ['replacement', 'replaced'] as const) {
+      // The first payment is made inside the lock, but its news comes after the clock closed the
+      // checkout; meanwhile the customer refreshed the quote and paid again.
+      for (const firstTold of ['lapsed', 'refreshed'] as const) {
         const ready = await readyToPay(scope);
-        const depositRef = `deposit_${randomUUID()}`;
-        const fullRef = `full_${randomUUID()}`;
-        const deposit = await openAndAsk(scope, ready, 'deposit_then_balance', depositRef);
-        const full = await openAndAsk(scope, ready, 'pay_in_full', fullRef);
-        const pay = (providerReference: string, amountPence: number) =>
+        const lapsedRef = `lapsed_${randomUUID()}`;
+        const refreshedRef = `refreshed_${randomUUID()}`;
+        const lapsed = await openAndAsk(scope, ready, 'deposit_then_balance', lapsedRef);
+        expect(await expireCheckout(scope, lapsed.id, LOCKED_UNTIL)).toBe(true);
+        const { checkout: refreshed } = await openCheckout(
+          scope,
+          {
+            ...ready,
+            expiresAt: new Date(LOCKED_UNTIL.getTime() + 48 * 3_600_000),
+            lines: REPAIR_LINES,
+            paymentOption: 'pay_in_full',
+            by: TEST,
+          },
+          LOCKED_UNTIL,
+        );
+        await recordPaymentRequested(scope, {
+          checkoutId: refreshed.id,
+          provider: 'fake',
+          providerReference: refreshedRef,
+          payUrl: `https://pay.example.invalid/${refreshedRef}`,
+          by: TEST,
+        });
+        const payLapsed = () =>
           settleCheckout(scope, {
             provider: 'fake',
-            providerReference,
-            amountPence,
-            receivedAt: NOW,
+            providerReference: lapsedRef,
+            amountPence: 4_100,
+            receivedAt: new Date(LOCKED_UNTIL.getTime() - 30_000),
+            by: TEST,
+          });
+        const payRefreshed = () =>
+          settleCheckout(scope, {
+            provider: 'fake',
+            providerReference: refreshedRef,
+            amountPence: 9_797,
+            receivedAt: new Date(LOCKED_UNTIL.getTime() + 60_000),
             by: TEST,
           });
 
         const [first, second] =
-          firstPaid === 'replacement'
-            ? [await pay(fullRef, 9_797), await pay(depositRef, 4_100)]
-            : [await pay(depositRef, 4_100), await pay(fullRef, 9_797)];
-        // The replaced deposit never books, whichever came first; the open full payment books.
-        const booked = firstPaid === 'replacement' ? first : second;
-        const held = firstPaid === 'replacement' ? second : first;
-        expect(booked).toMatchObject({ outcome: 'paid', checkoutId: full.id, kind: 'full' });
-        expect(held).toMatchObject({ outcome: 'unallocated', checkoutId: deposit.id });
+          firstTold === 'lapsed'
+            ? [await payLapsed(), await payRefreshed()]
+            : [await payRefreshed(), await payLapsed()];
+        expect(first).toMatchObject({ outcome: 'paid' });
+        expect(second).toMatchObject({ outcome: 'unallocated' });
         expect(await accountBalance(scope, 'provider_clearing', { jobId: ready.jobId })).toBe(9_797 + 4_100);
-        expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(4_100);
-        expect(await accountBalance(scope, 'sales', { jobId: ready.jobId })).toBeGreaterThan(0);
+        expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(
+          firstTold === 'lapsed' ? 9_797 : 4_100,
+        );
       }
     });
   });

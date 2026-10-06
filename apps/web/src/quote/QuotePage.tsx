@@ -25,7 +25,6 @@ import { cn } from '../lib/cn';
 import { QuoteFailure, type QuoteClient } from './api';
 import {
   bookingLabel,
-  clockLabel,
   countdownLabel,
   dayLabel,
   durationLabel,
@@ -300,9 +299,9 @@ function BookAndPay({
   onPay: (payUrl: string) => void;
   onChanged: () => void;
 }) {
-  const [day, setDay] = useState<string | null>(view.checkout?.day ?? null);
-  const [slot, setSlot] = useState<DiarySlot | null>(view.checkout?.slot ?? null);
-  const [option, setOption] = useState<PaymentOption>(view.checkout?.paymentOption ?? 'deposit_then_balance');
+  const [day, setDay] = useState<string | null>(null);
+  const [slot, setSlot] = useState<DiarySlot | null>(null);
+  const [option, setOption] = useState<PaymentOption>('deposit_then_balance');
   const [showAll, setShowAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -319,7 +318,10 @@ function BookAndPay({
     onError: (error) => {
       const code = error instanceof QuoteFailure ? error.code : '';
       setProblem(
-        REFUSALS[code] ?? (code === 'quote_expired' || code === 'already_accepted' ? null : COULD_NOT_START),
+        REFUSALS[code] ??
+          (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
+            ? null
+            : COULD_NOT_START),
       );
       // Whatever changed under the customer, the page shows it as it stands now.
       onChanged();
@@ -335,25 +337,37 @@ function BookAndPay({
   };
   const due = option === 'pay_in_full' ? quote.payInFull.duePence : quote.deposit.duePence;
   const shown = showAll ? view.dates : view.dates.slice(0, DATES_SHOWN);
+  const price = (
+    <Price
+      view={view}
+      quote={quote}
+      held={view.priceLockedUntil && <PriceHeld until={view.priceLockedUntil} />}
+    />
+  );
+  const checking = waitingForPayment && (
+    <p
+      role="status"
+      className="flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700"
+    >
+      <LoaderCircle aria-hidden className="h-4 w-4 shrink-0 animate-spin" />
+      Checking your payment. This page will update when it arrives.
+    </p>
+  );
+
+  // A payment in progress is all there is to do: no other date or way to pay until it ends.
+  if (view.checkout)
+    return (
+      <Panel>
+        {price}
+        {checking}
+        <Waiting checkout={view.checkout} />
+      </Panel>
+    );
 
   return (
     <Panel>
-      <Price
-        view={view}
-        quote={quote}
-        held={view.priceLockedUntil && <PriceHeld until={view.priceLockedUntil} />}
-      />
-
-      {waitingForPayment && (
-        <p
-          role="status"
-          className="flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700"
-        >
-          <LoaderCircle aria-hidden className="h-4 w-4 shrink-0 animate-spin" />
-          Checking your payment. This page will update when it arrives.
-        </p>
-      )}
-      {view.checkout && <Waiting checkout={view.checkout} />}
+      {price}
+      {checking}
 
       <Step title="When suits you?">
         {view.dates.length === 0 ? (
@@ -503,19 +517,20 @@ function PayChoice({
   );
 }
 
-/** A payment the customer started and did not finish: their date is still being kept. */
+/** A payment the customer started and the provider has not yet said how it ended. */
 function Waiting({ checkout }: { checkout: NonNullable<QuotePageView['checkout']> }) {
   return (
     <section
       aria-label="Your payment"
       className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
     >
+      <h2 className="text-lg font-extrabold tracking-tight text-slate-900">Payment in progress</h2>
       <p className="flex items-start gap-2 text-sm text-slate-700">
         <Clock aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-brand-dark" />
         <span>
-          We are keeping{' '}
+          Your payment for{' '}
           <span className="font-semibold text-slate-900">{bookingLabel([checkout.day], checkout.slot)}</span>{' '}
-          for you until {clockLabel(checkout.holdExpiresAt)}.
+          is under way. If it does not go through, you can choose again.
         </span>
       </p>
       <a

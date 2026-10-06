@@ -34,6 +34,7 @@ import {
   InvoiceExistsError,
   MoneyRuleError,
   NotFoundError,
+  PaymentInProgressError,
   PaymentMismatchError,
 } from './errors';
 import { issueInvoice, recordCustomerPayment } from './invoices';
@@ -108,8 +109,10 @@ async function close(
 
 /**
  * Open a job's checkout for a quote version, a held date and a way to pay. A job has one open at a
- * time: the same choice again answers the one that is open, and a different choice replaces it.
- * Refused once the job has an invoice: it is already accepted.
+ * time: the same choice again answers the one that is open, and a different choice replaces it
+ * only until the provider has been asked for its payment. From then the payment is in progress and
+ * nothing replaces it until it is paid, refused, or closed. Refused once the job has an invoice: it
+ * is already accepted.
  */
 export async function openCheckout(
   scope: BusinessScope,
@@ -154,6 +157,7 @@ export async function openCheckout(
       open.paymentOption === input.paymentOption &&
       open.amountPence === plan.dueOnAcceptancePence;
     if (same) return { checkout: open, plan, created: false };
+    if (open.payUrl) throw new PaymentInProgressError(input.jobId);
     await close(scope, open, 'abandoned', input.by, now);
   }
 

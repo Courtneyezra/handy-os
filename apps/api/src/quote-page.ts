@@ -47,6 +47,7 @@ import {
   failCheckout,
   InvoiceExistsError,
   invoiceBalance,
+  PaymentInProgressError,
   lineTotals,
   loadOpenCheckout,
   loadPaidCheckout,
@@ -297,6 +298,24 @@ async function pageOf(
   if (lock.state === 'lapsed')
     return { ...base, state: 'expired', quote, priceLockedUntil, canRefresh: version.reissueKind === null };
 
+  // A payment in progress is the page until it ends: no other date or way to pay is offered.
+  const open = await loadOpenCheckout(scope, standing.jobId);
+  if (open?.payUrl && booking?.id === open.bookingId)
+    return {
+      ...base,
+      state: 'open',
+      quote,
+      priceLockedUntil,
+      checkout: {
+        day: booking.firstDay,
+        slot: booking.slot,
+        paymentOption: open.paymentOption,
+        amountPence: open.amountPence,
+        payUrl: open.payUrl,
+        holdExpiresAt: booking.holdExpiresAt.toISOString(),
+      },
+    };
+
   // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
   const dates = standing.handyman
@@ -314,26 +333,7 @@ async function pageOf(
         quote.estimatedMinutes,
       )
     : [];
-  const open = await loadOpenCheckout(scope, standing.jobId);
-  const waiting =
-    open && held && open.bookingId === held.id && open.quoteVersionId === version.id && open.payUrl;
-  return {
-    ...base,
-    state: 'open',
-    quote,
-    priceLockedUntil,
-    dates,
-    checkout: waiting
-      ? {
-          day: held.firstDay,
-          slot: held.slot,
-          paymentOption: open.paymentOption,
-          amountPence: open.amountPence,
-          payUrl: open.payUrl!,
-          holdExpiresAt: held.holdExpiresAt.toISOString(),
-        }
-      : null,
-  };
+  return { ...base, state: 'open', quote, priceLockedUntil, dates };
 }
 
 // ---------------------------------------------------------------- book and pay
@@ -394,6 +394,7 @@ async function startCheckout(scope: BusinessScope, token: string, request: Quote
     if (error instanceof SlotUnavailableError) throw new CheckoutRefused('slot_unavailable');
     if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
       throw new CheckoutRefused('already_accepted');
+    if (error instanceof PaymentInProgressError) throw new CheckoutRefused('payment_in_progress');
     throw error;
   }
 }

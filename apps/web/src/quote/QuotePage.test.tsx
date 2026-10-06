@@ -6,7 +6,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QuotePageView, type QuoteCheckoutRequest, type QuotePageView as View } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -446,8 +446,9 @@ describe('the customer’s quote', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
-  it('keeps a date the customer has started paying for, and checks again when they come back', async () => {
+  it('shows a payment in progress and nothing else to choose, and checks again when they come back', async () => {
     const held = view({
+      dates: [],
       checkout: {
         day: '2026-10-07',
         slot: 'am',
@@ -459,8 +460,12 @@ describe('the customer’s quote', () => {
     });
     renderQuote([held]);
     const payment = await screen.findByRole('region', { name: 'Your payment' });
-    expect(payment).toHaveTextContent('We are keeping Wed 7 Oct, morning for you until 11:20.');
+    expect(within(payment).getByRole('heading', { name: 'Payment in progress' })).toBeInTheDocument();
+    expect(payment).toHaveTextContent('Your payment for Wed 7 Oct, morning is under way.');
     expect(screen.getByRole('link', { name: 'Finish paying £69' })).toHaveAttribute('href', PAY_URL);
+    // No other date or way to pay is offered until it ends.
+    expect(screen.queryByRole('heading', { name: 'When suits you?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pay £/ })).not.toBeInTheDocument();
 
     cleanup();
     const harness = renderQuote([OPEN], { returned: true });
