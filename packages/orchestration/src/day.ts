@@ -26,7 +26,7 @@ import { capacityOverDays, dayFits, ukDay, ukParts, type DayCapacity } from '@ha
 import { and, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import { MATCH_HORIZON_DAYS, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
 import { readDayPlanSettings, type RoutingSettings } from './settings';
-import { driveMinutes, type TravelPlace, type TravelTimeProvider } from './travel';
+import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, jobs, objectives, offers, payouts, properties, tasks } = schema;
 
@@ -38,6 +38,8 @@ export interface DayOptions {
   provider?: TravelTimeProvider;
   /** Write a drive the matcher has just measured. A read leaves this off. */
   persist?: boolean;
+  /** One wait for the routing table across the whole match; past it, every drive is estimated. */
+  deadline?: AbortSignal;
 }
 
 interface JobFacts {
@@ -57,6 +59,8 @@ interface OpenJob extends JobFacts {
   expiresAt: Date | null;
   /** The days a held or confirmed booking puts it on. The resolver has already taken its minutes. */
   bookedDays: string[];
+  /** The half of each booked day it holds. Null for a whole day, or when it is not booked. */
+  bookedHalf: 'am' | 'pm' | null;
 }
 
 interface PackedDay {
@@ -86,6 +90,7 @@ const toStop = (job: OpenJob): DayStop => ({
   durationMinutes: job.durationMinutes,
   payPence: job.payPence,
   kept: job.state === 'accepted' || job.bookedDays.length > 0,
+  half: job.bookedHalf,
 });
 
 const placesOf = (work: readonly OpenJob[]): TravelPlace[] =>
@@ -332,6 +337,7 @@ async function loadOpenWork(
       offerId,
       expiresAt,
       bookedDays: [],
+      bookedHalf: null,
     });
   };
   for (const row of offered) remember(row, 'offer', row.offerId, row.expiresAt);
@@ -353,7 +359,7 @@ async function loadOpenWork(
       );
     for (const row of rows) recorded.set(row.jobId, row.netPence);
     const booked = await scope.tx
-      .select({ jobId: bookings.jobId, days: bookings.days })
+      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot })
       .from(bookings)
       .where(
         and(
@@ -368,7 +374,9 @@ async function loadOpenWork(
       );
     for (const row of booked) {
       const job = byJob.get(row.jobId);
-      if (job) job.bookedDays = row.days;
+      if (!job) continue;
+      job.bookedDays = row.days;
+      job.bookedHalf = row.slot === 'full_day' ? null : row.slot;
     }
   }
   for (const job of byJob.values()) {
@@ -403,6 +411,7 @@ async function bestFit(
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
     provider: options.provider,
     persist: options.persist ?? true,
+    deadline: options.deadline,
   });
   const packed = pack(others, diary, drive, settings);
   const used = new Map(packed.map((day) => [day.day, day.used]));
@@ -445,6 +454,7 @@ export async function routedDayMatch(
     facts.durationMinutes,
     settings.dayAimPence,
   );
+  const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
   const fits = [];
   for (let index = 0; index < ranked.length; index++) {
     const candidate = ranked[index]!;
@@ -455,8 +465,9 @@ export async function routedDayMatch(
       offerId: null,
       expiresAt: null,
       bookedDays: [],
+      bookedHalf: null,
     };
-    const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, options);
+    const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
     fits.push({ ...fit, matcherRank: index, candidate });
   }
   return rankByAim(fits).map((item) => item.candidate);
@@ -467,9 +478,14 @@ export async function suggestedDates(
   scope: BusinessScope,
   jobId: string,
   now: Date,
-  options: Pick<DayOptions, 'provider'> = {},
+  options: Pick<DayOptions, 'provider' | 'deadline'> = {},
 ): Promise<Required<SuggestedDate>[]> {
-  const [best] = await routedDayMatch(scope, { jobId }, now, { provider: options.provider, persist: false });
+  const deadline = options.deadline ?? routingDeadline();
+  const [best] = await routedDayMatch(scope, { jobId }, now, {
+    provider: options.provider,
+    persist: false,
+    deadline,
+  });
   if (!best) return [];
   const settings = await readDayPlanSettings(scope);
   const facts = await loadJobFacts(scope, jobId);
@@ -488,12 +504,14 @@ export async function suggestedDates(
     offerId: null,
     expiresAt: null,
     bookedDays: [],
+    bookedHalf: null,
   };
   const others = await loadOpenWork(scope, best.contractorPartyId, now, settings.dayAimPence, jobId);
   const diary = await diaryOf(scope, best.contractorPartyId, now);
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
     provider: options.provider,
     persist: false,
+    deadline,
   });
   const packed = pack(others, diary, drive, settings);
   const used = new Map(packed.map((day) => [day.day, day.used]));
@@ -543,6 +561,7 @@ export async function suggestedDay(
   const drive = await driveMinutes(scope, placesOf(work), {
     provider: options.provider,
     persist: options.persist ?? false,
+    deadline: options.deadline,
   });
   const [shown] = pack(work, diary, drive, settings);
   if (!shown) return clearDay(today, settings);

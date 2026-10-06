@@ -13,7 +13,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { confirmBooking, holdSlot, setTypedDay } from '@handy-os/scheduling';
-import { suggestedDates, suggestedDay, ukWallToUtc } from './day';
+import { routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
 import { startOfferChain } from './offers';
 import { readDayPlanSettings } from './settings';
 import {
@@ -278,6 +278,64 @@ describe('his suggested day', () => {
     const jobId = await job({ skills: [skill], minutes: 240, location: milesNorth(0.3) });
     const dates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
     expect(dates.find((date) => date.day === '2026-10-08')).toMatchObject({ grouped: true });
+  });
+});
+
+describe('an afternoon booking', () => {
+  it('starts after lunch, with his other work kept in the morning', async () => {
+    const skill = newSkill();
+    const partyId = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    const booked = await job({ skills: [skill], minutes: 120, location: milesNorth(0.2) });
+    const free = await job({ skills: [skill], minutes: 120, location: milesNorth(0.25) });
+    await lead(booked, partyId);
+    await lead(free, partyId);
+    await inFirst(async (scope) => {
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: booked,
+          contractorPartyId: partyId,
+          day: '2026-10-09',
+          slot: 'pm',
+          minutes: 120,
+          by: FIXTURE,
+        },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, NOW);
+    });
+
+    const day = await inFirst((scope) => suggestedDay(scope, partyId, NOW));
+    expect(day.day).toBe('2026-10-09');
+    expect(day.stops.map(({ jobId, startAt }) => ({ jobId, startAt }))).toEqual([
+      { jobId: free, startAt: '2026-10-09T08:00:00.000Z' },
+      { jobId: booked, startAt: '2026-10-09T13:00:00.000Z' },
+    ]);
+  });
+});
+
+describe('a routing table that does not answer', () => {
+  it('is waited for once in a match, and every other candidate is estimated', async () => {
+    const skill = newSkill();
+    const first = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    const second = await handyman({ skills: [skill], base: milesNorth(2), radiusMiles: 15 });
+    await lead(await job({ skills: [skill], minutes: 120, location: milesNorth(3) }), first);
+    await lead(await job({ skills: [skill], minutes: 120, location: milesNorth(4) }), second);
+    const jobId = await job({ skills: [skill], minutes: 60 });
+
+    let asked = 0;
+    const hangs: TravelTimeProvider = {
+      source: 'osrm',
+      legs(_points, deadline) {
+        asked += 1;
+        return new Promise((_, reject) => deadline?.addEventListener('abort', () => reject(deadline.reason)));
+      },
+    };
+    const ranked = await inFirst((scope) =>
+      routedDayMatch(scope, { jobId }, NOW, { provider: hangs, deadline: AbortSignal.timeout(100) }),
+    );
+    expect(ranked.map((candidate) => candidate.contractorPartyId).sort()).toEqual([first, second].sort());
+    expect(asked).toBe(1);
   });
 });
 

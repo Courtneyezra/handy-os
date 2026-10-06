@@ -38,6 +38,9 @@ const SAME_AREA_DRIVE_MINUTES = 10;
 /** How long the self-hosted table is waited for before the drive is estimated instead. */
 const OSRM_TIMEOUT_MS = 3000;
 
+/** One wait for the self-hosted table, shared by every drive asked for under it. */
+export const routingDeadline = (): AbortSignal => AbortSignal.timeout(OSRM_TIMEOUT_MS);
+
 const ROUTING = systemActor('routing');
 
 export class OutsideRoutingError extends Error {
@@ -73,8 +76,11 @@ export interface TravelLeg {
 
 export interface TravelTimeProvider {
   readonly source: TravelTimeSource;
-  /** Row i to column j. Null when that drive is not known. */
-  legs(points: readonly LatLng[]): Promise<ReadonlyArray<ReadonlyArray<TravelLeg | null>>>;
+  /** Row i to column j. Null when that drive is not known. Gives up when `deadline` passes. */
+  legs(
+    points: readonly LatLng[],
+    deadline?: AbortSignal,
+  ): Promise<ReadonlyArray<ReadonlyArray<TravelLeg | null>>>;
 }
 
 type TravelFetch = (
@@ -122,11 +128,9 @@ export function osrmTravelTime(
 ): TravelTimeProvider {
   return {
     source: 'osrm',
-    async legs(points) {
+    async legs(points, deadline) {
       if (points.length === 0) return [];
-      const response = await fetchImpl(tableUrl(baseUrl, points), {
-        signal: AbortSignal.timeout(OSRM_TIMEOUT_MS),
-      });
+      const response = await fetchImpl(tableUrl(baseUrl, points), { signal: deadline ?? routingDeadline() });
       if (!response.ok) throw new Error(`the routing table answered ${response.status}`);
       const body = (await response.json()) as TableBody;
       if (body.code !== 'Ok' || !body.durations) throw new Error('the routing table did not answer');
@@ -180,14 +184,15 @@ const canStore = (leg: TravelLeg): boolean =>
 
 /**
  * Directed minutes between the places, from the cache, then a provider, then a same-district
- * assumption. A provider that fails leaves the drive to the estimate. `persist` writes a pair the
+ * assumption. A provider that fails, or a `deadline` that has passed, leaves the drive to the
+ * estimate. `persist` writes a pair the
  * self-hosted table measured that was not already cached; an estimate is never stored, so it never
  * stands in for a measured drive. A read passes false.
  */
 export async function driveMinutes(
   scope: BusinessScope,
   places: readonly TravelPlace[],
-  options: { provider?: TravelTimeProvider; persist?: boolean } = {},
+  options: { provider?: TravelTimeProvider; persist?: boolean; deadline?: AbortSignal } = {},
 ): Promise<DriveTable> {
   const provider = options.provider ?? configuredTravelTime();
   const cells = new Map<string, Cell>();
@@ -231,8 +236,13 @@ export async function driveMinutes(
   const measured = new Map<string, TravelLeg | null>();
   const located = [...reps.keys()];
   const missing = located.some((from) => located.some((to) => from !== to && !cache.has(pairKey(from, to))));
-  if (missing && located.length >= 2) {
-    const matrix = await provider.legs(located.map((key) => reps.get(key)!)).catch(() => []);
+  if (missing && located.length >= 2 && !options.deadline?.aborted) {
+    const matrix = await provider
+      .legs(
+        located.map((key) => reps.get(key)!),
+        options.deadline,
+      )
+      .catch(() => []);
     located.forEach((from, row) => {
       located.forEach((to, column) => {
         if (row === column || cache.has(pairKey(from, to))) return;

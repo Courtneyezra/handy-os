@@ -92,6 +92,8 @@ export interface DayStop {
   payPence: number;
   /** Already accepted: the plan keeps it even when the drive limit cannot hold the whole set. */
   kept: boolean;
+  /** The half of the day a booking holds it to. Nothing else on the day is put in that half. */
+  half?: 'am' | 'pm' | null;
 }
 
 /** Directed drive minutes between two stops. Null when the drive is not known. The same stop is 0. */
@@ -188,6 +190,20 @@ function placeWork(ready: number, duration: number): { start: number; end: numbe
   return end <= DAY_END ? { start, end } : null;
 }
 
+/** A booked stop sits in its half. Any other stop keeps out of a booked half. */
+function placeInHalf(
+  ready: number,
+  stop: DayStop,
+  booked: ReadonlySet<DayStop['half']>,
+): { start: number; end: number } | null {
+  const half = stop.half ?? null;
+  const pmOnly = half === 'pm' || (half === null && booked.has('am'));
+  const amOnly = half === 'am' || (half === null && booked.has('pm'));
+  const slot = placeWork(pmOnly ? Math.max(ready, LUNCH_END) : ready, stop.durationMinutes);
+  if (!slot || (amOnly && slot.end > LUNCH_START)) return null;
+  return slot;
+}
+
 function place(
   order: readonly DayStop[],
   drive: DriveTable,
@@ -200,6 +216,7 @@ function place(
   const omitted: string[] = [];
   let totalDrive = 0;
   let legal = true;
+  const booked = new Set(order.map((stop) => stop.half).filter(Boolean));
   for (const stop of order) {
     let driveMinutes = 0;
     if (previous) {
@@ -212,7 +229,8 @@ function place(
         driveMinutes = minutes;
       }
     }
-    const slot = placeWork(previous ? cursor + driveMinutes : DAY_START, stop.durationMinutes);
+    const ready = previous ? cursor + driveMinutes : DAY_START;
+    const slot = placeInHalf(ready, stop, booked);
     if (!slot) {
       if (stop.kept && requireLegal) return null;
       if (stop.kept) legal = false;

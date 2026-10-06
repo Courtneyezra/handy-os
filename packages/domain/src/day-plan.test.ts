@@ -139,3 +139,51 @@ describe('which day, and who', () => {
     expect(ranked.map((fit) => fit.id)).toEqual(['fuller', 'same', 'near']);
   });
 });
+
+describe('a booked half of the day', () => {
+  const near = drives({ 'booked>free': 10 });
+
+  it('starts an afternoon booking after lunch, and keeps other work in the morning', () => {
+    const plan = planDay(
+      [
+        stop('booked', { half: 'pm', kept: true, durationMinutes: 120 }),
+        stop('free', { durationMinutes: 120 }),
+      ],
+      near,
+      settings,
+    );
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(plan.stops.map(({ id, startMinute, endMinute }) => ({ id, startMinute, endMinute }))).toEqual([
+      { id: 'free', startMinute: 9 * 60, endMinute: 11 * 60 },
+      { id: 'booked', startMinute: 14 * 60, endMinute: 16 * 60 },
+    ]);
+  });
+
+  it('keeps other work out of a booked morning', () => {
+    const plan = planDay(
+      [
+        stop('booked', { half: 'am', kept: true, durationMinutes: 60 }),
+        stop('free', { durationMinutes: 60 }),
+      ],
+      near,
+      settings,
+    );
+    expect(plan.stops.map(({ id, startMinute }) => ({ id, startMinute }))).toEqual([
+      { id: 'booked', startMinute: 9 * 60 },
+      { id: 'free', startMinute: 14 * 60 },
+    ]);
+  });
+
+  it('leaves out work that only fits inside the booked half', () => {
+    const plan = planDay(
+      [
+        stop('booked', { half: 'pm', kept: true, durationMinutes: 60 }),
+        stop('free', { durationMinutes: 300 }),
+      ],
+      near,
+      settings,
+    );
+    expect(plan.stops.map((placed) => placed.id)).toEqual(['booked']);
+    expect(plan.omitted).toEqual(['free']);
+  });
+});
