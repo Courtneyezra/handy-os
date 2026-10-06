@@ -85,8 +85,9 @@ export type PersonMessageCheck =
       guards: Record<GuardName, GuardVerdict> | null;
     };
 
-/** A phone number as a person types one: eleven digits from 0, or an international number, with any spacing. */
-const RE_PHONE = /(?:\+|\b00)\s?\d(?:[\s().-]?\d){8,13}\b|\b0\d(?:[\s().-]?\d){8,9}\b/;
+/** A phone number as a person types one: eleven digits from 0, or an international number, with or without its + or 00, with any spacing; or a wa.me link. */
+const RE_PHONE =
+  /(?:\+|\b00)\s?\d(?:[\s().-]?\d){8,13}\b|\b0\d(?:[\s().-]?\d){8,9}\b|\b44(?:[\s().-]?\d){9,11}\b|\bwa\.me\/\S*/i;
 const RE_EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 /** A handle on another service, offered as a way to reach him. */
 const RE_OFF_PLATFORM =

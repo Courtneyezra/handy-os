@@ -47,6 +47,9 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       'Give me a ring on 07700 900123 when you are in',
       'Best to email me, handyman@example.invalid',
       'Easier if you just text me directly next time',
+      'Message me on wa.me/447700900123 instead',
+      'Or ring 447700900123 if that is easier',
+      'Ring 44 7700 900123 any time',
     ]) {
       const out = handyman(words);
       expect(out.ok, words).toBe(false);

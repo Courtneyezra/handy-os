@@ -212,6 +212,10 @@ describe('who is offered, and when', () => {
     // A detail of the job still unknown is for the call, or later scoping.
     expect(notTheMoment(fileWith(), party, turn({ body: 'the kitchen one' }), moment)).toBeNull();
     expect(notTheMoment(fileWith({ stage: 'ready' }), party, turn(), moment)).toBeNull();
+    // At ready the job is described: Scoping need not have read the turn (ruling 258).
+    expect(
+      notTheMoment(fileWith({ stage: 'ready' }), party, turn(), { ...moment, scoped: false }),
+    ).toBeNull();
   });
 
   it('is never made to a customer who has already rung us: the call is the human touch point, not a scoping tool (ruling 259)', () => {

@@ -64,7 +64,7 @@ import { type ModelCallRecord } from '@handy-os/desk';
 
 export const GATEWAY_NAME = 'openrouter';
 export const GATEWAY_BASE_URL = 'https://openrouter.ai/api/v1';
-/** Long enough for a composer call with a full case file, short enough that a hung gateway reaches the standby while the customer is still there. */
+/** Long enough for a composer call with a full case file, short enough that a hung gateway is held for a person while the customer is still there. */
 export const GATEWAY_TIMEOUT_MS = 90_000;
 
 /**
@@ -131,8 +131,7 @@ export class GatewayError extends Error {
   /**
    * No compliant provider was free for this call. Structural: the gateway answers 404 (and, for
    * some accounts, 403) when no endpoint matches the data policy the call was sent with, and says
-   * so in the body. A refusal is NOT an outage: it takes the desk's existing refusal path and
-   * never the standby, which would send the same words down a route the policy just refused.
+   * so in the body. A refusal is NOT an outage: it takes the desk's existing refusal path.
    */
   get policyRefusal(): boolean {
     if (this.status !== 404 && this.status !== 403) return false;
@@ -210,14 +209,15 @@ export async function gatewayPost(
         text.slice(0, 500),
       );
     }
-    upstreamError(parsed, text);
     // The eval runners' spend meter (server/model-spend-meter.ts): a no-op unless this process switched it on.
+    // Before the upstream check, so a 200 carrying an upstream error is metered with the tokens it was billed.
     noteModelCall({
       provider: 'gateway',
       model: String(parsed?.model ?? (body as { model?: unknown } | null)?.model ?? 'unknown'),
       shape: gatewayCallShape(body),
       usage: usageOf(parsed?.usage),
     });
+    upstreamError(parsed, text);
     return parsed;
   } catch (error) {
     if (error instanceof GatewayError) throw error;
@@ -284,16 +284,15 @@ export function usageOf(usage: GatewayUsage | null | undefined): ModelUsage {
 
 /**
  * Our own id for the model the gateway reports serving a call with, or null when it names none of
- * ours. The gateway may add a dated version to the slug, which still maps back.
+ * ours. The gateway may add a dated version (`-20260101`, `-2026-01-01`) or a variant tag (`:beta`)
+ * to the slug, which still maps back.
  */
 export function modelServedAs(reported: string | null): string | null {
   if (!reported) return null;
   for (const [id, slug] of Object.entries(GATEWAY_SLUGS)) {
-    if (
-      reported === slug ||
-      (reported.startsWith(`${slug}-`) && /^\d+$/.test(reported.slice(slug.length + 1)))
-    )
-      return id;
+    if (!reported.startsWith(slug)) continue;
+    const rest = reported.slice(slug.length);
+    if (!rest || /^-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d+)(?::[\w.-]+)?$|^:[\w.-]+$/.test(rest)) return id;
   }
   return null;
 }
@@ -351,8 +350,7 @@ export function strictness(schema: unknown): { strict: true } | Record<string, n
  * The gateway as a `ModelClient`. Never throws: every outcome is a `StructuredResult`, so the desk
  * reads a refusal, an unusable answer and an unreachable gateway exactly as it reads them today.
  *
- * `failure: 'provider'` is what tells the layer to reach for the standby and `model-health.ts` that
- * the desk could not answer; a policy refusal is neither, and an answer that does not fit our own
+ * `failure: 'provider'` is what tells `model-health.ts` that the desk could not answer; a policy refusal is neither, and an answer that does not fit our own
  * schema is `output`, as it is on the direct route.
  */
 export class GatewayModelClient implements ModelClient {
@@ -377,15 +375,23 @@ export class GatewayModelClient implements ModelClient {
     try {
       const res = await gatewayPost('/chat/completions', structuredBody(call, slug), this.deps);
       const reportedModel = typeof res?.model === 'string' ? res.model : null;
+      const servedAs = reportedModel ? modelServedAs(reportedModel) : call.model;
       const usage = recordFromUsage(
         call.role,
-        modelServedAs(reportedModel) ?? call.model,
+        servedAs ?? call.model,
         call.effort,
         usageOf(res?.usage),
         Date.now() - t0,
         call.context,
       );
-      const kept: ModelCallRecord = { ...usage, model: call.model, route: 'gateway', reportedModel };
+      // A model the gateway names that is none of ours has no rate here, so the record is unpriced rather than priced as the one asked for.
+      const kept: ModelCallRecord = {
+        ...usage,
+        ...(servedAs ? {} : { costPence: null }),
+        model: call.model,
+        route: 'gateway',
+        reportedModel,
+      };
       const choice = res?.choices?.[0];
       const text = choice?.message?.content;
       if (choice?.finish_reason === 'content_filter')

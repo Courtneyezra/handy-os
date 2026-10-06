@@ -1,5 +1,5 @@
 /**
- * The gateway behind the layer: the switch, the standby, the data policy, the refusal and what the
+ * The gateway behind the layer: the switch, the data policy, the refusal and what the
  * balance sink is told. Nothing here reaches the network or reads a key: every route is driven with
  * an injected `fetch` or an injected client, so the whole file runs with no credentials present.
  *
@@ -17,13 +17,14 @@ import {
   gatewayCarriesMedia,
   gatewayCredits,
   gatewaySlug,
+  modelServedAs,
   structuredBody,
   usageOf,
   GATEWAY_MEDIA_LIMIT_BYTES,
 } from './gateway';
 import { readsAsDryAccount, type BalanceSignal } from './balance';
-import { AnthropicModelClient, GatewayFirstClient, modelLayer } from './layer';
-import { emptyRecord, type ModelClient, type StructuredCall, type StructuredResult } from './shape';
+import { AnthropicModelClient, modelLayer } from './layer';
+import { emptyRecord, type ModelClient, type StructuredCall } from './shape';
 
 const SCHEMA = z.object({ a: z.string() });
 const call = (over: Partial<StructuredCall<{ a: string }>> = {}): StructuredCall<{ a: string }> => ({
@@ -139,7 +140,7 @@ describe('a structured call through the gateway', () => {
     ).toEqual({ inputTokens: 100, outputTokens: 10, cacheReadTokens: 200, cacheWriteTokens: 700 });
   });
 
-  it('reads a 200 carrying an upstream error as a provider failure, which reaches for the standby', async () => {
+  it('reads a 200 carrying an upstream error as a provider failure', async () => {
     for (const body of [
       { error: { code: 502, message: 'upstream provider error' } },
       { ...ANSWER, choices: [{ finish_reason: 'error', message: { content: '' } }] },
@@ -170,7 +171,18 @@ describe('a structured call through the gateway', () => {
     const unmapped = await new GatewayModelClient({ fetch: unknownModel, apiKey: 'test-key' }).structured(
       call(),
     );
-    expect(unmapped.record.costPence).toBe(asked.record.costPence);
+    expect(unmapped.record.costPence).toBeNull();
+    expect(unmapped.record.inputTokens).toBe(asked.record.inputTokens);
+  });
+
+  it('maps a dated or tagged id the gateway reports back to our own, and nothing that only shares a prefix', () => {
+    expect(modelServedAs('anthropic/claude-sonnet-5')).toBe('claude-sonnet-5');
+    expect(modelServedAs('anthropic/claude-sonnet-5-20260101')).toBe('claude-sonnet-5');
+    expect(modelServedAs('anthropic/claude-sonnet-5-2026-01-01')).toBe('claude-sonnet-5');
+    expect(modelServedAs('anthropic/claude-haiku-4.5:beta')).toBe('claude-haiku-4-5');
+    expect(modelServedAs('anthropic/claude-sonnet-5.5')).toBeNull();
+    expect(modelServedAs('anthropic/claude-sonnet-5-lite')).toBeNull();
+    expect(modelServedAs(null)).toBeNull();
   });
 
   it('sends the effort the direct route sends, and none for a model that takes no effort', async () => {
@@ -244,7 +256,7 @@ describe('a structured call through the gateway', () => {
     expect(out.failure).toBe('provider');
   });
 
-  it('reports a gateway that did not answer as a provider failure, which is what reaches for the standby', async () => {
+  it('reports a gateway that did not answer as a provider failure', async () => {
     const { f } = answering({ error: { message: 'upstream is down' } }, 502);
     const out = await new GatewayModelClient({ fetch: f, apiKey: 'test-key' }).structured(call());
     expect(out.refused).toBe(false);
@@ -284,141 +296,35 @@ describe('a structured call through the gateway', () => {
   });
 });
 
-describe('the silent standby behind the gateway (answer 198)', () => {
-  const unreachable: ModelClient = {
-    structured: async (c) => ({
-      output: null,
-      record: {
-        role: c.role,
-        model: c.model,
-        effort: c.effort,
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        costPence: null,
-        durationMs: 7,
-        route: 'gateway',
-      },
-      refused: false,
-      error: 'the gateway could not be reached',
-      failure: 'provider',
-    }),
-  };
-  const standby = (answer: unknown): ModelClient => ({
-    structured: async <T>(c: StructuredCall<T>): Promise<StructuredResult<T>> => ({
-      output: answer as T,
-      record: {
-        role: c.role,
-        model: c.model,
-        effort: c.effort,
-        inputTokens: 1,
-        outputTokens: 1,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        costPence: 0,
-        durationMs: 5,
-        route: 'standby',
-      },
-      refused: false,
-      error: null,
-    }),
-  });
-
-  it('answers the three calls inside a customer turn from the direct key when the gateway cannot be reached', async () => {
-    const client = new GatewayFirstClient({ gateway: unreachable, standby: standby({ a: 'yes' }) });
-    for (const role of ['router', 'specialist', 'composer'] as const) {
-      const out = await client.structured(call({ role }));
-      expect(out.output).toEqual({ a: 'yes' });
-      expect(out.record.route).toBe('standby');
-      // The gateway's own wait is part of what the turn cost, so it is kept.
-      expect(out.record.durationMs).toBe(12);
-    }
-  });
-
-  it('leaves any other call with the gateway failure, since only a customer turn has the standby behind it', async () => {
-    const out = await new GatewayFirstClient({
-      gateway: unreachable,
-      standby: standby({ a: 'yes' }),
-    }).structured(call({ role: 'vision' }));
-    expect(out.output).toBeNull();
-    expect(out.record.route).toBe('gateway');
-  });
-
-  it('never sends a refused call down the standby, which would defeat the policy that refused it', async () => {
-    const refusing: ModelClient = {
-      structured: async (c) => ({
-        output: null,
-        record: {
-          role: c.role,
-          model: c.model,
-          effort: c.effort,
-          inputTokens: 0,
-          outputTokens: 0,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          costPence: null,
-          durationMs: 1,
-          route: 'gateway',
-        },
-        refused: true,
-        error: 'no compliant provider',
-      }),
-    };
-    const taken = vi.fn();
-    const out = await new GatewayFirstClient({
-      gateway: refusing,
-      standby: {
-        structured: async (c) => {
-          taken();
-          return standby({ a: 'x' }).structured(c);
-        },
-      },
-    }).structured(call({ role: 'composer' }));
-    expect(out.refused).toBe(true);
-    expect(taken).not.toHaveBeenCalled();
-  });
-
-  it('marks the standby as its own route on the record, so a run says which road answered', () => {
-    expect(new AnthropicModelClient('standby')).toBeInstanceOf(AnthropicModelClient);
-  });
-});
-
 describe('what the balance sink is told (ruling 198)', () => {
   /** A direct client whose SDK client is a scripted one: no key is read and nothing leaves the process. */
-  function direct(
-    road: 'direct' | 'standby',
-    told: BalanceSignal[],
-    parse: () => Promise<unknown>,
-  ): AnthropicModelClient {
-    const client = new AnthropicModelClient(road, (signal) => {
+  function direct(told: BalanceSignal[], create: () => Promise<unknown>): AnthropicModelClient {
+    const client = new AnthropicModelClient((signal) => {
       told.push(signal);
     });
-    Object.assign(client, { client: { messages: { parse } } });
+    Object.assign(client, { client: { messages: { create } } });
     return client;
   }
 
-  it('a paid direct call says the account is good, on either road', async () => {
-    for (const road of ['standby', 'direct'] as const) {
-      const told: BalanceSignal[] = [];
-      const client = direct(road, told, async () => ({
-        usage: { input_tokens: 1, output_tokens: 1 },
-        stop_reason: 'end_turn',
-        parsed_output: { a: 'yes' },
-      }));
-      const out = await client.structured(call({ model: 'claude-sonnet-5' }));
-      expect(out.output).toEqual({ a: 'yes' });
-      expect(out.record.route).toBe(road);
-      await vi.waitFor(() =>
-        expect(told).toEqual([{ source: 'anthropic', dry: false, detail: 'a direct call was paid for' }]),
-      );
-    }
+  it('a paid direct call says the account is good', async () => {
+    const told: BalanceSignal[] = [];
+    const client = direct(told, async () => ({
+      usage: { input_tokens: 1, output_tokens: 1 },
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: '{"a":"yes"}' }],
+    }));
+    const out = await client.structured(call({ model: 'claude-sonnet-5' }));
+    expect(out.output).toEqual({ a: 'yes' });
+    expect(out.record.route).toBe('direct');
+    await vi.waitFor(() =>
+      expect(told).toEqual([{ source: 'anthropic', dry: false, detail: 'a direct call was paid for' }]),
+    );
   });
 
   it('a direct call the provider refuses for want of credit says the account is dry, and any other failure says nothing', async () => {
     const { APIError } = await import('@anthropic-ai/sdk');
     const told: BalanceSignal[] = [];
-    const dry = direct('direct', told, async () => {
+    const dry = direct(told, async () => {
       throw new APIError(400, undefined, 'Your credit balance is too low to access the API', undefined);
     });
     const out = await dry.structured(call());
@@ -426,7 +332,7 @@ describe('what the balance sink is told (ruling 198)', () => {
     await vi.waitFor(() => expect(told).toHaveLength(1));
     expect(told[0]).toMatchObject({ source: 'anthropic', dry: true });
     const quiet: BalanceSignal[] = [];
-    const down = direct('direct', quiet, async () => {
+    const down = direct(quiet, async () => {
       throw new APIError(529, undefined, 'overloaded', undefined);
     });
     expect((await down.structured(call())).failure).toBe('provider');

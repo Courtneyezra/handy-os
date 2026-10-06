@@ -9,6 +9,7 @@ import {
   conversationCost,
   invariantViolations,
   runsOf,
+  appendTurn,
   type CallOfferDeps,
   type CallSlot,
 } from '@handy-os/desk';
@@ -52,7 +53,7 @@ describe('a lead is scoped automatically', () => {
     expect(sent.approver).toBe(DESK_APPROVER);
     expect(sent.toPartyId).toBe(file.parties[0]!.personId);
     expect(sent.runId).toBe(result.runId);
-    expect(sent.idempotencyKey).toBe(`desk:${file.id}:${result.runId}`);
+    expect(sent.idempotencyKey).toBe(`desk:${file.id}:${turn.id}:reply`);
     expect(sent.channel).toBe('whatsapp');
 
     // The conversation: scoped, the reply landed as the turn the gate recorded, the ask on the ledger.
@@ -104,6 +105,36 @@ describe('a lead is scoped automatically', () => {
     expect(second.file.job.location).toBe('NG9 2AB');
     expect(second.file.stage).toBe('ready');
     expect(door.store.all()).toHaveLength(1);
+  });
+
+  it('sends a redelivered turn once: the key at the gate is the turn, not the run', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?", 'Thanks, a mixer tap, got it.']);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const later = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: 'It is the mixer tap',
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!later.ok) throw new Error(later.reason);
+    // The worker dies after the gate said it went and before the conversation was put back: the turn comes again.
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, later.value);
+    const again = await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+    expect(first.delivered).toBe(true);
+    expect(again.runId).not.toBe(first.runId);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(door.gate.asked.at(-1)!.idempotencyKey).toBe(door.gate.asked.at(-2)!.idempotencyKey);
+    expect(again.landedTurnId).toBe(first.landedTurnId);
   });
 
   it('sends one run once, and keeps the conversation it answered', async () => {
@@ -506,6 +537,117 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       slotStartsAt: SLOTS[1]!.startsAt,
     });
     expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October at 11am/);
+  });
+
+  it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
+    const door = offerDoor({
+      models: {
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: 'dripping kitchen mixer tap' },
+              { key: 'location', value: 'NG7 2RD' },
+            ],
+            answeredSubjects: ['job', 'postcode'],
+          }),
+        composer: ({ n }) =>
+          composerWrites(n === 1 ? 'Thanks, that is all I need for now.' : 'Thanks for that.'),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Dripping kitchen mixer tap, NG7 2RD' });
+    expect(first.file.stage).toBe('ready');
+    expect(first.file.callOffer ?? null).toBeNull();
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
+
+    expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
+    expect(second.received.join('\n')).toMatch(/Would a quick call help\?/);
+    expect(second.file.callOffer).toMatchObject({ state: 'offered' });
+  });
+
+  it('at ready, is still never made to a customer who has already rung (ruling 259)', async () => {
+    const door = offerDoor({
+      models: {
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: 'dripping kitchen mixer tap' },
+              { key: 'location', value: 'NG7 2RD' },
+              { key: 'already_rung', value: 'true' },
+            ],
+            answeredSubjects: ['job', 'postcode'],
+          }),
+        composer: () => composerWrites('Thanks for that.'),
+      },
+    });
+    await door.message({
+      from: DRAMA_SECOND_PHONE,
+      text: 'I rang earlier: dripping kitchen mixer tap, NG7 2RD',
+    });
+    const second = await door.message({ from: DRAMA_SECOND_PHONE, text: "It's the spout dripping" });
+    expect(second.file.stage).toBe('ready');
+    expect(second.file.callOffer ?? null).toBeNull();
+    expect(second.received.join(' ')).not.toMatch(/quick call/i);
+  });
+
+  it('tells them the slot is booked even when a message of theirs lands while the reply is being written', async () => {
+    const offer = callFirst();
+    const door = offerDoor({ callOffer: offer });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const pick = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: '11am please',
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!pick.ok) throw new Error(pick.reason);
+    const result = await door.desk.handleTurn(file, pick.value, {
+      lateArrivals: () => [{ ...pick.value, id: 'turn_late', body: 'thanks' }],
+    });
+
+    expect(offer.booked).toEqual([SLOTS[1]]);
+    expect(result.joined).toEqual(['turn_late']);
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toMatch(/I'll ring you on Wednesday 7 October at 11am/);
+  });
+
+  it('holds the booked slot for a person to tell them when nothing can carry it', async () => {
+    const offer = callFirst();
+    const door = offerDoor({ callOffer: offer });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    door.gate.refuseWith = 'person_in_control';
+    const third = await door.message({ from: DRAMA_PHONE, text: '11am please' });
+
+    expect(offer.booked).toEqual([SLOTS[1]]);
+    expect(third.result.delivered).toBe(false);
+    expect(third.file.held.some((i) => /tell them: .*11am/.test(i.reason))).toBe(true);
+  });
+
+  it('nudges once however often the clock pass is retried', async () => {
+    let t = NOW.getTime();
+    const door = offerDoor({ now: () => new Date((t += 60_000)) });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    expect(file.callOffer).toMatchObject({ state: 'offered' });
+    t += 3 * 60 * 60_000;
+    const unsaved = structuredClone(file);
+    const first = await door.desk.clockPass(file);
+    const again = await door.desk.clockPass(unsaved);
+    expect(first.delivered).toBe(true);
+    expect(again.delivered).toBe(true);
+    const nudges = door.gate.asked.slice(-2);
+    expect(nudges[0]!.idempotencyKey).toBe(nudges[1]!.idempotencyKey);
+    expect(door.gate.sent.filter((m) => m.idempotencyKey === nudges[0]!.idempotencyKey)).toHaveLength(1);
   });
 
   it('is not made at all when call-first is not wired', async () => {

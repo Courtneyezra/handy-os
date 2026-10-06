@@ -114,6 +114,23 @@ describe('jobUnknowns', () => {
     });
     expect(ret.proposal.nextQuestion!.unknowns).toHaveLength(JOB_UNKNOWNS_MAX);
   });
+
+  it('drops the arrangements for the day of the job before the quote is accepted, never a job unknown sharing a word (answer 257)', async () => {
+    const file = fixture('Hi, the front door lock is sticking');
+    const client = new FakeModelClient({
+      specialist: () => ({
+        facts: [{ key: 'job_type', value: 'sticking front door lock' }],
+        jobUnknowns: ['parking', 'who will be in', 'access', 'keys', 'key safe already fitted', 'lock type'],
+        answeredSubjects: ['job'],
+      }),
+    });
+    const ret = await scope(file, file.turns[0]!, file.parties[0]!, client);
+    expect(ret.error).toBeNull();
+    expect(ret.proposal.nextQuestion).toEqual({
+      subject: 'job',
+      unknowns: ['key safe already fitted', 'lock type'],
+    });
+  });
 });
 
 /**

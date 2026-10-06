@@ -203,20 +203,57 @@ describe('a provider that cannot answer comes back in our shape', () => {
     });
   });
 
-  it("with the gateway switched on and no key anywhere, a customer turn's call still comes back in our shape from the standby", async () => {
-    const out = await withoutKeysOrNetwork(() =>
-      modelLayer({}, { COMMS_MODEL_GATEWAY: '1' }).structured({
+  it("with the gateway switched on and no key anywhere, a customer turn's call comes back in our shape from the gateway, never retried on the direct key", async () => {
+    for (const role of ['router', 'specialist', 'composer'] as const) {
+      const out = await withoutKeysOrNetwork(() =>
+        modelLayer({}, { COMMS_MODEL_GATEWAY: '1' }).structured({
+          role,
+          model: 'claude-sonnet-5',
+          effort: 'medium',
+          system: 's',
+          user: 'u',
+          schema: z.object({ a: z.string() }),
+        }),
+      );
+      expect(out.output).toBeNull();
+      expect(out.error).toBeTruthy();
+      expect(out.failure).toBe('provider');
+      expect(out.record.route).toBe('gateway');
+    }
+  });
+
+  it('a gateway with no endpoint for the data policy is the end of the call: the words never go to a route without it', async () => {
+    const asked: string[] = [];
+    const saved = process.env.OPENROUTER_API_KEY;
+    const savedAnthropic = process.env.ANTHROPIC_API_KEY;
+    process.env.OPENROUTER_API_KEY = 'test-key';
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    vi.stubGlobal('fetch', async (url: unknown) => {
+      asked.push(String(url));
+      return new Response(
+        JSON.stringify({ error: { code: 404, message: 'No endpoints found for the requested parameters' } }),
+        { status: 404 },
+      );
+    });
+    try {
+      const out = await modelLayer({}, { COMMS_MODEL_GATEWAY: '1' }).structured({
         role: 'composer',
         model: 'claude-sonnet-5',
         effort: 'medium',
         system: 's',
-        user: 'u',
+        user: 'the customer words',
         schema: z.object({ a: z.string() }),
-      }),
-    );
-    expect(out.output).toBeNull();
-    expect(out.error).toBeTruthy();
-    expect(out.record.route).toBe('standby');
+      });
+      expect(out.output).toBeNull();
+      expect(out.record.route).toBe('gateway');
+      expect(asked).toEqual(['https://openrouter.ai/api/v1/chat/completions']);
+    } finally {
+      vi.unstubAllGlobals();
+      if (saved === undefined) delete process.env.OPENROUTER_API_KEY;
+      else process.env.OPENROUTER_API_KEY = saved;
+      if (savedAnthropic === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = savedAnthropic;
+    }
   });
 });
 

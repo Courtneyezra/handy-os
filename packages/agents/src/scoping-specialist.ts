@@ -62,6 +62,7 @@ import {
   type LocationParse,
   provenCarriedLocation,
   regulatedWithoutLine,
+  namesDayOfJob,
 } from '@handy-os/desk';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 import {
@@ -551,7 +552,8 @@ async function scopeThrough(
       for (const s of res.output.answeredSubjects)
         if ((s !== 'job' || confirmingJob) && turnCanAnswer(s, turn.body, turn.media.length > 0, pending))
           answered(file, s, deps);
-      jobUnknowns = clampJobUnknowns(res.output.jobUnknowns);
+      // The arrangements for the day of the job are never a job unknown before the quote is accepted (answer 257).
+      jobUnknowns = clampJobUnknowns(res.output.jobUnknowns.filter((u) => !namesDayOfJob(u)));
       // Where the job is, is never a job unknown for a returning customer whose address we carry: the
       // same-address line asks it (answer 224). The model, shown no location, listed "postcode" live.
       if (provenCarriedLocation(file)) jobUnknowns = jobUnknowns.filter((u) => !aboutWhereTheJobIs(u));

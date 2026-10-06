@@ -1185,6 +1185,46 @@ export function sentenceAsks(sentence: string, subject: string): boolean {
     );
 }
 
+/**
+ * The arrangements for the day of the job, which are never asked before the quote is accepted (the
+ * captain's answer 257): parking, access to the property, who will be in, and keys. Wider than the
+ * ledger's `access` and `someone_in` words, and read only on what the desk asks, never on the
+ * customer's own words. A word that is the subject of the job stays a job question: "easy access to
+ * the valve", "do you have a key safe already", "how many parking bays need re-lining".
+ */
+const RE_DAY_OF_JOB = new RegExp(
+  [
+    SUBJECT_WORDS.someone_in!.source,
+    // Parking, and room for the van.
+    String.raw`(?<!car )\bpark(?:ing)?\b(?!\s+(?:bays?|lots?|lines?|sensors?|areas?))`,
+    String.raw`\b(?:space|room|somewhere|anywhere)\s+(?:for|to\s+(?:put|leave|park))\s+(?:the|a|our|his|my|your)\s+(?:van|car|vehicle)\b`,
+    // Access to the property itself.
+    String.raw`\b(?:access|get\s+in(?:to)?)\s+(?:to\s+|into\s+)?(?:the|your)\s+(?:property|house|home|flat|building|place)\b`,
+    String.raw`\b(?:property|house|home|site|building|flat)\s+access\b|\baccess\s+(?:arrangements?|details?)\b`,
+    String.raw`\bhow\s+(?:will|would|do|can|could|should)\s+(?:we|i|he|they|the\s+handyman)\s+get\s+in\b`,
+    // Who will be in, or at home.
+    String.raw`\b(?:are|will|would|is|can|could)\s+(?:you|they|the\s+(?:tenants?|owners?|landlord|occupants?|residents?|homeowners?))\s+(?:be\s+)?(?:(?:at\s+)?home\b|there\b(?=\s*(?:[?.!,;]|$|on\b|during\b|at\b|when\b|for\b|between\b|to\b))|in\b(?=\s*(?:[?.!,;]|$|on\b|during\b|at\b|when\b|for\b|between\b|to\b|that\b|this\b|tomorrow\b|today\b|all\b|most\b|usually\b)))`,
+    String.raw`\bwho(?:'s|'ll| is| will| can| could| would)?\s+(?:be\s+)?(?:in|home|at\s+home|there)\b(?=\s*(?:[?.!,;]|$|on\b|during\b|at\b|when\b|for\b|to\b))|\bwho(?:'ll| will| can| could| would)?\s+let\b`,
+    String.raw`\blet\s+(?:us|me|him|them|the\s+(?:handyman|team|tradesman|engineer|fitter))\s+in\b`,
+    String.raw`\b(?:tenants?|occupants?)\s+(?:availability|access)\b|\battendance\b`,
+    // Keys left, collected or handed over.
+    String.raw`\b(?:leave|leaving|drop|dropping|pick\s+up|picking\s+up|collect|collecting|get|find|hand\s+over|borrow)\s+(?:off\s+)?(?:(?:a|the|your|some|any)\s+)?(?:spare\s+)?keys?\b(?!\s*safe)`,
+    String.raw`\bkeys?\s+(?:collection|handover|access|with\s+(?:a|the|your)\s+neighbou?r)\b`,
+  ].join('|'),
+  'i',
+);
+
+/** Whether the words name a day-of-job arrangement (answer 257), as a question's clause or a short label. */
+export function namesDayOfJob(text: string): boolean {
+  return RE_DAY_OF_JOB.test(text) || /^\s*(?:access|keys?|availability)\s*$/i.test(text);
+}
+
+/** Whether a sentence the desk wrote asks a day-of-job question (answer 257): such words in a clause that is not waving them away. */
+export function asksDayOfJob(sentence: string): boolean {
+  if (!RE_ASKING.test(sentence)) return false;
+  return clausesOf(sentence).some((c) => namesDayOfJob(c) && !RE_DISMISSIVE.test(c));
+}
+
 export function textAsks(text: string, subject: string): boolean {
   return sentencesOf(text).some((s) => sentenceAsks(s, subject));
 }

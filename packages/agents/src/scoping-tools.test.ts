@@ -28,7 +28,6 @@ import {
   jobReplyKind,
   namesJob,
   nextQuestion,
-  offerCall,
   readiness,
   regulated,
   workBesideRegulated,
@@ -451,14 +450,7 @@ describe('readiness and next_question', () => {
   });
 });
 
-describe('offer_call and regulated', () => {
-  it('refuses a call for a party who prefers text, has already rung, or has been offered one', () => {
-    const p = fixture().parties[0]!;
-    expect(offerCall(p)).toBe(true);
-    expect(offerCall({ ...p, prefersText: true })).toBe(false);
-    expect(offerCall({ ...p, alreadyRung: true })).toBe(false);
-    expect(offerCall({ ...p, callOffered: true })).toBe(false);
-  });
+describe('regulated', () => {
   it('is gas and asbestos only; plumbing, roofing, structural and electrical are ours', () => {
     const t = (body: string): Turn => ({ ...fixture(body).turns[0]! });
     expect(regulated(t('my gas hob has stopped')).regulated).toBe(true);

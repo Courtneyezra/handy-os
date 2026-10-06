@@ -17,10 +17,6 @@
  *                     postcode keeps being asked until a full one is on the file (answer 167).
  *   regulated         gas or asbestos only, artex included in neither (answer 169); the work we do
  *                     a regulated message also asks for.
- *
- * offerCall is not a Scoping tool: calls are not offered at intake (answer 143). It is a helper still
- * used by the web form acknowledgement template and kept for the quote-delivery path; it says no when
- * the party prefers text, has already rung, or has been offered one.
  */
 import {
   askedUnanswered,
@@ -39,7 +35,6 @@ import {
   type Fact,
   type ModelCallRecord,
   type Outcome,
-  type Party,
   type Turn,
   carriedLocation,
   provenCarriedLocation,
@@ -632,12 +627,6 @@ export function confirmSameAddress(
     { key: 'location', value: carried.postcode, source: { kind: 'thread', turnId: turn.id }, by },
     deps,
   );
-}
-
-// ---------------------------------------------------------------- offer_call
-
-export function offerCall(party: Party): boolean {
-  return !party.prefersText && !party.alreadyRung && !party.callOffered;
 }
 
 // ---------------------------------------------------------------- regulated

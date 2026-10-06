@@ -3,20 +3,20 @@
 Everything that calls a model, and the turn loop that puts it to work. It imports the other
 packages' services and never a table.
 
-| Here                                                | What it is                                                                                                                                          |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                                           |
-| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, the direct key behind it as a silent standby |
-| `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                                       |
-| `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                                           |
-| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                               |
-| `src/router.ts`                                     | Reads a turn into an intent, at most two lanes and its exceptions, with the deterministic belts under the reading                                   |
-| `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                 |
-| `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                                           |
-| `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                                  |
-| `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                    |
-| `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                    |
-| `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                  |
+| Here                                                | What it is                                                                                                                            |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/models/shape.ts`                               | The one shape every model call is made in. Nothing in it names a provider                                                             |
+| `src/models/layer.ts`                               | The one layer that speaks a provider's format and chooses the road: the gateway when its switch is on, never the direct key behind it |
+| `src/models/gateway.ts`                             | The gateway's wire. Every call carries `DATA_POLICY`: no provider that stores or trains on a customer's words                         |
+| `src/models/cost.ts`, `src/models/spend-meter.ts`   | The one price table, in fractional pence, and the meter a spend cap reads                                                             |
+| `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                 |
+| `src/router.ts`                                     | Reads a turn into an intent, at most two lanes and its exceptions, with the deterministic belts under the reading                     |
+| `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                   |
+| `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                             |
+| `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                    |
+| `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                      |
+| `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                      |
+| `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send    |
 
 ## What runs, and what does not yet
 

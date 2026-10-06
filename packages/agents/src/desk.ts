@@ -244,10 +244,10 @@ export interface CallOfferActs {
     file: CaseFile,
     slot: CallSlot,
   ): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'conflict'; message: string }>;
-  /** Rings the customer now, through the call bridge. */
+  /** Rings the customer now, through the call bridge. `key` is the same for the same ring however often the turn is retried. */
   ringNow(
     file: CaseFile,
-    runId: string,
+    key: string,
   ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
 }
 
@@ -297,8 +297,12 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 
 interface RunContext {
   runId: string;
+  /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
+  turnId: string;
   specialists: SpecialistReturn[];
   lateArrivals: (() => Turn[]) | null;
+  /** The call offer's answer this turn (which time suits, the slot booked, the ring now): it goes alone wherever the turn ends with nothing sent. */
+  offerAnswerLine: FixedLine | null;
 }
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
@@ -377,7 +381,6 @@ export class Desk implements DeskLike {
     deps: CallOfferDeps & { acts?: CallOfferActs },
     opts: {
       answer: OfferAnswer | null;
-      runId: string;
       scoping: SpecialistReturn | null;
       turnKind: string;
       stillListing: boolean;
@@ -431,7 +434,7 @@ export class Desk implements DeskLike {
       if ((a.kind === 'now' || (a.kind === 'yes' && offer.nowOffered)) && canRing) {
         if (!deps.acts) return timesAgain('nothing to ring now with');
         const rung = await deps.acts
-          .ringNow(file, opts.runId)
+          .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
           .catch((error: unknown) => ({ ok: false as const, detail: messageOf(error) }));
         if (rung.ok) {
           recordRungNow(offer, at, rung.bridgeId, turn.id);
@@ -541,6 +544,7 @@ export class Desk implements DeskLike {
       window,
       bubbles: rendered.bubbles,
       runId,
+      key: `${offer.offeredTurnId}:call_offer_nudge`,
       factIds: [],
       kbIds: [],
       calls: [],
@@ -660,7 +664,13 @@ export class Desk implements DeskLike {
     const runId = `run_${randomUUID()}`;
     // The turn's client: every model call on the turn is stamped with this conversation, turn and run (ruling 30), and watched.
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: turn.id, runId });
-    const ctx: RunContext = { runId, specialists: [], lateArrivals: opts.lateArrivals ?? null };
+    const ctx: RunContext = {
+      runId,
+      turnId: turn.id,
+      specialists: [],
+      lateArrivals: opts.lateArrivals ?? null,
+      offerAnswerLine: null,
+    };
     let result: DeskResult;
     try {
       result = await this.tracedTurn(file, turn, watch, ctx);
@@ -714,7 +724,7 @@ export class Desk implements DeskLike {
         'turn',
         `turn: ${turn.kind} on ${turn.channel}`,
         async (s) => {
-          const r = await this.runTurn(file, turn, client, ctx);
+          const r = await this.withOfferAnswer(file, turn, ctx, await this.runTurn(file, turn, client, ctx));
           s.set({
             output: {
               decision: r.decision,
@@ -742,6 +752,22 @@ export class Desk implements DeskLike {
         },
       ),
     );
+  }
+
+  /**
+   * Once a slot is booked or a call rung, the customer is told on every road out of the turn: where
+   * nothing went, the call offer's answer goes alone (ruling 247: a fixed line never freezes), and
+   * where it cannot go, it is held for a person to tell them.
+   */
+  private async withOfferAnswer(
+    file: CaseFile,
+    turn: Turn,
+    ctx: RunContext,
+    r: DeskResult,
+  ): Promise<DeskResult> {
+    const party = partyOf(file, turn.partyId);
+    if (!ctx.offerAnswerLine || r.delivered || !party) return r;
+    return this.offerLineAlone(file, party, turn, ctx, ctx.offerAnswerLine, r);
   }
 
   private async runTurn(
@@ -925,14 +951,6 @@ export class Desk implements DeskLike {
 
     // An offer this turn makes, recorded once the reply carrying it has gone.
     let pendingOffer: { nowOffered: boolean; slots: CallSlot[] } | null = null;
-    // The offer's answer this turn (which time suits, the slot booked, the ring now): it goes alone where the words around it fail.
-    let offerAnswerLine: FixedLine | null = null;
-    const heldBesideOffer = async (held: Promise<DeskResult>): Promise<DeskResult> => {
-      const r = await held;
-      return offerAnswerLine && !r.delivered
-        ? this.offerLineAlone(file, party, turn, ctx, offerAnswerLine, r)
-        : r;
-    };
     // Whether this turn held an item, so a question the reply puts off is held only where the turn put nothing on a person's card.
     let heldThisTurn = false;
     const holdFor = (kind: HeldKind, reason: string, opts: HoldOptions = {}) => {
@@ -1344,7 +1362,13 @@ export class Desk implements DeskLike {
           await callbackAsked(turn.body.trim().slice(0, 200), false);
         }
         // A subject routed to a lane that is not built is held for a person, unless an item this turn already stands for the same words.
-        if (this.holdUnbuiltLanes(file, turn, route, holdFor)) heldThisTurn = true;
+        // A quote request waiting on the Quoting lane is held the same, and is no reason to withhold the call offer (ruling 258).
+        const waitsForQuoting = (a: Route['asks'][number]) =>
+          a.intent === 'quote_request' && lanesFor(a.intent, file.stage).includes('quoting');
+        if (this.holdUnbuiltLanes(file, turn, route, holdFor, (a) => !waitsForQuoting(a)))
+          heldThisTurn = true;
+        const heldBesideQuoting = heldThisTurn;
+        if (this.holdUnbuiltLanes(file, turn, route, holdFor, waitsForQuoting)) heldThisTurn = true;
         fixedLines.push(
           ...(await channelFixedLines(
             file,
@@ -1380,13 +1404,12 @@ export class Desk implements DeskLike {
         if (offerDeps) {
           const offered = await this.callOfferTurn(file, turn, party, offerDeps, {
             answer: offerTakesCall ? offerAnswer : null,
-            runId,
             scoping,
             turnKind: route.turnKind,
             stillListing: route.continuity === 'further_job',
             // The same-address question waits for the offer; everything else the reply already carries leaves the offer to a later turn.
             busy:
-              heldThisTurn ||
+              heldBesideQuoting ||
               fixedLines.length > 0 ||
               !!afterLine ||
               !!lateAck ||
@@ -1397,7 +1420,7 @@ export class Desk implements DeskLike {
             // The offer's line is this turn's one question or news: the same-address question is asked on a later turn, and the reply around the offer only acknowledges.
             askLine = offered.line;
             pendingOffer = offered.pending;
-            if (offered.line.kind !== 'call_offer') offerAnswerLine = offered.line;
+            if (offered.line.kind !== 'call_offer') ctx.offerAnswerLine = offered.line;
             if (scoping) {
               scoping.proposal.nextQuestion = null;
               scoping.proposal.mentionPhotos = false;
@@ -1564,19 +1587,17 @@ export class Desk implements DeskLike {
             }
           } else {
             this.log(`composer: ${first.refused ? 'refused' : first.error}`);
-            return heldBesideOffer(
-              this.heldSilently(
-                file,
-                party.personId,
-                turn,
-                ctx,
-                calls,
-                `composer ${first.refused ? 'declined' : 'failed'}: ${first.error}${sentBackEmpty && emptyOverOwed(first) ? ', again after it was sent back once' : ''}`,
-                'composer_failed',
-                composerCalls,
-                undefined,
-                summarise(route, specialists),
-              ),
+            return this.heldSilently(
+              file,
+              party.personId,
+              turn,
+              ctx,
+              calls,
+              `composer ${first.refused ? 'declined' : 'failed'}: ${first.error}${sentBackEmpty && emptyOverOwed(first) ? ', again after it was sent back once' : ''}`,
+              'composer_failed',
+              composerCalls,
+              undefined,
+              summarise(route, specialists),
             );
           }
         }
@@ -1752,19 +1773,17 @@ export class Desk implements DeskLike {
     let retryNote: string | null = null;
     // A reply sent back for being empty has had the turn's one retry: refused by the guards, it holds for a person as a second refusal would.
     if (sentBackEmpty && !fixedLineOnly && !guards.ok)
-      return heldBesideOffer(
-        this.heldSilently(
-          file,
-          party.personId,
-          turn,
-          ctx,
-          calls,
-          `guards failed on the reply sent back for being empty: ${guards.failures.join('; ')}`,
-          'guards_refused',
-          composerCalls,
-          guards,
-          summary,
-        ),
+      return this.heldSilently(
+        file,
+        party.personId,
+        turn,
+        ctx,
+        calls,
+        `guards failed on the reply sent back for being empty: ${guards.failures.join('; ')}`,
+        'guards_refused',
+        composerCalls,
+        guards,
+        summary,
       );
     if (!fixedLineOnly && !sentBackEmpty && (!guards.ok || repeated.length || shorten || unacknowledged)) {
       const said = repeated.length
@@ -1811,19 +1830,17 @@ export class Desk implements DeskLike {
       if (emptyRetry && !onlyForTheWait) {
         // A reply the guards refused whose retry came back with nothing, on a thread holding nothing: the refused reply is a person's card.
         if (!held && !guards.ok)
-          return heldBesideOffer(
-            this.heldSilently(
-              file,
-              party.personId,
-              turn,
-              ctx,
-              calls,
-              `guards failed and the composer's retry came back empty: ${guards.failures.join('; ')}`,
-              'guards_refused',
-              composerCalls,
-              guards,
-              summary,
-            ),
+          return this.heldSilently(
+            file,
+            party.personId,
+            turn,
+            ctx,
+            calls,
+            `guards failed and the composer's retry came back empty: ${guards.failures.join('; ')}`,
+            'guards_refused',
+            composerCalls,
+            guards,
+            summary,
           );
         return this.silentOnHold(file, party.personId, runId, calls, composerCalls, summary, held);
       }
@@ -1862,19 +1879,17 @@ export class Desk implements DeskLike {
               g2,
             )) ?? (await trimmedForLength(composed!, factIds, citedKbIds, sources, guards));
           if (!cut)
-            return heldBesideOffer(
-              this.heldSilently(
-                file,
-                party.personId,
-                turn,
-                ctx,
-                calls,
-                `guards failed twice: ${g2.failures.join('; ')}`,
-                'guards_refused',
-                composerCalls,
-                g2,
-                summary,
-              ),
+            return this.heldSilently(
+              file,
+              party.personId,
+              turn,
+              ctx,
+              calls,
+              `guards failed twice: ${g2.failures.join('; ')}`,
+              'guards_refused',
+              composerCalls,
+              g2,
+              summary,
             );
           flagRefusedReply(
             file,
@@ -1900,19 +1915,17 @@ export class Desk implements DeskLike {
             : `the retry failed the guards (${g2.failures.join('; ')})`;
       } else if (emptyRetry) retryNote = "the retry for the late reply's acknowledgement came back empty";
       else if (!guards.ok)
-        return heldBesideOffer(
-          this.heldSilently(
-            file,
-            party.personId,
-            turn,
-            ctx,
-            calls,
-            `guards failed and the composer ${again.refused ? 'declined' : 'failed'} the retry`,
-            'guards_refused',
-            composerCalls,
-            guards,
-            summary,
-          ),
+        return this.heldSilently(
+          file,
+          party.personId,
+          turn,
+          ctx,
+          calls,
+          `guards failed and the composer ${again.refused ? 'declined' : 'failed'} the retry`,
+          'guards_refused',
+          composerCalls,
+          guards,
+          summary,
         );
       else retryNote = `the composer ${again.refused ? 'declined' : 'failed'} the retry`;
     }
@@ -1943,19 +1956,17 @@ export class Desk implements DeskLike {
         : null;
       const note = `the reply only wrapped up again, as already said (${repeated.join(' | ')}); nothing sent`;
       if ((!kept || !kept.ok) && sentBackEmpty)
-        return heldBesideOffer(
-          this.heldSilently(
-            file,
-            party.personId,
-            turn,
-            ctx,
-            calls,
-            `composer failed: the reply sent back for being empty only said again what was already said (${repeated.join(' | ')})${kept ? `, and what was left failed the guards: ${kept.failures.join('; ')}` : ''}`,
-            'composer_failed',
-            composerCalls,
-            guards,
-            summary,
-          ),
+        return this.heldSilently(
+          file,
+          party.personId,
+          turn,
+          ctx,
+          calls,
+          `composer failed: the reply sent back for being empty only said again what was already said (${repeated.join(' | ')})${kept ? `, and what was left failed the guards: ${kept.failures.join('; ')}` : ''}`,
+          'composer_failed',
+          composerCalls,
+          guards,
+          summary,
         );
       if (!kept || !kept.ok)
         return {
@@ -2045,6 +2056,7 @@ export class Desk implements DeskLike {
       window,
       bubbles: rendered.bubbles,
       runId,
+      key: `${ctx.turnId}:reply`,
       factIds,
       kbIds: Array.from(new Set(kbIds)),
       calls,
@@ -2107,8 +2119,9 @@ export class Desk implements DeskLike {
   /**
    * Hands the rendered reply to the gate and, once the gate says it went, lands it on the
    * conversation as an outbound turn with the send's record, so later turns see it. One run sends
-   * once: the run id is the send's idempotency key at the gate, and the conversation refuses a
-   * second send under it. Never throws for a refusal: the reason comes back.
+   * once: the conversation refuses a second send under its run id. The send's key at the gate is
+   * the turn it answers and the kind of words, so the same send retried on a redelivered turn is
+   * never sent twice. Never throws for a refusal: the reason comes back.
    */
   private async send(
     file: CaseFile,
@@ -2118,6 +2131,8 @@ export class Desk implements DeskLike {
       window: WindowState;
       bubbles: RenderedBubble[];
       runId: string;
+      /** What the send is, for its key at the gate: the turn or offer it answers and the kind of words, the same however often it is retried. */
+      key: string;
       factIds: string[];
       kbIds: string[];
       calls: ModelCallRecord[];
@@ -2147,6 +2162,8 @@ export class Desk implements DeskLike {
       window: WindowState;
       bubbles: RenderedBubble[];
       runId: string;
+      /** What the send is, for its key at the gate: the turn or offer it answers and the kind of words, the same however often it is retried. */
+      key: string;
       factIds: string[];
       kbIds: string[];
       calls: ModelCallRecord[];
@@ -2166,7 +2183,7 @@ export class Desk implements DeskLike {
         toPartyId: party.personId,
         channel: input.channel,
         body: input.bubbles.map((b) => b.text).join(BUBBLE_BREAK),
-        idempotencyKey: `desk:${file.id}:${input.runId}`,
+        idempotencyKey: `desk:${file.id}:${input.key}`,
         runId: input.runId,
       });
     } catch (error) {
@@ -2482,7 +2499,7 @@ export class Desk implements DeskLike {
       proposedSubject: null,
       liveQuoteRefs: new Set(),
     });
-    const sentLine = await this.sendLine(file, party, turn, line, guards, runId, calls, kbIds);
+    const sentLine = await this.sendLine(file, party, turn, line, guards, ctx, calls, kbIds);
     if (!sentLine.ok)
       return { ...base, guards: guards.guards, note: `${why}; gas line not sent: ${sentLine.reason}` };
     this.afterSend(file, partyId, line.text, null, [line]);
@@ -2510,7 +2527,7 @@ export class Desk implements DeskLike {
     turn: Turn,
     line: FixedLine,
     guards: GuardOutcome,
-    runId: string,
+    ctx: RunContext,
     calls: ModelCallRecord[],
     kbIds: string[] = [],
   ): Promise<
@@ -2528,7 +2545,8 @@ export class Desk implements DeskLike {
       channel: choice.channel,
       window,
       bubbles: rendered.bubbles,
-      runId,
+      runId: ctx.runId,
+      key: `${ctx.turnId}:${line.kind}`,
       factIds: [],
       kbIds,
       calls,
@@ -2565,12 +2583,17 @@ export class Desk implements DeskLike {
       composed: null,
       shape: null,
     });
-    const sent = await this.sendLine(file, party, turn, line, guards, ctx.runId, held.calls);
-    if (!sent.ok)
+    const sent = await this.sendLine(file, party, turn, line, guards, ctx, held.calls);
+    if (!sent.ok) {
+      const why = `the call offer's line did not go alone (${sent.reason})`;
+      this.holdFor(file, 'send_refused', `send_refused: ${why}; tell them: ${line.text}`, { turn });
       return {
         ...held,
-        note: `${held.note ? `${held.note}; ` : ''}the call offer's line did not go alone (${sent.reason})`,
+        decision: 'hold',
+        held: heldNow(file),
+        note: `${held.note ? `${held.note}; ` : ''}${why}`,
       };
+    }
     this.afterSend(file, party.personId, line.text, null, [line]);
     return {
       ...held,

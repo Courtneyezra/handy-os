@@ -20,7 +20,7 @@ export * from './models/clients';
 export * from './models/cost';
 export * from './models/gateway';
 export * from './models/gateway-switch';
-export { GatewayFirstClient, keepingRawText, type ModelLayerRoutes } from './models/layer';
+export { keepingRawText, type ModelLayerRoutes } from './models/layer';
 export * from './models/spend-meter';
 export * from './models/traced';
 export * from './router';

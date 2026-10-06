@@ -81,6 +81,7 @@ import {
   partHeldBy,
   regulatedMatch,
   sentenceAsks,
+  asksDayOfJob,
   sentencesOf,
   SUBJECT_WORDS,
   RE_ASKING,
@@ -797,18 +798,15 @@ const BEFORE_ACCEPTANCE: readonly CaseFile['stage'][] = ['first_contact', 'scopi
 export function checkAskLedger(input: GuardInput): GuardVerdict {
   const subjects = ['media', 'postcode', 'access', 'someone_in', 'job'];
   // Before the quote is accepted the desk asks only what is needed to price the job (the captain's
-  // answer 257, 3 Oct 2026): parking and whether someone will be in are day-of-job questions and wait
-  // for the booking. Scoping no longer proposes either; this is the belt on the composer's own words,
-  // read by the same word lists as the ledger, so a job question that shares a word ("easy access to
-  // the valve", "do you have a key safe already") is never refused. Ben's fixed lines are his own.
+  // answer 257, 3 Oct 2026): parking, access, keys and whether someone will be in are day-of-job
+  // questions and wait for the booking. Scoping no longer proposes any; this is the belt on the
+  // composer's own words, read by its own wider list (lexicon.ts `asksDayOfJob`), so a job question
+  // that shares a word ("easy access to the valve", "do you have a key safe already") is never
+  // refused. A sentence that also asks the proposed subject is refused all the same: the day-of-job
+  // words are in it. Ben's fixed lines are his own.
   const proposed = input.proposedSubject;
   if (BEFORE_ACCEPTANCE.includes(input.file.stage)) {
-    const dayOf = ownSentences(input).find((x) =>
-      (['access', 'someone_in'] as const).some(
-        (subject) =>
-          sentenceAsks(x, subject) && !(proposed && subject !== proposed && sentenceAsks(x, proposed)),
-      ),
-    );
+    const dayOf = ownSentences(input).find(asksDayOfJob);
     if (dayOf)
       return fail(
         `the reply asks a day-of-job question ("${dayOf}") before the quote is accepted; until then ask only what is needed to price the job, never about parking, access, keys or whether someone will be in`,

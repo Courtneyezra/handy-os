@@ -50,12 +50,24 @@ export function nonGsmChars(text: string): string[] {
   return Array.from(new Set(Array.from(text).filter((ch) => !GSM7_BASIC.has(ch) && !GSM7_EXTENDED.has(ch))));
 }
 
+/** Segments the text goes as: filled character by character, since an extension character or a surrogate pair is never split across two. */
 export function smsSegmentCount(text: string): number {
   if (!text) return 0;
   const { encoding, units } = smsCost(text);
   const single = encoding === 'gsm7' ? GSM7_SINGLE : UCS2_SINGLE;
+  if (units <= single) return 1;
   const multi = encoding === 'gsm7' ? GSM7_MULTI : UCS2_MULTI;
-  return units <= single ? 1 : Math.ceil(units / multi);
+  let segments = 1;
+  let used = 0;
+  for (const ch of text) {
+    const cost = encoding === 'gsm7' ? (GSM7_EXTENDED.has(ch) ? 2 : 1) : ch.codePointAt(0)! > 0xffff ? 2 : 1;
+    if (used + cost > multi) {
+      segments += 1;
+      used = 0;
+    }
+    used += cost;
+  }
+  return segments;
 }
 
 /** Typographic punctuation to the ASCII a text message carries cheaply. */

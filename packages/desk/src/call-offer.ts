@@ -237,7 +237,7 @@ export function photosWaitForOffer(file: CaseFile, party: Party, turn: Turn): bo
 export interface OfferMoment {
   /** The job is described and confirmed on the conversation. */
   jobDescribed: boolean;
-  /** Scoping read this turn, so the job on the conversation is as this turn left it. */
+  /** Scoping read this turn, so the job on the conversation is as this turn left it. Not asked at `ready`, where the job is already described and Scoping reads only an answer, a photo or a further job. */
   scoped: boolean;
   /** The customer is still listing what they want done: this turn added a further job (ruling 258, "not while they are mid-description"). */
   stillListing: boolean;
@@ -251,7 +251,7 @@ export interface OfferMoment {
 export function notTheMoment(file: CaseFile, party: Party, turn: Turn, m: OfferMoment): string | null {
   if (!offerableConversation(file, party, turn)) return 'not a new job enquiry the call is offered on';
   if (!m.jobDescribed) return 'the job is not yet described';
-  if (!m.scoped) return 'Scoping did not read this turn';
+  if (!m.scoped && file.stage !== 'ready') return 'Scoping did not read this turn';
   if (!file.turns.some((t) => t.direction === 'outbound' && t.partyId === party.personId))
     return 'never in the first reply (ruling 250)';
   if (m.stillListing) return 'the customer is still listing what they want done (ruling 258)';

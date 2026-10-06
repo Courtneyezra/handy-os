@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { note, span, TraceCollector, traceLabel, withTrace, type TraceSpan } from '@handy-os/desk';
 import { gatewayCallShape, GatewayModelClient, gatewayVisionCall } from './gateway';
+import { AnthropicModelClient } from './layer';
 import { enableSpendMeter, noteModelCall, resetSpendMeterForTests, spendSince } from './spend-meter';
 import { tracedAgentClient, tracedDescribe } from './traced';
 
@@ -51,6 +52,54 @@ describe('the gateway is metered at its one POST', () => {
     });
     // Haiku: (1000 + 100×0.1 + 20×5)/1e6 = $0.00111 → 0.08658p
     expect(r.total.pence).toBeCloseTo(0.08658, 6);
+  });
+
+  it('meters a 200 carrying an upstream error with the tokens it was billed, before it fails the call', async () => {
+    enableSpendMeter({ label: () => 'router' });
+    const f = answering({
+      model: 'anthropic/claude-haiku-4.5',
+      choices: [{ finish_reason: 'error', message: { content: '' } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 20 },
+    });
+    const out = await new GatewayModelClient({ fetch: f, apiKey: 'test-key' }).structured({
+      role: 'router',
+      model: 'claude-haiku-4-5',
+      effort: 'low',
+      system: 's',
+      user: 'u',
+      schema: z.object({ a: z.string() }),
+    });
+    expect(out.failure).toBe('provider');
+    expect(spendSince()!.total).toMatchObject({ calls: 1, inputTokens: 1000, outputTokens: 20 });
+  });
+
+  it('meters a direct call whose answer misfits the schema with the tokens it was billed', async () => {
+    enableSpendMeter({ label: () => 'router' });
+    const client = new AnthropicModelClient();
+    Object.assign(client, {
+      client: {
+        messages: {
+          create: async () => ({
+            content: [{ type: 'text', text: '{"b":1}' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 1000, output_tokens: 20 },
+          }),
+        },
+      },
+    });
+    const out = await client.structured({
+      role: 'router',
+      model: 'claude-haiku-4-5',
+      effort: 'low',
+      system: 's',
+      user: 'u',
+      schema: z.object({ a: z.string() }),
+    });
+    expect(out.output).toBeNull();
+    expect(out.failure).toBe('output');
+    expect(out.raw).toBe('{"b":1}');
+    expect(out.record).toMatchObject({ inputTokens: 1000, outputTokens: 20 });
+    expect(spendSince()!.total).toMatchObject({ calls: 1, inputTokens: 1000, outputTokens: 20 });
   });
 
   it('counts a photo described through the gateway as a media description', async () => {

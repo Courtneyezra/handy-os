@@ -899,6 +899,18 @@ describe('guards', () => {
       'Is parking easy near you?',
       'Will someone be in to let me in?',
       'Is there somewhere to park, and will anyone be home?',
+      'Are you home during the day?',
+      'Will the tenant be in?',
+      'Who can let the handyman in?',
+      'How will we get access to the property?',
+      'Will you leave a key with a neighbour?',
+      'Is there space for the van outside?',
+    ];
+    // A sentence that also asks the proposed subject is no cover for a day-of-job question in it.
+    const alongside: Array<[string, 'job' | 'postcode']> = [
+      ['Is it easy to park outside?', 'job'],
+      ["What's the parking like on your street?", 'job'],
+      ["What's your postcode, and is there parking outside?", 'postcode'],
     ];
     for (const stage of ['first_contact', 'scoping', 'ready', 'quoted'] as const) {
       f.file.stage = stage;
@@ -907,6 +919,14 @@ describe('guards', () => {
         expect(g.guards.ask_ledger.result, `${stage}: ${reply}`).toBe('fail');
         expect(g.guards.ask_ledger.note).toMatch(/before the quote is accepted/);
       }
+      for (const [reply, proposedSubject] of alongside) {
+        const g = runGuards({ ...base, reply, proposedSubject });
+        expect(g.guards.ask_ledger.result, `${stage}: ${reply}`).toBe('fail');
+        expect(g.guards.ask_ledger.note).toMatch(/before the quote is accepted/);
+      }
+      expect(runGuards({ ...base, reply: 'Are you in Nottingham itself?' }).guards.ask_ledger.result).toBe(
+        'pass',
+      );
       // A job question that shares a word with access is the job question, whatever the stage.
       expect(
         runGuards({ ...base, reply: 'Is there easy access to the valve under the sink?' }).guards.ask_ledger
@@ -916,14 +936,11 @@ describe('guards', () => {
         runGuards({ ...base, reply: 'Do you already have a key safe, or do you need one supplying?' }).guards
           .ask_ledger.result,
       ).toBe('pass');
-      // The proposed job question is that question, though the job is the parking bays themselves.
+      // The parking bays are the job itself.
       expect(
         runGuards({ ...base, reply: 'How many parking bays need re-lining?', proposedSubject: 'job' }).guards
           .ask_ledger.result,
       ).toBe('pass');
-      expect(
-        runGuards({ ...base, reply: 'How many parking bays need re-lining?' }).guards.ask_ledger.result,
-      ).toBe('fail');
     }
     // Ben's own fixed line is never policed, whatever it asks.
     f.file.stage = 'scoping';

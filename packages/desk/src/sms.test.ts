@@ -27,6 +27,9 @@ describe('the SMS render', () => {
     expect(smsSegmentCount('€'.repeat(80))).toBe(1);
     expect(smsSegmentCount('€'.repeat(81))).toBe(2);
     expect(smsSegmentCount('😀' + 'a'.repeat(69))).toBe(2);
+    expect(smsSegmentCount('a'.repeat(152) + '€' + 'a'.repeat(152))).toBe(3);
+    expect(smsSegmentCount('ж'.repeat(66) + '😀' + 'ж'.repeat(66))).toBe(3);
+    expect(renderSms('a'.repeat(152) + '€' + 'a'.repeat(152), { asTyped: true }).ok).toBe(false);
     expect(normaliseForSms('It’s “fine” — ok…')).toBe('It\'s "fine" - ok...');
     const one = renderSms(
       'Hi Sam, a leaking tap.\n\nWhereabouts are you?\n\nHappy to give you a quick call.',
