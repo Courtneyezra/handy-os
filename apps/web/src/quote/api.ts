@@ -37,6 +37,10 @@ export interface QuoteClient {
   refresh(): Promise<QuotePageView>;
   /** Cancel the payment in progress, to choose again. */
   cancel(): Promise<QuotePageView>;
+  /** Accept the extra work the handyman found on site. */
+  acceptExtraWork(): Promise<QuotePageView>;
+  /** Decline the extra work the handyman found on site. */
+  declineExtraWork(): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -87,5 +91,7 @@ export function createQuoteClient({
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
     refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),
     cancel: () => ask('cancel', QuotePageView, { method: 'POST' }),
+    acceptExtraWork: () => ask('acceptExtraWork', QuotePageView, { method: 'POST' }),
+    declineExtraWork: () => ask('declineExtraWork', QuotePageView, { method: 'POST' }),
   };
 }

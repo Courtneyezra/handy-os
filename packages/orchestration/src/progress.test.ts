@@ -71,7 +71,8 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-const notices = () => ({ providers, now: () => NOW });
+const LINKS = 'https://api.handy.example.invalid/q/';
+const notices = () => ({ providers, now: () => NOW, quoteLinkUrl: (token: string) => `${LINKS}${token}` });
 const handyman = () => seeded.first.parties.contractor;
 const customer = () => seeded.first.parties.customer;
 const handymanName = () => 'Test Handyman';
@@ -197,8 +198,9 @@ const jobTasks = (jobId: string) =>
  * the standing version.
  */
 async function offerOf(extraWorkId: string) {
-  const [row] = await t.admin<{ offered: number; added: number; minutes: number }>(
+  const [row] = await t.admin<{ offered: number; added: number; minutes: number; token: string }>(
     `select o.total_pence as offered,
+            (select token from quote_links l where l.quote_id = o.quote_id) as token,
             (select sum(labour_pence + materials_pence + adjustment_pence) from quote_lines n
               where n.quote_version_id = o.id
                 and n.line_key not in (select line_key from quote_lines where quote_version_id = s.id))::int as added,
@@ -214,10 +216,15 @@ async function offerOf(extraWorkId: string) {
   return row;
 }
 
-const offerText = (title: string, offer: { offered: number; added: number }, otherWorkChanged = false) =>
+const offerText = (
+  title: string,
+  offer: { offered: number; added: number; token: string },
+  otherWorkChanged = false,
+) =>
   `${handymanName()} has found extra work: ${title}, ${formatPence(offer.added)}` +
   (otherWorkChanged ? ', and the other work has been updated' : '') +
-  `; new job total ${formatPence(offer.offered)}. It waits for you to accept it before he starts.`;
+  `; new job total ${formatPence(offer.offered)}. It waits for you to accept it before he starts. ` +
+  `Accept or decline it here: ${LINKS}${offer.token}`;
 
 const signedOff = (jobId: string) => ({
   jobId,

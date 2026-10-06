@@ -440,6 +440,21 @@ export const QuotePageView = z.object({
       invoiceUrl: z.string().nullable(),
     })
     .nullable(),
+  /**
+   * Extra work the handyman found on site, waiting for the customer to accept or decline before he
+   * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the
+   * time of work already booked; `lines` and `totalPence` are the job as it would then stand. Null
+   * when nothing is waiting for them.
+   */
+  extraWork: z
+    .object({
+      title: z.string(),
+      pricePence: pence,
+      otherWorkChanged: z.boolean(),
+      lines: z.array(QuotePageLine),
+      totalPence: pence,
+    })
+    .nullable(),
 });
 export type QuotePageView = z.infer<typeof QuotePageView>;
 
@@ -486,6 +501,10 @@ export const QUOTE_PAGE_ROUTES = {
   refresh: '/public/v1/quotes/:token/refresh',
   /** POST: the customer cancels the payment in progress, to choose again. Answers the view. */
   cancel: '/public/v1/quotes/:token/cancel',
+  /** POST: the customer accepts the extra work waiting on the page. Answers the view. */
+  acceptExtraWork: '/public/v1/quotes/:token/extra-work/accept',
+  /** POST: the customer declines the extra work waiting on the page. Answers the view. */
+  declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */

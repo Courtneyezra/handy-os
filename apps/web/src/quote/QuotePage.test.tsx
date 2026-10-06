@@ -6,7 +6,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QuotePageView, type QuoteCheckoutRequest, type QuotePageView as View } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -56,6 +56,7 @@ const OPEN = QuotePageView.parse({
   ],
   checkout: null,
   booking: null,
+  extraWork: null,
 });
 
 /** The open quote, with a field replaced. Parsed, so a test cannot invent a shape the API would never send. */
@@ -80,6 +81,8 @@ function answering(page: View): QuoteClient {
     },
     refresh: async () => page,
     cancel: async () => page,
+    acceptExtraWork: async () => page,
+    declineExtraWork: async () => page,
   };
 }
 
@@ -101,13 +104,22 @@ interface Harness {
   views: number;
   refreshes: number;
   cancels: number;
+  answers: string[];
 }
 
 function renderQuote(
   sequence: View[],
   options: { fail?: QuoteFailure; returned?: boolean; app?: { search: string } } = {},
 ): Harness {
-  const harness: Harness = { checkouts: [], paid: [], opens: 0, views: 0, refreshes: 0, cancels: 0 };
+  const harness: Harness = {
+    checkouts: [],
+    paid: [],
+    opens: 0,
+    views: 0,
+    refreshes: 0,
+    cancels: 0,
+    answers: [],
+  };
   let read = 0;
   const next = () => sequence[Math.min(read++, sequence.length - 1)]!;
   const client: QuoteClient = {
@@ -130,6 +142,14 @@ function renderQuote(
     },
     cancel: async () => {
       harness.cancels += 1;
+      return next();
+    },
+    acceptExtraWork: async () => {
+      harness.answers.push('accept');
+      return next();
+    },
+    declineExtraWork: async () => {
+      harness.answers.push('decline');
       return next();
     },
   };
@@ -392,6 +412,46 @@ describe('the customer’s quote', () => {
     );
   });
 
+  it('puts extra work found on site to the customer, and takes their answer', async () => {
+    const user = userEvent.setup();
+    const booking = { days: ['2026-10-07'], slot: 'am' as const, paidPence: 6900, balancePence: 13500 };
+    const asked = view({
+      state: 'accepted',
+      dates: [],
+      checkout: null,
+      booking,
+      extraWork: {
+        title: 'Board over the hole',
+        pricePence: 12_000,
+        otherWorkChanged: true,
+        lines: [
+          {
+            description: 'Fix the dripping tap',
+            pricePence: 9_000,
+            includesMaterials: false,
+            notIncluded: [],
+          },
+          {
+            description: 'Board over the hole',
+            pricePence: 12_000,
+            includesMaterials: false,
+            notIncluded: [],
+          },
+        ],
+        totalPence: 40_000,
+      },
+    });
+    const answered = view({ state: 'accepted', dates: [], checkout: null, booking, extraWork: null });
+    const harness = renderQuote([asked, answered]);
+    const extra = await screen.findByRole('region', { name: 'Extra work' });
+    expect(extra).toHaveTextContent('Extra work: Board over the hole, £120');
+    expect(extra).toHaveTextContent('The time for the other work has been updated too.');
+    expect(extra).toHaveTextContent('New job total £400');
+    await user.click(screen.getByRole('button', { name: 'Accept the extra work' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Extra work' })).not.toBeInTheDocument());
+    expect(harness.answers).toEqual(['accept']);
+  });
+
   it('says when the quote is being updated, and when it is not registered for VAT', async () => {
     renderQuote([
       view({
@@ -436,6 +496,12 @@ describe('the customer’s quote', () => {
       cancel: async () => {
         throw new Error('not cancelling');
       },
+      acceptExtraWork: async () => {
+        throw new Error('not answering');
+      },
+      declineExtraWork: async () => {
+        throw new Error('not answering');
+      },
     };
     render(
       <Holder>
@@ -462,6 +528,12 @@ describe('the customer’s quote', () => {
       },
       cancel: async () => {
         throw new Error('not cancelling');
+      },
+      acceptExtraWork: async () => {
+        throw new Error('not answering');
+      },
+      declineExtraWork: async () => {
+        throw new Error('not answering');
       },
     };
     render(

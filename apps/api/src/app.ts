@@ -30,6 +30,7 @@ import {
   partyActor,
   RouteHeldTurnRequest,
   isUuid,
+  quoteLinkPath,
   type ApiResponse,
   type ApiRoute,
   type ApiRouteKey,
@@ -330,7 +331,14 @@ export function createApp({
     return c.json(close.response.parse({ outcome: 'done' }));
   });
 
-  const commands: CommandDeps = { db: auth.db, notices, photos };
+  const commands: CommandDeps = {
+    db: auth.db,
+    notices,
+    photos,
+    quoteLinkUrl: quotePage
+      ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
+      : null,
+  };
   const command = (
     key:
       | 'jobProgress'

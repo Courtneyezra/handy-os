@@ -1084,19 +1084,18 @@ export interface OfferedDecision {
 
 /**
  * Who may accept or decline extra work: the job's customer, or an operator. A handyman proposes it;
- * he does not accept it for the customer.
+ * he does not accept it for the customer. The customer is who the job names, not a role: they
+ * answer on their quote page and hold no login.
  */
 async function authoriseOffered(scope: BusinessScope, partyId: string, jobId: string): Promise<Actor> {
   const principal = isUuid(partyId) ? await loadPrincipal(scope, partyId) : null;
   if (!principal) throw new PermissionDeniedError(partyId, 'quotes.accept');
   if (can(principal, 'approvals.decide')) return partyActor(partyId);
-  if (can(principal, 'quotes.accept')) {
-    const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-    if (job?.customerPartyId === partyId) return partyActor(partyId);
-  }
+  const [job] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (job?.customerPartyId === partyId) return partyActor(partyId);
   throw new PermissionDeniedError(partyId, 'quotes.accept');
 }
 

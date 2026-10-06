@@ -16,6 +16,7 @@ const VIEW = QuotePageView.parse({
   dates: [],
   checkout: null,
   booking: null,
+  extraWork: null,
 });
 
 interface Call {
@@ -116,6 +117,17 @@ describe('the quote page’s client', () => {
       url: `https://api.example.invalid${QUOTE_PAGE_ROUTES.cancel.replace(':token', TOKEN)}`,
       method: 'POST',
     });
+  });
+
+  it('answers the extra work found on site with a post, and answers the page as it then stands', async () => {
+    const api = answering(() => Response.json(VIEW));
+    const client = clientFor(api.fetch);
+    expect(await client.acceptExtraWork()).toEqual(VIEW);
+    expect(await client.declineExtraWork()).toEqual(VIEW);
+    expect(api.calls.map((call) => [call.url, call.method])).toEqual([
+      [`https://api.example.invalid${QUOTE_PAGE_ROUTES.acceptExtraWork.replace(':token', TOKEN)}`, 'POST'],
+      [`https://api.example.invalid${QUOTE_PAGE_ROUTES.declineExtraWork.replace(':token', TOKEN)}`, 'POST'],
+    ]);
   });
 
   it('encodes the token, and turns a refusal into the API’s status and word', async () => {

@@ -31,6 +31,8 @@ export interface CommandDeps {
   db: Database;
   notices?: GateDeps | null;
   photos: ObjectStore;
+  /** The link sent for a quote link's token. Absent, extra work cannot be put to the customer. */
+  quoteLinkUrl?: ((token: string) => string) | null;
 }
 
 /** A command the route can answer with, or null when the error is the server's to log. */
@@ -153,7 +155,7 @@ export async function postExtraWork(
         ...(parsed.changes ? { changes: parsed.changes } : {}),
       },
     },
-    deps.notices,
+    deps.notices && deps.quoteLinkUrl ? { ...deps.notices, quoteLinkUrl: deps.quoteLinkUrl } : null,
   );
 }
 
