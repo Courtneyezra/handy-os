@@ -13,7 +13,7 @@
  * A checkout stands only while the price lock it was opened under holds and its quote version is
  * the one that stands. When either stops, it is closed (`expireCheckout` on the queue's clock,
  * `closeCheckoutsOfVersion` from the price writer), and every close queues the withdrawal of its
- * payment at the provider. Money that arrives all the same books nothing: it is held on the ledger,
+ * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
 import { randomUUID } from 'node:crypto';
@@ -379,7 +379,7 @@ async function holdUnallocated(
     await close(
       scope,
       checkout,
-      input.receivedAt < checkout.expiresAt ? 'abandoned' : 'expired',
+      input.receivedAt < standsUntil(checkout) ? 'abandoned' : 'expired',
       input.by,
       input.receivedAt,
     );
@@ -419,13 +419,22 @@ async function holdUnallocated(
 }
 
 /**
- * The money for a checkout has arrived. When the checkout still stands (received inside its price
- * lock, while the checkout was open or only since closed by the lock's own clock, and the job not
- * yet paid for), the customer has accepted: the invoice is issued from the
- * lines they saw, under the terms they saw, and the payment recorded against it, which is the tax
- * point and the posting to the one ledger. Otherwise the money is held unallocated
- * (`holdUnallocated`) and nothing is accepted. A provider tells of one payment more than once; the
- * second telling changes nothing. Null when the payment is not one of this business's checkouts.
+ * When a checkout stopped taking payment: when it was closed, or when its price lock lapsed if
+ * that came first. A payment the provider received before then was made while the checkout stood,
+ * whatever closed it since. A refused payment never stands.
+ */
+const standsUntil = (checkout: CheckoutRow): Date =>
+  checkout.closedAt && checkout.closedAt < checkout.expiresAt ? checkout.closedAt : checkout.expiresAt;
+
+/**
+ * The money for a checkout has arrived. When the checkout still stands (the provider received it
+ * before the checkout closed or its price lock lapsed, and the job is not yet paid for), the
+ * customer has accepted the version they paid for, even if a later one has replaced it since: the
+ * invoice is issued from the lines they saw, under the terms they saw, and the payment recorded
+ * against it, which is the tax point and the posting to the one ledger. Otherwise the money is held
+ * unallocated (`holdUnallocated`) and nothing is accepted. A provider tells of one payment more than
+ * once; the second telling changes nothing. Null when the payment is not one of this business's
+ * checkouts.
  */
 export async function settleCheckout(
   scope: BusinessScope,
@@ -445,8 +454,8 @@ export async function settleCheckout(
     return { outcome: 'unallocated', ...about, ledgerEntryId: checkout.unallocatedEntryId, recorded: false };
   if (checkout.status !== 'paid') {
     const stands =
-      (checkout.status === 'open' || checkout.status === 'expired') &&
-      input.receivedAt < checkout.expiresAt &&
+      checkout.status !== 'failed' &&
+      input.receivedAt < standsUntil(checkout) &&
       !(await liveInvoiceOf(scope, checkout.jobId));
     if (!stands) return holdUnallocated(scope, checkout, input);
   }

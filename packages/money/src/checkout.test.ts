@@ -673,6 +673,86 @@ describe('a checkout', () => {
     });
   });
 
+  it('books a payment received before a later version superseded its checkout, on the version paid for', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const reference = `before_supersede_${randomUUID()}`;
+      const paid = await openAndAsk(scope, ready, 'deposit_then_balance', reference);
+      await closeCheckoutsOfVersion(
+        scope,
+        { quoteVersionId: ready.quoteVersionId, by: TEST },
+        new Date(NOW.getTime() + 10_000),
+      );
+      expect(await loadCheckout(scope, paid.id)).toMatchObject({ status: 'superseded' });
+
+      const settled = await settleCheckout(scope, {
+        provider: 'fake',
+        providerReference: reference,
+        amountPence: 4_100,
+        receivedAt: NOW,
+        by: TEST,
+      });
+      expect(settled).toMatchObject({
+        outcome: 'paid',
+        checkoutId: paid.id,
+        quoteVersionId: ready.quoteVersionId,
+        kind: 'deposit',
+      });
+      expect(await loadCheckout(scope, paid.id)).toMatchObject({ status: 'paid', closedAt: null });
+      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(0);
+    });
+  });
+
+  it('books a payment received before the customer chose again, and closes the choice that replaced it', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const reference = `before_replace_${randomUUID()}`;
+      const paid = await openAndAsk(scope, ready, 'deposit_then_balance', reference);
+      const choseAgainAt = new Date(NOW.getTime() + 10_000);
+      const again = await openCheckout(
+        scope,
+        { ...ready, lines: REPAIR_LINES, paymentOption: 'pay_in_full', by: TEST },
+        choseAgainAt,
+      );
+      expect(await loadCheckout(scope, paid.id)).toMatchObject({
+        status: 'abandoned',
+        closedAt: choseAgainAt,
+      });
+
+      const settled = await settleCheckout(scope, {
+        provider: 'fake',
+        providerReference: reference,
+        amountPence: 4_100,
+        receivedAt: new Date(NOW.getTime() + 5_000),
+        by: TEST,
+      });
+      expect(settled).toMatchObject({ outcome: 'paid', checkoutId: paid.id, kind: 'deposit' });
+      expect(await loadCheckout(scope, again.checkout.id)).toMatchObject({ status: 'abandoned' });
+      expect(await loadOpenCheckout(scope, ready.jobId)).toBeNull();
+      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(0);
+    });
+  });
+
+  it('never books a payment on a checkout the provider refused, whenever it says it was received', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const reference = `refused_${randomUUID()}`;
+      const refused = await openAndAsk(scope, ready, 'deposit_then_balance', reference);
+      const failedAt = new Date(NOW.getTime() + 10_000);
+      await failCheckout(scope, { provider: 'fake', providerReference: reference, by: TEST }, failedAt);
+      expect(
+        await settleCheckout(scope, {
+          provider: 'fake',
+          providerReference: reference,
+          amountPence: 4_100,
+          receivedAt: NOW,
+          by: TEST,
+        }),
+      ).toMatchObject({ outcome: 'unallocated', checkoutId: refused.id });
+      expect(await loadCheckout(scope, refused.id)).toMatchObject({ status: 'failed' });
+    });
+  });
+
   it('never refuses a second payment for a job: whichever lands second is held unallocated', async () => {
     await inFirst(async (scope) => {
       // The deposit checkout is replaced by paying in full; its withdrawal at the provider did not

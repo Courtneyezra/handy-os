@@ -318,7 +318,7 @@ interface VersionRef {
 async function supersede(
   scope: BusinessScope,
   version: VersionRef,
-  by: { versionId: string; actor: Actor; jobId: string },
+  by: { versionId: string; actor: Actor; jobId: string; at?: Date },
 ) {
   await scope.tx
     .update(quoteVersions)
@@ -333,7 +333,7 @@ async function supersede(
     jobId: by.jobId,
   });
   // A customer part way through paying the old price is stopped: that price no longer stands.
-  await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor });
+  await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
 }
 
 /** The quote's live versions: the one that stands (draft or approved) and the one waiting for the operator. */
@@ -631,6 +631,7 @@ export async function approveOrEditQuote(
   db: Database,
   context: BusinessContext,
   input: ApproveOrEditInput,
+  now: Date = new Date(),
 ): Promise<QuoteDecision> {
   return withBusiness(db, context, async (scope) => {
     const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
@@ -731,7 +732,7 @@ export async function approveOrEditQuote(
     // A held version that was waiting is replaced by this one either way; the version that stood is
     // replaced only by one that is approved.
     if (live.held) await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId });
-    if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId });
+    if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
     const versionNo = await nextVersionNo(scope, base.quoteId);
     const depositPence = depositFor(
       totals.finalPricePence,
@@ -956,7 +957,7 @@ export async function reissueQuote(
 
     const versionId = randomUUID();
     const versionNo = await nextVersionNo(scope, base.quoteId);
-    await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId });
+    await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId, at: now });
     const { held } = await liveVersions(scope, base.quoteId);
     // An edit waiting for the operator was measured against the price that lapsed.
     if (held) await supersede(scope, held, { versionId, actor: input.by, jobId: base.jobId });

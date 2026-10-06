@@ -2,18 +2,19 @@
  * The desk's reads: the exceptions queue and the list of open jobs.
  *
  * The queue is made of sources, one per reason a job can need a person. The core tables give two:
- * a job the offer chain ran out on, and a customer's payment that arrived for a checkout that no
- * longer stood, held unallocated for a refund decision. A quote outside its guardrails and a held item are the pricing
- * and desk lanes'; each hands `createApp` a source when it exists, and the queue ranks whatever it
+ * a job the offer chain ran out on, and a customer's payment that needs a person: one that arrived
+ * for a checkout that no longer stood, held unallocated for a refund decision, or one that booked a
+ * quote version a later one has since replaced, for the difference to be settled with the customer.
+ * A quote outside its guardrails and a held item are the pricing and desk lanes'; each hands `createApp` a source when it exists, and the queue ranks whatever it
  * is given. Nothing here decides anything: it reads what already needs deciding.
  */
 import type { DeskJobsView, ExceptionItem, ExceptionsView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull, isNull, notExists, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, checkouts, jobs, parties } = schema;
+const { assignments, checkouts, jobs, parties, quoteVersions } = schema;
 
 /** One reason a job can need a person, read for one business. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -72,22 +73,44 @@ export const unassignedJobs: ExceptionSource = async (scope) => {
 };
 
 /**
- * Money a customer paid that books nothing: the checkout it was for had been replaced, had outlived
- * its price lock or its quote version, or the job was already paid for. Someone decides on a refund.
+ * Customer payments that need a person. `unallocated_payment`: money that books nothing, because the
+ * checkout it was for had been replaced, had outlived its price lock or its quote version, or the
+ * job was already paid for; someone decides on a refund. `paid_version_replaced`: money that booked
+ * the version the customer paid for, which a later version has since replaced; the booking keeps
+ * the price paid, and someone settles the difference with the customer.
  */
-export const unallocatedPayments: ExceptionSource = async (scope) => {
-  const received = await scope.tx
-    .select({ checkoutId: checkouts.id, jobId: checkouts.jobId, since: checkouts.unallocatedAt })
+export const paymentsToSettle: ExceptionSource = async (scope) => {
+  const rows = await scope.tx
+    .select({
+      checkoutId: checkouts.id,
+      jobId: checkouts.jobId,
+      unallocatedAt: checkouts.unallocatedAt,
+      paidAt: checkouts.paidAt,
+      versionStatus: quoteVersions.status,
+    })
     .from(checkouts)
-    .where(and(eq(checkouts.businessId, scope.businessId), isNotNull(checkouts.unallocatedAt)));
+    .innerJoin(
+      quoteVersions,
+      and(eq(quoteVersions.businessId, checkouts.businessId), eq(quoteVersions.id, checkouts.quoteVersionId)),
+    )
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        or(
+          isNotNull(checkouts.unallocatedAt),
+          and(eq(checkouts.status, 'paid'), eq(quoteVersions.status, 'superseded')),
+        ),
+      ),
+    );
   const records = await loadJobs(
     scope,
-    received.map((row) => row.jobId),
+    rows.map((row) => row.jobId),
   );
 
   const items: ExceptionItem[] = [];
-  for (const { checkoutId, jobId, since } of received) {
+  for (const { checkoutId, jobId, unallocatedAt, paidAt } of rows) {
     const record = records.get(jobId);
+    const since = unallocatedAt ?? paidAt;
     if (!record || !since) continue;
     items.push({
       id: `held:${checkoutId}`,
@@ -95,14 +118,14 @@ export const unallocatedPayments: ExceptionSource = async (scope) => {
       job: record.card,
       customerName: record.customerName,
       since: since.toISOString(),
-      reason: 'unallocated_payment',
+      reason: unallocatedAt ? 'unallocated_payment' : 'paid_version_replaced',
     });
   }
   return items;
 };
 
 /** What the core tables can say needs a person. The lanes add theirs through `createApp`. */
-export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [unassignedJobs, unallocatedPayments];
+export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [unassignedJobs, paymentsToSettle];
 
 /**
  * The exceptions queue, ranked: whatever has waited longest is first, whichever kind it is. Two

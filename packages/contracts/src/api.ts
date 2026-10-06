@@ -175,9 +175,11 @@ export type JobSheet = z.infer<typeof JobSheet>;
  *   held                the desk held something for a person: a complaint, a refund, and the rest of
  *                       the hold vocabulary
  *
- * The core tables give `unassigned`, and `held` for a customer's payment that arrived for a checkout
- * that no longer stood (`unallocated_payment`): a refund decision. The rest are fed by the pricing and
- * desk lanes when they exist; their shape is agreed here so the screen is ready for them.
+ * The core tables give `unassigned`, and `held` for a customer's payment that needs a person: one
+ * that arrived for a checkout that no longer stood (`unallocated_payment`), a refund decision, or one
+ * that booked a version a later one has since replaced (`paid_version_replaced`), a difference to
+ * settle with the customer. The rest are fed by the pricing and desk lanes when they exist; their
+ * shape is agreed here so the screen is ready for them.
  */
 export const EXCEPTION_KINDS = ['unassigned', 'outside_guardrails', 'held'] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];

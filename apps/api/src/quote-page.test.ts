@@ -691,11 +691,12 @@ describe('the payment provider’s webhook', () => {
   it('books nothing for a payment on a quote the handyman changed meanwhile: the money is held for the desk', async () => {
     const { token, jobId, versionId, handyman } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
-    await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: handyman,
-      edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] },
-    });
+    await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      minutesOn(2),
+    );
     // The old price cannot be paid any more: closed, and withdrawn at the provider by the queue.
     expect(await queuedFor(jobId, 'superseded')).toContainEqual({ type: 'checkout.cancel_payment' });
 
@@ -720,6 +721,38 @@ describe('the payment provider’s webhook', () => {
     expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
     // The page shows the changed quote, open to book at its own price.
     expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
+  });
+
+  it('books a payment made before the handyman changed the quote at the price paid, and raises the difference', async () => {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    // The edit is approved before the provider's news of the payment arrives.
+    const edited = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      minutesOn(2),
+    );
+    expect(edited.status).toBe('approved');
+    now = minutesOn(3);
+    const paid = await webhook(reference);
+    expect([paid.status, await paid.json()]).toEqual([200, { ok: true, outcome: 'booked' }]);
+
+    // Booked on the version paid for, at its price: nothing is moved to the new one silently.
+    expect(await one(`select quote_version_id from checkouts where job_id = $1`, [jobId])).toEqual({
+      quote_version_id: versionId,
+    });
+    expect(await one(`select total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
+      total_gross_pence: 20_400,
+    });
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(0);
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
+    expect(await page(token)).toMatchObject({ state: 'accepted', quote: { totalPence: 20_400 } });
+    // The desk settles the difference with the customer.
+    expect(await exceptionsOf(jobId)).toMatchObject([
+      { kind: 'held', reason: 'paid_version_replaced', since: minutesOn(1).toISOString() },
+    ]);
   });
 
   it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
