@@ -60,7 +60,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         : {
             happened: <p>There was no handyman to offer it to.</p>,
             stopped: `It came to the desk ${timeLabel(item.since, now)} with nobody matched.`,
-            options: ['Assign a handyman by hand'],
+            options: ['Assign a handyman by hand', 'Offer it round again'],
           };
     case 'outside_guardrails': {
       const change = item.proposedMinutes - item.estimatedMinutes;
@@ -136,7 +136,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
 interface Action {
   label: string;
   key: 'resolveException' | 'reassignException';
-  body: { resolution: ExceptionResolution } | { to: 'desk' } | Record<string, never>;
+  body: { resolution: ExceptionResolution } | { to: 'desk' } | { reoffer: true } | Record<string, never>;
   /** What Ben must give before it can be sent: how he settled it, or who takes the job. */
   needs?: 'note' | 'handyman';
 }
@@ -150,7 +150,10 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
     return [...takeIt(), done(item)];
   }
   if (item.kind === 'unassigned')
-    return [{ label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' }];
+    return [
+      { label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' },
+      { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
+    ];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
     return [
@@ -193,6 +196,7 @@ export function ExceptionCard({
   const actions = actionsFor(item, canManage);
   const action = useExceptionAction();
   const [failed, setFailed] = useState(false);
+  const [nobodyNew, setNobodyNew] = useState(false);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
   const given = { note: note.trim(), handyman };
@@ -298,8 +302,10 @@ export function ExceptionCard({
                       disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
                       onClick={() => {
                         setFailed(false);
+                        setNobodyNew(false);
                         void action
                           .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
+                          .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
                           .catch(() => setFailed(true));
                       }}
                     >
@@ -309,6 +315,9 @@ export function ExceptionCard({
                 </div>
               )}
               {failed && <p className="mt-2 text-red-300">It did not save.</p>}
+              {nobodyNew && (
+                <p className="mt-2 text-amber-300">There was nobody new to offer it to. It is still yours.</p>
+              )}
             </dd>
           </div>
         </dl>

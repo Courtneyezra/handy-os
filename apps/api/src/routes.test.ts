@@ -582,6 +582,31 @@ describe('POST /v1/desk/exceptions', () => {
     }
   });
 
+  it('offers a job nobody took round again, and refuses that for any other card or with another act', async () => {
+    const key = `unassigned:${fixtures.first.jobs.fence}`;
+    const again = await post('reassignException', key, { reoffer: true }, { as: 'operator' });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ id: key, outcome: 'escalated' });
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(items.map((item) => item.id)).toContain(key);
+    expect(
+      (await post('reassignException', key, { reoffer: true, to: 'founder' }, { as: 'operator' })).status,
+    ).toBe(400);
+
+    const subjectId = randomUUID();
+    const complaint = exceptionKey.complaint(subjectId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseComplaint(scope, { jobId: fixtures.first.jobs.doors, subjectId, by: systemActor('test') }),
+    );
+    try {
+      expect((await post('reassignException', complaint, { reoffer: true }, { as: 'operator' })).status).toBe(
+        400,
+      );
+    } finally {
+      await close(complaint);
+    }
+  });
+
   it('a complaint the operator resolves leaves the queue, and a missing exception is 404', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.complaint(subjectId);

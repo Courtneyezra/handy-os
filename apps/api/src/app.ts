@@ -20,7 +20,12 @@ import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey }
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
 import { Hono } from 'hono';
-import { DeskActionError, reassignDeskException, resolveDeskException } from './actions/exceptions';
+import {
+  DeskActionError,
+  reassignDeskException,
+  resolveDeskException,
+  type ReassignBody,
+} from './actions/exceptions';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import { deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
@@ -175,13 +180,7 @@ export function createApp({
     return resolveDeskException(auth.db, principal, params.exceptionId ?? '', resolution, now, note);
   });
   servePost('reassignException', ({ principal, params, body, now }) =>
-    reassignDeskException(
-      auth.db,
-      principal,
-      params.exceptionId ?? '',
-      body as { to?: 'desk' | 'founder'; contractorPartyId?: string },
-      now,
-    ),
+    reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
   );
 
   const place = API_ROUTES.placeCall;

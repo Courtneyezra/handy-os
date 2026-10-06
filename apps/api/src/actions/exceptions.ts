@@ -13,6 +13,7 @@ import {
   JobAlreadyAssignedError,
   JobNotOpenError,
   OfferStillOpenError,
+  startOfferChain,
 } from '@handy-os/orchestration';
 import {
   decideHeldQuote,
@@ -93,11 +94,13 @@ export async function resolveDeskException(
 export interface ReassignBody {
   to?: ExceptionAssignee;
   contractorPartyId?: string;
+  reoffer?: true;
 }
 
 /**
- * Move an exception, or place an unassigned job on a handyman. Both at once is refused: placing
- * the job is the assignment, and moving the card is a different act.
+ * Move an exception, place an unassigned job on a handyman, or offer it round again. Only one at a
+ * time: placing the job is the assignment, offering it is the chain, and moving the card is a
+ * different act.
  */
 export async function reassignDeskException(
   db: Database,
@@ -106,7 +109,7 @@ export async function reassignDeskException(
   body: ReassignBody,
   now: Date,
 ): Promise<ExceptionActionResult> {
-  if (body.to !== undefined && body.contractorPartyId !== undefined)
+  if ([body.to, body.contractorPartyId, body.reoffer].filter((given) => given !== undefined).length !== 1)
     throw new DeskActionError(400, 'bad_request');
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
@@ -126,6 +129,19 @@ export async function reassignDeskException(
       throw error;
     }
     return { id: exceptionId, outcome: 'assigned' };
+  }
+  if (body.reoffer) {
+    if (open.kind !== 'unassigned') throw new DeskActionError(400, 'bad_request');
+    try {
+      const step = await withBusiness(db, principal, (scope) =>
+        startOfferChain(scope, { jobId: open.jobId, by: partyActor(principal.partyId) }, now),
+      );
+      return { id: exceptionId, outcome: step.outcome === 'offered' ? 'reoffered' : 'escalated' };
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
   }
   if (!body.to) throw new DeskActionError(400, 'bad_request');
   if (open.assignee === 'founder' && body.to === 'desk' && !can(principal, 'business.manage'))

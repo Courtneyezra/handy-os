@@ -229,6 +229,28 @@ describe('the exceptions queue', () => {
     );
   });
 
+  it('offers a job nobody took round again, and says so when there was nobody new', async () => {
+    const item = unassigned(6, 90, [trail(1)]);
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('reassignException', { id: item.id, outcome: 'escalated' }, { exceptionId: item.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Offer it round again' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('reassignException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { reoffer: true },
+      }),
+    );
+    expect(
+      await screen.findByText('There was nobody new to offer it to. It is still yours.'),
+    ).toBeInTheDocument();
+  });
+
   it('says when a decision did not save', async () => {
     renderApp({
       answers: {

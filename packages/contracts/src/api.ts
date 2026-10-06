@@ -302,7 +302,8 @@ export type ExceptionsView = z.infer<typeof ExceptionsView>;
 /** What resolving or reassigning an exception answers. */
 export const ExceptionActionResult = z.object({
   id: z.string().min(1),
-  outcome: z.enum(['resolved', 'reassigned', 'assigned']),
+  /** `reoffered`: a handyman has the offer now. `escalated`: there was nobody new, and the card stays. */
+  outcome: z.enum(['resolved', 'reassigned', 'assigned', 'reoffered', 'escalated']),
 });
 export type ExceptionActionResult = z.infer<typeof ExceptionActionResult>;
 
@@ -514,10 +515,14 @@ export const API_ROUTES = {
       .object({
         to: z.enum(EXCEPTION_ASSIGNEES).optional(),
         contractorPartyId: id.optional(),
+        /** Put an unassigned job round the handymen again. */
+        reoffer: z.literal(true).optional(),
       })
-      .refine((body) => body.to !== undefined || body.contractorPartyId !== undefined, {
-        message: 'say who it goes to',
-      }),
+      .refine(
+        (body) =>
+          [body.to, body.contractorPartyId, body.reoffer].filter((given) => given !== undefined).length === 1,
+        { message: 'say who it goes to, or to offer it round again' },
+      ),
     response: ExceptionActionResult,
   },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
