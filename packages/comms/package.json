@@ -10,6 +10,7 @@
   "dependencies": {
     "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
+    "@handy-os/desk": "workspace:*",
     "@handy-os/identity": "workspace:*",
     "drizzle-orm": "^0.45.3"
   }

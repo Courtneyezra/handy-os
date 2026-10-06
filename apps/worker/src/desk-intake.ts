@@ -11,6 +11,9 @@
  *   wait     a text or a photo on WhatsApp or SMS is answered only once the person has been quiet
  *            for the quiet window, and everything they sent inside it is answered as one turn
  *            (rulings 2, 27, 91). The burst is kept on the conversation with who holds it.
+ *   route    when a handyman already holds the job, the desk does not answer. Her message is on
+ *            his thread. The quiet window is the desk's, so a reply on a job he holds is not held
+ *            back for it.
  *   answer   the desk routes, scopes, composes, guards and sends through the gate.
  *   record   the conversation is saved as the desk left it, with the run that handled the turn.
  *
@@ -29,7 +32,7 @@
  * is being written (it is its own turn, answered next), and the clock pass.
  */
 import { randomUUID } from 'node:crypto';
-import { conversationControl, linkConversationJob } from '@handy-os/comms';
+import { conversationControl, linkConversationJob, liveAssigneeOf } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
@@ -60,7 +63,7 @@ import {
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
-const { documents, eventOutbox, events, parties, partyIdentifiers, turns } = schema;
+const { conversations, documents, eventOutbox, events, parties, partyIdentifiers, turns } = schema;
 
 /** The system, putting a recorded turn in front of the desk. The reply itself is the desk's own. */
 export const DESK_INTAKE: Actor = systemActor('desk_intake');
@@ -86,6 +89,11 @@ export type IntakeSkip =
 export type IntakeOutcome =
   /** The desk read the turn. `result.decision` says what it did: a reply, a hold, or nothing. */
   | { outcome: 'handled'; caseFileId: string; turnIds: string[]; result: DeskResult }
+  /**
+   * A handyman holds the job, so the desk did not answer. `caseFileId` is the open conversation
+   * the turn was kept on, or null when there was none and the channel record is the thread.
+   */
+  | { outcome: 'routed'; caseFileId: string | null; turnIds: string[]; contractorPartyId: string }
   | { outcome: 'skipped'; reason: IntakeSkip }
   /** Not yet: the person may still be typing, or another pass holds the conversation. */
   | { outcome: 'waiting'; until: Date };
@@ -133,6 +141,8 @@ export async function handleInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
+  const routed = await withBusiness(db, context, (scope) => routeClosedFile(scope, turnId));
+  if (routed) return routed;
   const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), quietMs));
   if (!prepared.go) return prepared.outcome;
 
@@ -140,6 +150,17 @@ export async function handleInboundTurn(
   const { file } = held;
   let result: DeskResult;
   try {
+    const assignee = await withBusiness(db, context, (scope) => assigneeOf(scope, held));
+    if (assignee) {
+      for (const id of turnIds) {
+        const turn = file.turns.find((t) => t.id === id);
+        if (turn) turn.handledBy = `routed:${assignee}`;
+      }
+      file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
+      await withBusiness(db, context, (scope) => saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
+      if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
+      return { outcome: 'routed', caseFileId: file.id, turnIds, contractorPartyId: assignee };
+    }
     const burst = turnIds.map((id) => {
       const turn = file.turns.find((t) => t.id === id);
       if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
@@ -307,6 +328,46 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     by: DESK_INTAKE,
   });
   return { go: true, held, turnIds: wait.turnIds, holder };
+}
+
+/**
+ * Her reply, when the conversation is already on a job a handyman holds and she has no open desk
+ * file. A new file would open a new enquiry and move the conversation off his job. The message is
+ * already on the channel record, which is what his thread reads.
+ */
+async function routeClosedFile(scope: BusinessScope, turnId: string): Promise<IntakeOutcome | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!row || row.direction !== 'inbound' || row.channel === 'call' || !row.partyIdentifierId) return null;
+  const [from] = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId })
+    .from(partyIdentifiers)
+    .where(
+      and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, row.partyIdentifierId)),
+    );
+  if (!from) return null;
+  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return null;
+  if (await openCaseFileOf(scope, from.partyId)) return null;
+  const [conversation] = await scope.tx
+    .select({ jobId: conversations.jobId })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, row.conversationId)));
+  if (!conversation?.jobId) return null;
+  const assignee = await liveAssigneeOf(scope, conversation.jobId);
+  if (!assignee) return null;
+  return { outcome: 'routed', caseFileId: null, turnIds: [row.id], contractorPartyId: assignee };
+}
+
+/** The handyman who holds the job this conversation is on, if anyone does. */
+async function assigneeOf(scope: BusinessScope, held: StoredCaseFile): Promise<string | null> {
+  const [conversation] = await scope.tx
+    .select({ jobId: conversations.jobId })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, held.conversationId)));
+  const jobId = conversation?.jobId ?? held.jobId;
+  return jobId ? liveAssigneeOf(scope, jobId) : null;
 }
 
 /**

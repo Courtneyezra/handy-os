@@ -36,6 +36,15 @@ export {
   type CallSettings,
 } from './call-settings';
 export {
+  HANDYMAN_MESSAGE_TEMPLATES,
+  HANDYMAN_THREAD_BANNER,
+  liveAssigneeOf,
+  readHandymanThread,
+  sendHandymanMessage,
+  type HandymanSendInput,
+  type HandymanSendResult,
+} from './handyman-thread';
+export {
   conversationControl,
   conversationOf,
   ensureConversation,

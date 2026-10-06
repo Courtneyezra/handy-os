@@ -85,6 +85,74 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.failures[0]).toMatch(/window is shut/);
   });
+
+  it('lets a signed quick message through a shut window, and still refuses a price inside one', () => {
+    const later = new Date('2026-10-08T10:00:00Z');
+    const preset = checkPersonMessage({
+      ...conversation(),
+      words: 'On my way.',
+      sender: 'contractor.message',
+      approver: HANDYMAN,
+      fixedLines: [{ kind: 'handyman_preset', text: 'On my way.', kbId: null }],
+      approvedTemplate: true,
+      now: later,
+    });
+    expect(preset.ok).toBe(true);
+
+    const priced = checkPersonMessage({
+      ...conversation(),
+      words: 'I can do it for £60',
+      sender: 'contractor.message',
+      approver: HANDYMAN,
+      approvedTemplate: true,
+      now: later,
+    });
+    expect(priced.ok).toBe(false);
+    if (!priced.ok) {
+      expect(priced.failures.join(' ')).toMatch(/^figure:/);
+      expect(priced.failures.join(' ')).not.toMatch(/window is shut/);
+    }
+  });
+
+  it('lets each signed quick message through on a first conversation', () => {
+    for (const text of [
+      'On my way.',
+      'Running late. On my way.',
+      "I've arrived.",
+      'Which door should I use?',
+    ]) {
+      const out = checkPersonMessage({
+        ...conversation(),
+        words: text,
+        sender: 'contractor.message',
+        approver: HANDYMAN,
+        fixedLines: [{ kind: 'handyman_preset', text, kbId: null }],
+        now: NOW,
+      });
+      expect(out.ok, text).toBe(true);
+    }
+  });
+
+  it('allows a price only when it is cited from the live quote, and does not write that citation onto the conversation', () => {
+    const c = conversation();
+    const before = structuredClone(c.file.facts);
+    const out = checkPersonMessage({
+      ...c,
+      words: 'The quote for the tap is £60.',
+      sender: 'contractor.message',
+      approver: HANDYMAN,
+      quoteFigures: [{ quoteRef: '11111111-1111-4111-8111-111111111111', line: 'tap', amount: '£60' }],
+      now: NOW,
+    });
+    expect(out.ok).toBe(true);
+    expect(c.file.facts).toEqual(before);
+  });
+
+  it('refuses cash on its own, after any other check', () => {
+    const out = handyman('Please pay cash when you see me');
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.failures.join(' ')).toMatch(/cash:/);
+  });
 });
 
 describe("the desk operator's own words", () => {

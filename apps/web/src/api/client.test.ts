@@ -40,6 +40,41 @@ describe('the API client', () => {
     ]);
   });
 
+  it('posts a body as JSON and keeps a read free of that header', async () => {
+    const calls: Array<{ method?: string; headers: Record<string, string>; body?: string }> = [];
+    const request = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        method: init?.method,
+        headers: init?.headers as Record<string, string>,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      return Response.json({
+        outcome: 'blocked',
+        explanations: ['Take the price out. Only the price on the quote can be sent.'],
+        presets: [{ id: 'on_my_way', label: 'On my way', body: 'On my way.' }],
+      });
+    }) as typeof fetch;
+    const client = createApiClient({ session, fetch: request });
+    const sent = await client.post(
+      'handymanMessage',
+      { jobId: 'job-1' },
+      { text: '£60', idempotencyKey: 'k1' },
+    );
+    expect(sent.outcome).toBe('blocked');
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer token-1',
+          [BUSINESS_HEADER]: BUSINESS_ID,
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ text: '£60', idempotencyKey: 'k1' }),
+      },
+    ]);
+  });
+
   it('fills in a route’s parameters, and refuses to ask without one', () => {
     expect(pathOf('jobSheet', { jobId: 'a b' })).toBe('/v1/jobs/a%20b');
     expect(() => pathOf('jobSheet')).toThrow(/needs a jobId/);

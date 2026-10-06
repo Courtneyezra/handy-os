@@ -5,18 +5,29 @@
  * Every /v1 route is in `API_ROUTES` (@handy-os/contracts). A read is served the same way: the request
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * work runs in their business and no other (`withBusiness`), and the answer is held to the route's
- * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call.
+ * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call;
+ * the handyman's message leaves through the one outbound gate.
  *
  * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
  * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
  */
 import {
   placeAssignedCall,
+  readHandymanThread,
+  sendHandymanMessage,
   type CallTranscriber,
   type PlaceCallRefusal,
+  type Providers,
   type VoiceProvider,
 } from '@handy-os/comms';
-import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  HandymanMessageRequest,
+  isUuid,
+  type ApiResponse,
+  type ApiRoute,
+  type ApiRouteKey,
+} from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
@@ -59,6 +70,11 @@ export interface AppOptions {
    * given, the page's routes are not served at all.
    */
   quotePage?: Omit<QuotePageDeps, 'db' | 'now'>;
+  /**
+   * The channel providers a handyman's message is sent through. Without them the thread can still
+   * be read, and a send answers 503: nothing is sent.
+   */
+  providers?: Providers;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -96,6 +112,7 @@ export function createApp({
   draftQuotes = NO_DRAFT_QUOTES,
   calls,
   quotePage,
+  providers,
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -122,6 +139,7 @@ export function createApp({
   /** Serve one route of the contract. A read that answers null is a 404. */
   const serve = <K extends ApiRouteKey>(key: K, read: (ask: Ask) => Promise<ApiResponse<K> | null>) => {
     const route: ApiRoute = API_ROUTES[key];
+    if (route.method && route.method !== 'GET') throw new Error(`${key} is a ${route.method}; serve() reads`);
     app.get(route.path, async (c) => {
       const principal = c.get('principal');
       if (route.anyOf.length && !route.anyOf.some((capability) => can(principal, capability)))
@@ -149,6 +167,42 @@ export function createApp({
   serve('jobSheet', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobSheet(scope, principal, jobId, now) : null;
+  });
+  serve('handymanThread', async ({ scope, principal, params, now }) => {
+    const { jobId } = params;
+    if (!isUuid(jobId)) return null;
+    return readHandymanThread(scope, {
+      jobId,
+      partyId: principal.partyId,
+      desk: can(principal, 'desk.view_all'),
+      now,
+    });
+  });
+
+  const message = API_ROUTES.handymanMessage;
+  app.post(message.path, async (c) => {
+    const principal = c.get('principal');
+    if (!message.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    if (!providers) return refuse(503, 'unavailable');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const body = HandymanMessageRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const now = auth.now?.() ?? new Date();
+    const result = await sendHandymanMessage(
+      auth.db,
+      principal,
+      {
+        jobId,
+        contractorPartyId: principal.partyId,
+        ...(body.data.text !== undefined ? { text: body.data.text } : {}),
+        ...(body.data.preset !== undefined ? { preset: body.data.preset } : {}),
+        idempotencyKey: body.data.idempotencyKey,
+      },
+      { providers, now: () => now },
+    );
+    if (result.outcome === 'absent') return refuse(404, 'not_found');
+    return c.json(message.response.parse(result));
   });
 
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
