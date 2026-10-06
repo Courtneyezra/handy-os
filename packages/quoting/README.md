@@ -74,7 +74,7 @@ does not hold a valid value is ignored, its default stands, and the read reports
 
 Each quote line records the rate it was priced under (`vat_rate_bps`): the standard rate when the
 business is registered, none when it is not. The price is what the customer pays, so the VAT is
-inside it. `packages/money` is not built; when it is, it takes this over.
+inside it. `packages/money` takes the accepted quote's lines from here; it prices nothing.
 
 ## Tests
 
