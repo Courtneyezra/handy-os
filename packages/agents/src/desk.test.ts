@@ -1,0 +1,923 @@
+/**
+ * The desk, driven through the stub door: scripted models, conversations in memory, a gate that
+ * records what it was asked to send. No model is called and nothing is spent.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_FIXED_LINES,
+  GUARD_NAMES,
+  conversationCost,
+  invariantViolations,
+  runsOf,
+  appendTurn,
+  type CallOfferDeps,
+  type CallSlot,
+} from '@handy-os/desk';
+import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
+import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
+import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
+import { StubDoor, composerWrites, routerReading, scopingReading } from './testing';
+
+const TAP = 'leaking kitchen tap';
+
+/** A door whose models read a tap job and write the given replies, in order. */
+function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>[0] = {}) {
+  return new StubDoor({
+    ...opts,
+    models: {
+      router: () => routerReading(),
+      specialist: () =>
+        scopingReading({ facts: [{ key: 'job_type', value: TAP }], answeredSubjects: ['job'] }),
+      composer: ({ n }) => composerWrites(replies[n - 1] ?? replies[replies.length - 1] ?? ''),
+      ...opts.models,
+    },
+  });
+}
+
+describe('a lead is scoped automatically', () => {
+  it('answers a new enquiry through the gate, with the job on the record and the postcode asked', async () => {
+    const door = tapDoor(["Thanks for getting in touch. What's the postcode for the job?"]);
+    const { file, turn, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Hi, my kitchen tap is leaking, can you fix it?',
+    });
+
+    expect(result.decision).toBe('send');
+    expect(result.delivered).toBe(true);
+    expect(received.join(' ')).toMatch(/postcode/i);
+
+    // The one exit: one send, under the desk's own registry row, naming the run that wrote it.
+    expect(door.gate.sent).toHaveLength(1);
+    const sent = door.gate.sent[0]!;
+    expect(sent.sender).toBe(DESK_SENDER);
+    expect(sent.approver).toBe(DESK_APPROVER);
+    expect(sent.toPartyId).toBe(file.parties[0]!.personId);
+    expect(sent.runId).toBe(result.runId);
+    expect(sent.idempotencyKey).toBe(`desk:${file.id}:${turn.id}:reply`);
+    expect(sent.channel).toBe('whatsapp');
+
+    // The conversation: scoped, the reply landed as the turn the gate recorded, the ask on the ledger.
+    expect(file.stage).toBe('scoping');
+    expect(file.intent).toBe('quote_request');
+    expect(file.job.type).toBe(TAP);
+    expect(file.turns.at(-1)).toMatchObject({
+      direction: 'outbound',
+      id: result.landedTurnId,
+      approver: DESK_APPROVER,
+      runId: result.runId,
+      answers: [turn.id],
+    });
+    expect(file.ledger.find((l) => l.subject === 'postcode')?.askCount).toBe(1);
+    expect(file.routes).toHaveLength(1);
+    expect(invariantViolations(file)).toEqual([]);
+
+    // Every guard ran and passed; the run is kept with its model calls and their cost.
+    expect(Object.keys(result.guards).sort()).toEqual([...GUARD_NAMES].sort());
+    expect(Object.values(result.guards).every((g) => g.result === 'pass')).toBe(true);
+    const run = runsOf(file)[0]!;
+    expect(run).toMatchObject({ runId: result.runId, turnId: turn.id, decision: 'send' });
+    expect(run.calls.map((c) => c.role)).toEqual(['router', 'specialist', 'composer']);
+    expect(run.calls.every((c) => c.caseId === file.id && c.runId === result.runId)).toBe(true);
+    expect(conversationCost(file).calls).toBe(3);
+  });
+
+  it('is ready to quote once the job and a full postcode are on the conversation', async () => {
+    const door = new StubDoor({
+      models: {
+        router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+        specialist: ({ n }) =>
+          n === 1
+            ? scopingReading({ facts: [{ key: 'job_type', value: TAP }], answeredSubjects: ['job'] })
+            : scopingReading({
+                facts: [{ key: 'location', value: 'NG9 2AB' }],
+                answeredSubjects: ['postcode'],
+              }),
+        composer: ({ n }) =>
+          composerWrites(
+            n === 1 ? "Thanks. What's the postcode for the job?" : 'Thanks, that is all I need for now.',
+          ),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's NG9 2AB" });
+
+    expect(second.result.delivered).toBe(true);
+    expect(second.file.job.location).toBe('NG9 2AB');
+    expect(second.file.stage).toBe('ready');
+    expect(door.store.all()).toHaveLength(1);
+  });
+
+  it('sends a redelivered turn once: the key at the gate is the turn, not the run', async () => {
+    const door = tapDoor([
+      "Thanks. What's the postcode for the job?",
+      'Thanks, a mixer tap, got it.',
+      'Lovely, a mixer it is.',
+    ]);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const later = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: 'It is the mixer tap',
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!later.ok) throw new Error(later.reason);
+    // The worker dies after the gate said it went and before the conversation was put back: the turn comes again.
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, later.value);
+    const again = await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+    expect(first.delivered).toBe(true);
+    expect(again.runId).not.toBe(first.runId);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(door.gate.asked.at(-1)!.idempotencyKey).toBe(door.gate.asked.at(-2)!.idempotencyKey);
+    expect(again.landedTurnId).toBe(first.landedTurnId);
+    // What is on each conversation as said is what the gate actually sent, never the retry's new words.
+    expect(file.turns.at(-1)!.body).toBe(door.gate.sent.at(-1)!.body);
+    expect(unsaved.turns.at(-1)).toMatchObject({
+      id: first.landedTurnId,
+      direction: 'outbound',
+      body: file.turns.at(-1)!.body,
+    });
+    const texts = (bubbles: Array<{ text: string }>) => bubbles.map((b) => b.text);
+    expect(texts(again.bubbles)).toEqual(texts(first.bubbles));
+    expect(unsaved.sends).toHaveLength(file.sends.length);
+    expect(texts(unsaved.sends.at(-1)!.bubbles)).toEqual(texts(file.sends.at(-1)!.bubbles));
+  });
+
+  it('sends a turn whose first attempt the gate refused, once what refused it has lifted', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"]);
+    door.gate.refuseWith = 'person_in_control';
+    const { file, turn } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    expect(door.gate.sent).toHaveLength(0);
+    const retry = structuredClone(file);
+    retry.held = [];
+    door.gate.refuseWith = null;
+    const again = await door.desk.handleTurn(
+      retry,
+      retry.turns.find((t) => t.id === turn.id)!,
+    );
+    expect(again.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(1);
+    expect(door.gate.asked[1]!.idempotencyKey).not.toBe(door.gate.asked[0]!.idempotencyKey);
+    expect(retry.turns.at(-1)!.body).toBe(door.gate.sent[0]!.body);
+  });
+
+  it('sends one run once, and keeps the conversation it answered', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"]);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    expect(file.sentRunIds).toHaveLength(1);
+    expect(door.conversationOf(DRAMA_PHONE)).toBe(file);
+  });
+});
+
+describe('what stops a turn before anything is composed', () => {
+  it('reads an opt-out keyword with no model call, and holds the conversation', async () => {
+    const door = tapDoor(['never written'], {
+      detectOptOut: (body) => (/^\s*stop\s*$/i.test(body) ? { keyword: 'STOP' } : null),
+    });
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'STOP' });
+
+    expect(result.decision).toBe('hold');
+    expect(door.models.calls).toHaveLength(0);
+    expect(door.gate.asked).toHaveLength(0);
+    expect(file.held).toHaveLength(1);
+    expect(file.held[0]!.reason).toMatch(/customer may have asked to stop/);
+    // And it stays silent on the next turn, whatever they write.
+    const next = await door.message({ from: DRAMA_PHONE, text: 'Actually, my tap is leaking' });
+    expect(next.result.delivered).toBe(false);
+    expect(door.models.calls).toHaveLength(0);
+  });
+
+  it('holds a turn the router reads as asking us to stop, and composes nothing', async () => {
+    const door = tapDoor(['never written'], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'stop_messaging',
+            asks: [{ intent: 'stop_messaging', words: 'leave me alone' }],
+          }),
+      },
+    });
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Please just leave me alone' });
+    expect(result.decision).toBe('hold');
+    expect(door.calls('composer')).toBe(0);
+    expect(door.gate.asked).toHaveLength(0);
+    expect(file.held[0]!.asked).toBe('leave me alone');
+  });
+
+  it('sends nothing while a person is in control of the customer, and calls no model', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    first.file.parties[0]!.control = {
+      approver: 'party:00000000-0000-4000-8000-000000000001',
+      reason: 'ringing them',
+      since: new Date().toISOString(),
+    };
+    const calls = door.models.calls.length;
+    const second = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+
+    expect(second.result.delivered).toBe(false);
+    expect(second.result.note).toMatch(/in control of this customer/);
+    expect(door.models.calls).toHaveLength(calls);
+    expect(door.gate.sent).toHaveLength(1);
+    expect(second.file.held).toHaveLength(0);
+  });
+
+  it('lists a turn that is not a customer for a person, and sends nothing', async () => {
+    const door = tapDoor(['never written'], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'not_a_customer',
+            party: 'someone_else',
+            asks: [{ intent: 'not_a_customer', words: 'your delivery is outside' }],
+          }),
+      },
+    });
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Your delivery is outside' });
+    expect(result.delivered).toBe(false);
+    expect(door.calls('specialist')).toBe(0);
+    expect(door.calls('composer')).toBe(0);
+    expect(file.held[0]!.reason).toMatch(/^not_a_customer:/);
+  });
+
+  it('holds on top with a page when the reading fails and names an exception nothing re-read', async () => {
+    const door = tapDoor(['never written'], {
+      models: {
+        // An exception name where an intent belongs: the reading fails its schema and its raw output names one.
+        router: () => ({
+          continuity: 'continue',
+          intent: 'quote_request',
+          proposedStage: 'scoping',
+          party: 'customer',
+          exception: null,
+          turnKind: 'question',
+          asks: [{ intent: 'date_change', words: '' }],
+        }),
+      },
+    });
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'Can we do Thursday instead?' });
+
+    expect(result.decision).toBe('hold');
+    expect(door.gate.asked).toHaveLength(0);
+    expect(file.held[0]).toMatchObject({ onTop: true });
+    expect(file.held[0]!.reason).toMatch(/^router_failed:/);
+    expect(door.pages).toHaveLength(1);
+    // The page names the conversation and what failed, never the customer's words.
+    expect(door.pages[0]!.message).not.toMatch(/Thursday/);
+    expect(file.routes[0]!.fallback?.pagedAt).toBeTruthy();
+  });
+});
+
+describe('the business’s own lines', () => {
+  it('answers a complaint with the complaint line alone, holds the item, and calls no composer', async () => {
+    const door = tapDoor(['never written'], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'complaint_refund_trust',
+            exception: 'complaint',
+            asks: [{ intent: 'complaint_refund_trust', words: 'the shelf you fitted has fallen down' }],
+          }),
+      },
+    });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'The shelf you fitted has fallen down, I am not happy',
+    });
+
+    expect(door.calls('composer')).toBe(0);
+    expect(result.delivered).toBe(true);
+    expect(received.join('\n')).toContain(DEFAULT_FIXED_LINES.complaint.split('\n')[0]);
+    expect(file.held).toHaveLength(1);
+    expect(file.held[0]!.exception).toBe('complaint');
+  });
+
+  it('answers gas with the gas line, holds nothing, and tells a person once', async () => {
+    const door = tapDoor(['never written'], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'regulated_work',
+            exception: 'regulated',
+            asks: [{ intent: 'regulated_work', words: 'service my boiler' }],
+          }),
+      },
+    });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you service my gas boiler?',
+    });
+
+    expect(result.delivered).toBe(true);
+    expect(door.calls('composer')).toBe(0);
+    expect(received.join('\n')).toContain(DEFAULT_FIXED_LINES.gas.split('\n')[0]);
+    expect(file.held).toHaveLength(0);
+    expect(door.notices).toHaveLength(1);
+    expect(door.notices[0]).toMatchObject({ kind: 'regulated_work', lineSent: true });
+    expect(file.facts.some((f) => f.key === REGULATED_NOTICE_FACT)).toBe(true);
+  });
+});
+
+describe('a reply the guards refuse is never sent', () => {
+  it('holds a reply that states a figure with no quote line behind it, after its one retry', async () => {
+    const door = tapDoor(['That will be £85 all in.', 'It should be about £85.']);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+
+    expect(result.decision).toBe('hold');
+    expect(result.delivered).toBe(false);
+    expect(result.composerCalls).toBe(2);
+    expect(result.guards.figure.result).toBe('fail');
+    expect(door.gate.asked).toHaveLength(0);
+    expect(file.turns.some((t) => t.direction === 'outbound')).toBe(false);
+    // The refusal is flagged with why (ruling 185), and the item carries the guards' failures.
+    expect(file.flags.some((f) => f.kind === 'refused_reply')).toBe(true);
+    expect(file.held[0]!.failures.join(' ')).toMatch(/^figure:/);
+    expect(runsOf(file)[0]!.decision).toBe('hold');
+  });
+
+  it('sends the retry when the retry passes', async () => {
+    const door = tapDoor(['That will be £85 all in.', "Thanks. What's the postcode for the job?"]);
+    const { result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking.',
+    });
+    expect(result.delivered).toBe(true);
+    expect(result.composerCalls).toBe(2);
+    expect(received.join(' ')).not.toMatch(/£/);
+  });
+
+  it('cuts a reply that fails only for its length back to its budget, and sends that rather than nothing', async () => {
+    const long =
+      'Thanks for getting in touch about the tap. A dripping mixer is usually a worn cartridge. That is a common job and quick to sort. ' +
+      'It helps to know the make if you can see one on the body. A photo of the tap would help too if that is easy. ' +
+      'It does not need to be a good one. A quick snap of the whole tap is plenty. What is the postcode for the job?';
+    const door = tapDoor([long, long]);
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking.',
+    });
+
+    expect(result.delivered).toBe(true);
+    expect(result.composerCalls).toBe(2);
+    expect(result.guards.length.result).toBe('pass');
+    const went = received.join(' ');
+    expect(went.length).toBeLessThan(long.length);
+    expect(long.startsWith(went.split(' ').slice(0, 6).join(' '))).toBe(true);
+    // What happened is on the flag record, and nothing is held for it.
+    expect(file.flags.some((f) => f.kind === 'refused_reply' && f.reason.startsWith('length:'))).toBe(true);
+    expect(file.held).toHaveLength(0);
+  });
+
+  it('holds the turn when the composer fails, and sends nothing', async () => {
+    const door = tapDoor([], { models: { composer: () => ({ error: '529 overloaded' }) } });
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    expect(result.decision).toBe('hold');
+    expect(door.gate.asked).toHaveLength(0);
+    expect(file.held).toHaveLength(1);
+    expect(runsOf(file)[0]!.failures?.map((f) => f.role)).toEqual(['composer']);
+  });
+});
+
+describe('the gate decides the send', () => {
+  it('keeps nothing on the conversation as sent when the gate refuses, and holds the turn with the reason', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"]);
+    door.gate.refuseWith = 'opted_out';
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+
+    expect(door.gate.asked).toHaveLength(1);
+    expect(result.delivered).toBe(false);
+    expect(file.turns.some((t) => t.direction === 'outbound')).toBe(false);
+    expect(file.sends).toHaveLength(0);
+    expect(file.held[0]!.reason).toMatch(/send refused: opted_out/);
+  });
+
+  it('holds a reply for a shut WhatsApp window rather than sending free text', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"], {
+      now: () => new Date('2026-10-06T12:00:00Z'),
+    });
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking.',
+      at: '2026-10-04T09:00:00Z',
+    });
+    expect(result.windowState).toBe('shut');
+    expect(door.gate.asked).toHaveLength(0);
+    expect(file.held[0]!.reason).toMatch(/window is shut/);
+  });
+});
+
+describe('a subject for a lane that is not built yet', () => {
+  it('is held for a person as its own item, and the rest of the turn is still answered', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"], {
+      models: {
+        router: () =>
+          routerReading({
+            asks: [
+              { intent: 'quote_request', words: 'my kitchen tap is leaking' },
+              { intent: 'general_question', words: 'do you take card' },
+            ],
+          }),
+      },
+    });
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking. Also, do you take card?',
+    });
+
+    expect(result.delivered).toBe(true);
+    const held = file.held.find((i) => i.reason.startsWith('no_lane:'));
+    expect(held?.asked).toMatch(/card/);
+    expect(held?.missing.kind).toBe('lane');
+  });
+});
+
+// ---------------------------------------------------------------- the call offer
+
+const SLOTS: CallSlot[] = [
+  {
+    startsAt: '2026-10-07T09:30:00.000Z',
+    endsAt: '2026-10-07T10:00:00.000Z',
+    label: 'Wednesday 7 October, 10:30am',
+  },
+  {
+    startsAt: '2026-10-07T10:00:00.000Z',
+    endsAt: '2026-10-07T10:30:00.000Z',
+    label: 'Wednesday 7 October, 11:00am',
+  },
+];
+
+function callFirst(
+  overrides: Partial<CallOfferActs> = {},
+): CallOfferDeps & { acts: CallOfferActs; booked: CallSlot[] } {
+  const booked: CallSlot[] = [];
+  return {
+    booked,
+    enabled: async () => null,
+    times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+    acts: {
+      bookSlot: async (_file, slot) => {
+        booked.push(slot);
+        return { ok: true };
+      },
+      ringNow: async () => ({ ok: false, detail: 'no bridge in the stub' }),
+      ...overrides,
+    },
+  };
+}
+
+describe('the call offer (rulings 250, 258, 259)', () => {
+  const NOW = new Date('2026-10-06T14:00:00Z');
+  const tick = (() => {
+    let t = NOW.getTime();
+    return () => new Date((t += 60_000));
+  })();
+
+  /** A door that scopes the tap job and still has a job detail to ask on every turn. */
+  const offerDoor = (opts: ConstructorParameters<typeof StubDoor>[0] = {}) =>
+    new StubDoor({
+      now: tick,
+      callOffer: callFirst(),
+      ...opts,
+      models: {
+        router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+        specialist: () =>
+          scopingReading({
+            facts: [{ key: 'job_type', value: TAP }],
+            jobUnknowns: ['mixer or two separate taps'],
+            answeredSubjects: ['job'],
+          }),
+        composer: ({ n }) =>
+          composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
+        ...opts.models,
+      },
+    });
+
+  it('is never in the first reply', async () => {
+    const door = offerDoor();
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    expect(file.callOffer ?? null).toBeNull();
+    expect(received.join(' ')).not.toMatch(/call/i);
+  });
+
+  it('is made once the job is described, without waiting for Scoping to run out of questions', async () => {
+    const door = offerDoor();
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+
+    expect(second.result.delivered).toBe(true);
+    expect(second.received.join('\n')).toMatch(/Would a quick call help\?/);
+    expect(second.received.join('\n')).toMatch(/Wednesday 7 October at 10:30am or 11am/);
+    expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
+    expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
+    // The offer is this turn's one question: the postcode is not asked beside it.
+    expect(second.file.ledger.find((l) => l.subject === 'postcode')?.askedAt ?? null).toBeNull();
+  });
+
+  it('waits while the customer is still listing what they want done', async () => {
+    const door = offerDoor({
+      models: {
+        router: ({ n }) => routerReading(n === 1 ? {} : { continuity: 'further_job', turnKind: 'enquiry' }),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = await door.message({ from: DRAMA_PHONE, text: 'Also the bathroom door sticks' });
+    expect(second.file.callOffer ?? null).toBeNull();
+    expect(second.received.join(' ')).not.toMatch(/quick call/i);
+  });
+
+  it('is never made to a customer who has already rung', async () => {
+    const door = offerDoor({
+      models: {
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: TAP },
+              { key: 'already_rung', value: 'true' },
+            ],
+            answeredSubjects: ['job'],
+          }),
+      },
+    });
+    await door.message({ from: DRAMA_SECOND_PHONE, text: 'I rang earlier about my leaking kitchen tap.' });
+    const second = await door.message({
+      from: DRAMA_SECOND_PHONE,
+      text: "It's a mixer, dripping from the spout",
+    });
+    expect(second.file.parties[0]!.alreadyRung).toBe(true);
+    expect(second.file.callOffer ?? null).toBeNull();
+  });
+
+  it('books the slot a customer picks, and says so in the fixed line', async () => {
+    const offer = callFirst();
+    const door = offerDoor({ callOffer: offer });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({ from: DRAMA_PHONE, text: '11am please' });
+
+    expect(offer.booked).toEqual([SLOTS[1]]);
+    expect(third.file.callOffer).toMatchObject({
+      state: 'taken',
+      takenAs: 'slot',
+      slotStartsAt: SLOTS[1]!.startsAt,
+    });
+    expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October at 11am/);
+  });
+
+  it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
+    const door = offerDoor({
+      models: {
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: 'dripping kitchen mixer tap' },
+              { key: 'location', value: 'NG7 2RD' },
+            ],
+            answeredSubjects: ['job', 'postcode'],
+          }),
+        composer: ({ n }) =>
+          composerWrites(n === 1 ? 'Thanks, that is all I need for now.' : 'Thanks for that.'),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Dripping kitchen mixer tap, NG7 2RD' });
+    expect(first.file.stage).toBe('ready');
+    expect(first.file.callOffer ?? null).toBeNull();
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
+
+    expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
+    expect(second.received.join('\n')).toMatch(/Would a quick call help\?/);
+    expect(second.file.callOffer).toMatchObject({ state: 'offered' });
+  });
+
+  it('at ready, is still never made to a customer who has already rung (ruling 259)', async () => {
+    const door = offerDoor({
+      models: {
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: 'dripping kitchen mixer tap' },
+              { key: 'location', value: 'NG7 2RD' },
+              { key: 'already_rung', value: 'true' },
+            ],
+            answeredSubjects: ['job', 'postcode'],
+          }),
+        composer: () => composerWrites('Thanks for that.'),
+      },
+    });
+    await door.message({
+      from: DRAMA_SECOND_PHONE,
+      text: 'I rang earlier: dripping kitchen mixer tap, NG7 2RD',
+    });
+    const second = await door.message({ from: DRAMA_SECOND_PHONE, text: "It's the spout dripping" });
+    expect(second.file.stage).toBe('ready');
+    expect(second.file.callOffer ?? null).toBeNull();
+    expect(second.received.join(' ')).not.toMatch(/quick call/i);
+  });
+
+  it('tells them the slot is booked even when a message of theirs lands while the reply is being written', async () => {
+    const offer = callFirst();
+    const door = offerDoor({ callOffer: offer });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const pick = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: '11am please',
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!pick.ok) throw new Error(pick.reason);
+    const result = await door.desk.handleTurn(file, pick.value, {
+      lateArrivals: () => [{ ...pick.value, id: 'turn_late', body: 'thanks' }],
+    });
+
+    expect(offer.booked).toEqual([SLOTS[1]]);
+    expect(result.joined).toEqual(['turn_late']);
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toMatch(/I'll ring you on Wednesday 7 October at 11am/);
+  });
+
+  it('holds the booked slot for a person to tell them when nothing can carry it', async () => {
+    const offer = callFirst();
+    const door = offerDoor({ callOffer: offer });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    door.gate.refuseWith = 'person_in_control';
+    const third = await door.message({ from: DRAMA_PHONE, text: '11am please' });
+
+    expect(offer.booked).toEqual([SLOTS[1]]);
+    expect(third.result.delivered).toBe(false);
+    expect(third.file.held.some((i) => /tell them: .*11am/.test(i.reason))).toBe(true);
+  });
+
+  it('records the reply that went, its offer and the times it showed, when the redelivered attempt reads the turn differently', async () => {
+    const later: CallSlot[] = [
+      {
+        startsAt: '2026-10-08T09:30:00.000Z',
+        endsAt: '2026-10-08T10:00:00.000Z',
+        label: 'Thursday 8 October, 10:30am',
+      },
+    ];
+    let reads = 0;
+    const door = offerDoor({
+      callOffer: {
+        ...callFirst(),
+        times: {
+          nowCanRing: async () => false,
+          nextSlots: async () => ({ ok: true as const, slots: reads++ ? later : SLOTS }),
+        },
+      },
+      models: {
+        // The redelivered attempt reads the turn as a further job, so it would make no offer of its own.
+        router: ({ n }) =>
+          routerReading(
+            n === 1
+              ? {}
+              : n === 2
+                ? { turnKind: 'answer' }
+                : { continuity: 'further_job', turnKind: 'enquiry' },
+          ),
+        composer: ({ n }) =>
+          composerWrites(
+            n === 1
+              ? 'Thanks. Is it a mixer tap or two separate taps?'
+              : n === 2
+                ? 'Thanks for that.'
+                : 'Got it. Which other job is it?',
+          ),
+      },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "It's a mixer, dripping from the spout",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!second.ok) throw new Error(second.reason);
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, second.value);
+    const again = await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+
+    expect(again.landedTurnId).toBe(first.landedTurnId);
+    expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
+    expect(unsaved.turns.at(-1)!.body).toBe(file.turns.at(-1)!.body);
+    expect(unsaved.turns.at(-1)!.body).not.toMatch(/Which other job/);
+    expect(unsaved.callOffer).toMatchObject({
+      state: 'offered',
+      offeredTurnId: first.landedTurnId,
+      nowOffered: false,
+      slots: SLOTS,
+    });
+    const asks = (f: typeof file) => f.ledger.map((l) => [l.subject, l.askCount]);
+    expect(asks(unsaved)).toEqual(asks(file));
+  });
+
+  it('keeps the offer on a redelivered turn whose earlier attempt carried it, and offers it once (ruling 258)', async () => {
+    const door = offerDoor();
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "It's a mixer, dripping from the spout",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!second.ok) throw new Error(second.reason);
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, second.value);
+    await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+
+    expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
+    expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
+    expect(unsaved.turns.at(-1)!.body).toMatch(/Would a quick call help\?/);
+  });
+
+  it("records a redelivered reply as gone, and its offer as made, when the gate's duplicate carries no words or lines", async () => {
+    const door = offerDoor();
+    // The comms gate's own answer to a retried send: the turn, the channel and the delivery, nothing more.
+    const send = door.gate.send.bind(door.gate);
+    door.gate.send = async (m) => {
+      const r = await send(m);
+      return r.outcome === 'sent' && r.duplicate
+        ? ({
+            outcome: 'sent',
+            turnId: r.turnId,
+            channel: r.channel,
+            duplicate: true,
+            deliveryId: 'del_1',
+          } as GateResult)
+        : r;
+    };
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "It's a mixer, dripping from the spout",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!second.ok) throw new Error(second.reason);
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, second.value);
+    const again = await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+
+    expect(again.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(unsaved.turns.at(-1)).toMatchObject({ id: first.landedTurnId, direction: 'outbound', body: '' });
+    expect(unsaved.sends).toHaveLength(file.sends.length);
+    expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
+  });
+
+  it('holds the offer answer for a person when the gas line is all the turn could send', async () => {
+    const door = offerDoor({
+      models: {
+        composer: ({ n, user }) =>
+          /smell gas/.test(user)
+            ? { error: 'the composer is down' }
+            : composerWrites(
+                n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.',
+              ),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Could you call me tomorrow instead? Also I can smell gas',
+    });
+
+    expect(third.received.join(' ')).toMatch(/Gas Safe/);
+    expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
+    expect(third.file.held.some((i) => /tell them: .*Wednesday 7 October/.test(i.reason))).toBe(true);
+  });
+
+  it('nudges once however often the clock pass is retried', async () => {
+    let t = NOW.getTime();
+    const door = offerDoor({ now: () => new Date((t += 60_000)) });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    expect(file.callOffer).toMatchObject({ state: 'offered' });
+    t += 3 * 60 * 60_000;
+    const unsaved = structuredClone(file);
+    const first = await door.desk.clockPass(file);
+    const again = await door.desk.clockPass(unsaved);
+    expect(first.delivered).toBe(true);
+    expect(again.delivered).toBe(true);
+    const nudges = door.gate.asked.slice(-2);
+    expect(nudges[0]!.idempotencyKey).toBe(nudges[1]!.idempotencyKey);
+    expect(door.gate.sent.filter((m) => m.idempotencyKey === nudges[0]!.idempotencyKey)).toHaveLength(1);
+  });
+
+  it('is not made at all when call-first is not wired', async () => {
+    const door = offerDoor({ callOffer: undefined });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    expect(second.file.callOffer ?? null).toBeNull();
+  });
+});
+
+describe('a subject already held under its exception', () => {
+  it('is one item, not two, when the lane it would have gone to is not built either', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"], {
+      models: {
+        router: () =>
+          routerReading({
+            exception: 'callback',
+            asks: [
+              { intent: 'quote_request', words: 'my kitchen tap is leaking' },
+              { intent: 'asking_for_call', words: 'can you ring me' },
+            ],
+          }),
+      },
+    });
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking. Can you ring me?',
+    });
+    expect(result.delivered).toBe(true);
+    expect(file.held.filter((i) => /ring me/i.test(i.asked))).toHaveLength(1);
+    expect(file.held.find((i) => /ring me/i.test(i.asked))?.exception).toBe('callback');
+  });
+});
+
+describe('a conversation that is ready and waiting on a lane that is not built', () => {
+  /** Scoped to ready on the first turn; every later turn is the Quoting lane's. */
+  const readyDoor = (laterTurnKind: string) =>
+    new StubDoor({
+      models: {
+        router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: laterTurnKind }),
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: TAP },
+              { key: 'location', value: 'NG9 2AB' },
+            ],
+            answeredSubjects: ['job', 'postcode'],
+          }),
+        composer: ({ n }) => composerWrites(n === 1 ? 'Thanks, that is all I need for now.' : ''),
+      },
+    });
+
+  it('is one card for a person however many messages follow, each noted onto it', async () => {
+    const door = readyDoor('question');
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Leaking kitchen tap at NG9 2AB' });
+    expect(first.file.stage).toBe('ready');
+    await door.message({ from: DRAMA_PHONE, text: 'When will I get the quote?' });
+    const third = await door.message({ from: DRAMA_PHONE, text: 'Can you also look at the bath tap?' });
+
+    const cards = third.file.held.filter((i) => i.reason.startsWith('no_lane: the quoting lane'));
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.asked).toMatch(/When will I get the quote\?/);
+    expect(cards[0]!.asked).toMatch(/bath tap/);
+    expect(cards[0]!.notes.join(' ')).toMatch(/quote_request again/);
+  });
+
+  it('raises no card for a thanks', async () => {
+    const door = readyDoor('acknowledgement');
+    await door.message({ from: DRAMA_PHONE, text: 'Leaking kitchen tap at NG9 2AB' });
+    const second = await door.message({ from: DRAMA_PHONE, text: 'Thanks' });
+    expect(second.file.held).toHaveLength(0);
+  });
+});

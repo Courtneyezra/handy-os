@@ -1,0 +1,44 @@
+# @handy-os/desk
+
+The conversation record, and everything that keeps a reply safe without calling a model.
+
+| Here                                         | What it is                                                                                                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/case-file.ts`                           | The conversation: one per job, never per channel, with every party on it. Turns, facts with their source, the ask ledger, held items, the flag record |
+| `src/store.ts`                               | Where conversations live: the store interface, and the in-memory store the tests and the stub door use                                                |
+| `src/lexicon.ts`, `src/lane-matchers.ts`     | The deterministic readings: the belts under the router, what a sentence asks or promises, postcodes, the matchers of lanes not built yet              |
+| `src/guards.ts`                              | The eleven guards every reply passes before it may be sent (`GUARD_NAMES`), and who may release a held item                                           |
+| `src/internal-strings.ts`                    | The census of every string the desk mints for itself, which the disclosure guard refuses in a reply                                                   |
+| `src/fixed-lines.ts`, `src/hold-reasons.ts`  | The business's own lines, in its signed words, and the vocabulary of why an item is held                                                              |
+| `src/render.ts`, `src/sms.ts`                | How one reply is laid out for WhatsApp, SMS and email, and what the desk reads of the channel and its window                                          |
+| `src/call-offer.ts`                          | The call offer: who is offered a call, when, what an answer to it means, and its one nudge (rulings 250, 258, 259)                                    |
+| `src/person-reply.ts`                        | A person's own words to a customer: the operator's, and the assigned handyman's with the desk's full checks (ruling 262)                              |
+| `src/route-types.ts`, `src/lane-registry.ts` | The router's vocabulary as the record stores it, and which lane answers which intent                                                                  |
+| `src/trace.ts`                               | The trace a journey is read by; a pass-through unless a collector is installed                                                                        |
+
+Nothing here sends a message, reads a diary or opens a table. A message leaves only through the
+outbound gate (`@handy-os/comms`); the model layer, the router, the specialists and the turn loop
+that use this package are `@handy-os/agents`.
+
+Not here yet: the durable store over the conversation tables, the inbox, the knowledge base's own
+store, and the control switch.
+
+Most of this package was lifted from `handyservices-app`. What came from where, what changed, and
+the classification pass are in [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
+
+## Rulings a file holds
+
+A rule cites the ruling it comes from in a comment beside it ("answer N" in a lifted comment is
+ruling N of `docs/rulings.md`). The four this package was built to honour:
+
+| Ruling | Where                                                                                                                                               |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 257    | No day-of-job question while scoping: `@handy-os/agents` `scoping-tools.ts`, `QUESTION_ORDER`; the belt on the reply, `guards.ts`, `checkAskLedger` |
+| 258    | The call offer once the job is described: `call-offer.ts`, `notTheMoment`                                                                           |
+| 259    | Never to a customer who has already rung: `call-offer.ts`, `hasRung`                                                                                |
+| 262    | A handyman's message gets the desk's full checks: `person-reply.ts`, `checkPersonMessage`                                                           |
+
+## Tests
+
+`pnpm test`. Test people are invented, phone numbers are in Ofcom's drama ranges and email addresses
+are under `.invalid` (`src/testing.ts` has the drama customer).

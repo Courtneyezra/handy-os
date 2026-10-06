@@ -1,0 +1,159 @@
+# @handy-os/money
+
+The one ledger, and the money rules around it: VAT, the deposit, the Construction Industry Scheme,
+what a handyman is paid, and every document he needs.
+
+## The working assumption
+
+Set 6 Oct 2026, **pending a UK tax adviser's confirmation**. Everything here is built on it.
+
+- **Handy sells the job as principal.** The customer buys from Handy, pays Handy, and is invoiced by
+  Handy. VAT, once Handy is registered, is on the whole price.
+- **The VAT Flat Rate Scheme is a bridge**, not a destination: Handy must leave it as it grows. It is
+  therefore a setting of the business, with its percentage, and never a number in code.
+- **Each handyman is a self-employed subcontractor** whose turnover is only his pay. Handy produces
+  all his paperwork, so he raises no invoice and does near-zero admin.
+- **The contractor agreement gives him the right to send a vetted substitute or bring a helper**, whom
+  he pays himself.
+
+This is a working assumption, not advice. The items an adviser still has to confirm are listed under
+[Awaiting the adviser](#awaiting-the-adviser); each is isolated so that a different answer is a small
+change.
+
+## What is here
+
+| File                                              | What it holds                                                                                             |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `ledger.ts`                                       | **The one ledger.** `postEntry` is the only way money moves; `accountBalance` and `trialBalance` read it  |
+| `pence.ts`                                        | Whole pence only, and the one rounding rule (nearest penny, a half going up)                              |
+| `vat.ts`                                          | VAT on a line, on a set of lines, inside a part payment, and what is owed to HMRC under each scheme       |
+| `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                             |
+| `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                               |
+| `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                    |
+| `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings |
+| `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                       |
+| `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement         |
+| `payouts.ts`                                      | `approvePayout` at sign-off; `markPayoutPaid`                                                             |
+| `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                          |
+| `statements.ts`                                   | The same documents, loaded from the database for one handyman                                             |
+| `provider.ts`                                     | The payment-provider seam (Stripe is intended) and its in-memory fake                                     |
+
+## The rules
+
+**Money is whole pence.** No amount is ever a float. `pence()` refuses one, the database columns are
+integers, and every division goes through `pence.ts`.
+
+**A line's amount is what the customer pays for it, VAT included**, and the line records its VAT
+rate (standard 20%, reduced 5%, zero) from the start. While the business is unregistered no VAT is
+charged; registering changes what is charged and not what a line is. This package prices nothing: it
+is handed the lines of the accepted quote (the one price writer is `packages/quoting`).
+
+**The tax point is the day each payment is received**, the deposit first. `recordCustomerPayment`
+puts the invoice's VAT across its payments in proportion, so the parts add up to the whole, posts
+what is owed to HMRC for that payment, and takes the rest to income at the same moment.
+
+**What is owed to HMRC depends on the scheme.** On standard accounting it is the VAT at the lines'
+rates. On the Flat Rate Scheme it is the flat percentage of the whole VAT-inclusive payment; the
+customer's paperwork still shows VAT at the lines' rates.
+
+**The deposit** is all of the materials plus 30% of the labour, rounded to the pound.
+**Paying in full** at acceptance takes 3% off, spread over every line so each keeps its own VAT rate.
+These are today's rules (`TODAYS_PAYMENT_TERMS`).
+
+**The Construction Industry Scheme is applied per job.** A job with any construction operation in it
+is wholly within the scheme; a job with none is wholly outside. The flag is derived from the line
+categories when the invoice is issued. On a job within the scheme the deduction is taken from the
+handyman's **labour only, never his materials**: 20% if he is registered, 30% if he is unverified,
+nothing if he has gross payment status. The database holds the same line (`payouts_deduction_check`).
+
+**A payout is due after sign-off**: completion photos on the job and the customer's balance paid. It
+also needs the handyman on record: a tax profile, and an accepted contractor agreement with the
+statements clause.
+
+**A VAT-registered handyman** is self-billed (with a self-billing agreement in force, started on a
+date and reviewed yearly). On a job within the scheme the construction reverse charge applies: he
+charges no VAT and Handy accounts for it. On a job outside it he charges VAT, which Handy reclaims on
+standard accounting and bears as a cost on the Flat Rate Scheme. While Handy itself is unregistered
+it cannot self-bill, and his statement tells him to raise his own VAT invoice.
+
+**His documents are built from the payout rows**, whose tax facts, VAT rate, and both sides' names,
+addresses and references (his UTR, VAT number and verification reference; Handy's VAT number and
+employer reference) are fixed on the day each payout is approved, so a document produced again says
+what it said the first time:
+
+- the **per-job statement** at sign-off, or its **self-billed invoice** variant with the required wording;
+- the **monthly payment and deduction statement** for each tax month (the 6th to the 5th). It must
+  show Handy's employer reference, his UTR and, where 30% was taken, his verification number, so a
+  payout on a job within the scheme is not approved without them (nor a self-billed one without both
+  VAT numbers): what is fixed on a payout cannot be filled in later;
+- the **year summary** for each tax year (6 April to 5 April);
+- the **threshold watch**: his rolling twelve months of pay from Handy against the £90,000 VAT
+  threshold and the Making Tax Digital thresholds. Handy sees only its own payments, so every
+  warning says "add your other work".
+
+## How the one ledger is held
+
+- `postEntry` refuses an entry that does not balance, an amount that is not whole pence, and an
+  account that is not on the chart (`LEDGER_ACCOUNT_TYPE` in `packages/contracts`).
+- The database refuses the same at commit, whatever code wrote the rows: an entry needs two or more
+  postings whose debits equal its credits, and a posting must arrive in the transaction that wrote
+  its entry.
+- `ledger_entries` and `ledger_postings` are append-only, like the event record. A mistake is put
+  right by a further entry.
+- The lint refuses an insert into either table anywhere but `ledger.ts` and the seed.
+- Every posting carries its business and, where the money is for a job, the job.
+
+## Awaiting the adviser
+
+Each of these is a reading of the guidance that the tax adviser has yet to confirm.
+
+| Question                                                                            | Where it lives                                    |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------- |
+| That Handy is the principal on these facts                                          | the whole package                                 |
+| Which categories of work are construction operations                                | `CIS_TREATMENT` in `cis.ts`                       |
+| The tax point of a deposit taken at acceptance and a balance at sign-off            | `recordCustomerPayment`                           |
+| The Flat Rate Scheme: eligibility, the sector percentage, the first-year reduction  | settings `vat.scheme`, `vat.flat_rate_bps`        |
+| How reverse-charge purchases sit beside the Flat Rate Scheme                        | `payoutAmounts`; the amount is kept on the payout |
+| The wording of the self-billed invoice and the self-billing agreement               | `documents.ts`, `agreement.ts`                    |
+| That a Handy-produced statement is a sufficient record for an unregistered handyman | `agreement.ts`, the statements clause             |
+
+Income is taken at the tax point, when the money arrives. Year-end adjustments for work paid for
+but not yet done are the accountant's.
+
+## Not built
+
+- **No live payment provider.** `provider.ts` is an interface and a fake: no library, no key, no
+  network call. Stripe Connect is a later change.
+- **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
+  figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
+- No refunds, no voiding or reissuing of an invoice, no customer-facing invoice.
+- No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
+  later change.
+- No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.
+
+## The fallback: the agent/marketplace model
+
+**Documented, not a build target.** In the agent model the handyman, not Handy, sells the job to the
+customer, and Handy arranges it for a fee. VAT then falls on Handy's fee rather than the whole price
+while the handyman is unregistered.
+
+It is not built because the business as designed is a principal: Handy sets the price, takes all the
+money, chooses who is offered the job, owns the customer and guarantees the work. Claiming to be an
+agent on those facts fails in the expensive direction, with VAT assessed on the full price of past
+jobs and not recoverable from customers. Acting as principal and switching later costs nothing
+backwards.
+
+Moving to it would be a change to the product before it is a change to this package:
+
+1. The quote and contract name the handyman as the supplier of the labour.
+2. The price is his: he can accept, change or refuse what the engine proposes.
+3. The customer's payment for the work belongs to him from the moment it is paid, and he carries the
+   risk of non-payment and refunds.
+4. Handy's fee is a separately stated charge, with VAT on it.
+5. He is answerable to the customer for the work; Handy's guarantee becomes a limited, separate promise.
+6. He declares the whole job price as his turnover, which brings the VAT and Making Tax Digital
+   thresholds much closer to him, and takes on the customer's invoice and refunds.
+
+In this package it would mean a ledger in which the customer's money is held for the handyman rather
+than earned by Handy, invoices in his name, a fee statement in place of the payout statement, and the
+threshold watch measured on job value. None of that is started.

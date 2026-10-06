@@ -9,32 +9,32 @@ people who run the business see all of it and step in only on exceptions.
 
 This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
-specification, the channel layer and the first two dashboards, which read and change nothing. No
-price and no payment is built yet.
+specification, the channel layer, the ledger with the money rules, and the first two dashboards,
+which read and change nothing. No price and no live payment is built yet.
 
 ## Module map
 
 A pnpm monorepo. The map is data in `boundaries.config.mjs`, and the lint fails an import it does not
 allow.
 
-| Package                  | What it is for                                                                                                                        | State                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event vocabulary, the API's routes   | built                                                                |
-| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`)                    | built                                                                |
-| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity | roles, logins, Clerk adapter, addresses                              |
-| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                           | spec and guard built; no runner                                      |
-| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                             | empty                                                                |
-| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                            | empty                                                                |
-| `packages/scheduling`    | Holds, bookings, reschedule. Owns the one availability resolver                                                                       | empty                                                                |
-| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                 | empty, see Open questions                                            |
-| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                 | gate and inbound built                                               |
-| `packages/desk`          | Conversations, held items, the inbox, human and handyman replies                                                                      | empty                                                                |
-| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                           | empty                                                                |
-| `packages/agents`        | Model layer, router, specialists, tool servers                                                                                        | empty                                                                |
-| `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                                            | empty                                                                |
-| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                               | read routes, auth middleware, Clerk webhook, signed channel webhooks |
-| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                   | empty                                                                |
-| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                    | two read-only dashboards                                             |
+| Package                  | What it is for                                                                                                                        | State                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event vocabulary, the API's routes   | built                                                               |
+| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`)                    | built                                                               |
+| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity | roles, logins, Clerk adapter, addresses                             |
+| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                           | spec and guard built; no runner                                     |
+| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                             | empty                                                               |
+| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                            | empty                                                               |
+| `packages/scheduling`    | Holds, bookings, reschedule. Owns the one availability resolver                                                                       | empty                                                               |
+| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                 | built; no live provider                                             |
+| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                 | gate and inbound built                                              |
+| `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies                        | record and guards; no store yet                                     |
+| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                           | empty                                                               |
+| `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                        | Scoping lane; nothing starts it                                     |
+| `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                                            | empty                                                               |
+| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                               | read routes, auth middleware, Clerk and channel webhooks; no server |
+| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                   | empty                                                               |
+| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                    | two read-only dashboards                                            |
 
 The dependency rule:
 
@@ -59,10 +59,10 @@ Each of these things happens in exactly one place. Do not add a second.
 | **One gate**             | `sendMessage` in `packages/comms`. A message leaves the system only through it                                                | built, and enforced by the lint     |
 | **One price writer**     | A price is written only by `packages/quoting`'s price-screen service                                                          | not built                           |
 | **One resolver**         | A date or a contractor's capacity is read only through `packages/scheduling`'s availability resolver                          | not built                           |
-| **One ledger**           | Money moves only as postings written by `packages/money`                                                                      | not built                           |
+| **One ledger**           | Money moves only as postings written by `postEntry` in `packages/money`                                                       | built, and enforced by the database |
 
-The three that are not built are still rules now: do not write a price, a date lookup or a money
-movement anywhere else in the meantime.
+The two that are not built are still rules now: do not write a price or a date lookup anywhere else
+in the meantime.
 
 ### How the event path is enforced
 
@@ -88,7 +88,7 @@ a test sees it.
 - Row-level security is enabled and forced on every table, keyed on a per-transaction setting that
   only `withBusiness` sets. With no business named, a query sees nothing and writes nothing.
 - The application role (`handy_app`) can read, insert and update. It cannot delete anything, and it
-  cannot update the event record.
+  cannot update the event record or the ledger.
 
 ## Doing common things
 
@@ -133,9 +133,10 @@ no baseline of known failures, no counted errors.
 pnpm evals:list     # check every journey and the rulings record, and list them
 ```
 
-That plays nothing and spends nothing. There is no live run yet, and nothing in this repository calls
-a model. When a runner is built it starts through `beginGuard` (`packages/evals`): £5 a run, £20 in
-any 24 hours across the machine, one run at a time. See `packages/evals/README.md`.
+That plays nothing and spends nothing. There is no live run yet: the model layer is built
+(`packages/agents`), nothing starts it, and no check calls a model. When a runner is built it starts
+through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
+a time. See `packages/evals/README.md`.
 
 A phase is done when the journeys named for it are green. A rule a module claims to implement cites
 the journey that proves it.
@@ -166,7 +167,8 @@ These are copies of the signed specification. They are not edited to fit the cod
 
 ## Open questions
 
-- **Merchant of record.** Whether Handy sells the work itself (the seller) or is the marketplace
-  between customer and handyman (an agent) is open pending tax advice. It decides who invoices, where
-  VAT falls and how payouts are shaped. **Do not build payments, invoices or the ledger until it is
-  answered.** `packages/money` is empty on purpose.
+- **Merchant of record.** The working assumption, set 6 Oct 2026 and pending a UK tax adviser's
+  confirmation: Handy sells the job itself as principal, with the VAT Flat Rate Scheme as a bridge, and
+  each handyman is its self-employed subcontractor. `packages/money` is built on that. The
+  agent/marketplace model is a documented fallback, not a build target
+  (`packages/money/README.md`); do not build towards it.

@@ -1,0 +1,266 @@
+/**
+ * The one shape every model call in the product is made in.
+ *
+ * "Small translation" (answer 194, the captain's words, 23 Sep 2026): nothing in the product speaks
+ * a provider's own request or response format directly. Every model call is described here, in our
+ * own vocabulary, and one small layer (`models/layer.ts`) translates that description to whatever
+ * provider serves it. What changes when a provider changes is the layer; the call sites do not.
+ *
+ * Four kinds of call, because the product makes four kinds:
+ *   structured   text in, a schema's object out - the router, the composer and every specialist
+ *                (`desk/models.ts` holds which model each of those runs on: answers 30, 189, 190).
+ *   describe     a photo or a video on a turn, in words (`desk/scoping-tools.ts` describe_media).
+ *   transcribe   a voice note's audio, in words, at the gateway (`desk/whatsapp-adapter.ts`).
+ *   recording    a recorded phone call's audio, in words, with the options the call record is built
+ *                from (`server/call-batch-transcribe.ts`; answer 197 keeps it on its own route).
+ *
+ * Which route serves each of them is the layer's decision alone (`models/layer.ts`), and whether
+ * that default route is the gateway is one switch (`models/gateway-switch.ts`, answers 193 and 199).
+ *
+ * Nothing in this file names a provider, and nothing in it reads a key or opens a client: a module
+ * that only describes a call must load in a test run with no credentials present.
+ */
+import type { ZodType } from 'zod';
+import { computeCostUsd, USD_TO_GBP } from './cost';
+import { type ModelCallRecord } from '@handy-os/desk';
+
+export type Effort = 'low' | 'medium' | 'high';
+
+/**
+ * Which road a call took. `direct` is the provider that served it before the gateway landed;
+ * `gateway` is the model gateway (answer 193), the layer's default route once its switch is on; and
+ * `standby` is the direct Anthropic key the layer falls back to, silently, when the gateway cannot
+ * be reached on one of the three calls inside a customer's turn (answer 198). The call site never
+ * chooses: the layer does, and the record says which it was.
+ */
+export type ModelRoute = 'direct' | 'gateway' | 'standby';
+
+/** Tokens as we count them, whatever the provider calls its own fields. */
+export interface ModelUsage {
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+}
+
+// ---------------------------------------------------------------- structured: text in, an object out
+
+/**
+ * The conversation a call is made for (the page's `§boxes` "Observability, cost tracker"; `§drift`
+ * rows 23, 24 and 69, answer 30): every model call on a turn carries its conversation id, the turn
+ * and the desk run, so its record can be found from the conversation and the conversation's cost
+ * counted from its records, held turns included. The desk stamps it on the turn's client
+ * (desk/model-health.ts `TurnModelWatch`), so no call site names it; the layer copies it onto the
+ * record, and the gateway item that follows may forward it to the provider as metadata.
+ */
+export interface CallContext {
+  caseId: string;
+  /** The customer turn the call answers; null for a call off any turn (a background draft). */
+  turnId: string | null;
+  runId: string;
+}
+
+export interface StructuredCall<T> {
+  role: ModelCallRecord['role'];
+  model: string;
+  effort: Effort;
+  system: string;
+  user: string;
+  schema: ZodType<T>;
+  maxTokens?: number;
+  /** The conversation, turn and run the call is for; stamped by the turn's client, never by a call site. */
+  context?: CallContext;
+}
+
+export interface StructuredResult<T> {
+  output: T | null;
+  record: ModelCallRecord;
+  /** The model declined. The caller takes its fallback route. */
+  refused: boolean;
+  /** A transport or parse failure, in one line. */
+  error: string | null;
+  /**
+   * Where an error came from: `provider` when no answer came back (the request threw: any HTTP
+   * error, auth, a spend cap, an outage, a timeout), `output` when one came back unusable.
+   * Absent reads as `output`. model-health.ts decides on this, never on the error's words.
+   */
+  failure?: 'provider' | 'output';
+  /**
+   * The model's own output text, exactly as it came back, and only where the reading failed: an
+   * answer came back and could not be used, so this is what it said. Null where no answer came back
+   * at all, and never set beside an `output` a call site can read.
+   *
+   * It is UNTRUSTED and it is a HINT: a call site may read it to decide that a person should look at
+   * the turn, and for nothing else. Nothing chooses a reply, a line, a lane or a stored value from
+   * it, because it is precisely the text the schema refused (answer 212, and the four faults of
+   * 24 Sep 2026 that came of mapping such a value to a decision). Whoever reads it reads no
+   * customer's words out of it either: the hint is what it NAMES, never what it quotes.
+   */
+  raw?: string | null;
+}
+
+// ---------------------------------------------------------------- describe: a photo or a video, in words
+
+export interface DescribeCall {
+  /** Where the file is on disk. */
+  path: string;
+  kind: 'image' | 'video';
+  mimeType: string;
+  mediaId: string;
+  /** What the customer wrote with it, so the description is read in context. */
+  customerContext: string | null;
+}
+
+export type DescribeResult =
+  | {
+      ok: true;
+      description: string;
+      confidence: 'low' | 'medium' | 'high';
+      model: string;
+      usage: ModelUsage | null;
+      durationMs: number;
+      route?: ModelRoute;
+      reportedModel?: string | null;
+      cached?: true;
+    }
+  | { ok: false; reason: string };
+
+// ---------------------------------------------------------------- transcribe: audio, in words
+
+export interface TranscribeCall {
+  bytes: Buffer;
+  mime: string;
+  /** The extension tells a transcriber the audio format, so it is carried rather than guessed. */
+  filename: string;
+}
+
+export type TranscribeResult = { ok: true; text: string } | { ok: false; reason: string };
+
+/**
+ * A recorded phone call's audio, in words. Kept apart from a voice note because it is a different
+ * call to a different route with different options: "Call recordings stay on Deepgram directly"
+ * (answer 197), because the gateway cannot take the call's raw 8 kHz mulaw, silently drops the
+ * encoding, sample-rate and utterances options the call record is built from, and times out - and
+ * this is the sole transcript source for every call, so a silently wrong transcript is
+ * unrecoverable. The layer holds that decision so no call site names a provider.
+ */
+export interface TranscribeRecordingCall {
+  bytes: Buffer;
+  /** `mulaw` is a Twilio call's raw stream; `file` is a downloaded recording in its own container. */
+  audio: 'mulaw' | 'file';
+}
+
+/** One stretch of speech, with where it sits in the recording; `speaker` only where the route diarised it. */
+export interface RecordingUtterance {
+  text: string;
+  start: number;
+  end: number;
+  speaker?: number;
+}
+
+export type TranscribeRecordingResult =
+  { ok: true; text: string; utterances: RecordingUtterance[] } | { ok: false; reason: string };
+
+const AUDIO_EXT: Record<string, string> = {
+  'audio/ogg': '.ogg',
+  'audio/opus': '.ogg',
+  'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a',
+  'audio/aac': '.m4a',
+  'audio/amr': '.amr',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/webm': '.webm',
+};
+
+/** The extension a `TranscribeCall.filename` carries for an audio type, defaulting to WhatsApp's own `.ogg`. */
+export function audioExtFor(mime: string): string {
+  return AUDIO_EXT[mime.toLowerCase().split(';')[0]!.trim()] ?? '.ogg';
+}
+
+// ---------------------------------------------------------------- who serves the shape
+
+/** The structured face of the layer, which is all the desk, the ask agent and the specialists hold. */
+export interface ModelClient {
+  structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>>;
+}
+
+/** The whole layer: every kind of model call the product makes, in one place. */
+export interface ModelLayer extends ModelClient {
+  describe(call: DescribeCall): Promise<DescribeResult>;
+  transcribe(call: TranscribeCall): Promise<TranscribeResult>;
+  /** A recorded phone call, which has its own route and its own options (answer 197). */
+  transcribeRecording(call: TranscribeRecordingCall): Promise<TranscribeRecordingResult>;
+}
+
+// ---------------------------------------------------------------- the record a call leaves
+
+/** Haiku 4.5 rejects `effort`; the current-generation models take it. */
+export function supportsEffort(model: string): boolean {
+  return !/haiku/i.test(model);
+}
+
+export function emptyRecord(
+  role: ModelCallRecord['role'],
+  model: string,
+  effort: Effort | null,
+  durationMs = 0,
+  context?: CallContext,
+): ModelCallRecord {
+  return {
+    role,
+    model,
+    effort,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costPence: null,
+    durationMs,
+    ...withContext(context),
+  };
+}
+
+/**
+ * One call's record, from usage in our own counts. agent-cost.ts is the one price table. The cost is
+ * kept in fractional pence: a whole-penny figure per call reads most router and short specialist
+ * calls as free, so totals are rounded once, at the run, the conversation and the week.
+ */
+export function recordFromUsage(
+  role: ModelCallRecord['role'],
+  model: string,
+  effort: Effort | null,
+  usage: ModelUsage | null | undefined,
+  durationMs: number,
+  context?: CallContext,
+): ModelCallRecord {
+  const inputTokens = usage?.inputTokens ?? 0;
+  const outputTokens = usage?.outputTokens ?? 0;
+  const cacheReadTokens = usage?.cacheReadTokens ?? 0;
+  const cacheWriteTokens = usage?.cacheWriteTokens ?? 0;
+  return {
+    role,
+    model,
+    effort,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    costPence: fractionalPence(
+      computeCostUsd({ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }, model),
+    ),
+    durationMs,
+    ...withContext(context),
+  };
+}
+
+function fractionalPence(usd: number | null): number | null {
+  return usd == null ? null : usd * USD_TO_GBP * 100;
+}
+
+/** The conversation fields a record carries when its call had a context; nothing when it had none. */
+export function withContext(
+  context: CallContext | undefined,
+): Pick<ModelCallRecord, 'caseId' | 'turnId' | 'runId'> | Record<string, never> {
+  return context ? { caseId: context.caseId, turnId: context.turnId, runId: context.runId } : {};
+}

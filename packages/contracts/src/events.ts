@@ -22,6 +22,17 @@ import {
   TURN_DIRECTIONS,
   WHATSAPP_FAILURES,
 } from './vocabulary';
+import {
+  AGREEMENT_CLAUSES,
+  CIS_STATUSES,
+  IsoDate,
+  LEDGER_ACCOUNTS,
+  LEDGER_ENTRY_KINDS,
+  PAYMENT_KINDS,
+  PAYMENT_OPTIONS,
+  Pence,
+  POSTING_DIRECTIONS,
+} from './money';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -60,6 +71,14 @@ export const DOMAIN_TABLES = [
   'turns',
   'sender_identities',
   'calls',
+  'ledger_entries',
+  'ledger_postings',
+  'invoices',
+  'payments',
+  'payouts',
+  'contractor_tax_profiles',
+  'self_billing_agreements',
+  'contractor_agreements',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -81,6 +100,11 @@ export const EVENT_REGISTRY = {
     subject: 'businesses',
     version: 1,
     payload: z.strictObject({ slug: z.string().min(1) }),
+  },
+  'business.vat_registration_changed': {
+    subject: 'businesses',
+    version: 1,
+    payload: z.strictObject({ vatRegistered: z.boolean() }),
   },
   'party.created': {
     subject: 'parties',
@@ -250,6 +274,89 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ from: z.enum(CALL_STATUSES), to: z.enum(CALL_STATUSES) }),
   },
   'call.recording_attached': { subject: 'calls', version: 1, payload: z.strictObject({ documentId: id }) },
+  'ledger.entry_posted': {
+    subject: 'ledger_entries',
+    version: 1,
+    payload: z.strictObject({ kind: z.enum(LEDGER_ENTRY_KINDS), postings: z.number().int().min(2) }),
+  },
+  'ledger.posting_recorded': {
+    subject: 'ledger_postings',
+    version: 1,
+    payload: z.strictObject({
+      entryId: id,
+      account: z.enum(LEDGER_ACCOUNTS),
+      direction: z.enum(POSTING_DIRECTIONS),
+      amountPence: Pence.min(1),
+    }),
+  },
+  'invoice.issued': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      paymentOption: z.enum(PAYMENT_OPTIONS),
+      totalGrossPence: Pence,
+      vatPence: Pence,
+      dueOnAcceptancePence: Pence,
+      cisInScope: z.boolean(),
+    }),
+  },
+  'invoice.paid': { subject: 'invoices', version: 1, payload: none },
+  'payment.received': {
+    subject: 'payments',
+    version: 1,
+    payload: z.strictObject({
+      invoiceId: id,
+      kind: z.enum(PAYMENT_KINDS),
+      amountPence: Pence.min(1),
+      /** The date the payment creates a tax point for. */
+      taxPoint: IsoDate,
+      vatDuePence: Pence,
+    }),
+  },
+  'payout.approved': {
+    subject: 'payouts',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      labourPence: Pence,
+      materialsPence: Pence,
+      cisDeductionPence: Pence,
+      vatPence: Pence,
+      netPence: Pence,
+    }),
+  },
+  'payout.paid': { subject: 'payouts', version: 1, payload: z.strictObject({ paidOn: IsoDate }) },
+  'contractor.tax_profile_set': {
+    subject: 'contractor_tax_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, cisStatus: z.enum(CIS_STATUSES), vatRegistered: z.boolean() }),
+  },
+  'contractor.self_billing_agreed': {
+    subject: 'self_billing_agreements',
+    version: 1,
+    payload: z.strictObject({ partyId: id, startsOn: IsoDate, reviewDueOn: IsoDate }),
+  },
+  'contractor.self_billing_reviewed': {
+    subject: 'self_billing_agreements',
+    version: 1,
+    payload: z.strictObject({ reviewDueOn: IsoDate }),
+  },
+  'contractor.self_billing_ended': {
+    subject: 'self_billing_agreements',
+    version: 1,
+    payload: z.strictObject({ endsOn: IsoDate }),
+  },
+  'contractor.agreement_accepted': {
+    subject: 'contractor_agreements',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      version: z.number().int().min(1),
+      clauses: z.array(z.enum(AGREEMENT_CLAUSES)).min(1),
+    }),
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_REGISTRY;

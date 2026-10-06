@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { GUARD_NAMES } from './desk-types';
+import { holdItem } from './case-file';
+import { BEN } from './guards';
+import { checkPersonMessage, contactDetailIn, landPersonMessage } from './person-reply';
+import { DRAMA_PHONE, openConversation } from './testing';
+
+const HANDYMAN = 'party:11111111-1111-4111-8111-111111111111' as const;
+const OPERATOR = 'party:22222222-2222-4222-8222-222222222222' as const;
+const NOW = new Date('2026-10-06T10:00:00Z');
+
+function conversation() {
+  const { file } = openConversation(
+    { address: DRAMA_PHONE, text: 'My kitchen tap is leaking', at: '2026-10-06T09:55:00Z' },
+    { now: () => NOW },
+  );
+  return { file, partyId: file.parties[0]!.personId };
+}
+
+const handyman = (words: string, c = conversation()) =>
+  checkPersonMessage({ ...c, words, sender: 'contractor.message', approver: HANDYMAN, now: NOW });
+
+describe("the assigned handyman's message gets the desk's full safety checks (ruling 262)", () => {
+  it('lets a plain message through as typed, with every guard run and passed', () => {
+    const out = handyman('Morning, just checking you still have the old tap to hand.\nSee you soon');
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.channel).toBe('whatsapp');
+    // His own line breaks: nothing is reflowed or reworded.
+    expect(out.bubbles.map((b) => b.text)).toEqual([
+      'Morning, just checking you still have the old tap to hand.\nSee you soon',
+    ]);
+    expect(Object.keys(out.guards ?? {}).sort()).toEqual([...GUARD_NAMES].sort());
+    expect(Object.values(out.guards ?? {}).every((g) => g.result === 'pass')).toBe(true);
+  });
+
+  it('refuses a price he types: a figure is only ever a line of the live quote', () => {
+    const out = handyman('I can do it for £60 cash if that suits');
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.guards?.figure.result).toBe('fail');
+    expect(out.failures.join(' ')).toMatch(/^figure:/);
+  });
+
+  it('refuses his personal number, an email address, and an invitation to contact him directly', () => {
+    for (const words of [
+      'Give me a ring on 07700 900123 when you are in',
+      'Best to email me, handyman@example.invalid',
+      'Easier if you just text me directly next time',
+      'Message me on wa.me/447700900123 instead',
+      'Or ring 447700900123 if that is easier',
+      'Ring 44 7700 900123 any time',
+    ]) {
+      const out = handyman(words);
+      expect(out.ok, words).toBe(false);
+      if (!out.ok) expect(out.failures.join(' '), words).toMatch(/contact_detail:/);
+    }
+    expect(contactDetailIn('The tap is 15mm and the isolator is under the sink')).toBeNull();
+    expect(contactDetailIn('I will be there for 10 or so')).toBeNull();
+  });
+
+  it('refuses words about a part of the conversation that is held for a person', () => {
+    const c = conversation();
+    const held = holdItem(c.file, {
+      approver: BEN,
+      asked: 'the shelf you fitted has fallen down',
+      reason: 'complaint: the shelf you fitted has fallen down',
+      missing: { kind: 'rule', name: 'a complaint is a person’s' },
+      exception: 'complaint',
+    });
+    expect(held.ok).toBe(true);
+    const out = handyman('Sorry about the shelf that fell down, that was my fault and I will refund you', c);
+    expect(out.ok).toBe(false);
+  });
+
+  it('refuses a message when the WhatsApp window is shut', () => {
+    const c = conversation();
+    const out = checkPersonMessage({
+      ...c,
+      words: 'Morning, on my way',
+      sender: 'contractor.message',
+      approver: HANDYMAN,
+      now: new Date('2026-10-08T10:00:00Z'),
+    });
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.failures[0]).toMatch(/window is shut/);
+  });
+});
+
+describe("the desk operator's own words", () => {
+  it('carry no verdicts: a price the operator types is theirs to give (ruling 43)', () => {
+    const out = checkPersonMessage({
+      ...conversation(),
+      words: 'I can do that for £60.',
+      sender: 'desk.human_reply',
+      approver: OPERATOR,
+      now: NOW,
+    });
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.guards).toBeNull();
+  });
+
+  it('are still refused when empty, or for somebody not on the conversation', () => {
+    const c = conversation();
+    expect(
+      checkPersonMessage({ ...c, words: '  ', sender: 'desk.human_reply', approver: OPERATOR, now: NOW }).ok,
+    ).toBe(false);
+    expect(
+      checkPersonMessage({
+        ...c,
+        partyId: 'nobody',
+        words: 'Hello',
+        sender: 'desk.human_reply',
+        approver: OPERATOR,
+        now: NOW,
+      }).ok,
+    ).toBe(false);
+  });
+});
+
+describe('a person’s message, once the gate says it went', () => {
+  it('lands on the conversation as an outbound turn in their name, with its send', () => {
+    const c = conversation();
+    const check = handyman('Morning, on my way', c);
+    expect(check.ok).toBe(true);
+    if (!check.ok) return;
+    const landed = landPersonMessage(
+      {
+        ...c,
+        approver: HANDYMAN,
+        channel: check.channel,
+        window: check.window,
+        bubbles: check.bubbles,
+        turnId: 'turn_from_the_gate',
+        sendId: 'send_1',
+      },
+      { now: () => NOW },
+    );
+    expect(landed.ok).toBe(true);
+    expect(c.file.turns.at(-1)).toMatchObject({
+      id: 'turn_from_the_gate',
+      direction: 'outbound',
+      approver: HANDYMAN,
+      body: 'Morning, on my way',
+    });
+    expect(c.file.sends.at(-1)).toMatchObject({ runId: 'send_1', approver: HANDYMAN });
+    // The same send is never recorded twice.
+    expect(
+      landPersonMessage(
+        {
+          ...c,
+          approver: HANDYMAN,
+          channel: check.channel,
+          window: check.window,
+          bubbles: check.bubbles,
+          turnId: 'turn_again',
+          sendId: 'send_1',
+        },
+        { now: () => NOW },
+      ).ok,
+    ).toBe(false);
+  });
+});

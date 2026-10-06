@@ -1,0 +1,249 @@
+/**
+ * The desk's three text models, and how a call site reaches any model at all.
+ *
+ * "Sonnet 5 specialists, Haiku 4.5 router" (behaviour.md answer 30), and Sonnet 5 composes too:
+ * "Move to Sonnet 5 now" (answer 189, 22 Sep 2026, superseding answer 30's "Fable 5.1 composer";
+ * the privacy notice and the record of processing name it in the same change).
+ *
+ * How a model is reached is not decided here. Every model call in the product is made in one
+ * internal shape (`../models/shape.ts`) and one small layer translates that shape to whatever
+ * provider serves it (`../models/layer.ts`, answer 194): a call site asks for `modelLayer()` and
+ * never names a provider. This module names the models, which answer 193 does not change, and
+ * carries the doubles the door and the tests stand in for the layer.
+ *
+ * Effort: Sonnet 5 takes an effort control; thinking is adaptive by default and is left unset.
+ * Haiku 4.5 has none: "low" is recorded as the intent, and the call is the cheapest one the model
+ * allows.
+ *
+ * The client is a dependency so every module above this line is testable with a scripted fake.
+ */
+import { computeCostPence } from './cost';
+import { type ModelCallRecord } from '@handy-os/desk';
+import {
+  emptyRecord,
+  type Effort,
+  type ModelClient,
+  type StructuredCall,
+  type StructuredResult,
+} from './shape';
+
+export { emptyRecord, recordFromUsage, supportsEffort, audioExtFor, withContext } from './shape';
+export type {
+  CallContext,
+  Effort,
+  ModelClient,
+  ModelLayer,
+  ModelUsage,
+  StructuredCall,
+  StructuredResult,
+  DescribeCall,
+  DescribeResult,
+  TranscribeCall,
+  TranscribeResult,
+} from './shape';
+export { AnthropicModelClient, failureKindOf, modelLayer } from './layer';
+
+export const ROUTER_MODEL = 'claude-haiku-4-5';
+export const SPECIALIST_MODEL = 'claude-sonnet-5';
+export const COMPOSER_MODEL = 'claude-sonnet-5';
+
+/**
+ * The sandbox door's fault switch (answer 170's drive, desk/sandbox-door.ts `POST /fault`): `router`
+ * makes the router's call fail, so the fallback route runs; `router_and_fallback` makes every call on
+ * the turn fail, so the fallback route fails too; `router_names_exception` makes the router's reading
+ * fail with an exception name written where an intent belongs, the failure answer 212 describes, so the
+ * hold and the page that gap asks for are drivable; `provider` makes the model provider
+ * refuse every call (no answer comes back, `failure: 'provider'`, as a spent account or an outage looks
+ * to the layer), so the model-health alarm's page and the health read's `cannot_answer` are drivable
+ * (`§boxes` "Observability, cost tracker"; answer 170). `specialist` fails the specialist calls
+ * alone, with an answer that came back unusable (`failure: 'output'`): the router reads the turn, the
+ * composer still writes, and the desk answers what it can - which is the one failure that pages
+ * nobody and raises no card where the reply is still right (answer 215), so it was drivable nowhere
+ * until this existed and its only trace is the run record's `failures`. `off` passes every call
+ * through.
+ */
+export const MODEL_FAULTS = [
+  'off',
+  'router',
+  'router_and_fallback',
+  'router_names_exception',
+  'provider',
+  'specialist',
+] as const;
+export type ModelFault = (typeof MODEL_FAULTS)[number];
+
+/** What the provider says while the door's `provider` fault is on: a refusal in the provider's own voice, so the page carries words like the real thing's. */
+export const PROVIDER_REFUSED_ERROR =
+  "400 the door's fault switch made the model provider refuse: Your credit balance is too low to access the API (sandbox fault, not a real bill)";
+
+/**
+ * What the door's `router_names_exception` fault returns in place of a reading: a reading that writes
+ * an exception name where an intent belongs, which is exactly what the installed SDK's zod helper lets
+ * the model do (router.ts `routerOutputSchema`). It fails the schema, so the reading fails and its raw
+ * output names `trust_doubt`: answer 212's silently skipped tier-one stop, drivable on the door. How
+ * often a live reading fails this way rather than another has never been measured. It carries nobody's words, so what a reader takes from
+ * it is the name alone.
+ */
+export const ROUTER_NAMED_EXCEPTION_RAW = JSON.stringify({
+  continuity: 'continue',
+  intent: 'quote_request',
+  proposedStage: 'scoping',
+  party: 'customer',
+  exception: null,
+  turnKind: 'question',
+  asks: [
+    { intent: 'trust_doubt', words: '' },
+    { intent: 'quote_request', words: '' },
+  ],
+});
+/** What the door's `router_names_exception` fault says went wrong, in the shape the SDK's helper words a schema mismatch. */
+export const ROUTER_NAMED_EXCEPTION_ERROR =
+  "the door's fault switch made the router call fail: Failed to parse structured output (an exception name where an intent belongs)";
+
+/**
+ * What the door's composer fault does to every composer call: `reply` writes these words in place of
+ * the model, with the ids it claims to cite; `delayMs` holds the call open that long first, so a
+ * message can be sent while the reply is being written (answers 2, 27, 91). Either or both.
+ */
+export interface ComposerScript {
+  reply?: string;
+  factIds?: string[];
+  kbIds?: string[];
+  delayMs?: number;
+}
+
+/** The longest the door's composer fault may hold a composer call open. */
+export const COMPOSER_DELAY_MAX_MS = 60_000;
+
+export class FaultModelClient implements ModelClient {
+  constructor(
+    private readonly inner: ModelClient,
+    private readonly fault: () => ModelFault,
+    private readonly composer: () => ComposerScript | null = () => null,
+  ) {}
+  async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
+    const f = this.fault();
+    if (f === 'provider') {
+      return {
+        output: null,
+        record: emptyRecord(call.role, call.model, call.effort, 0, call.context),
+        refused: false,
+        error: PROVIDER_REFUSED_ERROR,
+        failure: 'provider',
+      };
+    }
+    if (f === 'router_names_exception' && call.role === 'router') {
+      return {
+        output: null,
+        record: emptyRecord(call.role, call.model, call.effort, 0, call.context),
+        refused: false,
+        error: ROUTER_NAMED_EXCEPTION_ERROR,
+        failure: 'output',
+        raw: ROUTER_NAMED_EXCEPTION_RAW,
+      };
+    }
+    if (
+      f === 'router_and_fallback' ||
+      (f === 'router' && call.role === 'router') ||
+      (f === 'specialist' && call.role === 'specialist')
+    ) {
+      return {
+        output: null,
+        record: emptyRecord(call.role, call.model, call.effort, 0, call.context),
+        refused: false,
+        error: `the door's fault switch made the ${call.role} call fail`,
+        failure: 'output',
+      };
+    }
+    // The composer fault (`POST /fault { composer }`): the composer "writes" the scripted words, so a
+    // guard can be driven against a reply no obedient model would write (Contract 4's done-lines).
+    const script = call.role === 'composer' ? this.composer() : null;
+    if (script?.delayMs) await new Promise((r) => setTimeout(r, script.delayMs));
+    if (script?.reply !== undefined) {
+      const parsed = call.schema.safeParse({
+        reply: script.reply,
+        factIds: script.factIds ?? [],
+        kbIds: script.kbIds ?? [],
+      });
+      if (parsed.success)
+        return {
+          output: parsed.data,
+          record: emptyRecord(call.role, call.model, call.effort, 0, call.context),
+          refused: false,
+          error: null,
+        };
+    }
+    return this.inner.structured(call);
+  }
+}
+
+/** A scripted client for tests: one handler per role, or a queue of outputs. A handler's `{ error }` is a provider failure. */
+export class FakeModelClient implements ModelClient {
+  readonly calls: Array<{
+    role: ModelCallRecord['role'];
+    model: string;
+    effort: Effort;
+    system: string;
+    user: string;
+  }> = [];
+  constructor(
+    private readonly handlers: Partial<
+      Record<
+        ModelCallRecord['role'],
+        (call: { user: string; system: string; n: number }) => unknown | { refused: true } | { error: string }
+      >
+    >,
+  ) {}
+  async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
+    this.calls.push({
+      role: call.role,
+      model: call.model,
+      effort: call.effort,
+      system: call.system,
+      user: call.user,
+    });
+    const n = this.calls.filter((c) => c.role === call.role).length;
+    const h = this.handlers[call.role];
+    const record = {
+      ...emptyRecord(call.role, call.model, call.effort, 1, call.context),
+      inputTokens: 100,
+      outputTokens: 50,
+      costPence: computeCostPence(
+        { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        call.model,
+      ),
+    };
+    if (!h)
+      return {
+        output: null,
+        record,
+        refused: false,
+        error: `no fake handler for ${call.role}`,
+        failure: 'provider',
+      };
+    const out = await h({ user: call.user, system: call.system, n });
+    if (out && typeof out === 'object' && 'refused' in out)
+      return { output: null, record, refused: true, error: 'the model declined the request' };
+    if (out && typeof out === 'object' && 'error' in out && Object.keys(out).length === 1)
+      return {
+        output: null,
+        record,
+        refused: false,
+        error: String((out as { error: string }).error),
+        failure: 'provider',
+      };
+    const parsed = call.schema.safeParse(out);
+    // The scripted output as it was written, so a test can drive a reading that failed to parse and is
+    // still asked what it named (`StructuredResult.raw`; router.ts `namedInFailedReading`).
+    if (!parsed.success)
+      return {
+        output: null,
+        record,
+        refused: false,
+        error: `fake output does not fit the schema: ${parsed.error.message}`,
+        failure: 'output',
+        raw: JSON.stringify(out),
+      };
+    return { output: parsed.data, record, refused: false, error: null };
+  }
+}

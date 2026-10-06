@@ -9,11 +9,12 @@ address, phone number or photo belongs in this document (see Data protection in 
 "V1" below is the first version real customers use. Each "sees in V1" list is the target a later
 phase is checked against, not a description of what exists; what is built is in `apps/web/README.md`.
 
-**OPEN: merchant of record.** Who sells the job, Handy itself or the handyman with Handy as the
-marketplace between him and the customer, is undecided pending tax advice. Nothing in this playbook
-settles it. Where a persona pays, is paid, or gets an invoice, this document says what they need to
-see and deliberately does not say who the seller is. Do not read an answer into it, and do not build
-one (see Open questions in `AGENTS.md`).
+**WORKING ASSUMPTION: merchant of record.** Handy sells the job itself as principal, and the handyman
+is its self-employed subcontractor. That was set on 6 Oct 2026 and awaits a UK tax adviser's
+confirmation (see Open questions in `AGENTS.md`). This playbook was written before it: where a
+persona pays, is paid, or gets an invoice, it says what they need to see and does not say who the
+seller is. Read those passages with Handy as the seller. The agent/marketplace model is a documented
+fallback, not something to build.
 
 ## Homeowner (the V1 customer)
 
@@ -158,5 +159,6 @@ Run this against any new feature before building it.
    only if Ben watches it is not finished.
 4. **Does it make anyone do something their "must never" list forbids?** Check every persona, not
    only the one the feature is for.
-5. **Does it assume who sells the job?** If it only works under one answer to the merchant-of-record
-   question, stop: that question is OPEN.
+5. **Does it assume who sells the job?** The working assumption is that Handy does, as principal,
+   pending the tax adviser's confirmation. If it only works with the handyman as the seller (the
+   agent/marketplace fallback), stop: that model is not being built.

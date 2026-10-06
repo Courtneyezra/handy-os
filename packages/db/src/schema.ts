@@ -38,6 +38,7 @@ import {
   CALL_DIRECTIONS,
   CALL_STATUSES,
   CHANNELS,
+  CIS_STATUSES,
   CONSENT_KINDS,
   CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
@@ -47,8 +48,11 @@ import {
   E164_PATTERN,
   EMAIL_PATTERN,
   IDENTIFIER_KINDS,
+  INVOICE_STATUSES,
   JOB_COMPLEXITIES,
   JOB_STAGES,
+  LEDGER_ACCOUNTS,
+  LEDGER_ENTRY_KINDS,
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
   OBJECTIVE_STATUSES,
@@ -56,6 +60,10 @@ import {
   OUTBOX_STATUSES,
   PARTY_KINDS,
   PARTY_SOURCES,
+  PAYMENT_KINDS,
+  PAYMENT_OPTIONS,
+  PAYOUT_STATUSES,
+  POSTING_DIRECTIONS,
   RETENTION_CLASSES,
   ROLES,
   SENDER_CHANNELS,
@@ -64,6 +72,11 @@ import {
   TASK_STATUSES,
   TURN_DIRECTIONS,
   TURN_STATUSES,
+  VAT_SCHEMES,
+  type DocumentIssuer,
+  type DocumentSubcontractor,
+  type PostalAddress,
+  type PricedLine,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -725,6 +738,369 @@ export const settings = pgTable(
     unique('settings_key').on(t.businessId, t.key),
     oneOf('settings_kind_check', t.kind, SETTING_KINDS),
     isActor('settings_changed_by_check', t.changedBy),
+  ],
+);
+
+// ---------------------------------------------------------------- money
+
+const pence = (name: string) => integer(name).notNull();
+const notNegative = (name: string, ...columns: AnyPgColumn[]) =>
+  check(
+    name,
+    sql.join(
+      columns.map((column) => sql`${column} >= 0`),
+      sql` and `,
+    ),
+  );
+
+/**
+ * One movement of money: a header whose postings balance. THE ONE LEDGER: written only by
+ * `postEntry` in @handy-os/money, never changed afterwards, and the database refuses to commit an
+ * entry whose debits and credits differ (migrations: guard_money).
+ */
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: id(),
+    businessId: businessId(),
+    kind: text('kind', { enum: LEDGER_ENTRY_KINDS }).notNull(),
+    /** The job the money is for; null only for money that belongs to no job (a payment to HMRC). */
+    jobId: uuid('job_id'),
+    occurredAt: at('occurred_at').notNull(),
+    /** The date of the VAT tax point, when the entry creates one. */
+    taxPoint: date('tax_point'),
+    recordedBy: text('recorded_by').notNull(),
+    /** The transaction that wrote it: how the database holds the postings to the entry they came with. */
+    txid: bigint('txid', { mode: 'bigint' })
+      .notNull()
+      .default(sql`txid_current()`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('ledger_entries_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    index('ledger_entries_job_idx').on(t.businessId, t.jobId),
+    oneOf('ledger_entries_kind_check', t.kind, LEDGER_ENTRY_KINDS),
+    isActor('ledger_entries_recorded_by_check', t.recordedBy),
+  ],
+);
+
+/** One side of an entry: an account debited or credited a whole number of pence. */
+export const ledgerPostings = pgTable(
+  'ledger_postings',
+  {
+    id: id(),
+    businessId: businessId(),
+    entryId: uuid('entry_id').notNull(),
+    account: text('account', { enum: LEDGER_ACCOUNTS }).notNull(),
+    direction: text('direction', { enum: POSTING_DIRECTIONS }).notNull(),
+    amountPence: pence('amount_pence'),
+    jobId: uuid('job_id'),
+    /** Whose money it is, where the account is held per person (what a handyman is owed). */
+    partyId: uuid('party_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'ledger_postings_entry_fk',
+      [t.businessId, t.entryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    within('ledger_postings_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('ledger_postings_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('ledger_postings_entry_idx').on(t.businessId, t.entryId),
+    index('ledger_postings_account_idx').on(t.businessId, t.account),
+    index('ledger_postings_job_idx').on(t.businessId, t.jobId),
+    oneOf('ledger_postings_account_check', t.account, LEDGER_ACCOUNTS),
+    oneOf('ledger_postings_direction_check', t.direction, POSTING_DIRECTIONS),
+    check('ledger_postings_amount_check', sql`${t.amountPence} > 0`),
+  ],
+);
+
+/** What the customer owes for a job, issued from the lines of the quote they accepted. */
+export const invoices = pgTable(
+  'invoices',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    customerPartyId: uuid('customer_party_id').notNull(),
+    /** The invoice number: one unbroken sequence per business. */
+    number: integer('number').notNull(),
+    /** The lines as charged, each with its VAT rate; after the pay-in-full discount where one applies. */
+    lines: jsonb('lines').$type<PricedLine[]>().notNull(),
+    paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
+    totalGrossPence: pence('total_gross_pence'),
+    /** The VAT inside the total at the lines' rates; nothing while the business is not registered. */
+    vatPence: pence('vat_pence'),
+    discountPence: pence('discount_pence').default(0),
+    /** The deposit, or the whole total when paying in full. */
+    dueOnAcceptancePence: pence('due_on_acceptance_pence'),
+    /** Whether the job is within the Construction Industry Scheme: one construction line brings all of it in. */
+    cisInScope: boolean('cis_in_scope').notNull(),
+    status: text('status', { enum: INVOICE_STATUSES }).notNull().default('open'),
+    issuedAt: at('issued_at').notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('invoices_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('invoices_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
+    unique('invoices_number_key').on(t.businessId, t.number),
+    // A job has one invoice at a time.
+    uniqueIndex('invoices_live_job_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} <> 'void'`),
+    oneOf('invoices_payment_option_check', t.paymentOption, PAYMENT_OPTIONS),
+    oneOf('invoices_status_check', t.status, INVOICE_STATUSES),
+    notNegative(
+      'invoices_amounts_check',
+      t.totalGrossPence,
+      t.vatPence,
+      t.discountPence,
+      t.dueOnAcceptancePence,
+    ),
+    check(
+      'invoices_within_total_check',
+      sql`${t.vatPence} <= ${t.totalGrossPence} and ${t.dueOnAcceptancePence} <= ${t.totalGrossPence}`,
+    ),
+    check('invoices_number_check', sql`${t.number} >= 1`),
+  ],
+);
+
+/** Money received from a customer against an invoice. Each one is a VAT tax point. */
+export const payments = pgTable(
+  'payments',
+  {
+    id: id(),
+    businessId: businessId(),
+    invoiceId: uuid('invoice_id').notNull(),
+    jobId: uuid('job_id').notNull(),
+    kind: text('kind', { enum: PAYMENT_KINDS }).notNull(),
+    amountPence: pence('amount_pence'),
+    /** The UK date the money was received: the tax point for the VAT in it. */
+    taxPoint: date('tax_point').notNull(),
+    /** The VAT inside the payment at the invoice's rates: what the customer's paperwork shows. */
+    vatPence: pence('vat_pence'),
+    /** What the business owes HMRC for it under its scheme on that date. */
+    vatDuePence: pence('vat_due_pence'),
+    vatScheme: text('vat_scheme', { enum: VAT_SCHEMES }).notNull(),
+    provider: text('provider').notNull(),
+    /** The provider's own reference for the payment. */
+    providerReference: text('provider_reference').notNull(),
+    ledgerEntryId: uuid('ledger_entry_id').notNull(),
+    receivedAt: at('received_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('payments_invoice_fk', [t.businessId, t.invoiceId], [invoices.businessId, invoices.id]),
+    within('payments_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'payments_ledger_entry_fk',
+      [t.businessId, t.ledgerEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    // One payment at the provider is one row here, however often its webhook arrives.
+    unique('payments_provider_reference_key').on(t.businessId, t.provider, t.providerReference),
+    index('payments_invoice_idx').on(t.businessId, t.invoiceId),
+    oneOf('payments_kind_check', t.kind, PAYMENT_KINDS),
+    oneOf('payments_vat_scheme_check', t.vatScheme, VAT_SCHEMES),
+    check('payments_amount_check', sql`${t.amountPence} > 0`),
+    notNegative('payments_vat_check', t.vatPence, t.vatDuePence),
+  ],
+);
+
+// ---------------------------------------------------------------- handymen: tax standing, agreements, payouts
+
+/** A handyman's standing for tax: who he is on paperwork, his scheme status and his VAT status. */
+export const contractorTaxProfiles = pgTable(
+  'contractor_tax_profiles',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    legalName: text('legal_name').notNull(),
+    /** Structured: line1, line2, town, postcode. */
+    address: jsonb('address').$type<PostalAddress>().notNull(),
+    /** His Unique Taxpayer Reference; the monthly statement must show it. */
+    utr: text('utr'),
+    cisStatus: text('cis_status', { enum: CIS_STATUSES }).notNull().default('unverified'),
+    /** The number HMRC gave when he was verified. */
+    cisVerificationReference: text('cis_verification_reference'),
+    cisVerifiedAt: at('cis_verified_at'),
+    vatRegistered: boolean('vat_registered').notNull().default(false),
+    vatNumber: text('vat_number'),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('contractor_tax_profiles_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('contractor_tax_profiles_party_key').on(t.businessId, t.partyId),
+    oneOf('contractor_tax_profiles_cis_status_check', t.cisStatus, CIS_STATUSES),
+    isActor('contractor_tax_profiles_updated_by_check', t.updatedBy),
+    check('contractor_tax_profiles_vat_check', sql`${t.vatRegistered} = (${t.vatNumber} is not null)`),
+    // Only a verification on record takes a handyman off the 30% rate.
+    check(
+      'contractor_tax_profiles_verified_check',
+      sql`${t.cisStatus} = 'unverified' or (${t.cisVerificationReference} is not null and ${t.cisVerifiedAt} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * A VAT-registered handyman's agreement that the business raises his invoices for him. No self-billed
+ * invoice is issued without one in force. `endsOn` null is "for the life of the contract".
+ */
+export const selfBillingAgreements = pgTable(
+  'self_billing_agreements',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    startsOn: date('starts_on').notNull(),
+    endsOn: date('ends_on'),
+    /** When the agreement is next due a review: about every twelve months. */
+    reviewDueOn: date('review_due_on').notNull(),
+    agreedAt: at('agreed_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('self_billing_agreements_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    // A handyman has one open-ended agreement at a time.
+    uniqueIndex('self_billing_agreements_live_key')
+      .on(t.businessId, t.partyId)
+      .where(sql`${t.endsOn} is null`),
+    check(
+      'self_billing_agreements_dates_check',
+      sql`${t.reviewDueOn} > ${t.startsOn} and (${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn})`,
+    ),
+  ],
+);
+
+/** A handyman's acceptance of one version of the contractor agreement, with the clauses that version carried. */
+export const contractorAgreements = pgTable(
+  'contractor_agreements',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    version: integer('version').notNull(),
+    clauses: text('clauses').array().notNull(),
+    acceptedAt: at('accepted_at').notNull(),
+    reviewDueOn: date('review_due_on').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('contractor_agreements_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('contractor_agreements_version_key').on(t.businessId, t.partyId, t.version),
+    check('contractor_agreements_version_check', sql`${t.version} >= 1`),
+    check('contractor_agreements_clauses_check', sql`cardinality(${t.clauses}) >= 1`),
+  ],
+);
+
+/**
+ * What a handyman is paid for a job, with everything his paperwork is built from: the per-job
+ * statement (or self-billed invoice), the monthly scheme statement, the year summary and the
+ * threshold watch. The tax facts are a snapshot of the day it was approved.
+ */
+export const payouts = pgTable(
+  'payouts',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    /** The number on his statement or self-billed invoice: one unbroken sequence per business. */
+    statementNumber: integer('statement_number').notNull(),
+    labourPence: pence('labour_pence'),
+    /** Materials he paid for himself, repaid at cost. */
+    materialsPence: pence('materials_pence'),
+    cisInScope: boolean('cis_in_scope').notNull(),
+    cisStatus: text('cis_status', { enum: CIS_STATUSES }).notNull(),
+    cisDeductionBps: integer('cis_deduction_bps').notNull(),
+    cisDeductionPence: pence('cis_deduction_pence'),
+    /** The statement is a self-billed VAT invoice: he and the business are VAT registered and he has agreed to it. */
+    selfBilled: boolean('self_billed').notNull(),
+    /** VAT he charges the business, paid to him with the rest. */
+    vatPence: pence('vat_pence'),
+    /** The construction reverse charge applies: he charges no VAT and the business accounts for it. */
+    reverseCharge: boolean('reverse_charge').notNull(),
+    reverseChargeVatPence: pence('reverse_charge_vat_pence'),
+    netPence: pence('net_pence'),
+    /** The standard VAT rate his VAT was worked at. */
+    vatRateBps: integer('vat_rate_bps').notNull(),
+    /** The business and the handyman as his documents name them, as they stood on the day it was approved. */
+    issuer: jsonb('issuer').$type<DocumentIssuer>().notNull(),
+    subcontractor: jsonb('subcontractor').$type<DocumentSubcontractor>().notNull(),
+    signedOffAt: at('signed_off_at').notNull(),
+    dueEntryId: uuid('due_entry_id').notNull(),
+    status: text('status', { enum: PAYOUT_STATUSES }).notNull().default('due'),
+    paidAt: at('paid_at'),
+    /** The UK date it was paid: which tax month and tax year it falls in. */
+    paidOn: date('paid_on'),
+    paidEntryId: uuid('paid_entry_id'),
+    provider: text('provider'),
+    providerReference: text('provider_reference'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('payouts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'payouts_contractor_party_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within(
+      'payouts_due_entry_fk',
+      [t.businessId, t.dueEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    within(
+      'payouts_paid_entry_fk',
+      [t.businessId, t.paidEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    unique('payouts_statement_number_key').on(t.businessId, t.statementNumber),
+    // One payout per handyman per job, after sign-off.
+    unique('payouts_job_contractor_key').on(t.businessId, t.jobId, t.contractorPartyId),
+    index('payouts_contractor_idx').on(t.businessId, t.contractorPartyId, t.paidOn),
+    oneOf('payouts_cis_status_check', t.cisStatus, CIS_STATUSES),
+    oneOf('payouts_status_check', t.status, PAYOUT_STATUSES),
+    notNegative(
+      'payouts_amounts_check',
+      t.labourPence,
+      t.materialsPence,
+      t.cisDeductionBps,
+      t.cisDeductionPence,
+      t.vatPence,
+      t.reverseChargeVatPence,
+      t.netPence,
+      t.vatRateBps,
+    ),
+    // The scheme deduction comes out of labour, never materials, and only on a job within the scheme.
+    check(
+      'payouts_deduction_check',
+      sql`${t.cisDeductionPence} <= ${t.labourPence} and (${t.cisInScope} or ${t.cisDeductionPence} = 0)`,
+    ),
+    check(
+      'payouts_net_check',
+      sql`${t.netPence} = ${t.labourPence} + ${t.materialsPence} + ${t.vatPence} - ${t.cisDeductionPence}`,
+    ),
+    check(
+      'payouts_vat_check',
+      sql`(not ${t.reverseCharge} or (${t.selfBilled} and ${t.vatPence} = 0)) and (${t.reverseCharge} or ${t.reverseChargeVatPence} = 0)`,
+    ),
+    check(
+      'payouts_paid_check',
+      sql`(${t.status} = 'paid') = (${t.paidAt} is not null) and (${t.paidAt} is null) = (${t.paidOn} is null) and (${t.paidAt} is null) = (${t.paidEntryId} is null)`,
+    ),
+    check('payouts_statement_number_check', sql`${t.statementNumber} >= 1`),
   ],
 );
 

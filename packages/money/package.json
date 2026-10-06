@@ -5,5 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@handy-os/contracts": "workspace:*",
+    "@handy-os/db": "workspace:*",
+    "drizzle-orm": "^0.45.3"
   }
 }

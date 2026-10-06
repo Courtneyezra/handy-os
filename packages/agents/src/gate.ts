@@ -1,0 +1,85 @@
+/**
+ * The desk's side of THE ONE GATE.
+ *
+ * A message leaves the system only through the outbound gate of @handy-os/comms (`sendMessage`).
+ * The desk never reaches a provider: it hands the gate the words and who stands behind them, and
+ * the gate decides everything a send has to pass (the sender registry, the switch, a person in
+ * control, the opt-out ledger, the WhatsApp window), carries it, and records the turn and its event.
+ *
+ * This file is that hand-over as an interface. The adapter from `OutboundGate` to `sendMessage` is
+ * not built, and it is more than a pass-through:
+ *
+ *   - `sendMessage` answers a retried send from its record with no words and keeps no fixed lines.
+ *     Until the gate stores and returns them, a duplicate carries only what the result carries,
+ *     and the desk records the reply as gone with that (`body` and `lines` are optional below).
+ *   - `sendMessage` takes the database and the business, and this package opens no table, so the
+ *     adapter lives with whoever runs the desk (apps/worker).
+ *
+ * The tests hand the desk a gate that records what it was asked to send (@handy-os/agents/testing).
+ */
+import { agentActor, type Actor } from '@handy-os/contracts';
+import type { CallSlot, FixedLine, ReplyChannel } from '@handy-os/desk';
+
+/** The sender-registry row the desk's own words leave under. */
+export const DESK_SENDER = 'agent.desk' as const;
+
+/** Who stands behind the desk's own words: the one agent that registry row names. */
+export const DESK_APPROVER: Actor = agentActor('desk');
+
+/** WhatsApp copy is written as short bursts; the gate carries each burst between lone `---` lines and joins them for SMS. */
+export const BUBBLE_BREAK = '\n---\n';
+
+/** One of the business's fixed lines the words carry; a call offer carries the times it put to them. */
+export type GateLine = FixedLine & { offer?: { nowOffered: boolean; slots: CallSlot[] } };
+
+export interface GateMessage {
+  sender: typeof DESK_SENDER;
+  approver: Actor;
+  /** The party the words are for. */
+  toPartyId: string;
+  /** The channel the reply was written for: where they wrote. */
+  channel?: ReplyChannel;
+  /** The words, bubbles joined with `BUBBLE_BREAK`. */
+  body: string;
+  /** The business's fixed lines the words carry (a call offer and its times, the gas line), kept with the send. */
+  lines: GateLine[];
+  /**
+   * The same for the same send however often it is retried: the conversation, the turn or offer it
+   * answers and the kind of words. A send the gate has refused is tried again under a fresh key.
+   */
+  idempotencyKey: string;
+  /** The desk run that produced the words. An agent's send is refused without one. */
+  runId: string;
+  jobId?: string;
+}
+
+export type GateResult =
+  /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
+  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: undefined }
+  /** A retry of a send that went: answered from the record, with the words and fixed lines that went where the gate keeps them. */
+  | {
+      outcome: 'sent';
+      turnId: string;
+      channel: ReplyChannel;
+      duplicate: true;
+      body?: string;
+      lines?: GateLine[];
+    }
+  /** Refused before any provider was asked: why, in the gate's vocabulary (`window_shut`, `opted_out`, `person_in_control`, ...). */
+  | { outcome: 'refused'; reason: string; detail: string; duplicate?: true }
+  /** No channel carried it. */
+  | { outcome: 'failed'; turnId: string; duplicate?: true }
+  /** A retry that arrived while the first attempt was still with the provider. */
+  | { outcome: 'pending'; turnId: string; duplicate: true };
+
+export interface OutboundGate {
+  send(message: GateMessage): Promise<GateResult>;
+}
+
+/** Why a send did not go, in one line, or null when it went. */
+export function gateRefusal(result: GateResult): string | null {
+  if (result.outcome === 'sent') return null;
+  if (result.outcome === 'refused') return `${result.reason}: ${result.detail}`;
+  if (result.outcome === 'failed') return 'no channel carried it';
+  return 'an earlier attempt of the same send is still with the provider';
+}
