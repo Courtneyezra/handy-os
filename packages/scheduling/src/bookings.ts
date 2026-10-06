@@ -12,13 +12,14 @@
 import { randomUUID } from 'node:crypto';
 import { DIARY_SLOTS, isUuid, type Actor, type BookingReleaseReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
 import { capacityOverDays } from './resolver';
 import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
 import { isDay } from './uk-time';
 
-const { bookings } = schema;
+const { bookings, tasks } = schema;
 
 /** How long a place is kept for a customer who has pressed pay. */
 export const SLOT_HOLD_MINUTES = 20;
@@ -272,9 +273,41 @@ export interface ConfirmedBooking {
 }
 
 /**
- * Book a held place: the customer has paid. A hold that has not run out is simply booked. One that
- * has is booked if the diary can still take the work there; if somebody else has the day by now it
- * is given up, and the answer says the job has no date.
+ * The booked job's work: one task for the handyman per line of the quote the customer paid. Each
+ * is what a before and an after photo are taken of before the job can be completed.
+ */
+async function createLineTasks(scope: BusinessScope, booking: BookingRow, by: Actor, now: Date) {
+  const quote = await loadQuoteForJob(scope, booking.jobId);
+  const version = quote?.current?.status === 'approved' ? quote.current : null;
+  if (!version) return;
+  for (const line of version.lines) {
+    const taskId = randomUUID();
+    await scope.tx.insert(tasks).values({
+      id: taskId,
+      businessId: scope.businessId,
+      jobId: booking.jobId,
+      title: line.description,
+      assigneePartyId: booking.contractorPartyId,
+      capability: 'human',
+      estimatedMinutes: onSiteMinutes([line]),
+      status: 'pending',
+    });
+    await appendEvent(scope, {
+      type: 'task.created',
+      actor: by,
+      subjectId: taskId,
+      payload: { jobId: booking.jobId },
+      idempotencyKey: `task.created:line:${version.id}:${line.lineKey}`,
+      occurredAt: now,
+      jobId: booking.jobId,
+    });
+  }
+}
+
+/**
+ * Book a held place: the customer has paid. A hold that has not run out is simply booked, with a
+ * task for each line of the quote. One that has is booked if the diary can still take the work
+ * there; if somebody else has the day by now it is given up, and the answer says the job has no date.
  */
 export async function confirmBooking(
   scope: BusinessScope,
@@ -324,6 +357,7 @@ export async function confirmBooking(
     jobId: booking.jobId,
     partyId: booking.contractorPartyId,
   });
+  await createLineTasks(scope, booking, input.by, now);
   return { ...answer, booked: true };
 }
 

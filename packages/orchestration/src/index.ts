@@ -18,6 +18,7 @@ export { distanceMiles, type LatLng } from './distance';
 export {
   acceptExtraWork,
   completeJob,
+  decideHeldExtraWork,
   declineExtraWork,
   JobCommandError,
   proposeExtraWork,

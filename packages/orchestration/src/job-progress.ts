@@ -8,8 +8,9 @@
  * that cannot take the work leaves the quote unaccepted.
  *
  * EXTRA_WORK: inside his time steps the customer is asked, and the quote that stands is replaced
- * only when they accept. Outside those steps it is held for the operator and the customer is not
- * asked. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
+ * only when they accept. Outside those steps it is held for the operator first; what the operator
+ * approves is then asked of the customer the same way. Finishing the job withdraws what nobody
+ * answered. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
  */
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
@@ -36,9 +37,12 @@ import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
+  decideHeldQuote,
   declineOfferedWithin,
   loadQuoteForJob,
   loadQuoteVersion,
+  onSiteMinutes,
+  withdrawOfferWithin,
 } from '@handy-os/quoting';
 import {
   BookingNotConfirmedError,
@@ -402,6 +406,10 @@ export async function completeJob(
     if (!gate.ready) throw new JobCommandError('not_ready', gate.failures);
     if (!notices) throw new JobCommandError('notices_not_configured');
 
+    const unanswered = await openExtra(scope, input.jobId);
+    if (unanswered)
+      await withdrawOfferWithin(scope, { versionId: unanswered.quoteVersionId, byPartyId: input.byPartyId });
+
     const actor = partyActor(input.byPartyId);
     let signatureDocumentId: string | null = null;
     if (input.signature && signature) {
@@ -518,10 +526,98 @@ async function openExtra(scope: BusinessScope, jobId: string) {
   return row ?? null;
 }
 
+async function jobPeople(scope: BusinessScope, jobId: string) {
+  const [job] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId, stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job) throw new JobCommandError('not_found');
+  const [lead] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId, name: parties.displayName })
+    .from(assignments)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return { customerPartyId: job.customerPartyId, stage: job.stage, lead: lead ?? null };
+}
+
+const proposedWords = (name: string, title: string, extraPence: number, totalPence: number): string =>
+  `${name} has found extra work: ${title}, ${formatPence(extraPence)}; new job total ${formatPence(totalPence)}. It waits for you to accept it before he starts.`;
+
+interface StandingExtra {
+  extraWorkId: string;
+  status: 'proposed' | 'held';
+  lineKey: string;
+  /** What the customer is asked, while the proposal waits for them. */
+  notice: { toPartyId: string; body: string } | null;
+}
+
+/** An open proposal, and what the customer is told of it: the extra's own price and the new total. */
+async function standingExtra(
+  scope: BusinessScope,
+  jobId: string,
+  row: { id: string; status: string; lineKey: string; quoteVersionId: string },
+): Promise<StandingExtra> {
+  const status = row.status === 'held' ? 'held' : 'proposed';
+  const answer = { extraWorkId: row.id, status, lineKey: row.lineKey } as const;
+  if (status === 'held') return { ...answer, notice: null };
+  const offered = await loadQuoteVersion(scope, row.quoteVersionId);
+  const standing = (await loadQuoteForJob(scope, jobId))?.current;
+  if (!offered || !standing) throw new JobCommandError('not_found');
+  const people = await jobPeople(scope, jobId);
+  const title = offered.lines.find((line) => line.lineKey === row.lineKey)?.description ?? 'Extra work';
+  return {
+    ...answer,
+    notice: {
+      toPartyId: people.customerPartyId,
+      body: proposedWords(
+        people.lead?.name ?? 'Your handyman',
+        title,
+        offered.totalPence - standing.totalPence,
+        offered.totalPence,
+      ),
+    },
+  };
+}
+
+/** Ask the customer, once per proposal. */
+async function askCustomer(
+  db: Database,
+  context: BusinessContext,
+  jobId: string,
+  extra: StandingExtra,
+  notices: GateDeps | null | undefined,
+): Promise<ExtraWorkResult> {
+  if (extra.notice) {
+    if (!notices) throw new JobCommandError('notices_not_configured');
+    await send(
+      db,
+      context,
+      {
+        toPartyId: extra.notice.toPartyId,
+        jobId,
+        body: extra.notice.body,
+        idempotencyKey: `extra.proposed:${extra.extraWorkId}`,
+      },
+      notices,
+    );
+  }
+  return { extraWorkId: extra.extraWorkId, status: extra.status, lineKey: extra.lineKey };
+}
+
 /**
  * The handyman re-quotes work he found on site. Inside his time steps the customer is asked and
- * the standing quote is not replaced. Outside them the operator is asked and the customer is not.
- * The answer carries no price: the price is in the customer's message.
+ * the standing quote is not replaced. Outside them the operator is asked first, and the customer
+ * once the operator approves it. The answer carries no price: the price is in the customer's message.
  */
 export async function proposeExtraWork(
   db: Database,
@@ -534,57 +630,13 @@ export async function proposeExtraWork(
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
     const open = await openExtra(scope, input.jobId);
-    if (open) {
-      const version = await loadQuoteVersion(scope, open.quoteVersionId);
-      const title =
-        version?.lines.find((line) => line.lineKey === open.lineKey)?.description ?? input.line.title;
-      return {
-        existing: true as const,
-        extraWorkId: open.id,
-        status: open.status as 'proposed' | 'held',
-        lineKey: open.lineKey,
-        toPartyId: job.customerPartyId,
-        handymanName: job.handymanName,
-        title,
-        totalPence: version?.totalPence ?? 0,
-        versionId: '',
-        bookedMinutes: job.bookingMinutes,
-      };
-    }
+    if (open) return { open: await standingExtra(scope, input.jobId, open) };
     const quote = await loadQuoteForJob(scope, input.jobId);
     if (!quote?.current || quote.current.status !== 'approved')
       throw new JobCommandError('quote_not_approved');
-    return {
-      existing: false as const,
-      extraWorkId: '',
-      status: 'proposed' as const,
-      lineKey: '',
-      toPartyId: job.customerPartyId,
-      handymanName: job.handymanName,
-      title: input.line.title,
-      totalPence: 0,
-      versionId: quote.current.id,
-      bookedMinutes: job.bookingMinutes,
-    };
+    return { open: null, versionId: quote.current.id, bookedMinutes: job.bookingMinutes };
   });
-
-  if (preview.existing) {
-    if (preview.status === 'proposed') {
-      if (!notices) throw new JobCommandError('notices_not_configured');
-      await send(
-        db,
-        context,
-        {
-          toPartyId: preview.toPartyId,
-          jobId: input.jobId,
-          body: proposedWords(preview.handymanName, preview.title, preview.totalPence),
-          idempotencyKey: `extra.proposed:${preview.extraWorkId}`,
-        },
-        notices,
-      );
-    }
-    return { extraWorkId: preview.extraWorkId, status: preview.status, lineKey: preview.lineKey };
-  }
+  if (preview.open) return askCustomer(db, context, input.jobId, preview.open, notices);
 
   const lineKey = `extra-${randomUUID()}`;
   const decision = await approveOrEditQuote(db, context, {
@@ -602,18 +654,16 @@ export async function proposeExtraWork(
       ],
     },
   });
-  if (decision.status !== 'offered' && decision.status !== 'held') throw new JobCommandError('invalid');
-  const standing: 'proposed' | 'held' = decision.status === 'offered' ? 'proposed' : 'held';
   const extraWorkId = randomUUID();
   const saved = await withBusiness(db, context, async (scope) => {
     const again = await openExtra(scope, input.jobId);
-    if (again)
-      return {
-        extraWorkId: again.id,
-        status: again.status as 'proposed' | 'held',
-        lineKey: again.lineKey,
-      };
-    await scope.tx.insert(extraWork).values({
+    if (again) return standingExtra(scope, input.jobId, again);
+    const version = await loadQuoteVersion(scope, decision.versionId);
+    // Another proposal made at the same moment has already replaced this one.
+    if (version?.status !== 'offered' && version?.status !== 'held')
+      throw new JobCommandError('out_of_order');
+    const standing: 'proposed' | 'held' = version.status === 'offered' ? 'proposed' : 'held';
+    const row = {
       id: extraWorkId,
       businessId: scope.businessId,
       jobId: input.jobId,
@@ -622,7 +672,8 @@ export async function proposeExtraWork(
       lineKey,
       minutes: input.line.minutes,
       bookedMinutes: preview.bookedMinutes,
-    });
+    };
+    await scope.tx.insert(extraWork).values(row);
     await appendEvent(scope, {
       type: 'extra.work_proposed',
       actor: partyActor(input.byPartyId),
@@ -631,27 +682,49 @@ export async function proposeExtraWork(
       idempotencyKey: `extra.work_proposed:${extraWorkId}`,
       jobId: input.jobId,
     });
-    return { extraWorkId, status: standing, lineKey };
+    return standingExtra(scope, input.jobId, row);
   });
-  if (saved.status === 'proposed') {
-    if (!notices) throw new JobCommandError('notices_not_configured');
-    await send(
-      db,
-      context,
-      {
-        toPartyId: preview.toPartyId,
-        jobId: input.jobId,
-        body: proposedWords(preview.handymanName, input.line.title, decision.totalPence),
-        idempotencyKey: `extra.proposed:${saved.extraWorkId}`,
-      },
-      notices,
-    );
-  }
-  return saved;
+  return askCustomer(db, context, input.jobId, saved, notices);
 }
 
-const proposedWords = (name: string, title: string, totalPence: number): string =>
-  `${name} has found extra work (${title}) at ${formatPence(totalPence)}. It waits for you to accept it before he starts.`;
+/**
+ * The operator decides extra work held outside the handyman's time steps. Approved, it is asked of
+ * the customer like any other proposal: the operator's word alone replaces nothing. Declined, it is
+ * closed and the booking stands. Asked again once approved, the customer is asked again.
+ */
+export async function decideHeldExtraWork(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; decision: 'approve' | 'decline' },
+  notices?: GateDeps | null,
+): Promise<ExtraWorkResult> {
+  const open = await withBusiness(db, context, async (scope) => {
+    const principal = isUuid(input.byPartyId) ? await loadPrincipal(scope, input.byPartyId) : null;
+    if (!principal || !can(principal, 'approvals.decide'))
+      throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
+    const row = await openExtra(scope, input.jobId);
+    if (!row) throw new JobCommandError('not_found');
+    return row;
+  });
+  if (open.status === 'held') {
+    if (input.decision === 'approve' && !notices) throw new JobCommandError('notices_not_configured');
+    await decideHeldQuote(db, context, {
+      versionId: open.quoteVersionId,
+      byPartyId: input.byPartyId,
+      decision: input.decision,
+    });
+    if (input.decision === 'decline')
+      return { extraWorkId: open.id, status: 'declined', lineKey: open.lineKey };
+  } else if (input.decision === 'decline') {
+    throw new JobCommandError('out_of_order');
+  }
+  const offered = await withBusiness(db, context, async (scope) => {
+    const row = await openExtra(scope, input.jobId);
+    if (row?.id !== open.id || row.status !== 'proposed') throw new JobCommandError('not_found');
+    return standingExtra(scope, input.jobId, row);
+  });
+  return askCustomer(db, context, input.jobId, offered, notices);
+}
 
 async function latestExtra(scope: BusinessScope, jobId: string) {
   return scope.tx
@@ -709,34 +782,21 @@ export async function acceptExtraWork(
     if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
 
+    const { customerPartyId, stage, lead } = await jobPeople(scope, input.jobId);
+    // Extra work is accepted before it is done: a finished job's booking is not moved.
+    if (FINISHED.has(stage)) throw new JobCommandError('out_of_order');
     const booking = await loadJobBooking(scope, input.jobId);
     if (!booking || booking.status !== 'confirmed') throw new JobCommandError('not_booked');
-    const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
-    const [lead] = await scope.tx
-      .select({ partyId: assignments.contractorPartyId, name: parties.displayName })
-      .from(assignments)
-      .innerJoin(
-        parties,
-        and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
-      )
-      .where(
-        and(
-          eq(assignments.businessId, scope.businessId),
-          eq(assignments.jobId, input.jobId),
-          eq(assignments.role, 'lead'),
-          isNull(assignments.releasedAt),
-        ),
-      );
-    if (!job || !lead) throw new JobCommandError('not_found');
-    const version = await loadQuoteVersion(scope, open.quoteVersionId);
-    const title = version?.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
+    const offered = await loadQuoteVersion(scope, open.quoteVersionId);
+    const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
+    if (!lead || !offered || !standing) throw new JobCommandError('not_found');
+    const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
+    // The booking grows by everything the offer changes: the new line and any line he re-timed.
+    const minutes = open.bookedMinutes + onSiteMinutes(offered.lines) - onSiteMinutes(standing.lines);
     const actor = partyActor(input.byPartyId);
     const moved = await rewalkBooking(
       scope,
-      { bookingId: booking.id, minutes: open.bookedMinutes + open.minutes, by: actor },
+      { bookingId: booking.id, minutes: Math.max(1, minutes), by: actor },
       new Date(),
     ).catch((error: unknown) => {
       if (error instanceof NoDayError) throw new JobCommandError('no_day');
@@ -782,7 +842,7 @@ export async function acceptExtraWork(
       taskId,
       day: moved.day,
       dateChanged: moved.dateChanged,
-      toPartyId: job.customerPartyId,
+      toPartyId: customerPartyId,
       handymanName: lead.name,
       title,
       bookingId: booking.id,
@@ -862,30 +922,12 @@ export async function declineExtraWork(
       idempotencyKey: `extra.work_declined:${open.id}`,
       jobId: input.jobId,
     });
-    const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
-    const [lead] = await scope.tx
-      .select({ name: parties.displayName })
-      .from(assignments)
-      .innerJoin(
-        parties,
-        and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
-      )
-      .where(
-        and(
-          eq(assignments.businessId, scope.businessId),
-          eq(assignments.jobId, input.jobId),
-          eq(assignments.role, 'lead'),
-          isNull(assignments.releasedAt),
-        ),
-      );
+    const { customerPartyId, lead } = await jobPeople(scope, input.jobId);
     return {
       write: true as const,
       extraWorkId: open.id,
       lineKey: open.lineKey,
-      toPartyId: job?.customerPartyId ?? '',
+      toPartyId: customerPartyId,
       name: lead?.name ?? 'Your handyman',
     };
   });

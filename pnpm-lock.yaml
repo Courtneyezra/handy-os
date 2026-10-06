@@ -534,6 +534,9 @@ importers:
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity
+      '@handy-os/quoting':
+        specifier: workspace:*
+        version: link:../quoting
       drizzle-orm:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)

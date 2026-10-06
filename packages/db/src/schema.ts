@@ -1234,11 +1234,8 @@ export const quoteVersions = pgTable(
       'quote_versions_held_check',
       sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0)`,
     ),
-    // An offer is inside the handyman's time steps, and he stood behind the inputs.
-    check(
-      'quote_versions_offered_check',
-      sql`${t.status} <> 'offered' or (${t.envelopeCheck} = 'inside' and ${t.approvedBy} is not null)`,
-    ),
+    // An offer has somebody behind it: the handyman inside his time steps, or the operator outside them.
+    check('quote_versions_offered_check', sql`${t.status} <> 'offered' or ${t.approvedBy} is not null`),
     check(
       'quote_versions_money_check',
       sql`${t.labourPence} >= 0 and ${t.discountPence} >= 0 and ${t.materialsPence} >= 0 and ${t.structuralPence} >= 0 and ${t.totalPence} >= 0 and ${t.depositPence} >= 0 and ${t.depositPence} <= ${t.totalPence} and ${t.engineTotalPence} >= 0`,

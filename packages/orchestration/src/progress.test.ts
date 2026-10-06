@@ -31,6 +31,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   acceptExtraWork,
   completeJob,
+  decideHeldExtraWork,
   declineExtraWork,
   proposeExtraWork,
   recordTaskPhoto,
@@ -185,30 +186,57 @@ async function book(jobId: string, day: string, slot: SlotType, minutes: number)
   });
 }
 
-async function addTask(jobId: string, title: string): Promise<string> {
-  return withBusiness(t.db, seeded.first, async (scope) => {
-    const taskId = randomUUID();
-    await scope.tx.insert(schema.tasks).values({
-      id: taskId,
-      businessId: scope.businessId,
-      jobId,
-      title,
-      assigneePartyId: handyman(),
-      capability: 'human',
-      estimatedMinutes: 60,
-      status: 'pending',
-    });
-    await appendEvent(scope, {
-      type: 'task.created',
-      actor: TEST,
-      subjectId: taskId,
-      payload: { jobId },
-      idempotencyKey: `test:task:${taskId}`,
-      jobId,
-    });
-    return taskId;
-  });
+/** The job's tasks, by title. Booking makes one for each line of the quote the customer paid. */
+const jobTasks = (jobId: string) =>
+  t.admin<{ id: string; title: string }>(`select id, title from tasks where job_id = $1 order by title`, [
+    jobId,
+  ]);
+
+/** The offered version's total, the standing version's total, and the on-site minutes between them. */
+async function offerOf(extraWorkId: string) {
+  const [row] = await t.admin<{ offered: number; standing: number; minutes: number }>(
+    `select o.total_pence as offered, s.total_pence as standing,
+            (select sum(minutes + allowance_minutes) from quote_lines where quote_version_id = o.id)::int
+          - (select sum(minutes + allowance_minutes) from quote_lines where quote_version_id = s.id)::int as minutes
+       from extra_work e
+       join quote_versions o on o.id = e.quote_version_id
+       join quote_versions s on s.quote_id = o.quote_id and s.status = 'approved'
+      where e.id = $1`,
+    [extraWorkId],
+  );
+  if (!row) throw new Error('missing offer');
+  return row;
 }
+
+const offerText = (title: string, offer: { offered: number; standing: number }) =>
+  `${handymanName()} has found extra work: ${title}, ${formatPence(offer.offered - offer.standing)}; ` +
+  `new job total ${formatPence(offer.offered)}. It waits for you to accept it before he starts.`;
+
+const signedOff = (jobId: string) => ({
+  jobId,
+  byPartyId: handyman(),
+  verdict: 'happy' as const,
+  reason: null,
+  signature: null,
+  nothingToReport: true,
+  snags: null,
+  extras: null,
+  accessNotes: null,
+});
+
+async function photographAll(jobId: string) {
+  for (const task of await jobTasks(jobId)) {
+    await photo(jobId, task.id, 'before');
+    await photo(jobId, task.id, 'after');
+  }
+}
+
+const extra = (jobId: string, line: Parameters<typeof proposeExtraWork>[2]['line']) =>
+  proposeExtraWork(t.db, seeded.first, { jobId, byPartyId: handyman(), line }, notices());
+
+const extraStatus = async (extraWorkId: string) =>
+  (await t.admin<{ status: string }>(`select status from extra_work where id = $1`, [extraWorkId]))[0]
+    ?.status;
 
 const progress = (jobId: string, step: 'on_my_way' | 'arrived') =>
   reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman(), step }, notices());
@@ -231,7 +259,8 @@ describe('from booked to done', () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     await book(jobId, '2026-10-12', 'am', 90);
-    const taskId = await addTask(jobId, 'Fix the tap');
+    const tasks = await jobTasks(jobId);
+    expect(tasks.map((task) => task.title)).toEqual(['Fix the dripping kitchen tap', 'Put up three shelves']);
 
     const way = await progress(jobId, 'on_my_way');
     expect(way).toEqual({ step: 'on_my_way', words: 'Test Handyman is on the way.' });
@@ -261,15 +290,24 @@ describe('from booked to done', () => {
       photos,
       notices(),
     );
-    await expect(early).rejects.toMatchObject({
-      code: 'not_ready',
-      failures: [`photo_before:${taskId}`, `photo_after:${taskId}`],
-    });
+    const failures = tasks.flatMap((task) => [`photo_before:${task.id}`, `photo_after:${task.id}`]);
+    await expect(early).rejects.toMatchObject({ code: 'not_ready' });
+    expect(
+      ((await early.catch((error: unknown) => error)) as { failures: string[] }).failures.sort(),
+    ).toEqual(failures.sort());
 
-    const before = await photo(jobId, taskId, 'before');
+    const [first, second] = tasks;
+    if (!first || !second) throw new Error('missing tasks');
+    const before = await photo(jobId, first.id, 'before');
     expect(before.url).toMatch(/^memory:\/\//);
-    expect((await photo(jobId, taskId, 'before')).documentId).toBe(before.documentId);
-    await photo(jobId, taskId, 'after');
+    expect((await photo(jobId, first.id, 'before')).documentId).toBe(before.documentId);
+    await photo(jobId, first.id, 'after');
+    await expect(completeJob(t.db, seeded.first, signedOff(jobId), photos, notices())).rejects.toMatchObject({
+      code: 'not_ready',
+      failures: [`photo_before:${second.id}`, `photo_after:${second.id}`],
+    });
+    await photo(jobId, second.id, 'before');
+    await photo(jobId, second.id, 'after');
 
     const done = await completeJob(
       t.db,
@@ -390,14 +428,9 @@ describe('from booked to done', () => {
       notices(),
     );
     expect(proposed.status).toBe('proposed');
-    const [priced] = await t.admin<{ total_pence: number }>(
-      `select v.total_pence from extra_work e join quote_versions v on v.id = e.quote_version_id where e.id = $1`,
-      [proposed.extraWorkId],
-    );
-    const offer =
-      `${handymanName()} has found extra work (${title}) at ${formatPence(priced?.total_pence ?? 0)}. ` +
-      'It waits for you to accept it before he starts.';
-    expect(texts(offer)).toEqual([
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(offer.offered).toBeGreaterThan(offer.standing);
+    expect(texts(offerText(title, offer))).toEqual([
       expect.objectContaining({ to: seeded.first.customerPhone, channel: 'sms' }),
     ]);
 
@@ -408,10 +441,12 @@ describe('from booked to done', () => {
       day: '2026-11-02',
       dateChanged: true,
     });
-    expect(await t.admin(`select title from tasks where job_id = $1`, [jobId])).toEqual([{ title }]);
+    expect(await t.admin(`select id from tasks where job_id = $1 and title = $2`, [jobId, title])).toEqual([
+      { id: accepted.taskId },
+    ]);
     expect(
       await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [bookingId]),
-    ).toEqual([{ first_day: '2026-11-02', slot: 'full_day', minutes: 290 }]);
+    ).toEqual([{ first_day: '2026-11-02', slot: 'full_day', minutes: 200 + offer.minutes }]);
     expect(texts(`${handymanName()} will do the extra work (${title}).`)).toHaveLength(1);
     expect(texts(`Your booking with ${handymanName()} is now Monday 2 November 2026.`)).toHaveLength(1);
     const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
@@ -420,7 +455,27 @@ describe('from booked to done', () => {
 
     await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
     expect(texts(`${handymanName()} will do the extra work (${title}).`)).toHaveLength(1);
-    expect(await t.admin(`select id from tasks where job_id = $1`, [jobId])).toHaveLength(1);
+    expect(await jobTasks(jobId)).toHaveLength(3);
+  });
+
+  it('grows the booking by the time of lines he re-timed as well as the new one', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const bookingId = await book(jobId, '2026-11-23', 'am', 90);
+    await arrive(jobId);
+    const proposed = await extra(jobId, {
+      title: 'Seal round the sink',
+      category: 'general_fixing',
+      minutes: 30,
+      changes: [{ lineKey: 'line_1', minutes: 70 }],
+    });
+    expect(proposed.status).toBe('proposed');
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(offer.minutes).toBeGreaterThan(30);
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(await t.admin(`select minutes from bookings where id = $1`, [bookingId])).toEqual([
+      { minutes: 90 + offer.minutes },
+    ]);
   });
 
   it('holds extra work outside his time band and does not text the customer', async () => {
@@ -451,6 +506,107 @@ describe('from booked to done', () => {
     await expect(
       acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
     ).rejects.toMatchObject({ code: 'waiting_for_operator' });
+
+    await expect(
+      decideHeldExtraWork(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: handyman(), decision: 'approve' },
+        notices(),
+      ),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+    const approved = await decideHeldExtraWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: seeded.first.parties.operator, decision: 'approve' },
+      notices(),
+    );
+    expect(approved).toMatchObject({ extraWorkId: proposed.extraWorkId, status: 'proposed' });
+    const stillStanding = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(stillStanding?.current).toMatchObject({ id: versionId, status: 'approved' });
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(texts(offerText('A line outside his band', offer))).toHaveLength(1);
+
+    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(accepted).toMatchObject({ status: 'accepted', extraWorkId: proposed.extraWorkId });
+    const after = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(after?.current?.totalPence).toBe(offer.offered);
+    expect(
+      await t.admin(`select id from tasks where job_id = $1 and title = $2`, [
+        jobId,
+        'A line outside his band',
+      ]),
+    ).toEqual([{ id: accepted.taskId }]);
+  });
+
+  it('closes held extra work the operator declines, and he can propose again', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-11-30', 'am', 90);
+    await arrive(jobId);
+    const held = await extra(jobId, {
+      title: 'Outside his band',
+      category: 'general_fixing',
+      minutes: 15,
+      changes: [{ lineKey: 'line_1', minutes: 1 }],
+    });
+    expect(held.status).toBe('held');
+    const declined = await decideHeldExtraWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: seeded.first.parties.operator, decision: 'decline' },
+      notices(),
+    );
+    expect(declined).toMatchObject({ extraWorkId: held.extraWorkId, status: 'declined' });
+    expect(await extraStatus(held.extraWorkId)).toBe('declined');
+    const again = await extra(jobId, { title: 'Ease the door', category: 'general_fixing', minutes: 20 });
+    expect(again).toMatchObject({ status: 'proposed' });
+    expect(again.extraWorkId).not.toBe(held.extraWorkId);
+  });
+
+  it('withdraws an offer that a later version replaced, so it is not left to accept', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-12-14', 'am', 90);
+    await arrive(jobId);
+    const proposed = await extra(jobId, { title: 'Fill the crack', category: 'general_fixing', minutes: 20 });
+    expect(proposed.status).toBe('proposed');
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines: [{ lineKey: 'line_2', minutes: 100 }] },
+    });
+    expect(await extraStatus(proposed.extraWorkId)).toBe('withdrawn');
+    await expect(
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    const again = await extra(jobId, { title: 'Fill the crack', category: 'general_fixing', minutes: 20 });
+    expect(again).toMatchObject({ status: 'proposed' });
+    expect(again.extraWorkId).not.toBe(proposed.extraWorkId);
+  });
+
+  it('withdraws unanswered extra work when the job is completed, and the booking does not move', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const bookingId = await book(jobId, '2026-12-21', 'am', 90);
+    await arrive(jobId);
+    const proposed = await extra(jobId, {
+      title: 'Rehang the gate',
+      category: 'general_fixing',
+      minutes: 60,
+    });
+    expect(proposed.status).toBe('proposed');
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await extraStatus(proposed.extraWorkId)).toBe('withdrawn');
+    await expect(
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(
+      await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [bookingId]),
+    ).toEqual([{ first_day: '2026-12-21', slot: 'am', minutes: 90 }]);
+    const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(standing?.current?.id).toBe(versionId);
   });
 
   it('lets the customer decline extra work and leaves the booking where it is', async () => {

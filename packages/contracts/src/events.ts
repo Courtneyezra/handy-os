@@ -720,6 +720,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteVersionId: id }),
   },
+  /** Closed without the customer's answer: its quote version was replaced, or the job was finished. */
+  'extra.work_withdrawn': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ quoteVersionId: id }),
+  },
   'checkout.opened': {
     subject: 'checkouts',
     version: 1,

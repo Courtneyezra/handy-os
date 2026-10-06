@@ -71,10 +71,11 @@ export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 
 /**
  * Extra work found on site. `proposed` is inside the handyman's time steps and waiting for the
- * customer; `held` is outside those steps and waiting for the operator. The customer accepts or
- * declines a proposal before that work is done.
+ * customer; `held` is outside those steps and waiting for the operator, who passes it on to the
+ * customer or declines it. The customer accepts or declines a proposal before that work is done.
+ * `withdrawn` was closed without their answer: a later version replaced it, or the job was finished.
  */
-export const EXTRA_WORK_STATUSES = ['proposed', 'held', 'accepted', 'declined'] as const;
+export const EXTRA_WORK_STATUSES = ['proposed', 'held', 'accepted', 'declined', 'withdrawn'] as const;
 export type ExtraWorkStatus = (typeof EXTRA_WORK_STATUSES)[number];
 
 /**

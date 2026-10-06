@@ -78,7 +78,8 @@ import {
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 
-const { assignments, businesses, jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials } = schema;
+const { assignments, businesses, extraWork, jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials } =
+  schema;
 
 /** The actor a draft names: the engine. It drafts; it never approves. */
 export const PRICING_ENGINE: Actor = agentActor('pricing-engine');
@@ -334,6 +335,39 @@ interface VersionRef {
   status: string;
 }
 
+/**
+ * Extra work still waiting on this version is closed with it: `withdrawn` when the version was
+ * replaced or the job finished, `declined` when the operator refused it.
+ */
+async function closeExtraWorkOf(
+  scope: BusinessScope,
+  versionId: string,
+  status: 'withdrawn' | 'declined',
+  by: { actor: Actor; jobId: string },
+) {
+  const closed = await scope.tx
+    .update(extraWork)
+    .set({ status })
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.quoteVersionId, versionId),
+        inArray(extraWork.status, ['proposed', 'held']),
+      ),
+    )
+    .returning({ id: extraWork.id });
+  for (const row of closed) {
+    await appendEvent(scope, {
+      type: status === 'declined' ? 'extra.work_declined' : 'extra.work_withdrawn',
+      actor: by.actor,
+      subjectId: row.id,
+      payload: { quoteVersionId: versionId },
+      idempotencyKey: `extra.work_${status}:${row.id}`,
+      jobId: by.jobId,
+    });
+  }
+}
+
 async function supersede(
   scope: BusinessScope,
   version: VersionRef,
@@ -351,6 +385,7 @@ async function supersede(
     idempotencyKey: `quote.version_superseded:${version.id}`,
     jobId: by.jobId,
   });
+  await closeExtraWorkOf(scope, version.id, 'withdrawn', by);
   // A customer part way through paying the old price is stopped: that price no longer stands.
   await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
   // A checkout already paid for this version keeps that price. Ben settles the difference.
@@ -861,6 +896,7 @@ export async function approveOrEditQuote(
         adjustments: totals.guardrails.adjustments,
         ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
         editedBy: editor,
+        extraWork: extra,
       },
       messaging: base.messaging as QuoteMessaging | null,
       vatRateBps: await vatRateFor(scope, settings),
@@ -913,12 +949,14 @@ export interface HeldDecision {
   quoteId: string;
   versionId: string;
   versionNo: number;
-  status: 'approved' | 'declined';
+  /** `offered` is held extra work the operator approved: it goes to the customer to accept. */
+  status: 'approved' | 'offered' | 'declined';
 }
 
 /**
  * The operator decides a version that is outside the envelope. Approved, it becomes the quote's
- * version in the operator's name and replaces the one that stood. Declined, it is closed and the
+ * version in the operator's name and replaces the one that stood; extra work is offered to the
+ * customer instead, and replaces nothing until they accept it. Declined, it is closed and the
  * version that stood goes on standing. To adjust it instead, the operator edits the quote
  * (`approveOrEditQuote`), which replaces the held version.
  */
@@ -957,7 +995,45 @@ export async function decideHeldQuote(
         resolution: 'declined',
         by,
       });
+      await closeExtraWorkOf(scope, held.id, 'declined', { actor: by, jobId: held.jobId });
       return { ...summary, versionId: held.id, status: 'declined' };
+    }
+
+    if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
+      await scope.tx
+        .update(quoteVersions)
+        .set({ status: 'offered', approvedBy: by, approvedAt: new Date() })
+        .where(where);
+      await appendEvent(scope, {
+        type: 'quote.version_offered',
+        actor: by,
+        subjectId: held.id,
+        payload: { ...summary, totalPence: held.totalPence, depositPence: held.depositPence },
+        idempotencyKey: `quote.version_offered:${held.id}`,
+        jobId: held.jobId,
+      });
+      const offered = await scope.tx
+        .update(extraWork)
+        .set({ status: 'proposed' })
+        .where(
+          and(
+            eq(extraWork.businessId, scope.businessId),
+            eq(extraWork.quoteVersionId, held.id),
+            eq(extraWork.status, 'held'),
+          ),
+        )
+        .returning({ id: extraWork.id });
+      for (const row of offered) {
+        await appendEvent(scope, {
+          type: 'extra.work_proposed',
+          actor: by,
+          subjectId: row.id,
+          payload: { jobId: held.jobId, quoteVersionId: held.id, standing: 'proposed' },
+          idempotencyKey: `extra.work_proposed:${row.id}:offered`,
+          jobId: held.jobId,
+        });
+      }
+      return { ...summary, versionId: held.id, status: 'offered' };
     }
 
     const { current } = await liveVersions(scope, held.quoteId);
@@ -1067,8 +1143,8 @@ export async function acceptOfferedWithin(
       versionNo: version.versionNo,
       totalPence: version.totalPence,
       depositPence: version.depositPence,
-      // An offer is inside his time steps. The check on the row says so.
-      envelope: 'inside',
+      // Inside his time steps, or outside them and passed on by the operator. The row says which.
+      envelope: version.envelopeCheck ?? 'inside',
     },
     idempotencyKey: `quote.version_accepted:${version.id}`,
     jobId: version.jobId,
@@ -1104,6 +1180,34 @@ export async function declineOfferedWithin(
     jobId: version.jobId,
   });
   return offeredDecision(version, 'declined');
+}
+
+/**
+ * Extra work nobody answered is withdrawn when the job is finished: the offer, or what was held for
+ * the operator, is closed and the quote that stood goes on standing. Already closed: nothing is
+ * written again.
+ */
+export async function withdrawOfferWithin(scope: BusinessScope, input: OfferedDecisionInput): Promise<void> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  await authorise(scope, input.byPartyId, version.jobId);
+  if (version.status === 'declined' || version.status === 'superseded') return;
+  if (version.status !== 'offered' && version.status !== 'held')
+    throw new StaleQuoteVersionError(version.id, version.status, 'waiting for an answer');
+  const by = partyActor(input.byPartyId);
+  await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'declined', declinedBy: by, declinedAt: new Date() })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_declined',
+    actor: by,
+    subjectId: version.id,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_declined:${version.id}`,
+    jobId: version.jobId,
+  });
+  await closeExtraWorkOf(scope, version.id, 'withdrawn', { actor: by, jobId: version.jobId });
 }
 
 /** Accept extra work. Opens its own transaction; a diary change calls `acceptOfferedWithin` instead. */

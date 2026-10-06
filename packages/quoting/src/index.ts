@@ -13,6 +13,7 @@
  *   decideHeldQuote          the operator approves or declines what was held
  *   acceptOfferedQuote       the customer accepts extra work; it replaces the quote that stood
  *   declineOfferedQuote      the customer declines extra work; the quote that stood is untouched
+ *   withdrawOfferWithin      extra work nobody answered is closed when the job is finished
  *   createQuoteLink          the address the customer opens the quote at
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
@@ -112,6 +113,7 @@ export {
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
+  withdrawOfferWithin,
   type ApproveOrEditInput,
   type DraftQuoteDeps,
   type DraftQuoteInput,
