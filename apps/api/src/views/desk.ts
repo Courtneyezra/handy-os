@@ -6,8 +6,10 @@
  * Extra sources are for a test that wants to add a card, or to prove a broken read fails the
  * request. Nothing here decides anything.
  */
+import { readHeldTurn, whichJobHolds } from '@handy-os/comms';
 import {
   ENVELOPE_BREACH_KINDS,
+  EXCEPTION_URGENCY,
   ROLES,
   roleGrants,
   UNASSIGNED_REASONS,
@@ -15,6 +17,7 @@ import {
   type EnvelopeBreachKind,
   type ExceptionItem,
   type ExceptionsView,
+  type HeldTurnView,
   type OfferTrail,
   type UnassignedException,
   type UnassignedReason,
@@ -141,9 +144,6 @@ function toItem(
   }
 }
 
-/** The table. Extra sources are added by `createApp`; they are not a second queue. */
-export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [storedExceptions];
-
 /** How many open jobs are not on the queue. */
 async function runningFine(scope: BusinessScope, onTheQueue: ReadonlySet<string>): Promise<number> {
   const open = await scope.tx
@@ -156,6 +156,60 @@ async function runningFine(scope: BusinessScope, onTheQueue: ReadonlySet<string>
 }
 
 /**
+ * A customer's message that names no job, from a customer with more than one live job: one item per
+ * live job, sharing the message (`which_job`). Ben puts it on one (`deskRouteHeldTurn`), which clears both.
+ */
+export const messagesForWhichJob: ExceptionSource = async (scope) => {
+  const holds = await whichJobHolds(scope);
+  const records = await loadJobs(
+    scope,
+    holds.map((hold) => hold.jobId),
+  );
+  return holds.flatMap(({ jobId, turnId, since }): ExceptionItem[] => {
+    const record = records.get(jobId);
+    return record
+      ? [
+          {
+            id: `held:which_job:${turnId}:${jobId}`,
+            kind: 'held',
+            job: record.card,
+            customerName: record.customerName,
+            since,
+            reason: 'which_job',
+            urgency: EXCEPTION_URGENCY.held,
+            assignee: 'desk',
+            turnId,
+          },
+        ]
+      : [];
+  });
+};
+
+/** The message a `which_job` item holds, with the jobs it was held between. Null when none is held. */
+export async function heldTurn(scope: BusinessScope, turnId: string): Promise<HeldTurnView | null> {
+  const held = await readHeldTurn(scope, turnId);
+  if (!held) return null;
+  const records = await loadJobs(scope, held.jobIds);
+  const listed = held.jobIds.flatMap((jobId) => {
+    const record = records.get(jobId);
+    return record ? [record] : [];
+  });
+  return {
+    turnId: held.turnId,
+    customerName: listed[0]?.customerName ?? '',
+    messages: held.messages.map((message) => ({ ...message, at: message.at.toISOString() })),
+    jobs: listed.map((record) => record.card),
+    routableJobIds: held.liveJobIds,
+  };
+}
+
+/**
+ * The table, and the messages held for `which_job`, which are read from the turns they hold. Extra
+ * sources are added by `createApp`; they are not a second queue.
+ */
+export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [storedExceptions, messagesForWhichJob];
+
+/**
  * The exceptions queue, ranked by how much is at stake, then by how long it has waited. Two items
  * equal on both keep a stable order, by id. `extras` are read after the table and ranked with it.
  */
@@ -165,7 +219,7 @@ export async function exceptionsQueue(
   extras: readonly ExceptionSource[] = [],
 ): Promise<ExceptionsView> {
   const items: ExceptionItem[] = [...(await storedExceptions(scope, now))];
-  for (const source of extras) items.push(...(await source(scope, now)));
+  for (const source of [messagesForWhichJob, ...extras]) items.push(...(await source(scope, now)));
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return { items, runningFine: await runningFine(scope, new Set(items.map((item) => item.job.jobId))) };
 }
