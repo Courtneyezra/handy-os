@@ -543,6 +543,55 @@ describe('book and pay in one step', () => {
     expect(QuoteCheckoutStarted.parse(await near.json()).holdExpiresAt).toBe(hoursOn(48).toISOString());
   });
 
+  it('gives a press after a failed request to the provider a full window, not what was left of the first', async () => {
+    const { token, jobId } = await quoted();
+    const stripeLike = createFakePaymentProvider({ now: () => now, minSessionMinutes: 30 });
+    let refuseOnce = true;
+    const flaky = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...stripeLike,
+        requestPayment: (request) => {
+          if (!refuseOnce) return stripeLike.requestPayment(request);
+          refuseOnce = false;
+          return Promise.reject(new Error('the provider did not answer'));
+        },
+      },
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: () => {},
+    });
+    const press = () =>
+      flaky(
+        new Request(`${API}${path('checkout', token)}`, {
+          method: 'POST',
+          body: JSON.stringify(DEPOSIT),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    expect((await press()).status).toBe(500);
+
+    now = minutesOn(25);
+    const again = QuoteCheckoutStarted.parse(await (await press()).json());
+    expect(again.holdExpiresAt).toBe(minutesOn(55).toISOString());
+    expect(await stripeLike.getPayment(referenceOf(again.payUrl))).toMatchObject({
+      expiresAt: minutesOn(55),
+    });
+    expect(await t.admin(`select status, hold_expires_at from bookings where job_id = $1`, [jobId])).toEqual([
+      { status: 'held', hold_expires_at: minutesOn(55) },
+    ]);
+    expect(
+      await t.admin(`select status, expires_at from checkouts where job_id = $1 order by created_at`, [
+        jobId,
+      ]),
+    ).toEqual([
+      { status: 'abandoned', expires_at: minutesOn(30) },
+      { status: 'open', expires_at: minutesOn(55) },
+    ]);
+  });
+
   it('refuses a request that is not one: the wrong shape, the wrong type, too big, a day he does not work', async () => {
     const { token } = await quoted();
     const send = async (body: unknown, headers?: Record<string, string>) => {

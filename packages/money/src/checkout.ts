@@ -113,7 +113,7 @@ async function close(
 
 /**
  * Open a job's checkout for a quote version, a held date and a way to pay. A job has one open at a
- * time: the same choice again answers the one that is open, and a different choice replaces it
+ * time: the same choice for the same window answers the one that is open, and anything else replaces it
  * only until the provider has been asked for its payment. From then the payment is in progress and
  * nothing replaces it until it is paid, refused, cancelled (`cancelCheckout`) or its window ends. Refused once the job has an invoice: it
  * is already accepted.
@@ -161,7 +161,8 @@ export async function openCheckout(
       open.bookingId === input.bookingId &&
       open.paymentOption === input.paymentOption &&
       open.amountPence === plan.dueOnAcceptancePence;
-    if (same) return { checkout: open, plan, created: false };
+    if (same && (open.payUrl || open.expiresAt.getTime() === input.expiresAt.getTime()))
+      return { checkout: open, plan, created: false };
     if (open.payUrl) throw new PaymentInProgressError(input.jobId);
     await close(scope, open, 'abandoned', input.by, now);
   }

@@ -131,7 +131,7 @@ describe('holding a place', () => {
     expect(await free(handyman, WED)).toEqual({ am: 0, pm: 180 });
   });
 
-  it('is one place per job: choosing again gives up the last choice, and choosing the same changes nothing', async () => {
+  it('is one place per job: choosing again gives up the last choice, and choosing the same holds it for the full time again', async () => {
     const handyman = await newHandyman();
     const jobId = await newJob();
     const hold = (day: string, now: Date = NOW) =>
@@ -139,7 +139,12 @@ describe('holding a place', () => {
         holdSlot(scope, { jobId, contractorPartyId: handyman, day, slot: 'pm', minutes: 200, by: TEST }, now),
       );
     const one = await hold(WED);
-    expect(await hold(WED, later(5))).toMatchObject({ bookingId: one.bookingId, created: false });
+    const same = await hold(WED, later(5));
+    expect(same).toMatchObject({ bookingId: one.bookingId, created: false });
+    expect(same.holdExpiresAt).toEqual(later(5 + SLOT_HOLD_MINUTES));
+    expect(await t.admin(`select hold_expires_at from bookings where id = $1`, [one.bookingId])).toEqual([
+      { hold_expires_at: later(5 + SLOT_HOLD_MINUTES) },
+    ]);
 
     const two = await hold(FRI, later(6));
     expect(two.bookingId).not.toBe(one.bookingId);

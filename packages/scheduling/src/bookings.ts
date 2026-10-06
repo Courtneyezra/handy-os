@@ -66,6 +66,9 @@ function daysFor(capacities: readonly DayCapacity[], slot: SlotType, minutes: nu
   return first.freeMinutes[slot] >= minutes ? [first.day] : null;
 }
 
+const holdEndsAt = (input: HoldRequest, now: Date): Date =>
+  new Date(now.getTime() + (input.holdMinutes ?? SLOT_HOLD_MINUTES) * 60_000);
+
 /** The job's place in the diary as it stands: held or confirmed. Null when it has none. */
 export async function loadJobBooking(scope: BusinessScope, jobId: string): Promise<BookingRow | null> {
   const [row] = await scope.tx
@@ -98,13 +101,14 @@ export interface HeldSlot {
   days: string[];
   slot: SlotType;
   holdExpiresAt: Date;
-  /** False when the job already held exactly this, and nothing was written. */
+  /** False when the job already held exactly this: the same place, its hold kept for no less than asked. */
   created: boolean;
 }
 
 /**
  * Hold a place in a handyman's diary for a job while its customer pays. A job holds one place at a
- * time: choosing again gives up the last choice. Refused when the diary cannot take the work there.
+ * time: choosing again gives up the last choice, and choosing the same keeps the place for the full hold
+ * again. Refused when the diary cannot take the work there.
  */
 export async function holdSlot(
   scope: BusinessScope,
@@ -130,14 +134,38 @@ export async function holdSlot(
       live.firstDay === day &&
       live.slot === slot &&
       live.minutes === minutes;
-    if (same && live.holdExpiresAt > now)
+    if (same && live.holdExpiresAt > now) {
+      const holdExpiresAt = holdEndsAt(input, now);
+      if (live.holdExpiresAt < holdExpiresAt) {
+        await scope.tx
+          .update(bookings)
+          .set({ holdExpiresAt })
+          .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, live.id)));
+        await appendEvent(scope, {
+          type: 'booking.held',
+          actor: input.by,
+          subjectId: live.id,
+          payload: {
+            contractorPartyId,
+            day,
+            slot,
+            days: live.days.length,
+            holdExpiresAt: holdExpiresAt.toISOString(),
+          },
+          idempotencyKey: `booking.held:${live.id}:${holdExpiresAt.toISOString()}`,
+          occurredAt: now,
+          jobId,
+          partyId: contractorPartyId,
+        });
+      }
       return {
         bookingId: live.id,
         days: live.days,
         slot,
-        holdExpiresAt: live.holdExpiresAt,
+        holdExpiresAt: live.holdExpiresAt < holdExpiresAt ? holdExpiresAt : live.holdExpiresAt,
         created: false,
       };
+    }
     await release(scope, live, 'replaced', input.by, now);
   }
 
@@ -150,7 +178,7 @@ export async function holdSlot(
   if (!days) throw new SlotUnavailableError(day, slot);
 
   const bookingId = randomUUID();
-  const holdExpiresAt = new Date(now.getTime() + (input.holdMinutes ?? SLOT_HOLD_MINUTES) * 60_000);
+  const holdExpiresAt = holdEndsAt(input, now);
   await scope.tx.insert(bookings).values({
     id: bookingId,
     businessId: scope.businessId,
