@@ -432,7 +432,7 @@ async function presentBalance(
       businessId: scope.businessId,
       kind: 'invoice_pdf',
       storageKey,
-      durability: 'stored',
+      durability: pdfDelivery.documents.durability,
       contentHash: sha256(pdf),
       retentionClass: 'financial_record',
       jobId: job.id,

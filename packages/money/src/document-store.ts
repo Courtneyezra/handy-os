@@ -9,9 +9,11 @@
  * business's scope before anything is read, and a random part that cannot be guessed.
  */
 import { randomBytes } from 'node:crypto';
-import { isUuid } from '@handy-os/contracts';
+import { isUuid, type DocumentDurability } from '@handy-os/contracts';
 
 export interface DocumentStore {
+  /** What a row pointing into this store may claim: `local_only` until the store survives a restart. */
+  readonly durability: DocumentDurability;
   /** Keep these bytes under this key. Putting the same key again replaces them. */
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   /** The bytes under this key, or null when nothing is kept there. */
@@ -25,6 +27,7 @@ export interface FakeDocumentStore extends DocumentStore {
 export function createFakeDocumentStore(): FakeDocumentStore {
   const kept = new Map<string, { bytes: Uint8Array; contentType: string }>();
   return {
+    durability: 'local_only',
     kept,
     async put(key, bytes, contentType) {
       kept.set(key, { bytes: Uint8Array.from(bytes), contentType });

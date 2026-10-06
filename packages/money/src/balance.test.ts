@@ -166,7 +166,7 @@ describe('presenting the balance', () => {
       const pdfs = docs.filter((doc) => doc.kind === 'invoice_pdf');
       expect(pdfs).toHaveLength(1);
       expect(pdfs[0]).toMatchObject({
-        durability: 'stored',
+        durability: 'local_only',
         retentionClass: 'financial_record',
       });
       expect(pdfs[0]?.contentHash).toMatch(/^[0-9a-f]{64}$/);
