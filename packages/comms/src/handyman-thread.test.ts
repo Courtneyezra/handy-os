@@ -272,8 +272,12 @@ describe("the assigned handyman's message", () => {
     });
     expect(blocked.outcome).toBe('blocked');
     if (blocked.outcome !== 'blocked') return;
-    expect(blocked.explanations[0]).toBe('Take the price out. Only the price on the quote can be sent.');
-    expect(blocked.explanations).toContain('The customer pays Handy, not you directly.');
+    expect(blocked.explanations[0]).toBe(
+      'We can\'t send "£60" because only the price on the quote can be sent.',
+    );
+    expect(blocked.explanations).toContain(
+      "We can't send that because the customer pays Handy, not you directly.",
+    );
     expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
     expect(blocked.presets.map((preset) => preset.id)).toEqual(
       HANDYMAN_MESSAGE_TEMPLATES.map((preset) => preset.id),
@@ -310,10 +314,20 @@ describe("the assigned handyman's message", () => {
     for (const [text, explanation] of [
       [
         'Give me a ring on 07700 900123 when you are in',
-        'Every message goes through the business number, and yours is never shown.',
+        "We can't send your number because your personal number is never shown; every message goes through the business number.",
       ],
-      ['Please pay cash when you see me', 'The customer pays Handy, not you directly.'],
-      ['Morning, I will bring the worktop at 9.', 'Leave out "I will bring".'],
+      [
+        'Please pay cash when you see me',
+        "We can't send that because the customer pays Handy, not you directly.",
+      ],
+      [
+        'Morning, I will bring the worktop at 9.',
+        'We can\'t send "I will bring the worktop at 9" because it reads as a timing promise - say "I\'ll aim to be there around 9" or leave the time out.',
+      ],
+      [
+        'We always bring our own dust sheets.',
+        'We can\'t send "We always bring" because it reads as the business making a promise or a claim.',
+      ],
       ['', 'Type a message, or pick a quick one.'],
     ] as const) {
       const result = await send({ jobId: business().jobId, text });

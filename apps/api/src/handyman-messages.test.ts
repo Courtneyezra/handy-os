@@ -229,8 +229,12 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     const blocked = HandymanMessageResult.parse(await response.json());
     expect(blocked.outcome).toBe('blocked');
     if (blocked.outcome !== 'blocked') return;
-    expect(blocked.explanations[0]).toBe('Take the price out. Only the price on the quote can be sent.');
-    expect(blocked.explanations).toContain('The customer pays Handy, not you directly.');
+    expect(blocked.explanations[0]).toBe(
+      'We can\'t send "£60" because only the price on the quote can be sent.',
+    );
+    expect(blocked.explanations).toContain(
+      "We can't send that because the customer pays Handy, not you directly.",
+    );
     expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
     expect(providers.messaging.sent).toHaveLength(before);
     expect(JSON.stringify(blocked)).not.toContain(seeded.first.contractorPhone);

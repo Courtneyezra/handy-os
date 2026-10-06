@@ -87,10 +87,36 @@ const EMPTY = 'Type a message, or pick a quick one.';
 const FAILED = 'That did not go through. It was not sent. Try again.';
 const STILL_SENDING = 'That is still being sent.';
 
-/** Which of his words to take out: the first words the guard quoted from his message. */
-function leaveOut(failure: string): string {
-  const words = /"([^"]+)"/.exec(failure)?.[1];
-  return words ? `Leave out "${words}".` : 'Leave that out.';
+/** The words the guard quoted from his message: the first quoted span of its note. */
+function quoted(failure: string): string | undefined {
+  return /"([^"]+)"/.exec(failure)?.[1];
+}
+
+/** We can't send "<his words>" because <the reason>, naming his words when the guard quoted them. */
+function cantSend(words: string | undefined, because: string): string {
+  return `We can't send ${words ? `"${words}"` : 'that'} because ${because}.`;
+}
+
+/** The figures the price guard listed, after the colon and before the sentence it found them in. */
+function figuresIn(failure: string): string | undefined {
+  return /:\s*([^:]+?)\s*\(in "/.exec(failure)?.[1];
+}
+
+/**
+ * A claim about the business. When the sentence it sits in names a time, it reads as a timing promise:
+ * quote from the claim to the end of the sentence, and offer the softer wording.
+ */
+function explainClaim(failure: string): string {
+  const [claim, sentence] = Array.from(failure.matchAll(/"([^"]+)"/g), (m) => m[1]!);
+  const time = sentence && /\bat (\d{1,2}(?::\d{2})?\s*(?:am|pm)?)(?!\w)/i.exec(sentence)?.[1];
+  if (claim && sentence && time) {
+    const words = sentence.slice(Math.max(0, sentence.indexOf(claim))).replace(/[.!?\s]+$/, '');
+    return cantSend(
+      words,
+      `it reads as a timing promise - say "I'll aim to be there around ${time}" or leave the time out`,
+    );
+  }
+  return cantSend(claim, 'it reads as the business making a promise or a claim');
 }
 
 /** Plain words for a check that refused his message. Never the guard's own note. */
@@ -99,31 +125,35 @@ function explainOne(failure: string): string {
   if (/^there are no words/i.test(failure)) return EMPTY;
   switch (failure.split(':')[0]?.trim()) {
     case 'figure':
-      return 'Take the price out. Only the price on the quote can be sent.';
+      return cantSend(figuresIn(failure), 'only the price on the quote can be sent');
     case 'date_time_duration':
-      return 'Take the date or the time out.';
+      return cantSend(quoted(failure), 'only a date or time from the diary can be sent - leave it out');
     case 'commitment_fault':
-      return "Don't make a promise, and don't say it was your fault.";
+      return cantSend(quoted(failure), 'it reads as a promise, or as saying it was your fault');
     case 'business_claim':
-      return leaveOut(failure);
+      return explainClaim(failure);
     case 'disclosure':
-      return 'Leave that out. That is for the office.';
+      return cantSend(quoted(failure), 'that is for the office');
     case 'regulated':
-      return leaveOut(failure);
+      return cantSend(
+        quoted(failure),
+        'it reads as regulated work, such as gas or electrics, that you do not claim',
+      );
     case 'held_part':
-      return 'Leave that part out.';
+      return cantSend(quoted(failure), 'the office is dealing with that part');
     case 'voice':
-      return 'Reword that.';
+      return cantSend(quoted(failure), 'it does not read as you - reword it');
     case 'one_reply':
-      return 'Send one message, then wait for a reply.';
+      return cantSend(undefined, 'one message goes, then wait for a reply');
     case 'ask_ledger':
-      return 'Leave that question out.';
+      return cantSend(quoted(failure), 'that question has already been asked');
     case 'length':
-      return 'Shorten the message.';
+      return cantSend(undefined, 'it is too long - shorten it');
     case 'contact_detail':
-      return 'Every message goes through the business number, and yours is never shown.';
+      // His number is named, never repeated back.
+      return "We can't send your number because your personal number is never shown; every message goes through the business number.";
     case 'cash':
-      return 'The customer pays Handy, not you directly.';
+      return cantSend(undefined, 'the customer pays Handy, not you directly');
     default:
       return 'That cannot be sent. Change it and try again.';
   }
