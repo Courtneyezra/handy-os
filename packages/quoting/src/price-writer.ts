@@ -107,6 +107,7 @@ const PricingRecord = z.looseObject({
     .catch(STANDARD_SIGNALS),
   visitCount: z.number().optional().catch(undefined),
   travelDistanceMiles: z.number().optional().catch(undefined),
+  batchDiscountPercent: z.number().optional().catch(undefined),
   batchDiscountReasoning: z.string().optional().catch(undefined),
   scheduledDate: z.string().optional().catch(undefined),
 });
@@ -494,6 +495,7 @@ export async function draftQuote(
             }
           : {}),
         allowance: priced.allowance,
+        batchDiscountPercent: result.batchDiscount.discountPercent,
         batchDiscountReasoning: result.batchDiscount.reasoning,
         confidence: result.confidence,
         modelFallback: result.modelFallback,
@@ -624,6 +626,7 @@ export async function approveOrEditQuote(
     );
     if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
     const record = PricingRecord.parse(base.pricing);
+    const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
     const plan = await planEdit(baseLines, checked.edit, {
       skuLookup: await loadSkuLookup(scope),
       editor,
@@ -639,7 +642,7 @@ export async function approveOrEditQuote(
       {
         lines: plan.lines.map((l) => l.reprice),
         signals: record.signals,
-        batchDiscountPercent: base.batchDiscountPercent,
+        batchDiscountPercent,
         ...(record.batchDiscountReasoning ? { batchDiscountReasoning: record.batchDiscountReasoning } : {}),
         ...(record.visitCount != null ? { visitCount: record.visitCount } : {}),
         ...(record.travelDistanceMiles != null ? { travelDistanceMiles: record.travelDistanceMiles } : {}),
@@ -731,6 +734,7 @@ export async function approveOrEditQuote(
       band: null,
       pricing: {
         ...record,
+        batchDiscountPercent,
         adjustments: totals.guardrails.adjustments,
         ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
         editedBy: editor,

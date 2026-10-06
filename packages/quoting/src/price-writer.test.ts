@@ -778,6 +778,36 @@ describe('the operator decides', () => {
     return { ...drafted, heldVersionId: held.versionId };
   };
 
+  it('keeps the draft’s batch discount: the same lines get the same price however the edits were split', async () => {
+    const swap = [
+      { lineKey: 'line_2', remove: true as const },
+      { lineKey: 'extra_1', add: { skuCode: 'TV-MOUNT-01' } },
+    ];
+    const once = await draftedJob();
+    const together = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: once.versionId,
+      byPartyId: operator(),
+      edit: { lines: swap },
+    });
+
+    const split = await draftedJob();
+    const removed = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: split.versionId,
+      byPartyId: operator(),
+      edit: { lines: [swap[0]] },
+    });
+    expect((await version(seeded.first, removed.versionId)).batchDiscountPercent).toBe(0);
+    const added = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: removed.versionId,
+      byPartyId: operator(),
+      edit: { lines: [swap[1]] },
+    });
+
+    expect((await version(seeded.first, together.versionId)).batchDiscountPercent).toBe(8);
+    expect((await version(seeded.first, added.versionId)).batchDiscountPercent).toBe(8);
+    expect(added.totalPence).toBe(together.totalPence);
+  });
+
   it('approves a held version in the operator’s name, and it replaces the version that stood', async () => {
     const { jobId, versionId, heldVersionId } = await heldJob();
     // The handyman cannot decide his own exception.
