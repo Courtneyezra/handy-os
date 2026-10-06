@@ -95,7 +95,7 @@ export type AssignedJobCard = z.infer<typeof AssignedJobCard>;
 export const HandymanWorkView = z.object({
   /** Offers still open to him: not answered, not timed out. Soonest to run out first. */
   offers: z.array(OfferCard),
-  /** His jobs that have not been quoted yet: the quote is his to check. */
+  /** His jobs with a draft quote waiting for him to check. */
   toApprove: z.array(AssignedJobCard),
   /** His jobs whose quote is with the customer. */
   quoted: z.array(AssignedJobCard),
@@ -277,15 +277,3 @@ export function routeOpenTo(key: ApiRouteKey, capabilities: readonly Capability[
   const { anyOf } = API_ROUTES[key] as ApiRoute;
   return anyOf.length === 0 || anyOf.some((capability) => capabilities.includes(capability));
 }
-
-// ---------------------------------------------------------------- local development
-
-/**
- * The logins a development API offers, for the web app's development sign-in. Served only by the
- * development server (`apps/api/src/dev.ts`), over an in-memory database of invented people.
- */
-export const DevLogins = z.object({
-  logins: z.array(z.object({ label: z.string(), credential: z.string(), businessId: id })),
-});
-export type DevLogins = z.infer<typeof DevLogins>;
-export const DEV_LOGINS_PATH = '/dev/logins';

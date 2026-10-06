@@ -8,7 +8,7 @@
 import type { EventActorKind, JobSheet, JobViewer } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -147,8 +147,9 @@ export async function jobSheet(
     .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.jobId, jobId)))
-    .orderBy(asc(events.seq));
-  sheet.timeline = recorded.slice(-TIMELINE_LIMIT).map((event) => ({
+    .orderBy(desc(events.seq))
+    .limit(TIMELINE_LIMIT);
+  sheet.timeline = recorded.reverse().map((event) => ({
     type: event.type,
     at: event.occurredAt.toISOString(),
     actor: ACTOR_KINDS[event.actor.split(':')[0] ?? ''] ?? 'system',

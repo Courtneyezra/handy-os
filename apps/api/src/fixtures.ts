@@ -1,14 +1,14 @@
 /**
  * Dashboard fixtures: jobs in every state the two dashboards show, on top of the synthetic seed.
  *
- * For tests and the development server only. Everyone and everything here is invented, like the
+ * For tests only. Everyone and everything here is invented, like the
  * seed it builds on (`seedTestBusinesses`): no real customer, address, number or photo. Every row is
  * written the way a command writes one, inside `withBusiness` and with its event.
  *
  * What it adds to one seeded business, around its seeded handyman:
  *
  *   doors     offered to him, still open                    his list: offers
- *   (seed)    the dripping tap, his, being scoped           his list: to approve
+ *   (seed)    the dripping tap, his, being scoped           his list: to approve, once a draft waits
  *   grout     his, quoted                                   his list: quoted
  *   worktop   his, scheduled; the desk assigned it by hand  his list: booked
  *   fence     everyone offered it said no or went quiet     the desk: unassigned, offers ran out

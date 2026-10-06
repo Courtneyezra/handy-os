@@ -12,8 +12,20 @@ import { loadJobs, OPEN_STAGES } from './jobs';
 const { assignments, jobs, offers } = schema;
 
 /**
- * Which list a job he holds is on, by its stage. Before it is quoted, the quote is his to check;
- * the pricing lane will narrow that to the jobs that have a draft waiting for him.
+ * Which of the jobs he holds have a draft quote waiting for him to check, read for one business.
+ * The pricing lane owns drafts and hands `createApp` its source; until then none is waiting.
+ */
+export type DraftQuoteSource = (
+  scope: BusinessScope,
+  partyId: string,
+  jobIds: readonly string[],
+) => Promise<ReadonlySet<string>>;
+
+export const NO_DRAFT_QUOTES: DraftQuoteSource = async () => new Set();
+
+/**
+ * Which list a job he holds is on, by its stage. Before it is quoted, it is on his list only while a
+ * draft quote waits for him to check.
  */
 const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked'>> = {
   enquiry: 'toApprove',
@@ -41,6 +53,7 @@ export async function handymanWork(
   scope: BusinessScope,
   partyId: string,
   now: Date,
+  draftQuotes: DraftQuoteSource,
 ): Promise<HandymanWorkView> {
   const open = await scope.tx
     .select({
@@ -77,6 +90,13 @@ export async function handymanWork(
     .orderBy(asc(assignments.assignedAt));
 
   const records = await loadJobs(scope, [...open.map((o) => o.jobId), ...held.map((a) => a.jobId)]);
+  const unquoted = held
+    .map((a) => a.jobId)
+    .filter((jobId) => {
+      const stage = records.get(jobId)?.card.stage;
+      return stage !== undefined && LIST_OF[stage] === 'toApprove';
+    });
+  const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 
   const view: HandymanWorkView = { offers: [], toApprove: [], quoted: [], booked: [] };
   for (const offer of open) {
@@ -93,7 +113,7 @@ export async function handymanWork(
   for (const assignment of held) {
     const record = records.get(assignment.jobId);
     const list = record && LIST_OF[record.card.stage];
-    if (!record || !list) continue;
+    if (!record || !list || (list === 'toApprove' && !drafted.has(assignment.jobId))) continue;
     const card: AssignedJobCard = {
       ...record.card,
       customerName: record.customerName,

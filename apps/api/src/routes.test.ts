@@ -23,9 +23,9 @@ import {
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { createApp } from './app';
 import type { Auth } from './auth';
-import { createDevApp } from './dev-app';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
 import type { ExceptionSource } from './views/desk';
+import type { DraftQuoteSource } from './views/handyman';
 import { areaOf, readScope } from './views/jobs';
 
 const NOW = new Date('2026-10-06T10:00:00Z');
@@ -90,10 +90,15 @@ interface Asking {
   as?: Person | 'stranger';
   in?: SeededBusiness;
   sources?: readonly ExceptionSource[];
+  drafts?: DraftQuoteSource;
 }
 
-const ask = (path: string, { as, in: business = seeded.first, sources }: Asking = {}) =>
-  createApp({ auth, ...(sources ? { exceptionSources: sources } : {}) }).request(`${ORIGIN}${path}`, {
+const ask = (path: string, { as, in: business = seeded.first, sources, drafts }: Asking = {}) =>
+  createApp({
+    auth,
+    ...(sources ? { exceptionSources: sources } : {}),
+    ...(drafts ? { draftQuotes: drafts } : {}),
+  }).request(`${ORIGIN}${path}`, {
     headers: { ...(as ? { authorization: `Bearer ${as}` } : {}), [BUSINESS_HEADER]: business.businessId },
   });
 
@@ -185,10 +190,11 @@ describe('GET /v1/me', () => {
 });
 
 describe('GET /v1/handyman/work', () => {
-  it('lists what is in front of him: open offers, jobs to approve, quoted jobs and booked jobs', async () => {
+  it('lists what is in front of him: open offers, quoted jobs and booked jobs', async () => {
     const work = await read('handymanWork', { as: 'handyman' });
     expect(titles(work.offers.map((offer) => offer.job))).toEqual(['Hang three internal doors']);
-    expect(titles(work.toApprove)).toEqual(['Fix the dripping kitchen tap']);
+    // The tap is still being scoped, and no draft quote waits for him: there is nothing to approve.
+    expect(work.toApprove).toEqual([]);
     expect(titles(work.quoted)).toEqual(['Re-grout the bathroom tiles']);
     expect(titles(work.booked)).toEqual(['Fit a new kitchen worktop']);
 
@@ -207,6 +213,24 @@ describe('GET /v1/handyman/work', () => {
     });
     expect(new Date(offer!.expiresAt).getTime()).toBe(NOW.getTime() + 20 * 60_000);
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
+  });
+
+  it('lists a job to approve only while a draft quote waits for him, asking only about his unquoted jobs', async () => {
+    const asked: Array<[string, string, readonly string[]]> = [];
+    const drafts: DraftQuoteSource = async (scope, partyId, jobIds) => {
+      asked.push([scope.businessId, partyId, jobIds]);
+      return new Set([seeded.first.jobId, fixtures.first.jobs.grout, fixtures.first.jobs.shelves]);
+    };
+    const work = await read('handymanWork', { as: 'handyman', drafts });
+    expect(titles(work.toApprove)).toEqual(['Fix the dripping kitchen tap']);
+    expect(work.toApprove[0]).toMatchObject({ customerName: 'Test Customer', stage: 'scoping' });
+    expect(titles(work.quoted)).toEqual(['Re-grout the bathroom tiles']);
+    expect(asked).toEqual([[seeded.first.businessId, seeded.first.parties.contractor, [seeded.first.jobId]]]);
+
+    asked.length = 0;
+    const others = await read('handymanWork', { as: 'other', drafts });
+    expect(others.toApprove).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
   it('holds nothing of another handyman’s, and no offer that was answered or ran out', async () => {
@@ -230,7 +254,7 @@ describe('GET /v1/handyman/work', () => {
       [...work.offers.map((o) => o.job), ...work.toApprove, ...work.quoted, ...work.booked].map(
         (c) => c.jobId,
       );
-    expect(ids(second)).toHaveLength(4);
+    expect(ids(second)).toHaveLength(3);
     expect(ids(second).filter((id) => ids(first).includes(id))).toEqual([]);
     expect(second.offers[0]?.offerId).toBe(fixtures.second.openOfferId);
   });
@@ -475,26 +499,5 @@ describe('Clerk’s webhook', () => {
     });
     expect(response.status).toBe(503);
     expect((await createApp({ auth }).request(`${ORIGIN}/webhooks/clerk`)).status).toBe(405);
-  });
-});
-
-describe('the development API', () => {
-  it('offers a login for each dashboard, each of which is someone, and will not be built in production', async () => {
-    const dev = await createDevApp({});
-    try {
-      const listed = await (await dev.app.request('/dev/logins')).json();
-      expect(listed).toEqual({ logins: dev.logins });
-      expect(dev.logins.map((login) => login.label)).toEqual(['Handyman', 'Ben (operations)', 'Founder']);
-      for (const login of dev.logins) {
-        const response = await dev.app.request(pathOf('me'), {
-          headers: { authorization: `Bearer ${login.credential}`, [BUSINESS_HEADER]: login.businessId },
-        });
-        expect(response.status).toBe(200);
-      }
-      expect((await dev.app.request(pathOf('me'))).status).toBe(401);
-    } finally {
-      await dev.close();
-    }
-    await expect(createDevApp({ NODE_ENV: 'production' })).rejects.toThrow(/never production/);
   });
 });

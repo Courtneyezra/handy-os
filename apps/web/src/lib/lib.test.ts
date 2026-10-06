@@ -79,15 +79,10 @@ describe('the navigation', () => {
 });
 
 describe('the session a build runs on', () => {
-  it('is Clerk when a key is configured, wherever it runs', () => {
-    expect(chooseSession({ clerkPublishableKey: 'pk_test_example', dev: false })).toBe('clerk');
-    expect(chooseSession({ clerkPublishableKey: 'pk_test_example', dev: true })).toBe('clerk');
-  });
-
-  it('is the stand-in only on the development server, and nobody at all in a built app with no key', () => {
-    expect(chooseSession({ dev: true })).toBe('dev');
-    expect(chooseSession({ clerkPublishableKey: '  ', dev: true })).toBe('dev');
-    expect(chooseSession({ dev: false })).toBe('none');
-    expect(chooseSession({ clerkPublishableKey: '', dev: false })).toBe('none');
+  it('is Clerk when a key is configured, and nobody at all with no key', () => {
+    expect(chooseSession({ clerkPublishableKey: 'pk_test_example' })).toBe('clerk');
+    expect(chooseSession({})).toBe('none');
+    expect(chooseSession({ clerkPublishableKey: '' })).toBe('none');
+    expect(chooseSession({ clerkPublishableKey: '  ' })).toBe('none');
   });
 });

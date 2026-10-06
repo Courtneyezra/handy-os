@@ -2,8 +2,8 @@
 
 The web app. Two dashboards are built, and both only read:
 
-- **The handyman's list** (`/work`), for a phone: offers still open to him, jobs whose quote is his to
-  check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
+- **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
+  waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
   materials to bring, the photos, and, once the job is his, the customer and the address.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done. Beside it, every open job (`/desk/jobs`), to
@@ -16,7 +16,7 @@ quote, deciding an exception) are later changes. `docs/personas.md` says who eac
 
 | Where          | What                                                                                                       |
 | -------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/session/` | The session seam: who is signed in at the provider. Clerk behind it; a stand-in for development            |
+| `src/session/` | The session seam: who is signed in at the provider. Clerk behind it                                        |
 | `src/api/`     | The typed client: one read per route of `API_ROUTES` (@handy-os/contracts), each answer held to its schema |
 | `src/shell/`   | The frame and the navigation                                                                               |
 | `src/ui/`      | The design system's pieces                                                                                 |
@@ -41,8 +41,9 @@ them.
 
 - **Matching**: the offer card takes `actions` (accept, decline). The exceptions queue's `unassigned`
   items already read the offer chain.
-- **Pricing**: the "to approve" list is every job of his not yet quoted; narrow it to jobs with a
-  draft waiting, and put the approve-or-edit control in the card's `actions`. A quote outside its
+- **Pricing**: the "to approve" list holds only jobs with a draft quote waiting for him, and no draft
+  exists yet, so it is empty: hand `createApp` a `DraftQuoteSource` that names them, and put the
+  approve-or-edit control in the card's `actions`. A quote outside its
   guardrails is an `outside_guardrails` item: hand `createApp` an `ExceptionSource` for it.
 - **Desk**: a held item (a complaint, a refund) is a `held` item, by the same `ExceptionSource` seam.
 - **Scoping**: `jobs.scope` is read for `summary` and `materials` (`readScope` in `apps/api`). Replace
@@ -69,24 +70,14 @@ A screen is built from the pieces in `src/ui/` (`Card`, `CardLink`, `Section`, `
 `Fact`, `Eyebrow`, `PageTitle`, `Empty`, `Failed`, `Loading`, `Notice`), not from colours. A new look
 is a new piece there, or a new variant of one.
 
-## Running it
+## Configuration
 
-No keys, no network: the development API serves invented people from an in-memory database, and the
-web app signs in as one of them.
+A build with no Clerk key lets nobody sign in; it never falls back to a default user.
 
-```
-pnpm --filter @handy-os/api dev     # the development API, on http://127.0.0.1:8787
-pnpm --filter @handy-os/web dev     # the web app, on http://localhost:5173
-```
-
-The stand-in sign-in exists only on the development server. A built app with no Clerk key lets nobody
-sign in; it never falls back to a default user.
-
-| Variable                     | What it is                                                             |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk's publishable key. Set, the app signs in with Clerk              |
-| `VITE_API_BASE_URL`          | The API's origin, when it is not the web app's own                     |
-| `HANDY_API_ORIGIN`           | Development only: where the development server proxies the API's paths |
+| Variable                     | What it is                                                |
+| ---------------------------- | --------------------------------------------------------- |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk's publishable key. Set, the app signs in with Clerk |
+| `VITE_API_BASE_URL`          | The API's origin, when it is not the web app's own        |
 
 With Clerk, the app's origin must be one of the API's `CLERK_AUTHORIZED_PARTIES`, and an invitation's
 link should land on the app: someone arriving with an invitation's ticket is shown the sign-up, and

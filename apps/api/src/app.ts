@@ -13,7 +13,7 @@ import { can, type Principal } from '@handy-os/identity';
 import { Hono } from 'hono';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import { CORE_EXCEPTION_SOURCES, deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
-import { handymanWork } from './views/handyman';
+import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
 import { jobSheet } from './views/sheet';
 import { handleClerkWebhook } from './webhooks';
@@ -25,6 +25,8 @@ export interface AppOptions {
    * say something needs a person (a quote outside its guardrails, a held item) adds its source here.
    */
   exceptionSources?: readonly ExceptionSource[];
+  /** Which of a handyman's jobs have a draft quote waiting for him. None when not given: the pricing lane's. */
+  draftQuotes?: DraftQuoteSource;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -39,7 +41,11 @@ type Env = { Variables: { principal: Principal } };
 
 const refuse = (status: 403 | 404 | 500, error: string) => Response.json({ error }, { status });
 
-export function createApp({ auth, exceptionSources = CORE_EXCEPTION_SOURCES }: AppOptions): Hono<Env> {
+export function createApp({
+  auth,
+  exceptionSources = CORE_EXCEPTION_SOURCES,
+  draftQuotes = NO_DRAFT_QUOTES,
+}: AppOptions): Hono<Env> {
   const app = new Hono<Env>();
 
   // Apart from the routes: authenticated by Clerk's signature over the raw body, not by a session.
@@ -71,7 +77,9 @@ export function createApp({ auth, exceptionSources = CORE_EXCEPTION_SOURCES }: A
   };
 
   serve('me', ({ scope, principal }) => me(scope, principal));
-  serve('handymanWork', ({ scope, principal, now }) => handymanWork(scope, principal.partyId, now));
+  serve('handymanWork', ({ scope, principal, now }) =>
+    handymanWork(scope, principal.partyId, now, draftQuotes),
+  );
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('jobSheet', async ({ scope, principal, params, now }) => {

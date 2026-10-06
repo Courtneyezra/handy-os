@@ -4,8 +4,7 @@
  *
  * It is identity only. Who that login is in a business, and what they may do there, is the API's
  * answer (`GET /v1/me`); nothing in the web app decides it. The adapter in use is Clerk
- * (`./clerk`); local development has a stand-in over the development API (`./dev`), and tests have
- * a fixed one (`./fake`).
+ * (`./clerk`), and tests have a fixed one (`./fake`).
  */
 import { createContext, useContext, type ComponentType } from 'react';
 

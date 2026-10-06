@@ -58,8 +58,8 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
         <p className="font-semibold text-white">{visit.customerName}</p>
         {lines.length ? (
           <address className="text-sm text-slate-300 not-italic">
-            {lines.map((line) => (
-              <span key={line} className="block">
+            {lines.map((line, index) => (
+              <span key={index} className="block">
                 {line}
               </span>
             ))}
@@ -147,8 +147,8 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
         {materials.length ? (
           <Card>
             <ul className="flex flex-col divide-y divide-slate-800">
-              {materials.map((material) => (
-                <li key={material.name} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+              {materials.map((material, index) => (
+                <li key={index} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                   <span className="text-slate-200">{material.name}</span>
                   {material.quantity !== null && (
                     <span className="shrink-0 font-semibold text-amber-300">
