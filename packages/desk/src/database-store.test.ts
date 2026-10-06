@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
+import { sql } from 'drizzle-orm';
 import {
   createTestDatabase,
   failure,
@@ -19,7 +20,7 @@ import { setStage } from './case-file';
 import {
   CaseFileConflictError,
   createCaseFile,
-  hasJobOnRecord,
+  hasQuotedOrInvoicedJob,
   loadCaseFile,
   noteScopingBegun,
   openCaseFileOf,
@@ -133,8 +134,48 @@ describe('the durable store', () => {
     expect(await inBusiness((scope) => noteScopingBegun(scope, stored, TEST))).toEqual({ moved: true });
     expect(await inBusiness((scope) => noteScopingBegun(scope, stored, TEST))).toEqual({ moved: false });
     expect(await stage()).toBe('scoping');
-    expect(await inBusiness((scope) => hasJobOnRecord(scope, partyId))).toBe(true);
-    expect(await inBusiness((scope) => hasJobOnRecord(scope, seeded.first.parties.operator))).toBe(false);
+  });
+
+  it('knows a person as a customer only once a job of theirs has been quoted or invoiced', async () => {
+    const partyId = seeded.first.parties.owner;
+    const known = () => inBusiness((scope) => hasQuotedOrInvoicedJob(scope, partyId));
+    const { jobId } = await inBusiness((scope) =>
+      openEnquiryJob(scope, { customerPartyId: partyId, by: TEST }),
+    );
+    const moveTo = (stage: string) =>
+      inBusiness(async (scope) => {
+        await scope.tx.execute(sql`update jobs set stage = ${stage} where id = ${jobId}`);
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: TEST,
+          subjectId: jobId,
+          payload: { from: 'enquiry', to: stage as 'scoping' },
+          idempotencyKey: `test:${jobId}:${stage}`,
+          jobId,
+        });
+      });
+
+    for (const stage of ['enquiry', 'scoping', 'cancelled', 'closed']) {
+      if (stage !== 'enquiry') await moveTo(stage);
+      expect(await known()).toBe(false);
+    }
+    for (const stage of ['quoted', 'accepted', 'scheduled', 'in_progress', 'verifying', 'done']) {
+      await moveTo(stage);
+      expect(await known()).toBe(true);
+    }
+
+    // The seeded customer's job is still at scoping, and is invoiced and paid.
+    const customer = seeded.first.parties.customer;
+    const [job] = await t.admin<{ stage: string }>(`select stage from jobs where customer_party_id = $1`, [
+      customer,
+    ]);
+    expect(job!.stage).toBe('scoping');
+    expect(await inBusiness((scope) => hasQuotedOrInvoicedJob(scope, customer))).toBe(true);
+    // Not in another business.
+    expect(await inBusiness((scope) => hasQuotedOrInvoicedJob(scope, customer), seeded.second)).toBe(false);
+    expect(await inBusiness((scope) => hasQuotedOrInvoicedJob(scope, seeded.first.parties.operator))).toBe(
+      false,
+    );
   });
 
   it('shows one business nothing of another’s conversations', async () => {

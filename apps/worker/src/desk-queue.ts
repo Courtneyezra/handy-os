@@ -12,7 +12,8 @@
  *   - a worker that dies mid-turn leaves the row claimed and unsettled, and it comes due again when
  *     the lease runs out: the turn is handed over again, and the gate's own record stops a second send;
  *   - a turn that failed is tried again after a pause that doubles, and after `MAX_ATTEMPTS` the row
- *     is marked failed and a person is told, because a customer is waiting on it;
+ *     is marked failed and a person is told, because a customer is waiting on it, and its burst is
+ *     let go of, so the person's next turn is answered on its own;
  *   - a turn inside its quiet window, or on a conversation another pass holds, goes back on the
  *     queue for when it is due, and is not counted as an attempt.
  *
@@ -21,7 +22,13 @@
 import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { and, asc, eq, lte } from 'drizzle-orm';
-import { DESK_PASS_LEASE_MS, handleInboundTurn, type IntakeDeps, type IntakeOutcome } from './desk-intake';
+import {
+  DESK_PASS_LEASE_MS,
+  dropBurstOf,
+  handleInboundTurn,
+  type IntakeDeps,
+  type IntakeOutcome,
+} from './desk-intake';
 
 const { eventOutbox, events } = schema;
 
@@ -94,8 +101,8 @@ export async function runDeskQueue(
     } catch (error) {
       const attempts = row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
-      await withBusiness(db, context, ({ tx }) =>
-        tx
+      await withBusiness(db, context, async (scope) => {
+        await scope.tx
           .update(eventOutbox)
           .set({
             attempts,
@@ -104,8 +111,9 @@ export async function runDeskQueue(
             // The kind of failure only: an error's message can carry the words of the turn it failed on.
             lastError: error instanceof Error ? error.name : 'Error',
           })
-          .where(mine),
-      );
+          .where(mine);
+        if (gaveUp) await dropBurstOf(scope, row.turnId);
+      });
       deps.onError?.(error, { turnId: row.turnId, attempts, gaveUp });
       pass.turns.push({ turnId: row.turnId, outcome: { outcome: 'failed', gaveUp } });
     }

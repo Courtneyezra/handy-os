@@ -34,13 +34,15 @@ import {
   invariantViolations,
   openCaseFileOf,
   optOutItem,
+  saveCaseFile,
+  setStage,
   type CallOfferDeps,
   type CallSlot,
   type DeskLike,
   type StoredCaseFile,
 } from '@handy-os/desk';
-import { DESK_PASS_LEASE_MS } from './desk-intake';
-import { RETRY_BASE_MS, runDeskQueue } from './desk-queue';
+import { DESK_INTAKE, DESK_PASS_LEASE_MS } from './desk-intake';
+import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 const TAP = 'leaking kitchen tap';
@@ -59,7 +61,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 // One clock for the channel layer, the queue, the desk and the gate. Every test moves it on.
-let clock = new Date('2026-10-06T12:00:00Z').getTime();
+let clock = new Date('2037-10-06T12:00:00Z').getTime();
 const now = () => new Date(clock);
 const later = (ms: number) => void (clock += ms);
 
@@ -244,20 +246,20 @@ describe('a WhatsApp lead', () => {
 describe('a worker that stops between the send and the record', () => {
   const SLOTS: CallSlot[] = [
     {
-      startsAt: '2026-10-07T09:30:00.000Z',
-      endsAt: '2026-10-07T10:00:00.000Z',
+      startsAt: '2037-10-07T09:30:00.000Z',
+      endsAt: '2037-10-07T10:00:00.000Z',
       label: 'Wednesday 7 October, 10:30am',
     },
     {
-      startsAt: '2026-10-07T10:00:00.000Z',
-      endsAt: '2026-10-07T10:30:00.000Z',
+      startsAt: '2037-10-07T10:00:00.000Z',
+      endsAt: '2037-10-07T10:30:00.000Z',
       label: 'Wednesday 7 October, 11:00am',
     },
   ];
   const OTHER_DAY: CallSlot[] = [
     {
-      startsAt: '2026-10-08T09:30:00.000Z',
-      endsAt: '2026-10-08T10:00:00.000Z',
+      startsAt: '2037-10-08T09:30:00.000Z',
+      endsAt: '2037-10-08T10:00:00.000Z',
       label: 'Thursday 8 October, 10:30am',
     },
   ];
@@ -408,6 +410,56 @@ describe('a worker that stops between the send and the record', () => {
   });
 });
 
+describe('a turn the desk cannot handle', () => {
+  it('is marked failed after the last attempt, and the customer’s next message is answered on its own', async () => {
+    const phone = mobile();
+    const client = tapModels(["Thanks. What's the postcode for the job?"]);
+    const deps = worker(client);
+    const lead = await writesIn(phone, 'My kitchen tap is leaking.');
+    later(QUIET_MS);
+
+    const real = deskFor(t.db, business, deps);
+    const broken: DeskLike = {
+      clockPass: (file) => real.clockPass(file),
+      handleTurn: async () => {
+        throw new Error('the desk cannot read this turn');
+      },
+    };
+    const errors: Array<{ attempts: number; gaveUp: boolean }> = [];
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const pass = await runDeskQueue(t.db, business, {
+        desk: broken,
+        now,
+        onError: (_error, about) => errors.push(about),
+      });
+      expect(only(pass.turns)).toEqual({
+        turnId: lead.turnId,
+        outcome: { outcome: 'failed', gaveUp: attempt === MAX_ATTEMPTS },
+      });
+      later(RETRY_BASE_MS * 2 ** (attempt - 1));
+    }
+    expect(errors.at(-1)).toMatchObject({ attempts: MAX_ATTEMPTS, gaveUp: true });
+    expect(await queueRow(lead.turnId)).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
+    expect(wiresTo(phone)).toEqual([]);
+
+    // The given-up turn stays on the conversation for a person, and holds nothing up.
+    const given = await storedFor(lead.partyId);
+    expect(given.file.turns.map((turn) => turn.id)).toEqual([lead.turnId]);
+    expect(given.file.waits).toEqual([]);
+
+    later(60_000);
+    const next = await writesIn(phone, 'Are you there?');
+    later(QUIET_MS);
+    const { outcome } = only((await workDeskQueue(t.db, business, deps)).turns);
+    expect(outcome).toMatchObject({ outcome: 'handled', turnIds: [next.turnId] });
+    expect(only(wiresTo(phone)).body).toMatch(/postcode/);
+    const { file } = await storedFor(lead.partyId);
+    expect(file.turns.at(-1)).toMatchObject({ direction: 'outbound', answers: [next.turnId] });
+    expect(await queueRow(lead.turnId)).toMatchObject({ status: 'failed' });
+    expect(await queueRow(next.turnId)).toMatchObject({ status: 'delivered' });
+  });
+});
+
 describe('every channel a lead can arrive on', () => {
   it('answers an SMS by SMS', async () => {
     const phone = mobile();
@@ -418,6 +470,31 @@ describe('every channel a lead can arrive on', () => {
     expect(outcome).toMatchObject({ outcome: 'handled', result: { delivered: true, channel: 'sms' } });
     expect(only(wiresTo(phone))).toMatchObject({ channel: 'sms', from: business.businessPhone });
     expect((await turnsOf(lead.conversationId)).map((turn) => turn.channel)).toEqual(['sms', 'sms']);
+  });
+
+  it('treats someone whose only job is an unquoted enquiry as new, and answers their SMS by SMS', async () => {
+    const phone = mobile();
+    const client = tapModels([
+      "Thanks. What's the postcode for the job?",
+      'Thanks. Which job is it this time?',
+    ]);
+    const first = await writesIn(phone, 'My kitchen tap is leaking', 'sms');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const opened = await storedFor(first.partyId);
+    expect(opened.file.parties[0]!.role).toBe('new_person');
+    expect(setStage(opened.file, 'done', 'the enquiry went no further').ok).toBe(true);
+    await withBusiness(t.db, business, (scope) => saveCaseFile(scope, opened, { by: DESK_INTAKE }));
+
+    later(60_000);
+    const again = await writesIn(phone, 'Hello again, I have another job', 'sms');
+    later(QUIET_MS);
+    const { outcome } = only((await workDeskQueue(t.db, business, worker(client))).turns);
+    expect(outcome).toMatchObject({ outcome: 'handled', result: { delivered: true, channel: 'sms' } });
+    const { file } = await storedFor(again.partyId);
+    expect(file.id).not.toBe(opened.file.id);
+    expect(file.parties[0]!.role).toBe('new_person');
+    expect(wiresTo(phone).map((m) => m.channel)).toEqual(['sms', 'sms']);
   });
 
   it('answers an email on its thread, at once', async () => {

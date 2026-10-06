@@ -40,7 +40,7 @@ import {
   coveredByReply,
   createCaseFile,
   customerTurnOf,
-  hasJobOnRecord,
+  hasQuotedOrInvoicedJob,
   noteScopingBegun,
   open,
   openCaseFileOf,
@@ -160,6 +160,29 @@ async function letGo(db: Database, context: BusinessContext, partyId: string, ho
   });
 }
 
+/**
+ * A turn the queue has given up on takes its burst off the conversation, so the person's next turn
+ * is answered on its own. The turn stays on the conversation, unanswered, for a person to pick up.
+ */
+export async function dropBurstOf(scope: BusinessScope, turnId: string): Promise<void> {
+  const [from] = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId })
+    .from(turns)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, turns.businessId),
+        eq(partyIdentifiers.id, turns.partyIdentifierId),
+      ),
+    )
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  const held = from && (await openCaseFileOf(scope, from.partyId));
+  const waits = held?.file.waits ?? [];
+  if (!held || !waits.some((w) => w.turnIds.includes(turnId))) return;
+  held.file.waits = waits.filter((w) => !w.turnIds.includes(turnId));
+  await saveCaseFile(scope, held, { by: DESK_INTAKE });
+}
+
 // ---------------------------------------------------------------- landing the turn
 
 async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs: number): Promise<Prepared> {
@@ -267,13 +290,13 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
 
 /**
  * Who wrote in, as the desk's record names them. Staff and handymen are asked of `can`, never read
- * from a role's name; anyone else is a customer, known once a job of theirs is on record.
+ * from a role's name; anyone else is a customer, known once a job of theirs has been quoted or invoiced.
  */
 async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
   const principal = await loadPrincipal(scope, partyId);
   if (principal && can(principal, 'desk.view_all')) return 'internal';
   if (principal && can(principal, 'offers.respond')) return 'contractor';
-  return (await hasJobOnRecord(scope, partyId)) ? 'known_customer' : 'new_person';
+  return (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
 }
 
 /** The inbound turns on a channel of a conversation that the desk has not been through yet: the ones still on its queue. */
