@@ -29,6 +29,9 @@ writer.
 draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, status draft
 approveOrEditQuote        the assigned handyman approves it, or changes the inputs
 decideHeldQuote           the operator approves or declines what was outside the envelope
+acceptOfferedQuote        the customer accepts extra work found on site; it replaces the quote that stood
+declineOfferedQuote       the customer declines extra work; the quote that stood is untouched
+withdrawOfferWithin       extra work nobody answered is closed when the job is finished
 ```
 
 The model is called between two transactions, never inside one. If the estimator fails, the job
@@ -58,7 +61,17 @@ The engine recalculates. The result is **inside the envelope**, and approved in 
 Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
 while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The
 operator approves it, declines it, or edits the quote, and what the operator approves is approved
-wherever it sits.
+wherever it sits, except extra work (below).
+
+## Extra work found on site
+
+An edit with `extra_work` is a line the handyman found on site. A new line is measured from the
+minutes he stepped, an existing line he changes still uses the time band, and the job-total envelope
+does not apply (`enforceTotalEnvelope: false`), because extra work is a new price the customer
+accepts. Inside his time steps the result is an `offered` version; outside them it is `held`, and an
+operator's approval makes it `offered` rather than `approved`. Either way it replaces nothing until
+the customer accepts it. The job's side of extra work (the task, the booking, the customer's
+messages) is `packages/orchestration`.
 
 The floor and the ceiling the engine held each line to are stored on the line, so the envelope can
 be audited from the rows.
