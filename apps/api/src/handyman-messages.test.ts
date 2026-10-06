@@ -233,7 +233,7 @@ describe('POST /v1/jobs/:jobId/messages', () => {
       'We can\'t send "£60" because only the price on the quote can be sent.',
     );
     expect(blocked.explanations).toContain(
-      "We can't send that because the customer pays Handy, not you directly.",
+      'We can\'t send "cash" because the customer pays Handy, not you directly.',
     );
     expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
     expect(providers.messaging.sent).toHaveLength(before);

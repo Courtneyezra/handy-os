@@ -164,7 +164,7 @@ export async function handleInboundTurn(
   try {
     const live = await withBusiness(db, context, (scope) => liveJobsOf(scope, held.partyId));
     const [only] = live;
-    if (only && live.length === 1) {
+    if (only && live.length === 1 && held.jobId === only.jobId) {
       for (const id of turnIds) {
         const turn = file.turns.find((t) => t.id === id);
         if (turn) turn.handledBy = `routed:${only.contractorPartyId}`;
@@ -407,11 +407,14 @@ async function routeOrHold(
   }
   if (live.length !== 1) return null;
   if (await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now })) return null;
+  const only = live[0]!;
+  if (row.jobId && row.jobId !== only.jobId) return null;
+  if (!row.jobId) await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
   return {
     outcome: 'routed',
     caseFileId: null,
     turnIds: [row.id],
-    contractorPartyId: live[0]!.contractorPartyId,
+    contractorPartyId: only.contractorPartyId,
   };
 }
 

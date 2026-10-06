@@ -234,7 +234,11 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
     failures.push(
       `contact_detail: the message carries a way to reach you outside the business number ("${contact}"); every contact goes through the business number`,
     );
-  if (RE_CASH.test(words)) failures.push('cash: the customer pays Handy, not you directly');
+  const cash = RE_CASH.exec(words)?.[0];
+  if (cash)
+    failures.push(
+      `cash: the message asks to be paid directly ("${cash}"); the customer pays Handy, not you directly`,
+    );
   if (failures.length) return refuse(failures, outcome.guards);
   return { ok: true, channel: choice.channel, window, bubbles: rendered.bubbles, guards: outcome.guards };
 }

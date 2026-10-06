@@ -276,7 +276,7 @@ describe("the assigned handyman's message", () => {
       'We can\'t send "£60" because only the price on the quote can be sent.',
     );
     expect(blocked.explanations).toContain(
-      "We can't send that because the customer pays Handy, not you directly.",
+      'We can\'t send "cash" because the customer pays Handy, not you directly.',
     );
     expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
     expect(blocked.presets.map((preset) => preset.id)).toEqual(
@@ -304,7 +304,7 @@ describe("the assigned handyman's message", () => {
     expect(providers.messaging.sent.length).toBe(sentBefore + 1);
   });
 
-  it('stops a number, cash and an empty message in plain words, and sends nothing', async () => {
+  it('stops a contact detail, cash and an empty message in plain words, and sends nothing', async () => {
     const sentBefore = providers.messaging.sent.length;
     const turnsBefore = await turnCount(business().conversationId);
     const refused = await t.admin<{ n: number }>(
@@ -314,11 +314,27 @@ describe("the assigned handyman's message", () => {
     for (const [text, explanation] of [
       [
         'Give me a ring on 07700 900123 when you are in',
-        "We can't send your number because your personal number is never shown; every message goes through the business number.",
+        'We can\'t send "07700 900123" because it shares your number, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Drop me a line at sam@example.invalid',
+        'We can\'t send "sam@example.invalid" because it shares your email address, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Chat to me on wa.me/447700900123',
+        'We can\'t send "wa.me/447700900123" because it shares your link, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Have a look at my instagram for photos',
+        'We can\'t send "my instagram" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
       ],
       [
         'Please pay cash when you see me',
-        "We can't send that because the customer pays Handy, not you directly.",
+        'We can\'t send "cash" because the customer pays Handy, not you directly.',
+      ],
+      [
+        'You can do a bank transfer if easier',
+        'We can\'t send "bank transfer" because the customer pays Handy, not you directly.',
       ],
       [
         'Morning, I will bring the worktop at 9.',
@@ -333,7 +349,6 @@ describe("the assigned handyman's message", () => {
       const result = await send({ jobId: business().jobId, text });
       expect(result.outcome, text).toBe('blocked');
       if (result.outcome === 'blocked') expect(result.explanations, text).toContain(explanation);
-      expect(JSON.stringify(result), text).not.toContain('07700');
     }
     expect(providers.messaging.sent.length).toBe(sentBefore);
     expect(await turnCount(business().conversationId)).toBe(turnsBefore);

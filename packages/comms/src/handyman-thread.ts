@@ -119,6 +119,14 @@ function explainClaim(failure: string): string {
   return cantSend(claim, 'it reads as the business making a promise or a claim');
 }
 
+/** The kind of contact detail his words carry: a number, an email address, a link, or a social handle. */
+function contactKind(words: string): string {
+  if (/@/.test(words) || /\bemail\b/i.test(words)) return 'email address';
+  if (/wa\.me|https?:|www\./i.test(words)) return 'link';
+  if (/insta|facebook/i.test(words)) return 'social handle';
+  return 'number';
+}
+
 /** Plain words for a check that refused his message. Never the guard's own note. */
 function explainOne(failure: string): string {
   if (/window is shut/i.test(failure)) return WINDOW_NOTICE;
@@ -149,11 +157,15 @@ function explainOne(failure: string): string {
       return cantSend(quoted(failure), 'that question has already been asked');
     case 'length':
       return cantSend(undefined, 'it is too long - shorten it');
-    case 'contact_detail':
-      // His number is named, never repeated back.
-      return "We can't send your number because your personal number is never shown; every message goes through the business number.";
+    case 'contact_detail': {
+      const words = quoted(failure);
+      return cantSend(
+        words,
+        `it shares your ${contactKind(words ?? '')}, and your personal details are never shown; every message goes through the business number`,
+      );
+    }
     case 'cash':
-      return cantSend(undefined, 'the customer pays Handy, not you directly');
+      return cantSend(quoted(failure), 'the customer pays Handy, not you directly');
     default:
       return 'That cannot be sent. Change it and try again.';
   }
