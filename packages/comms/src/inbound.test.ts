@@ -1,0 +1,749 @@
+/**
+ * What arrives: every channel lands as a turn on the event record, in one business, once, from an
+ * address in its one stored form.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  failure,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { sendMessage } from './gate';
+import {
+  parseMailbox,
+  receiveEmail,
+  receiveForm,
+  receiveMessage,
+  recordCallRecording,
+  recordCallStatus,
+  type InboundMessage,
+} from './inbound';
+import { createFakeProviders, type FakeProviders } from './providers/fakes';
+import type { ReceivedEmail } from './providers/types';
+
+const NOW = new Date('2026-10-06T12:00:00Z');
+const now = () => NOW;
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let providers: FakeProviders;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  providers = createFakeProviders();
+});
+afterAll(() => t.close());
+
+let serial = 500;
+const mobile = () => `+447700900${serial++}`;
+const sid = (prefix = 'SM') => `${prefix}${randomUUID().replaceAll('-', '')}`;
+
+const whatsapp = (
+  from: string,
+  over: Partial<InboundMessage> = {},
+  business: SeededBusiness = seeded.first,
+): InboundMessage => ({
+  channel: 'whatsapp',
+  from: `whatsapp:${from}`,
+  to: `whatsapp:${business.businessPhone}`,
+  body: 'Hi, my kitchen tap is dripping.',
+  providerMessageId: sid(),
+  ...over,
+});
+const receive = (message: InboundMessage, business: SeededBusiness = seeded.first) =>
+  receiveMessage(t.db, business, message, { now });
+
+const count = async (table: string, business: SeededBusiness) =>
+  (
+    await t.admin<{ n: number }>(`select count(*)::int as n from ${table} where business_id = $1`, [
+      business.businessId,
+    ])
+  )[0]!.n;
+
+describe('an inbound WhatsApp or SMS', () => {
+  it('from a new number becomes a party, an E.164 identifier, a conversation and a turn, each with its event, in the one business', async () => {
+    const phone = mobile();
+    const elsewhere = await count('events', seeded.second);
+    const message = whatsapp(phone, { profileName: 'Karen Doyle' });
+    const result = await receive(message);
+    expect(result).toMatchObject({ outcome: 'recorded', newParty: true, optOut: null, documents: 0 });
+    if (result.outcome !== 'recorded') return;
+
+    const [party] = await t.admin(
+      `select business_id, display_name, created_from from parties where id = $1`,
+      [result.partyId],
+    );
+    expect(party).toEqual({
+      business_id: seeded.first.businessId,
+      display_name: 'Karen Doyle',
+      created_from: 'whatsapp',
+    });
+    const identifiers = await t.admin(
+      `select kind, value, proven_on, source from party_identifiers where party_id = $1`,
+      [result.partyId],
+    );
+    expect(identifiers).toEqual([
+      { kind: 'phone_e164', value: phone, proven_on: 'whatsapp', source: 'whatsapp' },
+    ]);
+    const [turn] = await t.admin(
+      `select business_id, conversation_id, direction, channel, status, body, delivery_id, approver from turns where id = $1`,
+      [result.turnId],
+    );
+    expect(turn).toEqual({
+      business_id: seeded.first.businessId,
+      conversation_id: result.conversationId,
+      direction: 'inbound',
+      channel: 'whatsapp',
+      status: 'received',
+      body: 'Hi, my kitchen tap is dripping.',
+      delivery_id: message.providerMessageId,
+      approver: null,
+    });
+
+    const recorded = await t.admin<{
+      type: string;
+      actor: string;
+      business_id: string;
+      channel: string | null;
+    }>(`select type, actor, business_id, channel from events where party_id = $1 order by seq`, [
+      result.partyId,
+    ]);
+    expect(recorded.map((e) => e.type)).toEqual([
+      'party.created',
+      'party.identifier_added',
+      'conversation.opened',
+      'turn.recorded',
+    ]);
+    expect(recorded.every((e) => e.business_id === seeded.first.businessId)).toBe(true);
+    // The turn is the person's own; the bookkeeping round it is the system's.
+    expect(recorded.at(-1)).toMatchObject({ actor: partyActor(result.partyId), channel: 'whatsapp' });
+    expect(recorded[0]!.actor).toBe(systemActor('intake'));
+    // No event carries the number or the words.
+    const payloads = await t.admin<{ payload: unknown }>(`select payload from events where party_id = $1`, [
+      result.partyId,
+    ]);
+    expect(JSON.stringify(payloads)).not.toMatch(/7700900|dripping|Karen/);
+    expect(await count('events', seeded.second)).toBe(elsewhere);
+  });
+
+  it('every spelling of one number, on either channel, is the same person and one stored identifier', async () => {
+    const phone = mobile();
+    const national = `0${phone.slice(3, 7)} ${phone.slice(7)}`;
+    const first = await receive(whatsapp(phone));
+    const spellings = [
+      whatsapp(phone, { from: `whatsapp:${phone.slice(1)}` }),
+      whatsapp(phone, { from: `${phone.slice(1)}@c.us` }),
+      { ...whatsapp(phone), channel: 'sms' as const, from: national, to: seeded.first.businessPhone },
+      {
+        ...whatsapp(phone),
+        channel: 'sms' as const,
+        from: `+44 (0)${national.slice(1)}`,
+        to: `0${seeded.first.businessPhone.slice(3)}`,
+      },
+    ];
+    for (const message of spellings) {
+      const again = await receive(message);
+      expect(again, message.from).toMatchObject({
+        outcome: 'recorded',
+        newParty: false,
+        partyId: (first as { partyId: string }).partyId,
+      });
+    }
+    const stored = await t.admin(
+      `select value from party_identifiers where business_id = $1 and value like $2`,
+      [seeded.first.businessId, `%${phone.slice(-6)}%`],
+    );
+    expect(stored).toEqual([{ value: phone }]);
+    expect(
+      await t.admin(`select 1 from conversations where party_id = $1`, [
+        (first as { partyId: string }).partyId,
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it('a replay of the same provider message records nothing', async () => {
+    const message = whatsapp(mobile());
+    expect((await receive(message)).outcome).toBe('recorded');
+    const before = await count('events', seeded.first);
+    expect(await receive(message)).toEqual({ outcome: 'duplicate' });
+    expect(await receive({ ...message, body: 'tampered' })).toEqual({ outcome: 'duplicate' });
+    expect(await count('events', seeded.first)).toBe(before);
+    expect(
+      await t.admin(`select 1 from turns where delivery_id = $1`, [message.providerMessageId]),
+    ).toHaveLength(1);
+  });
+
+  it('refuses a sender it cannot parse, a number that is not this business’s, and its own number looped back', async () => {
+    const before = await count('events', seeded.first);
+    for (const from of ['whatsapp:anonymous', 'HANDYCO', '0803 123 4567', ''])
+      expect(await receive(whatsapp(mobile(), { from })), from).toEqual({
+        outcome: 'refused',
+        reason: 'unparseable_sender',
+      });
+    // Sent to the other business's number, on this business's route.
+    expect(await receive(whatsapp(mobile(), { to: `whatsapp:${seeded.second.businessPhone}` }))).toEqual({
+      outcome: 'refused',
+      reason: 'not_our_address',
+    });
+    expect(await receive(whatsapp(mobile(), { to: '' }))).toEqual({
+      outcome: 'refused',
+      reason: 'not_our_address',
+    });
+    expect(await receive(whatsapp(seeded.first.businessPhone))).toEqual({
+      outcome: 'refused',
+      reason: 'own_address',
+    });
+    expect(await count('events', seeded.first)).toBe(before);
+  });
+
+  it('the same person writing to two businesses is two parties, each in its own business', async () => {
+    const phone = mobile();
+    const here = await receive(whatsapp(phone));
+    const there = await receive(whatsapp(phone, {}, seeded.second), seeded.second);
+    expect(here.outcome).toBe('recorded');
+    expect(there).toMatchObject({ outcome: 'recorded', newParty: true });
+    const rows = await t.admin<{ business_id: string }>(
+      `select business_id from party_identifiers where value = $1`,
+      [phone],
+    );
+    expect(rows.map((r) => r.business_id).sort()).toEqual(
+      [seeded.first.businessId, seeded.second.businessId].sort(),
+    );
+  });
+
+  it('keeps photos and videos as documents pointing at the provider, and counts what it did not keep', async () => {
+    const result = await receive(
+      whatsapp(mobile(), {
+        media: [
+          { contentType: 'image/jpeg', ref: 'twilio/messages/MM1/media/ME1' },
+          { contentType: 'video/mp4', ref: 'twilio/messages/MM1/media/ME2' },
+          { contentType: 'application/pdf', ref: 'twilio/messages/MM1/media/ME3' },
+        ],
+      }),
+    );
+    expect(result).toMatchObject({ outcome: 'recorded', documents: 2, mediaSkipped: 1 });
+    if (result.outcome !== 'recorded') return;
+    const [turn] = await t.admin<{ media: string[] }>(`select media from turns where id = $1`, [
+      result.turnId,
+    ]);
+    const kept = await t.admin(
+      `select kind, storage_key, durability, party_id from documents where id = any($1::uuid[]) order by storage_key`,
+      [turn!.media],
+    );
+    expect(kept).toEqual([
+      {
+        kind: 'customer_photo',
+        storage_key: 'provider/twilio/messages/MM1/media/ME1',
+        durability: 'local_only',
+        party_id: result.partyId,
+      },
+      {
+        kind: 'customer_video',
+        storage_key: 'provider/twilio/messages/MM1/media/ME2',
+        durability: 'local_only',
+        party_id: result.partyId,
+      },
+    ]);
+    // A UK long code cannot receive MMS.
+    const sms = await receive({
+      ...whatsapp(mobile()),
+      channel: 'sms',
+      to: seeded.first.businessPhone,
+      media: [{ contentType: 'image/jpeg', ref: 'x' }],
+    });
+    expect(sms).toMatchObject({ outcome: 'recorded', documents: 0, mediaSkipped: 1 });
+  });
+
+  it('the database itself refuses a phone that is not E.164 and an email that is not lower case', async () => {
+    const insert = (kind: 'phone_e164' | 'email', value: string) =>
+      withBusiness(t.db, seeded.first, ({ tx, businessId }) =>
+        tx
+          .insert(schema.partyIdentifiers)
+          .values({ businessId, partyId: seeded.first.parties.tenant, kind, value, source: 'test' }),
+      );
+    for (const phone of ['07700 900123', '447700900123', '447700900123@c.us', '+44 7700 900123'])
+      expect(await failure(insert('phone_e164', phone)), phone).toMatch(/party_identifiers_phone_check/);
+    expect(await failure(insert('email', 'Karen@Example.invalid'))).toMatch(/party_identifiers_email_check/);
+    expect(await failure(insert('email', 'not-an-address'))).toMatch(/party_identifiers_email_check/);
+  });
+});
+
+describe('a STOP', () => {
+  const optOuts = (partyId: string) =>
+    t.admin(
+      `select c.kind, c.scope, c.channel, c.recorded_from_turn_id, i.value from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.lifted_at is null order by c.recorded_at`,
+      [partyId],
+    );
+
+  it('is recorded on the address it arrived on, with the turn that said it, and nothing is sent back', async () => {
+    const phone = mobile();
+    const wiresBefore = providers.messaging.sent.length;
+    const result = await receive(whatsapp(phone, { body: 'STOP' }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: 'marketing' });
+    if (result.outcome !== 'recorded') return;
+    expect(await optOuts(result.partyId)).toEqual([
+      {
+        kind: 'opt_out',
+        scope: 'marketing',
+        channel: 'whatsapp',
+        recorded_from_turn_id: result.turnId,
+        value: phone,
+      },
+    ]);
+    const [event] = await t.admin(
+      `select actor, payload from events where type = 'consent.recorded' and party_id = $1`,
+      [result.partyId],
+    );
+    expect(event).toEqual({
+      actor: partyActor(result.partyId),
+      payload: { kind: 'opt_out', scope: 'marketing' },
+    });
+    expect(providers.messaging.sent).toHaveLength(wiresBefore);
+    // Saying it again adds no second row.
+    await receive(whatsapp(phone, { body: 'stop' }));
+    expect(await optOuts(result.partyId)).toHaveLength(1);
+  });
+
+  it('"do not contact me" is a do-not-contact; a customer talking about a leak is not opting out', async () => {
+    const firm = await receive(whatsapp(mobile(), { body: 'Do not contact me again' }));
+    expect(firm).toMatchObject({ optOut: 'all' });
+    const leak = await receive(whatsapp(mobile(), { body: 'Can you stop the leak under my sink?' }));
+    expect(leak).toMatchObject({ outcome: 'recorded', optOut: null });
+    expect(await optOuts((leak as { partyId: string }).partyId)).toEqual([]);
+  });
+
+  it('is honoured by the gate: marketing is refused, their own enquiry is still answered, and a do-not-contact gets nothing', async () => {
+    const operator = partyActor(seeded.first.parties.operator);
+    const gate = (toPartyId: string, sender: 'desk.human_reply' | 'system.lead_followup') =>
+      sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender,
+          approver: sender === 'desk.human_reply' ? operator : systemActor('lead_followup'),
+          toPartyId,
+          body: 'Hello again',
+          idempotencyKey: `test:${randomUUID()}`,
+        },
+        { providers, now },
+      );
+    const stopped = await receive(whatsapp(mobile(), { body: 'STOP' }));
+    const partyId = (stopped as { partyId: string }).partyId;
+    expect(await gate(partyId, 'system.lead_followup')).toMatchObject({
+      outcome: 'refused',
+      reason: 'opted_out',
+    });
+    expect(await gate(partyId, 'desk.human_reply')).toMatchObject({ outcome: 'sent' });
+
+    const gone = await receive({
+      ...whatsapp(mobile(), { body: 'leave me alone' }),
+      channel: 'sms',
+      to: seeded.first.businessPhone,
+    });
+    expect(await gate((gone as { partyId: string }).partyId, 'desk.human_reply')).toMatchObject({
+      outcome: 'refused',
+      reason: 'opted_out',
+    });
+  });
+});
+
+describe('an inbound email', () => {
+  const email = (over: Partial<ReceivedEmail> = {}): ReceivedEmail => {
+    const id = randomUUID();
+    const received: ReceivedEmail = {
+      id,
+      from: `karen.${serial++}@example.invalid`,
+      to: [seeded.first.businessEmail],
+      subject: 'Overflowing gutters',
+      text: 'Hi, my gutters are overflowing at the front. Can you quote to clear them?',
+      html: null,
+      headers: {},
+      messageId: `<${id}@mail.example.invalid>`,
+      attachments: [],
+      ...over,
+    };
+    providers.email.inbox.set(received.id, received);
+    return received;
+  };
+  const take = (received: ReceivedEmail, business: SeededBusiness = seeded.first) =>
+    receiveEmail(t.db, business, { emailId: received.id }, { email: providers.email, now });
+
+  it('becomes a turn from a lower-cased address, with its thread kept so the reply stays on it', async () => {
+    const received = email({
+      from: 'Karen.Doyle@Example.INVALID',
+      headers: {
+        From: '"Karen Doyle" <Karen.Doyle@Example.INVALID>',
+        References: '<earlier@mail.example.invalid>',
+      },
+    });
+    const result = await take(received);
+    expect(result).toMatchObject({ outcome: 'recorded', newParty: true });
+    if (result.outcome !== 'recorded') return;
+    expect(
+      await t.admin(`select kind, value, proven_on from party_identifiers where party_id = $1`, [
+        result.partyId,
+      ]),
+    ).toEqual([{ kind: 'email', value: 'karen.doyle@example.invalid', proven_on: 'email' }]);
+    const [party] = await t.admin(`select display_name from parties where id = $1`, [result.partyId]);
+    expect(party).toEqual({ display_name: 'Karen Doyle' });
+    const [turn] = await t.admin(`select channel, subject, delivery_id from turns where id = $1`, [
+      result.turnId,
+    ]);
+    expect(turn).toEqual({ channel: 'email', subject: 'Overflowing gutters', delivery_id: received.id });
+
+    const reply = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(seeded.first.parties.operator),
+        toPartyId: result.partyId,
+        body: 'Thanks Karen, is it a two-storey house?',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now },
+    );
+    expect(reply).toMatchObject({ outcome: 'sent', channel: 'email' });
+    expect(providers.email.sent.at(-1)).toMatchObject({
+      to: 'karen.doyle@example.invalid',
+      subject: 'Re: Overflowing gutters',
+      inReplyTo: received.messageId,
+      references: ['<earlier@mail.example.invalid>', received.messageId],
+    });
+  });
+
+  it('is taken in once: a replay, or the provider retrying, records nothing more', async () => {
+    const received = email();
+    expect((await take(received)).outcome).toBe('recorded');
+    const before = await count('events', seeded.first);
+    expect(await take(received)).toEqual({ outcome: 'duplicate' });
+    expect(await count('events', seeded.first)).toBe(before);
+  });
+
+  it('automated and bulk mail never becomes a turn', async () => {
+    const before = await count('turns', seeded.first);
+    expect(await take(email({ headers: { 'Auto-Submitted': 'auto-replied' } }))).toEqual({
+      outcome: 'ignored',
+      reason: 'auto_submitted',
+    });
+    expect(await take(email({ headers: { Precedence: 'bulk' } }))).toEqual({
+      outcome: 'ignored',
+      reason: 'precedence_bulk',
+    });
+    expect(await take(email({ from: 'No-Reply@example.invalid' }))).toEqual({
+      outcome: 'ignored',
+      reason: 'automated_sender',
+    });
+    expect(await take(email({ from: 'mailer-daemon@example.invalid' }))).toEqual({
+      outcome: 'ignored',
+      reason: 'automated_sender',
+    });
+    expect(await count('turns', seeded.first)).toBe(before);
+  });
+
+  it('refuses mail not addressed to this business, mail from itself, and a sender it cannot read', async () => {
+    expect(await take(email({ to: [seeded.second.businessEmail] }))).toEqual({
+      outcome: 'refused',
+      reason: 'not_our_address',
+    });
+    expect(await take(email({ from: seeded.first.businessEmail }))).toEqual({
+      outcome: 'refused',
+      reason: 'own_address',
+    });
+    expect(await take(email({ from: 'not an address' }))).toEqual({
+      outcome: 'refused',
+      reason: 'unparseable_sender',
+    });
+  });
+
+  it('throws when the provider cannot be read, and records nothing, so the retry takes it', async () => {
+    const received = email();
+    providers.email.unreadable = true;
+    await expect(take(received)).rejects.toThrow(/could not be read/);
+    providers.email.unreadable = false;
+    expect((await take(received)).outcome).toBe('recorded');
+  });
+
+  it('reads an opt-out, keeps photos, skips a signature logo, and falls back to the HTML for its words', async () => {
+    const stop = await take(email({ text: 'Unsubscribe' }));
+    expect(stop).toMatchObject({ outcome: 'recorded', optOut: 'marketing' });
+
+    const withMedia = await take(
+      email({
+        text: null,
+        html: '<p>Photo attached.</p><p>Thanks,<br>Karen</p>',
+        attachments: [
+          { id: 'a1', filename: 'gutter.jpg', contentType: 'image/jpeg', size: 400_000, inline: false },
+          { id: 'a2', filename: 'logo.png', contentType: 'image/png', size: 2_000, inline: true },
+          { id: 'a3', filename: 'terms.pdf', contentType: 'application/pdf', size: 90_000, inline: false },
+        ],
+      }),
+    );
+    expect(withMedia).toMatchObject({ outcome: 'recorded', documents: 1, mediaSkipped: 1 });
+    const [turn] = await t.admin(`select body from turns where id = $1`, [
+      (withMedia as { turnId: string }).turnId,
+    ]);
+    expect(turn).toEqual({ body: 'Photo attached.\nThanks,\nKaren' });
+  });
+
+  it('reads a mailbox with or without a display name', () => {
+    expect(parseMailbox('"Karen Doyle" <Karen@Example.invalid>')).toEqual({
+      name: 'Karen Doyle',
+      address: 'karen@example.invalid',
+    });
+    expect(parseMailbox('karen@example.invalid')).toEqual({ name: null, address: 'karen@example.invalid' });
+    expect(parseMailbox('=?UTF-8?B?S2FyZW4=?= <karen@example.invalid>')).toEqual({
+      name: null,
+      address: 'karen@example.invalid',
+    });
+    expect(parseMailbox('nobody')).toEqual({ name: null, address: null });
+  });
+});
+
+describe('the web form', () => {
+  const form = (over: Partial<Parameters<typeof receiveForm>[2]> = {}) => ({
+    submissionId: randomUUID(),
+    name: 'Nadia Farouk',
+    phone: `07700 900${serial++}`,
+    email: `Nadia.${serial}@Example.invalid`,
+    message: 'Could I get a price for boxing in some exposed pipes in my bathroom?',
+    postcode: 'NG11 8DR',
+    ...over,
+  });
+  const submit = (enquiry: ReturnType<typeof form>, business: SeededBusiness = seeded.first) =>
+    receiveForm(t.db, business, enquiry, { now });
+
+  it('records a new person with the phone as E.164 and the email lower case, both unproven, and the job as a turn', async () => {
+    const enquiry = form();
+    const result = await submit(enquiry);
+    expect(result).toMatchObject({ outcome: 'recorded', newParty: true });
+    if (result.outcome !== 'recorded') return;
+    const identifiers = await t.admin(
+      `select kind, value, proven_on, source from party_identifiers where party_id = $1 order by kind desc`,
+      [result.partyId],
+    );
+    expect(identifiers).toEqual([
+      {
+        kind: 'phone_e164',
+        value: `+44${enquiry.phone!.replace(/\s/g, '').slice(1)}`,
+        proven_on: null,
+        source: 'web_form',
+      },
+      { kind: 'email', value: enquiry.email!.toLowerCase(), proven_on: null, source: 'web_form' },
+    ]);
+    const [turn] = await t.admin(`select channel, status, body, delivery_id from turns where id = $1`, [
+      result.turnId,
+    ]);
+    expect(turn).toEqual({
+      channel: 'form',
+      status: 'received',
+      body: `${enquiry.message}\n\nPostcode: NG11 8DR`,
+      delivery_id: enquiry.submissionId,
+    });
+    const [party] = await t.admin(`select created_from, display_name from parties where id = $1`, [
+      result.partyId,
+    ]);
+    expect(party).toEqual({ created_from: 'web_form', display_name: 'Nadia Farouk' });
+  });
+
+  it('the same submission posted twice is one turn', async () => {
+    const enquiry = form();
+    expect((await submit(enquiry)).outcome).toBe('recorded');
+    expect(await submit(enquiry)).toEqual({ outcome: 'duplicate' });
+  });
+
+  it('sends a phone or an email it cannot parse back rather than storing it, and needs one of the two', async () => {
+    const before = await count('events', seeded.first);
+    expect(await submit(form({ phone: '0803 123 4567' }))).toEqual({
+      outcome: 'refused',
+      reason: 'unparseable_phone',
+    });
+    expect(await submit(form({ phone: '12345' }))).toEqual({
+      outcome: 'refused',
+      reason: 'unparseable_phone',
+    });
+    expect(await submit(form({ email: 'nadia at example' }))).toEqual({
+      outcome: 'refused',
+      reason: 'unparseable_email',
+    });
+    expect(await submit(form({ phone: '', email: null }))).toEqual({
+      outcome: 'refused',
+      reason: 'no_reply_address',
+    });
+    expect(await count('events', seeded.first)).toBe(before);
+    expect(await submit(form({ phone: null }))).toMatchObject({ outcome: 'recorded' });
+    expect(await submit(form({ email: undefined }))).toMatchObject({ outcome: 'recorded' });
+  });
+
+  it('a typed address finds the person who holds it, and proves and adds nothing to them', async () => {
+    const phone = mobile();
+    const known = await receive(whatsapp(phone));
+    const partyId = (known as { partyId: string }).partyId;
+    const result = await submit(form({ phone, email: `someone.else.${serial++}@example.invalid` }));
+    expect(result).toMatchObject({ outcome: 'recorded', newParty: false, partyId });
+    // The email somebody typed beside a known number is not theirs until a turn arrives from it.
+    expect(
+      await t.admin(`select kind, proven_on from party_identifiers where party_id = $1`, [partyId]),
+    ).toEqual([{ kind: 'phone_e164', proven_on: 'whatsapp' }]);
+  });
+
+  it('a new person typing an email someone else holds does not take it from them', async () => {
+    const result = await submit(form({ email: seeded.first.customerEmail }));
+    expect(result).toMatchObject({ outcome: 'recorded', newParty: true });
+    const [held] = await t.admin(
+      `select party_id from party_identifiers where business_id = $1 and value = $2`,
+      [seeded.first.businessId, seeded.first.customerEmail],
+    );
+    expect(held).toEqual({ party_id: seeded.first.parties.customer });
+  });
+
+  it('refuses a business that does not exist', async () => {
+    expect(await receiveForm(t.db, { businessId: randomUUID() }, form(), { now })).toEqual({
+      outcome: 'refused',
+      reason: 'unknown_business',
+    });
+  });
+});
+
+describe('calls', () => {
+  const ringing = (from: string, business: SeededBusiness = seeded.first) => ({
+    providerCallId: sid('CA'),
+    direction: 'inbound' as const,
+    from,
+    to: business.businessPhone,
+    status: 'ringing' as const,
+  });
+  const status = (report: Parameters<typeof recordCallStatus>[2], business: SeededBusiness = seeded.first) =>
+    recordCallStatus(t.db, business, report, { now });
+
+  it('an inbound call lands on the caller’s conversation as a turn, and its later statuses move it forward only', async () => {
+    const phone = mobile();
+    const call = ringing(phone);
+    const first = await status(call);
+    expect(first).toMatchObject({ outcome: 'recorded' });
+    if (first.outcome !== 'recorded') return;
+    expect(first.partyId).not.toBeNull();
+    const [turn] = await t.admin(
+      `select channel, direction, delivery_id, business_id from turns where id = $1`,
+      [first.turnId],
+    );
+    expect(turn).toEqual({
+      channel: 'call',
+      direction: 'inbound',
+      delivery_id: call.providerCallId,
+      business_id: seeded.first.businessId,
+    });
+    expect(
+      await t.admin(`select value, proven_on from party_identifiers where party_id = $1`, [first.partyId]),
+    ).toEqual([{ value: phone, proven_on: 'call' }]);
+
+    expect(await status({ ...call, status: 'ringing' })).toEqual({
+      outcome: 'unchanged',
+      callId: first.callId,
+    });
+    expect(await status({ ...call, status: 'in_progress' })).toEqual({
+      outcome: 'updated',
+      callId: first.callId,
+      status: 'in_progress',
+    });
+    expect(await status({ ...call, status: 'completed', durationSeconds: 62 })).toMatchObject({
+      outcome: 'updated',
+      status: 'completed',
+    });
+    // A late or replayed report never moves a finished call.
+    expect(await status({ ...call, status: 'ringing' })).toEqual({
+      outcome: 'unchanged',
+      callId: first.callId,
+    });
+    expect(await status({ ...call, status: 'no_answer' })).toEqual({
+      outcome: 'unchanged',
+      callId: first.callId,
+    });
+
+    const [row] = await t.admin(
+      `select status, duration_seconds, ended_at is not null as ended, turn_id from calls where id = $1`,
+      [first.callId],
+    );
+    expect(row).toEqual({ status: 'completed', duration_seconds: 62, ended: true, turn_id: first.turnId });
+    const types = await t.admin<{ type: string }>(
+      `select type from events where subject_id = $1 order by seq`,
+      [first.callId],
+    );
+    expect(types.map((e) => e.type)).toEqual(['call.recorded', 'call.status_changed', 'call.status_changed']);
+  });
+
+  it('a withheld number is a call on record with nobody on it', async () => {
+    const result = await status(ringing('anonymous'));
+    expect(result).toMatchObject({ outcome: 'recorded', partyId: null, turnId: null });
+  });
+
+  it('a call to a number that is not this business’s is refused', async () => {
+    expect(await status({ ...ringing(mobile()), to: seeded.second.businessPhone })).toEqual({
+      outcome: 'refused',
+      reason: 'not_our_address',
+    });
+    // An outbound call is ours when it is from our number.
+    expect(
+      await status({ ...ringing(mobile()), direction: 'outbound', from: mobile(), to: mobile() }),
+    ).toEqual({ outcome: 'refused', reason: 'not_our_address' });
+    const placed = await status({
+      providerCallId: sid('CA'),
+      direction: 'outbound',
+      from: seeded.first.businessPhone,
+      to: seeded.first.customerPhone,
+      status: 'queued',
+    });
+    expect(placed).toMatchObject({
+      outcome: 'recorded',
+      partyId: seeded.first.parties.customer,
+      turnId: null,
+    });
+  });
+
+  it('a recording is kept once as a document on the call; one for an unknown call is refused', async () => {
+    const call = ringing(mobile());
+    const recorded = await status(call);
+    const attached = await recordCallRecording(t.db, seeded.first, {
+      providerCallId: call.providerCallId,
+      recordingId: 'REtest0001',
+    });
+    expect(attached).toMatchObject({ outcome: 'recording_attached' });
+    if (attached.outcome !== 'recording_attached' || recorded.outcome !== 'recorded') return;
+    const [document] = await t.admin(
+      `select kind, storage_key, durability, retention_class, party_id from documents where id = $1`,
+      [attached.documentId],
+    );
+    expect(document).toEqual({
+      kind: 'call_recording',
+      storage_key: 'provider/twilio/recordings/REtest0001',
+      durability: 'local_only',
+      retention_class: 'call_recording',
+      party_id: recorded.partyId,
+    });
+    expect(
+      await recordCallRecording(t.db, seeded.first, {
+        providerCallId: call.providerCallId,
+        recordingId: 'REtest0001',
+      }),
+    ).toEqual({ outcome: 'duplicate' });
+    expect(
+      await recordCallRecording(t.db, seeded.first, {
+        providerCallId: 'CAunknown',
+        recordingId: 'REtest0002',
+      }),
+    ).toEqual({ outcome: 'refused', reason: 'unknown_call' });
+    // The other business cannot attach to this call.
+    expect(
+      await recordCallRecording(t.db, seeded.second, {
+        providerCallId: call.providerCallId,
+        recordingId: 'REtest0003',
+      }),
+    ).toEqual({ outcome: 'refused', reason: 'unknown_call' });
+  });
+});

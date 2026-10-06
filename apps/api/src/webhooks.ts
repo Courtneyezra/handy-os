@@ -1,14 +1,344 @@
 /**
- * Clerk's webhook. Mounted apart from the routes: it takes the raw body, because the signature is
- * over the bytes as they arrived, and it is authenticated by that signature, not by a session.
+ * The channel routes: where a provider's webhook, or the web form, becomes a turn.
+ *
+ *   POST /webhooks/twilio/:businessId/messages           an inbound WhatsApp or SMS
+ *   POST /webhooks/twilio/:businessId/message-status     what became of a message we sent
+ *   POST /webhooks/twilio/:businessId/voice-status       a call changed state
+ *   POST /webhooks/twilio/:businessId/recording-status   a call's recording is ready
+ *   POST /webhooks/resend/:businessId/inbound-email      an email arrived
+ *   POST /v1/forms/:businessId/enquiry                   the web form
+ *
+ * The URL names the business, so every arrival is tagged to one business before anything is read,
+ * and the handlers in @handy-os/comms refuse an arrival for an address that business does not hold.
+ *
+ * Every provider webhook proves itself before a field of it is read. The signature is checked over
+ * the body exactly as it arrived, against the business's own secret and the URL the provider was
+ * told to call (`publicBaseUrl`, never a header the caller controls). Each check fails closed:
+ *
+ *   503  the business has no secret for that provider. Nothing is accepted: an unset secret is a
+ *        refusal, never a pass.
+ *   403  the signature is missing or does not verify (or, for Resend, is stamped more than five
+ *        minutes from now: an old request replayed).
+ *
+ * A replay inside that tolerance, or a provider retrying, is answered 200 and records nothing: the
+ * provider's message id is one turn.
+ *
+ * The web form is not a provider and carries no signature: it is a public page's POST. It is held
+ * to a strict shape and a size, and a phone number that does not parse to E.164 is sent back to be
+ * corrected rather than stored.
+ *
+ * These are plain `Request` to `Response` functions with no server under them: mounting them on a
+ * port is hosting, which is not built.
+ *
+ * Clerk's webhook (`handleClerkWebhook`) is mounted apart from the routes in the same way: it takes
+ * the raw body and is authenticated by its signature, not by a session.
  */
+import {
+  deliveryReported,
+  receiveEmail,
+  receiveForm,
+  receiveMessage,
+  recordCallRecording,
+  recordCallStatus,
+  verifySvixSignature,
+  verifyTwilioSignature,
+  type InboundMedia,
+  type Providers,
+} from '@handy-os/comms';
+import { isUuid, type CallStatus } from '@handy-os/contracts';
+import type { Database } from '@handy-os/db';
 import {
   applyClerkWebhook,
   ClerkWebhookNotConfiguredError,
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
+import { z } from 'zod';
 import type { Auth } from './auth';
+/** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
+export interface ChannelSecrets {
+  /** The auth token of the Twilio account the business's number is on. */
+  twilioAuthToken?: string | null;
+  /** The signing secret (`whsec_...`) of the business's Resend inbound webhook. */
+  resendWebhookSecret?: string | null;
+}
+
+export interface ChannelRouteDeps {
+  db: Database;
+  /** The origin providers were told to call, e.g. `https://api.example.invalid`. */
+  publicBaseUrl: string;
+  /** The business's secrets, or null when it has none. */
+  secretsFor(businessId: string): Promise<ChannelSecrets | null> | ChannelSecrets | null;
+  /** The business's providers: what a failed WhatsApp falls back through, and where a received email is read. */
+  providersFor(businessId: string): Providers;
+  now?: () => Date;
+  /** Told of a failure behind a route. It is given the route and the error, never a body. */
+  onError?: (error: unknown, route: string) => void;
+}
+
+/** A provider's webhook is small. Anything bigger is not one. */
+export const MAX_WEBHOOK_BYTES = 256 * 1024;
+export const MAX_FORM_BYTES = 32 * 1024;
+
+const json = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const empty = (status = 204): Response => new Response(null, { status });
+/** An empty TwiML answer: Twilio is told nothing to say back. */
+const twiml = (): Response =>
+  new Response('<?xml version="1.0" encoding="UTF-8"?><Response/>', {
+    status: 200,
+    headers: { 'content-type': 'text/xml' },
+  });
+
+/** The body as it arrived, or null when it is over the limit. Reading stops at the limit. */
+async function rawBody(request: Request, limit: number): Promise<string | null> {
+  if (Number(request.headers.get('content-length') ?? 0) > limit) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+type Fields = URLSearchParams;
+const field = (fields: Fields, name: string): string => (fields.get(name) ?? '').trim();
+
+const TWILIO_CALL_STATUS: Readonly<Record<string, CallStatus>> = {
+  queued: 'queued',
+  initiated: 'queued',
+  ringing: 'ringing',
+  'in-progress': 'in_progress',
+  completed: 'completed',
+  busy: 'busy',
+  'no-answer': 'no_answer',
+  failed: 'failed',
+  canceled: 'canceled',
+};
+
+/** Where one of a message's media can be fetched from, as a path: never the URL itself. */
+function twilioMedia(fields: Fields, messageSid: string): InboundMedia[] {
+  const count = Math.min(Number(field(fields, 'NumMedia')) || 0, 10);
+  const media: InboundMedia[] = [];
+  for (let i = 0; i < count; i++) {
+    const mediaSid = /\/Media\/(ME[0-9a-fA-F]{32})\b/.exec(field(fields, `MediaUrl${i}`))?.[1] ?? String(i);
+    media.push({
+      contentType: field(fields, `MediaContentType${i}`) || 'application/octet-stream',
+      ref: `twilio/messages/${messageSid}/media/${mediaSid}`,
+    });
+  }
+  return media;
+}
+
+const FormBody = z.strictObject({
+  submissionId: z.uuid(),
+  name: z.string().max(120).optional(),
+  phone: z.string().max(40).optional(),
+  email: z.string().max(254).optional(),
+  message: z.string().trim().min(1).max(4000),
+  postcode: z.string().max(12).optional(),
+});
+
+type TwilioRoute = 'messages' | 'message-status' | 'voice-status' | 'recording-status';
+
+/**
+ * The channel routes as one function: a `Request` in, a `Response` out. An address it does not
+ * serve is a 404, so it can sit in front of, or behind, whatever else the API grows.
+ */
+export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) => Promise<Response> {
+  const base = deps.publicBaseUrl.replace(/\/+$/, '');
+  const inbound = { now: deps.now };
+
+  async function twilio(
+    route: TwilioRoute,
+    businessId: string,
+    request: Request,
+    url: URL,
+  ): Promise<Response> {
+    const body = await rawBody(request, MAX_WEBHOOK_BYTES);
+    if (body === null) return json(413, { error: 'too large' });
+    const secrets = await deps.secretsFor(businessId);
+    if (!secrets?.twilioAuthToken)
+      return json(503, { error: 'this webhook has no secret set and accepts nothing' });
+    const signed = verifyTwilioSignature({
+      authToken: secrets.twilioAuthToken,
+      url: `${base}${url.pathname}${url.search}`,
+      rawBody: body,
+      signature: request.headers.get('x-twilio-signature'),
+    });
+    if (!signed) return json(403, { error: 'signature does not verify' });
+
+    const fields = new URLSearchParams(body);
+    const context = { businessId };
+    if (route === 'messages') {
+      const messageSid = field(fields, 'MessageSid');
+      if (!messageSid) return json(400, { error: 'a message without a MessageSid' });
+      const from = field(fields, 'From');
+      const result = await receiveMessage(
+        deps.db,
+        context,
+        {
+          channel: /^whatsapp:/i.test(from) ? 'whatsapp' : 'sms',
+          from,
+          to: field(fields, 'To'),
+          body: fields.get('Body') ?? '',
+          providerMessageId: messageSid,
+          profileName: field(fields, 'ProfileName') || null,
+          media: twilioMedia(fields, messageSid),
+        },
+        inbound,
+      );
+      // A number that is not this business's is a misconfiguration worth a line in Twilio's own log.
+      if (result.outcome === 'refused' && result.reason === 'not_our_address')
+        return json(422, { error: result.reason });
+      return twiml();
+    }
+    if (route === 'message-status') {
+      const status = field(fields, 'MessageStatus').toLowerCase();
+      const reported =
+        status === 'delivered' || status === 'read'
+          ? 'delivered'
+          : status === 'failed' || status === 'undelivered'
+            ? 'failed'
+            : null;
+      const deliveryId = field(fields, 'MessageSid');
+      if (!reported || !deliveryId) return empty();
+      const code = Number(field(fields, 'ErrorCode'));
+      await deliveryReported(
+        deps.db,
+        context,
+        { deliveryId, status: reported, code: Number.isInteger(code) && code > 0 ? code : null },
+        { providers: deps.providersFor(businessId), now: deps.now },
+      );
+      return empty();
+    }
+    if (route === 'voice-status') {
+      const status = TWILIO_CALL_STATUS[field(fields, 'CallStatus').toLowerCase()];
+      const providerCallId = field(fields, 'CallSid');
+      if (!status || !providerCallId)
+        return json(400, { error: 'a call status without a CallSid or a known CallStatus' });
+      const duration = Number(field(fields, 'CallDuration'));
+      const result = await recordCallStatus(
+        deps.db,
+        context,
+        {
+          providerCallId,
+          direction: field(fields, 'Direction').toLowerCase().startsWith('outbound') ? 'outbound' : 'inbound',
+          from: field(fields, 'From'),
+          to: field(fields, 'To'),
+          status,
+          durationSeconds:
+            Number.isInteger(duration) && duration >= 0 && field(fields, 'CallDuration') ? duration : null,
+        },
+        inbound,
+      );
+      return result.outcome === 'refused' ? json(422, { error: result.reason }) : empty();
+    }
+    const providerCallId = field(fields, 'CallSid');
+    const recordingId = field(fields, 'RecordingSid');
+    if (!providerCallId || !recordingId)
+      return json(400, { error: 'a recording without a CallSid or a RecordingSid' });
+    if (field(fields, 'RecordingStatus').toLowerCase() !== 'completed') return empty();
+    const result = await recordCallRecording(deps.db, context, { providerCallId, recordingId });
+    // A recording for a call we have no record of: said plainly, so it shows in the provider's log.
+    return result.outcome === 'refused' ? json(409, { error: result.reason }) : empty();
+  }
+
+  async function resendInboundEmail(businessId: string, request: Request): Promise<Response> {
+    const body = await rawBody(request, MAX_WEBHOOK_BYTES);
+    if (body === null) return json(413, { error: 'too large' });
+    const secrets = await deps.secretsFor(businessId);
+    if (!secrets?.resendWebhookSecret)
+      return json(503, { error: 'this webhook has no secret set and accepts nothing' });
+    const signed = verifySvixSignature({
+      secret: secrets.resendWebhookSecret,
+      id: request.headers.get('svix-id'),
+      timestamp: request.headers.get('svix-timestamp'),
+      signature: request.headers.get('svix-signature'),
+      rawBody: body,
+      ...(deps.now ? { now: deps.now() } : {}),
+    });
+    if (!signed) return json(403, { error: 'signature does not verify' });
+
+    let event: { type?: unknown; data?: { email_id?: unknown } };
+    try {
+      event = JSON.parse(body) as typeof event;
+    } catch {
+      return json(400, { error: 'not JSON' });
+    }
+    if (event?.type !== 'email.received') return json(200, { ok: true, ignored: 'event_type' });
+    const emailId = typeof event.data?.email_id === 'string' ? event.data.email_id.trim() : '';
+    if (!emailId) return json(400, { error: 'email.received without an email_id' });
+    let result;
+    try {
+      result = await receiveEmail(
+        deps.db,
+        { businessId },
+        { emailId },
+        { email: deps.providersFor(businessId).email, now: deps.now },
+      );
+    } catch (error) {
+      // Nothing was recorded, so the provider's retry reads it again.
+      deps.onError?.(error, 'resend/inbound-email');
+      return json(502, { error: 'the received email could not be read or kept; retry later' });
+    }
+    if (result.outcome === 'refused' && result.reason === 'not_our_address')
+      return json(422, { error: result.reason });
+    return json(200, { ok: true, outcome: result.outcome });
+  }
+
+  async function formEnquiry(businessId: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'the form posts JSON' });
+    const body = await rawBody(request, MAX_FORM_BYTES);
+    if (body === null) return json(413, { error: 'too large' });
+    let parsed;
+    try {
+      parsed = FormBody.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'not JSON' });
+    }
+    if (!parsed.success)
+      return json(422, {
+        error: 'invalid',
+        fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? 'form')))],
+      });
+    const result = await receiveForm(deps.db, { businessId }, parsed.data, inbound);
+    if (result.outcome === 'refused') {
+      if (result.reason === 'unknown_business') return json(404, { error: 'not found' });
+      const fields = { unparseable_phone: ['phone'], unparseable_email: ['email'] }[
+        result.reason as string
+      ] ?? ['phone', 'email'];
+      return json(422, { error: result.reason, fields });
+    }
+    // The same answer whether or not the person was already on record: the form tells nobody that.
+    return json(result.outcome === 'duplicate' ? 200 : 201, { ok: true });
+  }
+
+  return async (request) => {
+    const url = new URL(request.url);
+    const match =
+      /^\/webhooks\/(twilio)\/([^/]+)\/(messages|message-status|voice-status|recording-status)$/.exec(
+        url.pathname,
+      ) ??
+      /^\/webhooks\/(resend)\/([^/]+)\/(inbound-email)$/.exec(url.pathname) ??
+      /^\/v1\/(forms)\/([^/]+)\/(enquiry)$/.exec(url.pathname);
+    if (!match || !isUuid(match[2])) return json(404, { error: 'not found' });
+    if (request.method !== 'POST') return json(405, { error: 'POST only' });
+    const [, provider, businessId, route] = match as unknown as [string, string, string, string];
+    try {
+      if (provider === 'twilio') return await twilio(route as TwilioRoute, businessId, request, url);
+      if (provider === 'resend') return await resendInboundEmail(businessId, request);
+      return await formEnquiry(businessId, request);
+    } catch (error) {
+      // Nothing was recorded: every handler is one transaction. A 500 lets the provider try again.
+      deps.onError?.(error, `${provider}/${route}`);
+      return json(500, { error: 'internal error' });
+    }
+  };
+}
 
 const answer = (status: number, body: Record<string, string>) => Response.json(body, { status });
 

@@ -1,0 +1,160 @@
+/**
+ * THE OPT-OUT LEDGER. One row on the address a stop arrived on (ruling 133), keyed on the canonical
+ * identifier: E.164 or a lower-case email. Whether a send may go is asked over every address the
+ * person is known by, so a stop that arrived on WhatsApp holds for an email and the reverse.
+ *
+ * The scopes, from handyservices-app `server/opt-out.ts`:
+ *
+ *   marketing  a plain STOP or UNSUBSCRIBE. Bars everything the business chose to start. It does not
+ *              bar a reply to the person's own enquiry or a message their job needs (rulings 196, 213).
+ *   all        "do not contact me", "delete my number". Nothing reaches them, a service reply
+ *              included; the one exception is a sender registered to pass it (ruling 214).
+ */
+import { randomUUID } from 'node:crypto';
+import type { Actor, Channel, ConsentScope, OutboundPurpose } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+
+const { consents, partyIdentifiers } = schema;
+
+export interface OptOut {
+  consentId: string;
+  identifierId: string;
+  scope: ConsentScope;
+  recordedAt: Date;
+}
+
+export interface NewOptOut {
+  identifierId: string;
+  partyId: string;
+  scope: ConsentScope;
+  /** The channel it was given on; omitted when a person recorded it by hand. */
+  channel?: Channel;
+  /** The turn that said it. */
+  turnId?: string;
+  by: Actor;
+}
+
+/**
+ * Record that an address asked us to stop. An address already holding a live opt-out of that scope
+ * keeps the one it has: nothing is written and `recorded` is false.
+ */
+export async function recordOptOut(
+  scope: BusinessScope,
+  optOut: NewOptOut,
+): Promise<{ consentId: string; recorded: boolean }> {
+  const [held] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(consents.partyIdentifierId, optOut.identifierId),
+        eq(consents.kind, 'opt_out'),
+        eq(consents.scope, optOut.scope),
+        isNull(consents.liftedAt),
+      ),
+    );
+  if (held) return { consentId: held.id, recorded: false };
+  const consentId = randomUUID();
+  await scope.tx.insert(consents).values({
+    id: consentId,
+    businessId: scope.businessId,
+    partyIdentifierId: optOut.identifierId,
+    kind: 'opt_out',
+    scope: optOut.scope,
+    channel: optOut.channel ?? null,
+    recordedFromTurnId: optOut.turnId ?? null,
+  });
+  await appendEvent(scope, {
+    type: 'consent.recorded',
+    actor: optOut.by,
+    subjectId: consentId,
+    payload: { kind: 'opt_out', scope: optOut.scope },
+    idempotencyKey: `consent.recorded:${consentId}`,
+    partyId: optOut.partyId,
+    ...(optOut.channel ? { channel: optOut.channel } : {}),
+  });
+  return { consentId, recorded: true };
+}
+
+/** Lift an opt-out, by its row. The row stays as history, marked with who lifted it and when. */
+export async function liftOptOut(
+  scope: BusinessScope,
+  lift: { consentId: string; by: Actor },
+): Promise<{ lifted: boolean }> {
+  const [row] = await scope.tx
+    .update(consents)
+    .set({ liftedAt: new Date(), liftedBy: lift.by })
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(consents.id, lift.consentId),
+        eq(consents.kind, 'opt_out'),
+        isNull(consents.liftedAt),
+      ),
+    )
+    .returning({ id: consents.id });
+  if (!row) return { lifted: false };
+  await appendEvent(scope, {
+    type: 'consent.lifted',
+    actor: lift.by,
+    subjectId: row.id,
+    payload: {},
+    idempotencyKey: `consent.lifted:${row.id}`,
+  });
+  return { lifted: true };
+}
+
+/** Every live opt-out on any address the party is known by, oldest first. */
+export async function optOutsOfParty(scope: BusinessScope, partyId: string): Promise<OptOut[]> {
+  return scope.tx
+    .select({
+      consentId: consents.id,
+      identifierId: consents.partyIdentifierId,
+      scope: consents.scope,
+      recordedAt: consents.recordedAt,
+    })
+    .from(consents)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, consents.businessId),
+        eq(partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(consents.kind, 'opt_out'),
+        isNull(consents.liftedAt),
+      ),
+    )
+    .orderBy(asc(consents.recordedAt), asc(consents.id));
+}
+
+/**
+ * Whether a live opt-out of this scope bars a send of this purpose: the one place scope is read
+ * against purpose. A plain STOP bars marketing only. A do-not-contact bars everything, except a
+ * service reply from a sender registered to pass it.
+ */
+export function optOutCovers(
+  scope: ConsentScope,
+  purpose: OutboundPurpose,
+  sender: { passesDoNotContact?: boolean } = {},
+): boolean {
+  if (purpose === 'marketing') return true;
+  return scope === 'all' && !sender.passesDoNotContact;
+}
+
+/** The opt-out that bars a send of this purpose to this party, or null when it may go. */
+export async function optOutBarring(
+  scope: BusinessScope,
+  partyId: string,
+  purpose: OutboundPurpose,
+  sender: { passesDoNotContact?: boolean } = {},
+): Promise<OptOut | null> {
+  const live = await optOutsOfParty(scope, partyId);
+  return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
+}

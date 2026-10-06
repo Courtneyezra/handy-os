@@ -8,32 +8,32 @@ the job is booked from his diary, tracked to completion, invoiced, and recorded 
 people who run the business see all of it and step in only on exceptions.
 
 This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
-foundations, first slice**. What exists is the scaffold, the core data model, the event record, roles
-and the specification. No channel, no price, no payment and no screen is built yet.
+foundations**. What exists is the scaffold, the core data model, the event record, roles, the
+specification and the channel layer. No price, no payment and no screen is built yet.
 
 ## Module map
 
 A pnpm monorepo. The map is data in `boundaries.config.mjs`, and the lint fails an import it does not
 allow.
 
-| Package                  | What it is for                                                                                                     | State                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event vocabulary  | built                           |
-| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`) | built                           |
-| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter      | roles, logins, Clerk adapter    |
-| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock        | spec and guard built; no runner |
-| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                          | empty                           |
-| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                         | empty                           |
-| `packages/scheduling`    | Holds, bookings, reschedule. Owns the one availability resolver                                                    | empty                           |
-| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                              | empty, see Open questions       |
-| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                              | empty                           |
-| `packages/desk`          | Conversations, held items, the inbox, human and handyman replies                                                   | empty                           |
-| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                        | empty                           |
-| `packages/agents`        | Model layer, router, specialists, tool servers                                                                     | empty                           |
-| `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                         | empty                           |
-| `apps/api`               | Typed routes, auth middleware, webhooks                                                                            | auth middleware, Clerk webhook  |
-| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                | empty                           |
-| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                 | empty                           |
+| Package                  | What it is for                                                                                                                        | State                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event vocabulary                     | built                                                              |
+| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`)                    | built                                                              |
+| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity | roles, logins, Clerk adapter, addresses                            |
+| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                           | spec and guard built; no runner                                    |
+| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                             | empty                                                              |
+| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                            | empty                                                              |
+| `packages/scheduling`    | Holds, bookings, reschedule. Owns the one availability resolver                                                                       | empty                                                              |
+| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                 | empty, see Open questions                                          |
+| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                 | gate and inbound built                                             |
+| `packages/desk`          | Conversations, held items, the inbox, human and handyman replies                                                                      | empty                                                              |
+| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                           | empty                                                              |
+| `packages/agents`        | Model layer, router, specialists, tool servers                                                                                        | empty                                                              |
+| `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                                            | empty                                                              |
+| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                               | auth middleware, Clerk webhook, signed channel webhooks; no server |
+| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                   | empty                                                              |
+| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                    | empty                                                              |
 
 The dependency rule:
 
@@ -55,13 +55,13 @@ Each of these things happens in exactly one place. Do not add a second.
 | **One event path**       | `appendEvent` in `packages/db`. Every state change is a row change and its typed event in the same `withBusiness` transaction | built, and enforced by the database |
 | **One business scope**   | `withBusiness` in `packages/db`. The only way to query: one transaction, one business                                         | built, and enforced by the database |
 | **One permission check** | `can` in `packages/identity`, over the role table in `packages/contracts`                                                     | built                               |
-| **One gate**             | A message leaves the system only through `packages/comms`' outbound gate                                                      | not built                           |
+| **One gate**             | `sendMessage` in `packages/comms`. A message leaves the system only through it                                                | built, and enforced by the lint     |
 | **One price writer**     | A price is written only by `packages/quoting`'s price-screen service                                                          | not built                           |
 | **One resolver**         | A date or a contractor's capacity is read only through `packages/scheduling`'s availability resolver                          | not built                           |
 | **One ledger**           | Money moves only as postings written by `packages/money`                                                                      | not built                           |
 
-The four that are not built are still rules now: do not write a send, a price, a date lookup or a
-money movement anywhere else in the meantime.
+The three that are not built are still rules now: do not write a price, a date lookup or a money
+movement anywhere else in the meantime.
 
 ### How the event path is enforced
 

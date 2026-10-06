@@ -47,6 +47,13 @@ export interface SeededBusiness {
   consentId: string;
   documentId: string;
   settingId: string;
+  /** The business's own number, which it sends WhatsApp and SMS from and is rung on. */
+  businessPhone: string;
+  /** The business's own mailbox. */
+  businessEmail: string;
+  customerPhone: string;
+  customerEmail: string;
+  callId: string;
 }
 
 export interface SeededBusinesses {
@@ -120,8 +127,10 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       return id;
     };
     await identifier(parties.contractor, 'phone_e164', SHARED_CONTRACTOR_PHONE);
-    const customerPhoneIdentifierId = await identifier(parties.customer, 'phone_e164', phone(1));
-    await identifier(parties.customer, 'email', `customer@${spec.slug}.example.invalid`);
+    const customerPhone = phone(1);
+    const customerEmail = `customer@${spec.slug}.example.invalid`;
+    const customerPhoneIdentifierId = await identifier(parties.customer, 'phone_e164', customerPhone);
+    await identifier(parties.customer, 'email', customerEmail);
     await identifier(parties.tenant, 'phone_e164', phone(2));
 
     const membershipId = randomUUID();
@@ -303,6 +312,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         conversationId,
         direction,
         channel: 'whatsapp',
+        partyIdentifierId: customerPhoneIdentifierId,
+        status: direction === 'outbound' ? 'sent' : 'received',
         body,
         approver: direction === 'outbound' ? `party:${parties.operator}` : null,
         retentionClass: 'conversation',
@@ -361,7 +372,44 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('setting.changed', settingId, { key: 'matching.offer_timeout_minutes' });
 
+    // The business's own addresses: one number for WhatsApp, SMS and calls, and one mailbox.
+    const businessPhone = phone(90);
+    const businessEmail = `hello@${spec.slug}.example.invalid`;
+    for (const channel of ['whatsapp', 'sms', 'call', 'email'] as const) {
+      const id = randomUUID();
+      await tx.insert(s.senderIdentities).values({
+        id,
+        businessId,
+        channel,
+        address: channel === 'email' ? businessEmail : businessPhone,
+        label: spec.tradingName,
+      });
+      await record('sender.registered', id, { channel });
+    }
+
+    const callId = randomUUID();
+    await tx.insert(s.calls).values({
+      id: callId,
+      businessId,
+      providerCallId: `CAseed${businessId.replaceAll('-', '').slice(0, 26)}`,
+      direction: 'inbound',
+      status: 'no_answer',
+      partyId: parties.customer,
+      conversationId,
+    });
+    await record(
+      'call.recorded',
+      callId,
+      { direction: 'inbound', status: 'no_answer' },
+      { partyId: parties.customer, channel: 'call' },
+    );
+
     return {
+      businessPhone,
+      businessEmail,
+      customerPhone,
+      customerEmail,
+      callId,
       businessId,
       slug: spec.slug,
       parties,

@@ -1,0 +1,85 @@
+/**
+ * THE SENDER REGISTRY: everything that may message a customer, and what each may send.
+ *
+ * The outbound gate consults it on every send, so a sender with no row here cannot send. A row
+ * says who may use it, what the send is for (which decides what an opt-out bars), and whether it
+ * can be switched off. The shape and its rules are handyservices-app's `server/sender-registry.ts`;
+ * the rows are the senders this system has so far, and a new one is a row added here.
+ *
+ *   person         a person's own words: a reply typed at the desk, a handyman's message to his
+ *                  customer. Who may is the role table's question (`can`), never a role's name.
+ *   transactional  the job requires it. Never switchable: turning it off silently breaks a paid job.
+ *   operational    a deterministic rule or a system call site. Switchable.
+ *   agent          an AI agent releasing its own words. Switchable.
+ *
+ * Every send leaves from the business's own address (its sender identity), whoever stands behind
+ * it: a handyman's message goes through the business number and his own is never shown.
+ */
+import type { Capability, OutboundPurpose } from '@handy-os/contracts';
+
+export type SenderKind = 'person' | 'transactional' | 'operational' | 'agent';
+
+export type SenderActor =
+  /** A party holding a capability; `assignedToCustomer` also needs a live assignment to one of the customer's jobs. */
+  | { is: 'party'; capability: Capability; assignedToCustomer?: true }
+  /** One named agent or one named part of the system, and no other. */
+  | { is: 'agent' | 'system'; name: string };
+
+export interface SenderEntry {
+  /** One line: what this sender sends. */
+  what: string;
+  actor: SenderActor;
+  /** What the send is for at the opt-out ledger. The caller cannot widen it. */
+  purpose: OutboundPurpose;
+  kind: SenderKind;
+  /** Passes a do-not-contact. No row carries it yet; the captain's ruling 214 names the invoice alone. */
+  passesDoNotContact?: true;
+}
+
+export const SENDER_REGISTRY = {
+  'desk.human_reply': {
+    what: 'a person replying to a customer by hand from the desk',
+    actor: { is: 'party', capability: 'desk.reply' },
+    purpose: 'service_reply',
+    kind: 'person',
+  },
+  'contractor.message': {
+    what: 'a handyman messaging the customer of a job he is assigned to, through the business number',
+    actor: { is: 'party', capability: 'customers.contact_assigned', assignedToCustomer: true },
+    purpose: 'service_reply',
+    kind: 'person',
+  },
+  'agent.desk': {
+    what: 'the comms desk releasing its own words',
+    actor: { is: 'agent', name: 'desk' },
+    purpose: 'service_reply',
+    kind: 'agent',
+  },
+  'system.notification': {
+    what: 'what a booked job requires: the booking confirmation and the job-lifecycle notices',
+    actor: { is: 'system', name: 'notification' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  'system.lead_followup': {
+    what: 'follow-ups the business chooses to start on an enquiry that went quiet',
+    actor: { is: 'system', name: 'lead_followup' },
+    purpose: 'marketing',
+    kind: 'operational',
+  },
+} as const satisfies Record<string, SenderEntry>;
+
+export type SenderKey = keyof typeof SENDER_REGISTRY;
+export const SENDER_KEYS = Object.keys(SENDER_REGISTRY) as SenderKey[];
+
+/** The registry row for a key, or null: an unknown sender is no sender. */
+export function senderEntry(key: string): SenderEntry | null {
+  return Object.hasOwn(SENDER_REGISTRY, key) ? SENDER_REGISTRY[key as SenderKey] : null;
+}
+
+/** A sender that can be switched off: everything but a person's own words and what a job requires. */
+export const isSwitchable = (entry: SenderEntry): boolean =>
+  entry.kind === 'operational' || entry.kind === 'agent';
+
+/** The settings key of a sender's switch. A missing row is on; the stored value `false` is off. */
+export const senderSwitchKey = (key: SenderKey): string => `comms.senders.${key}.enabled`;

@@ -134,3 +134,34 @@ describe('the one event path', () => {
     expect(inPlace?.messages).toEqual([]);
   });
 });
+
+describe('the one gate', () => {
+  it('lint refuses a call to a provider\u2019s wire anywhere but the outbound gate and the adapters', async () => {
+    const eslint = new ESLint({ cwd: ROOT });
+    const code = `import type { Providers } from '@handy-os/comms';\nexport const stray = (p: Providers) => [\n  p.messaging.sendSms({ from: '', to: '', body: '' }),\n  p.messaging.sendWhatsApp({ from: '', to: '', body: '' }),\n  p.email.sendEmail({ from: '', to: '', subject: '', text: '' }),\n];\n`;
+    for (const file of [
+      'packages/desk/src/index.ts',
+      'apps/api/src/webhooks.ts',
+      'packages/comms/src/inbound.ts',
+    ]) {
+      const [elsewhere] = await eslint.lintText(code, { filePath: at(file) });
+      expect(
+        elsewhere?.messages.filter((m) => m.ruleId === 'no-restricted-syntax').map((m) => m.message),
+        file,
+      ).toEqual(Array.from({ length: 3 }, () => expect.stringMatching(/only through the outbound gate/)));
+    }
+    for (const file of ['packages/comms/src/gate.ts', 'packages/db/src/events.ts']) {
+      const own = fs.readFileSync(at(file), 'utf8');
+      const [inPlace] = await eslint.lintText(own, { filePath: at(file) });
+      expect(inPlace?.messages, file).toEqual([]);
+    }
+    // The gate's own file is still held to the one event path.
+    const [gate] = await eslint.lintText(
+      `import { schema, type BusinessScope } from '@handy-os/db';\nexport const stray = (scope: BusinessScope) => scope.tx.insert(schema.events).values([]);\n`,
+      { filePath: at('packages/comms/src/gate.ts') },
+    );
+    expect(gate?.messages.map((m) => m.message)).toEqual([
+      expect.stringMatching(/written only by appendEvent/),
+    ]);
+  });
+});

@@ -1,18 +1,26 @@
 import { z } from 'zod';
 import {
   ASSIGNMENT_ROLES,
+  CALL_DIRECTIONS,
+  CALL_STATUSES,
   CHANNELS,
   CONSENT_KINDS,
   CONSENT_SCOPES,
+  CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
   IDENTIFIER_KINDS,
   JOB_STAGES,
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
+  MESSAGE_CHANNELS,
   OFFER_RESPONSES,
+  OUTBOUND_PURPOSES,
   PARTY_KINDS,
   PARTY_SOURCES,
+  SEND_REFUSALS,
+  SENDER_CHANNELS,
   TURN_DIRECTIONS,
+  WHATSAPP_FAILURES,
 } from './vocabulary';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
@@ -50,6 +58,8 @@ export const DOMAIN_TABLES = [
   'documents',
   'conversations',
   'turns',
+  'sender_identities',
+  'calls',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -81,6 +91,11 @@ export const EVENT_REGISTRY = {
     subject: 'party_identifiers',
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(IDENTIFIER_KINDS) }),
+  },
+  'party.identifier_proven': {
+    subject: 'party_identifiers',
+    version: 1,
+    payload: z.strictObject({ partyId: id, channel: z.enum(CHANNELS) }),
   },
   'party.membership_added': {
     subject: 'memberships',
@@ -159,15 +174,82 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ kind: z.enum(DOCUMENT_KINDS) }),
   },
   'conversation.opened': { subject: 'conversations', version: 1, payload: z.strictObject({ partyId: id }) },
+  'conversation.control_changed': {
+    subject: 'conversations',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(CONVERSATION_CONTROLS), to: z.enum(CONVERSATION_CONTROLS) }),
+  },
+  'conversation.channel_state_changed': {
+    subject: 'conversations',
+    version: 1,
+    payload: z.strictObject({ channel: z.enum(CHANNELS) }),
+  },
   'turn.recorded': {
     subject: 'turns',
-    version: 1,
+    version: 2,
     payload: z.strictObject({
       conversationId: id,
       direction: z.enum(TURN_DIRECTIONS),
       channel: z.enum(CHANNELS),
+      /** The sender-registry row an outbound turn left under (@handy-os/comms). */
+      sender: z.string().min(1).optional(),
     }),
   },
+  // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
+  'turn.sent': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      channel: z.enum(MESSAGE_CHANNELS),
+      /** Set when WhatsApp did not carry it and SMS did, with why. */
+      fellBackFrom: z.enum(MESSAGE_CHANNELS).optional(),
+      whatsappFailure: z.enum(WHATSAPP_FAILURES).optional(),
+      /** The provider's error codes, in the order the attempts failed. */
+      providerCodes: z.array(z.number().int()),
+    }),
+  },
+  'turn.send_failed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      channel: z.enum(MESSAGE_CHANNELS),
+      whatsappFailure: z.enum(WHATSAPP_FAILURES).optional(),
+      providerCodes: z.array(z.number().int()),
+    }),
+  },
+  'turn.delivered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ channel: z.enum(MESSAGE_CHANNELS) }),
+  },
+  /** The gate refused a send before any provider was asked. Its subject is the party it was for. */
+  'send.refused': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({
+      sender: z.string().min(1),
+      reason: z.enum(SEND_REFUSALS),
+      channel: z.enum(MESSAGE_CHANNELS).optional(),
+      purpose: z.enum(OUTBOUND_PURPOSES).optional(),
+    }),
+  },
+  'sender.registered': {
+    subject: 'sender_identities',
+    version: 1,
+    payload: z.strictObject({ channel: z.enum(SENDER_CHANNELS) }),
+  },
+  'sender.retired': { subject: 'sender_identities', version: 1, payload: none },
+  'call.recorded': {
+    subject: 'calls',
+    version: 1,
+    payload: z.strictObject({ direction: z.enum(CALL_DIRECTIONS), status: z.enum(CALL_STATUSES) }),
+  },
+  'call.status_changed': {
+    subject: 'calls',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(CALL_STATUSES), to: z.enum(CALL_STATUSES) }),
+  },
+  'call.recording_attached': { subject: 'calls', version: 1, payload: z.strictObject({ documentId: id }) },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_REGISTRY;

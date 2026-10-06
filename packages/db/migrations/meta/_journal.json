@@ -29,6 +29,20 @@
       "when": 1791269125598,
       "tag": "0003_guard_login_identities",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791271565344,
+      "tag": "0004_channels",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791271567179,
+      "tag": "0005_guard_channels",
+      "breakpoints": true
     }
   ]
 }
