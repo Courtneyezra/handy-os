@@ -607,6 +607,28 @@ describe('POST /v1/desk/exceptions', () => {
     }
   });
 
+  it('leaves a job the founder holds to the founder: the operator can neither place it nor offer it round', async () => {
+    const key = `unassigned:${fixtures.first.jobs.window}`;
+    expect((await post('reassignException', key, { to: 'founder' }, { as: 'owner' })).status).toBe(200);
+    try {
+      expect((await post('reassignException', key, { reoffer: true }, { as: 'operator' })).status).toBe(403);
+      expect(
+        (
+          await post(
+            'reassignException',
+            key,
+            { contractorPartyId: seeded.first.parties.contractor },
+            { as: 'operator' },
+          )
+        ).status,
+      ).toBe(403);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.find((item) => item.id === key)).toMatchObject({ assignee: 'founder' });
+    } finally {
+      await post('reassignException', key, { to: 'desk' }, { as: 'owner' });
+    }
+  });
+
   it('a complaint the operator resolves leaves the queue, and a missing exception is 404', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.complaint(subjectId);

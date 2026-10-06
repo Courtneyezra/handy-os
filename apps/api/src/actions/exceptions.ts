@@ -113,6 +113,12 @@ export async function reassignDeskException(
     throw new DeskActionError(400, 'bad_request');
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
+  if (
+    open.assignee === 'founder' &&
+    (body.reoffer || body.contractorPartyId) &&
+    !can(principal, 'business.manage')
+  )
+    throw new DeskActionError(403, 'forbidden');
   if (body.contractorPartyId) {
     if (open.kind !== 'unassigned') throw new DeskActionError(400, 'bad_request');
     try {
