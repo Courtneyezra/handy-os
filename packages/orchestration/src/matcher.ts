@@ -16,9 +16,8 @@
  * same handyman twice (`exclude`).
  *
  * THE ROUTED-DAY SEAM. The offer chain takes its matcher as a `JobMatcher` (see `OfferChainOptions`).
- * The routed day (a day of jobs grouped by area, aiming for a £200 day) will be a matcher that wraps
- * this one and re-orders its candidates by how a job fits each handyman's day, using road distance
- * from whichever provider is chosen. Nothing here names a maps provider.
+ * `routedDayMatch` in `day.ts` wraps this matcher and re-orders its candidates by how the job fits
+ * each handyman's day. Nothing here names a travel provider.
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';

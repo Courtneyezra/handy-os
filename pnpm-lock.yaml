@@ -253,6 +253,9 @@ importers:
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@tanstack/react-query':
         specifier: ^5.104.1
         version: 5.104.1(react@18.3.1)
@@ -468,6 +471,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:../desk
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity

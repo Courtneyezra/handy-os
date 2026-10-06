@@ -19,6 +19,7 @@ import {
 import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
+import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { Hono } from 'hono';
 import {
   DeskActionError,
@@ -28,6 +29,7 @@ import {
 } from './actions/exceptions';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import { deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
+import { jobDates, handymanDay } from './views/day';
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
 import { jobSheet } from './views/sheet';
@@ -95,6 +97,7 @@ export function createApp({
   calls,
   quotePage,
 }: AppOptions): Hono<Env> {
+  assertRoutingConfigured();
   const app = new Hono<Env>();
 
   // Apart from the routes: authenticated by Clerk's signature over the raw body, not by a session.
@@ -136,6 +139,11 @@ export function createApp({
   serve('handymanWork', ({ scope, principal, now }) =>
     handymanWork(scope, principal.partyId, now, draftQuotes),
   );
+  serve('handymanDay', ({ scope, principal, now }) => handymanDay(scope, principal.partyId, now));
+  serve('jobDates', async ({ scope, principal, params, now }) => {
+    const { jobId } = params;
+    return isUuid(jobId) ? jobDates(scope, principal, jobId, now) : null;
+  });
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('jobSheet', async ({ scope, principal, params, now }) => {

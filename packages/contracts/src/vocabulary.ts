@@ -213,6 +213,10 @@ export type BridgeRecording = (typeof BRIDGE_RECORDINGS)[number];
 export const SETTING_KINDS = ['value', 'switch'] as const;
 export type SettingKind = (typeof SETTING_KINDS)[number];
 
+/** Where a stored drive time came from. `osrm` is our own engine; `estimate` is the stand-in until it is hosted. */
+export const TRAVEL_TIME_SOURCES = ['osrm', 'estimate'] as const;
+export type TravelTimeSource = (typeof TRAVEL_TIME_SOURCES)[number];
+
 export const OUTBOX_STATUSES = ['pending', 'delivered', 'failed'] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 

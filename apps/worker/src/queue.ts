@@ -20,6 +20,7 @@
  */
 import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
 import { queueSchema, type Database } from '@handy-os/db';
+import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 const { queueJobs } = queueSchema;
@@ -94,6 +95,7 @@ const errorText = (error: unknown): string =>
 type Row = typeof queueJobs.$inferSelect;
 
 export function createWorker(options: WorkerOptions): Worker {
+  assertRoutingConfigured();
   const { db, handlers } = options;
   const clock = options.clock ?? (() => new Date());
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;

@@ -42,7 +42,8 @@ import {
 } from '@handy-os/identity';
 import { addWorkingMinutes } from '@handy-os/scheduling';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { JobNotFoundError, matchJob, type JobMatcher, type MatchCandidate } from './matcher';
+import { routedDayMatch } from './day';
+import { JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
 import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
 
 const { assignments, jobs, offers } = schema;
@@ -53,7 +54,7 @@ const OFFER_CHAIN = systemActor('offer-chain');
 const OFFER_CLOCK = systemActor('offer-clock');
 
 export interface OfferChainOptions {
-  /** How the next handyman is chosen. `matchJob` unless something wraps it (the routed day will). */
+  /** How the next handyman is chosen. The suggested day, unless a caller wraps it. */
   match?: JobMatcher;
 }
 
@@ -318,7 +319,7 @@ export async function startOfferChain(
   if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
   const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
   if (open) return offered(open);
-  return advance(scope, job, { now, by: input.by, match: options.match ?? matchJob });
+  return advance(scope, job, { now, by: input.by, match: options.match ?? routedDayMatch });
 }
 
 /** Find an offer, take its job's lock, and read the offer again under it. */
@@ -462,7 +463,7 @@ export async function respondToOffer(
     now,
     by: OFFER_CHAIN,
     after: offer,
-    match: options.match ?? matchJob,
+    match: options.match ?? routedDayMatch,
   });
   return { response, changed: true, next };
 }
@@ -485,7 +486,7 @@ export async function expireOffer(
     now,
     by: OFFER_CLOCK,
     after: offer,
-    match: options.match ?? matchJob,
+    match: options.match ?? routedDayMatch,
   });
   return { expired: true, next };
 }

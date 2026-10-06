@@ -1,7 +1,27 @@
 /**
- * The offer clock: how long a handyman has to answer an offer, and the hours that clock runs in.
+ * The offer clock, and the settings that steer a handyman's day.
+ *
+ * The day settings are the captain's defaults, each one a row that can change without a code change:
+ * - `routing.day_aim_pence` is £200. The day closest to that aim is filled first.
+ * - `routing.max_drive_minutes` is 25. Two jobs share a day only inside that drive.
+ * - `routing.grouped_days_first` is on. Dates he is already nearby are offered first.
+ * - `routing.outside_provider` is `none`. A customer's location is not sent to an outside routing
+ *   company. A stored value cannot name one; the travel provider asks only a host on this machine,
+ *   a private network, or one the operator lists in `HANDY_OSRM_ALLOWED_HOSTS`.
+ *
+ * Until pay tiers exist, a job's pay on the day is this aim spread over a full working day
+ * (480 minutes). A recorded payout net for that handyman and job replaces the estimate.
  */
+import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  DEFAULT_DAY_AIM_PENCE,
+  DEFAULT_GROUPED_DAYS_FIRST,
+  DEFAULT_MAX_DRIVE_MINUTES,
+  OUTSIDE_ROUTING_PROVIDER,
+  type DayPlanSettings,
+} from '@handy-os/domain';
 import { CONTACT_HOURS, type WorkingClock } from '@handy-os/scheduling';
+import { and, eq, inArray } from 'drizzle-orm';
 
 /** Thirty minutes to answer an offer: the captain's decision Q1 of 5 Oct 2026. */
 export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
@@ -11,3 +31,36 @@ export const DEFAULT_OFFER_TIMEOUT_MINUTES = 30;
  * hours: every day, 08:00 to 20:00.
  */
 export const DEFAULT_OFFER_CLOCK: WorkingClock = CONTACT_HOURS;
+
+export const ROUTING_SETTING_KEYS = {
+  dayAimPence: 'routing.day_aim_pence',
+  maxDriveMinutes: 'routing.max_drive_minutes',
+  groupedDaysFirst: 'routing.grouped_days_first',
+  outsideProvider: 'routing.outside_provider',
+} as const;
+
+export interface RoutingSettings extends DayPlanSettings {
+  /** Always `none`. The travel provider's allowlist of our own hosts is what enforces it. */
+  outsideProvider: typeof OUTSIDE_ROUTING_PROVIDER;
+}
+
+const positiveInt = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
+
+const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
+
+/** The day-plan settings for this business. A missing or unreadable row is the default, never an error. */
+export async function readDayPlanSettings(scope: BusinessScope): Promise<RoutingSettings> {
+  const keys = Object.values(ROUTING_SETTING_KEYS);
+  const rows = await scope.tx
+    .select({ key: schema.settings.key, value: schema.settings.value })
+    .from(schema.settings)
+    .where(and(eq(schema.settings.businessId, scope.businessId), inArray(schema.settings.key, keys)));
+  const byKey = new Map(rows.map((row) => [row.key, row.value]));
+  return {
+    dayAimPence: positiveInt(byKey.get(ROUTING_SETTING_KEYS.dayAimPence), DEFAULT_DAY_AIM_PENCE),
+    maxDriveMinutes: positiveInt(byKey.get(ROUTING_SETTING_KEYS.maxDriveMinutes), DEFAULT_MAX_DRIVE_MINUTES),
+    groupedDaysFirst: flag(byKey.get(ROUTING_SETTING_KEYS.groupedDaysFirst), DEFAULT_GROUPED_DAYS_FIRST),
+    outsideProvider: OUTSIDE_ROUTING_PROVIDER,
+  };
+}

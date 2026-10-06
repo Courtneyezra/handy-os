@@ -1,10 +1,13 @@
 # @handy-os/web
 
-The web app. Two dashboards are built, Ben works his queue from one of them, and the customer's quote page books and pays:
+The web app. Two dashboards are built, Ben works his queue from one of them, the handyman has his
+suggested day, and the customer's quote page books and pays:
 
 - **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
   waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
   materials to bring, the photos, and, while the job is his and open, the customer and the address.
+- **The handyman's suggested day** (`/day`): his jobs in visit order, the drive between them, and his
+  pay against the aim. It shows; it does not book, and the customer price is not on it.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API. Beside it,

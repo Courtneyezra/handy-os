@@ -3,7 +3,7 @@
  * stand-in login provider. No keys and no network.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
@@ -28,6 +28,7 @@ import { and, eq } from 'drizzle-orm';
 import { onAssigneeStatus } from '@handy-os/comms';
 import { createFakeVoiceProvider, type FakeVoiceProvider } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -82,7 +83,7 @@ beforeAll(async () => {
     clerkWebhookSigningSecret: null,
     now: () => NOW,
   };
-});
+}, 180_000);
 afterAll(() => t.close());
 
 const identity = (subject: string): AuthIdentity => ({
@@ -142,6 +143,9 @@ describe('every route under /v1', () => {
       ['deskExceptions', 'customer'],
       ['deskJobs', 'handyman'],
       ['jobSheet', 'customer'],
+      ['handymanDay', 'operator'],
+      ['handymanDay', 'customer'],
+      ['jobDates', 'handyman'],
     ];
     for (const [key, as] of refused) {
       const response = await ask(pathOf(key, seeded.first.jobId), { as });
@@ -791,6 +795,117 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     expect((await post(seeded.first.jobId, { as: 'handyman', key: 'has a space' })).status).toBe(400);
     expect(voice.placed).toHaveLength(before + 1);
     expect((await post('not-a-job', { as: 'operator' })).status).toBe(404);
+  });
+});
+
+describe('GET /v1/handyman/day', () => {
+  const travelCount = () =>
+    t.admin<{ n: number }>(`select count(*)::int as n from travel_times`).then((rows) => rows[0]!.n);
+
+  it('shows the soonest packed day, his pay, and nothing of another handyman or another business', async () => {
+    const before = await travelCount();
+    const day = await read('handymanDay', { as: 'handyman' });
+    // The tap is booked for Wednesday morning, so it sits there and nowhere else.
+    expect(day.day).toBe('2026-10-07');
+    expect(day.aimPence).toBe(20_000);
+    expect(day.maxDriveMinutes).toBe(25);
+    expect(day.withinDriveLimit).toBe(true);
+    expect(day.stops).toEqual([
+      expect.objectContaining({
+        jobId: seeded.first.jobId,
+        title: 'Fix the dripping kitchen tap',
+        area: 'Nottingham NG1',
+        state: 'accepted',
+        startAt: '2026-10-07T08:00:00.000Z',
+        driveMinutesBefore: 0,
+        payPence: 5000,
+      }),
+    ]);
+    expect(day).toMatchObject({ jobCount: 1, totalPayPence: 5000, workMinutes: 90 });
+
+    const other = await read('handymanDay', { as: 'other' });
+    expect(other).toMatchObject({
+      day: '2026-10-06',
+      totalPayPence: 0,
+      jobCount: 0,
+      workMinutes: 0,
+      withinDriveLimit: true,
+      stops: [],
+    });
+
+    const second = await read('handymanDay', { as: 'handyman', in: seeded.second });
+    expect(second.day).toBe('2026-10-07');
+    const firstIds = day.stops.map((stop) => stop.jobId);
+    expect(second.stops.map((stop) => stop.jobId).filter((id) => firstIds.includes(id))).toEqual([]);
+    expect(await travelCount()).toBe(before);
+  });
+});
+
+describe('GET /v1/jobs/:jobId/dates', () => {
+  it('shows a customer their own job, and tells them someone else’s is not there', async () => {
+    const before = await t
+      .admin<{ n: number }>(`select count(*)::int as n from travel_times`)
+      .then((rows) => rows[0]!.n);
+    const own = await read('jobDates', { as: 'customer', jobId: fixtures.first.jobs.doors });
+    expect(own.jobId).toBe(fixtures.first.jobs.doors);
+    expect(own.days.length).toBeGreaterThan(0);
+    for (const date of own.days) expect(Object.keys(date)).toEqual(['day']);
+
+    const missing = await ask(pathOf('jobDates', 'not-a-job'), { as: 'operator' });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+
+    const absent = await ask(pathOf('jobDates', '00000000-0000-4000-8000-000000000099'), { as: 'operator' });
+    expect(absent.status).toBe(404);
+
+    const tenantJob = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.tenant,
+      skills: ['plumbing'],
+    });
+    const hidden = await ask(pathOf('jobDates', tenantJob), { as: 'customer' });
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual({ error: 'not_found' });
+
+    const desk = await read('jobDates', { as: 'operator', jobId: tenantJob });
+    expect(desk.jobId).toBe(tenantJob);
+    expect(Array.isArray(desk.days)).toBe(true);
+    expect(
+      await t.admin<{ n: number }>(`select count(*)::int as n from travel_times`).then((rows) => rows[0]!.n),
+    ).toBe(before);
+  });
+
+  it('gives a customer the dates alone, and the desk why each is there', async () => {
+    const skill = 'dates_only_skill';
+    await addTestHandyman(t.db, seeded.first, { skills: [skill], now: NOW });
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: [skill],
+    });
+    const desk = await read('jobDates', { as: 'operator', jobId });
+    expect(desk.days.length).toBeGreaterThan(0);
+    expect(desk.days[0]).toEqual({
+      day: expect.any(String),
+      grouped: expect.any(Boolean),
+      aimGapPence: expect.any(Number),
+      payPence: expect.any(Number),
+    });
+
+    const response = await ask(pathOf('jobDates', jobId), { as: 'customer' });
+    expect(response.status).toBe(200);
+    const own = (await response.json()) as { jobId: string; days: Array<Record<string, unknown>> };
+    expect(own.days).toEqual(desk.days.map(({ day }) => ({ day })));
+  });
+});
+
+describe('starting the api', () => {
+  it('refuses a routing table that is not ours', () => {
+    vi.stubEnv('HANDY_OSRM_URL', 'https://routing.openstreetmap.de/routed-car');
+    try {
+      expect(() => createApp({ auth })).toThrow(/HANDY_OSRM_ALLOWED_HOSTS/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(() => createApp({ auth })).not.toThrow();
   });
 });
 

@@ -1,9 +1,10 @@
 /**
  * @handy-os/orchestration
  *
- * Who does the work. Today: matching a job to a handyman on skills, area and availability, and the
- * offer chain that puts it to one handyman at a time and hands it to the operator when nobody takes
- * it. The objective-to-task-graph planner and re-planning are phase 4.
+ * Who does the work. Today: matching a job to a handyman on skills, area and availability, the
+ * offer chain that puts it to one handyman at a time, and the suggested day that re-orders that
+ * chain and the dates a customer is shown. The objective-to-task-graph planner and re-planning are
+ * phase 4.
  *
  * It sends nothing itself (`MatchingNotifier` is the port; apps/worker implements it through the
  * outbound gate for an offer, and a job handed to the operator is Ben's queue rather than a
@@ -12,6 +13,7 @@
  * apps/worker runs for it is `offerChainWork`.
  */
 export { offerChainWork, type OfferChainWork, type QueuedWork } from './clock';
+export { routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
 export { distanceMiles, type LatLng } from './distance';
 export {
   JobNotFoundError,
@@ -50,4 +52,15 @@ export {
   type UnassignedJob,
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
-export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
+export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readDayPlanSettings } from './settings';
+export {
+  assertRoutingConfigured,
+  assertSelfHosted,
+  configuredTravelTime,
+  driveMinutes,
+  estimateTravelTime,
+  osrmTravelTime,
+  OutsideRoutingError,
+  type TravelPlace,
+  type TravelTimeProvider,
+} from './travel';

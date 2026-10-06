@@ -88,6 +88,7 @@ import {
   TASK_CAPABILITIES,
   TASK_STATUSES,
   TIME_SOURCES,
+  TRAVEL_TIME_SOURCES,
   TURN_DIRECTIONS,
   TURN_STATUSES,
   VAT_SCHEMES,
@@ -1490,6 +1491,38 @@ export const settings = pgTable(
     unique('settings_key').on(t.businessId, t.key),
     oneOf('settings_kind_check', t.kind, SETTING_KINDS),
     isActor('settings_changed_by_check', t.changedBy),
+  ],
+);
+
+// ---------------------------------------------------------------- travel times
+
+/**
+ * A drive we have already worked out, kept so a day can be planned without asking again.
+ * The key is a postcode sector (`NG1 1`) or a coordinate cell of about a kilometre, never a full
+ * postcode. Directed: the way back is its own row.
+ */
+export const travelTimes = pgTable(
+  'travel_times',
+  {
+    id: id(),
+    businessId: businessId(),
+    fromKey: text('from_key').notNull(),
+    toKey: text('to_key').notNull(),
+    minutes: integer('minutes').notNull(),
+    metres: integer('metres').notNull(),
+    source: text('source', { enum: TRAVEL_TIME_SOURCES }).notNull(),
+    recordedAt: at('recorded_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('travel_times_leg_key').on(t.businessId, t.fromKey, t.toKey),
+    oneOf('travel_times_source_check', t.source, TRAVEL_TIME_SOURCES),
+    check(
+      'travel_times_keys_check',
+      sql`char_length(${t.fromKey}) between 1 and 32 and char_length(${t.toKey}) between 1 and 32 and ${t.fromKey} <> ${t.toKey}`,
+    ),
+    check('travel_times_minutes_check', sql`${t.minutes} >= 0 and ${t.minutes} <= 1440`),
+    check('travel_times_metres_check', sql`${t.metres} >= 0`),
   ],
 );
 
