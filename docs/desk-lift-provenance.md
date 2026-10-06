@@ -74,9 +74,10 @@ half of `person-reply.ts` (ruling 262).
   "Recommended fixes", 4 Oct 2026) that fall in this code:
   - 2: a reading that names stress on words that carry none holds nothing, and the router is told
     that damage to be fixed is the job, not a complaint (`router.ts`).
-  - 6: no day-of-job question before acceptance (ruling 257) was already in the lifted code; a
-    detail of the job is asked once at most once the job and a full postcode are known
-    (`scoping-tools.ts`).
+  - 6: no day-of-job question before acceptance (ruling 257) was already in the lifted code, and
+    the guard on the composer's words now reads parking, access, keys and who will be in
+    (`lexicon.ts` `asksDayOfJob`); a detail of the job is asked once at most once the job and a full
+    postcode are known (`scoping-tools.ts`).
   - 7: the call offer no longer waits for Scoping to run out of questions (ruling 258), and "I'm
     free this evening" is read as a time for the call (`call-offer.ts`).
   - 9: "that covers both jobs" stands on the live quote's own lines, and a reply refused twice for
