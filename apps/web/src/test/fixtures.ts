@@ -3,6 +3,7 @@ import {
   ROLE_CAPABILITIES,
   type AssignedJobCard,
   type ExceptionItem,
+  type HandymanQuoteView,
   type JobCard,
   type JobSheet,
   type MeView,
@@ -46,6 +47,36 @@ export const offerCard = (n: number, over: Partial<OfferCard> = {}): OfferCard =
   expiresAt: minutesAgo(-20),
   skills: ['general'],
   distanceMiles: 2,
+  ...over,
+});
+
+/** A draft quote as the handyman sees it: his pay, the step, and no customer price. */
+export const handymanQuote = (jobId: string, over: Partial<HandymanQuoteView> = {}): HandymanQuoteView => ({
+  jobId,
+  quoteId: uuid(50),
+  versionId: uuid(51),
+  versionNo: 1,
+  status: 'draft',
+  editable: true,
+  pendingDecision: false,
+  payPence: 7500,
+  maxSteps: 1,
+  lines: [
+    {
+      lineKey: 'line_1',
+      description: 'Replace the tap cartridge',
+      minutes: 45,
+      aiMinutes: 45,
+      stepMinutes: 15,
+      allowedLowMinutes: 30,
+      allowedHighMinutes: 60,
+      materials: [{ skuCode: 'MAT-TAP-CART-35', name: 'Tap cartridge', quantity: 1, receipt: false }],
+    },
+  ],
+  catalogue: [
+    { skuCode: 'MAT-PTFE', name: 'PTFE tape' },
+    { skuCode: 'MAT-TAP-CART-35', name: 'Tap cartridge' },
+  ],
   ...over,
 });
 

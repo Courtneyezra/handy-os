@@ -673,7 +673,7 @@ export interface RepriceLine {
   /** The time the labour is priced for: minutes on site plus the line's share of the job's allowance. */
   timeEstimateMinutes: number;
   labour: LabourBasis;
-  /** Already from the price list: the items, the quantities and the list's unit cost. */
+  /** Price-list items at the list's cost, and receipt items at the cost on the receipt. */
   materials: PricedMaterial[];
   requiresMaterialCollection?: boolean;
   fixedTier?: string | null;

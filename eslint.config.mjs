@@ -24,7 +24,7 @@ const ONE_GATE = {
     'A message leaves only through the outbound gate (sendMessage in @handy-os/comms). Call it instead of a provider.',
 };
 const ONE_PRICE_WRITER = {
-  selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials'),
+  selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials|estimateAdjustments'),
   message:
     'A price is written only by the one price writer (packages/quoting/src/price-writer.ts). Call draftQuote, approveOrEditQuote or decideHeldQuote instead of writing a quote row.',
 };

@@ -65,14 +65,6 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           };
     case 'outside_guardrails': {
       const options = guardrailChoices(item).map((choice) => choice.label);
-      if (item.reason === 'total_outside_envelope')
-        return {
-          happened: (
-            <p>{item.handymanName} changed the quote, and its price is now outside what the job allows.</p>
-          ),
-          stopped: 'He may approve a price only inside the envelope. Beyond that it is yours to approve.',
-          options,
-        };
       if (item.reason === 'no_ai_estimate')
         return {
           happened: <p>{item.handymanName} added work the estimate has no time for.</p>,
@@ -91,7 +83,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             {percent !== null && ` (${percent}% ${change >= 0 ? 'more' : 'less'})`}.
           </p>
         ),
-        stopped: `He may change the time by up to ${item.bandPercent}% himself. Beyond that it is yours to approve.`,
+        stopped: `He may move that time by ${item.maxSteps === 1 ? 'one step' : `${item.maxSteps} steps`} of ${item.stepMinutes} min himself. Beyond that it is yours to approve.`,
         options,
       };
     }
@@ -235,7 +227,7 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
 
 function guardrailChoices(item: Extract<ExceptionItem, { kind: 'outside_guardrails' }>): Action[] {
   const [approve, keep] =
-    item.reason === 'time_outside_band'
+    item.reason === 'time_outside_steps'
       ? ["Approve the handyman's time", 'Keep the estimate']
       : ["Approve the handyman's change", 'Keep the quote as it was'];
   return [

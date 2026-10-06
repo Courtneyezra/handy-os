@@ -42,13 +42,14 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseOutsideGuardrails, resolveException } from '@handy-os/desk';
+import { raiseOutsideGuardrails, raiseReceiptToCheck, resolveException } from '@handy-os/desk';
 import {
   checkEnvelope,
   depositFor,
   foldDeltaIntoLines,
   nextReissue,
   reissuedTotalPence,
+  stepMinutesFor,
   type EnvelopeResult,
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
@@ -66,7 +67,15 @@ import {
 import { priceEstimate, type PricedEstimate } from './estimate-pricing';
 import type { QuoteEstimate } from './estimator';
 import type { ModelClient } from './model';
-import { planEdit, validateQuoteEdit, type BaseLine, type Editor, type LineFacts } from './quote-edit';
+import {
+  planEdit,
+  UnknownReceiptError,
+  validateQuoteEdit,
+  type BaseLine,
+  type Editor,
+  type LineFacts,
+  type PlannedLine,
+} from './quote-edit';
 import { loadPriceLock } from './quote-links';
 import {
   findEngineDraft,
@@ -78,8 +87,18 @@ import {
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 
-const { assignments, businesses, extraWork, jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials } =
-  schema;
+const {
+  assignments,
+  businesses,
+  documents,
+  estimateAdjustments,
+  extraWork,
+  jobs,
+  quotes,
+  quoteVersions,
+  quoteLines,
+  quoteLineMaterials,
+} = schema;
 
 /** The actor a draft names: the engine. It drafts; it never approves. */
 export const PRICING_ENGINE: Actor = agentActor('pricing-engine');
@@ -299,11 +318,17 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     });
     for (const material of priced.materials) {
       const id = randomUUID();
+      const receipt = material.receiptDocumentId ?? null;
+      if (!receipt && !material.skuId) throw new Error('a price-list material has no sku');
       await tx.insert(quoteLineMaterials).values({
         id,
         businessId,
         quoteLineId: lineId,
-        skuId: material.skuId,
+        source: receipt ? 'receipt' : 'price_list',
+        skuId: receipt ? null : material.skuId,
+        name: receipt ? material.name : null,
+        receiptDocumentId: receipt,
+        needsCheck: receipt !== null,
         quantity: material.quantity,
         unitCostPence: material.unitCostPence,
       });
@@ -311,15 +336,32 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         type: 'quote.line_material_priced',
         actor: v.createdBy,
         subjectId: id,
-        payload: {
-          quoteLineId: lineId,
-          skuId: material.skuId,
-          quantity: material.quantity,
-          unitCostPence: material.unitCostPence,
-        },
+        payload: receipt
+          ? {
+              source: 'receipt',
+              quoteLineId: lineId,
+              documentId: receipt,
+              quantity: material.quantity,
+              unitCostPence: material.unitCostPence,
+            }
+          : {
+              source: 'price_list',
+              quoteLineId: lineId,
+              skuId: material.skuId as string,
+              quantity: material.quantity,
+              unitCostPence: material.unitCostPence,
+            },
         idempotencyKey: `quote.line_material_priced:${id}`,
         ...about,
       });
+      // A receipt is flagged once the version can reach the customer. A held version waits.
+      if (receipt && (v.status === 'approved' || v.status === 'offered')) {
+        await raiseReceiptToCheck(scope, {
+          jobId: v.jobId,
+          documentId: receipt,
+          by: v.createdBy,
+        });
+      }
     }
   }
 }
@@ -662,6 +704,7 @@ export interface ApproveOrEditInput {
 
 export interface QuoteDecision {
   quoteId: string;
+  jobId: string;
   /** The version that resulted: the same one when it was approved as it stood, a new one otherwise. */
   versionId: string;
   versionNo: number;
@@ -724,14 +767,108 @@ const baseLinesOf = (version: QuoteVersionView): BaseLine[] =>
     materials: l.materials,
   }));
 
+/** A receipt on this version, flagged for Ben once the version can reach the customer. */
+async function flagReceiptsOnVersion(
+  scope: BusinessScope,
+  versionId: string,
+  jobId: string,
+  by: Actor,
+): Promise<void> {
+  const rows = await scope.tx
+    .select({ documentId: quoteLineMaterials.receiptDocumentId })
+    .from(quoteLineMaterials)
+    .innerJoin(
+      quoteLines,
+      and(
+        eq(quoteLines.businessId, quoteLineMaterials.businessId),
+        eq(quoteLines.id, quoteLineMaterials.quoteLineId),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteLineMaterials.businessId, scope.businessId),
+        eq(quoteLines.quoteVersionId, versionId),
+        eq(quoteLineMaterials.source, 'receipt'),
+      ),
+    );
+  for (const row of rows) {
+    if (row.documentId) await raiseReceiptToCheck(scope, { jobId, documentId: row.documentId, by });
+  }
+}
+
+/** A time that moved on this version, measured from the version it was edited from, for calibration. */
+async function recordAdjustments(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    versionId: string;
+    actor: Actor;
+    settings: PricingSettings;
+    base: readonly BaseLine[];
+    lines: readonly PlannedLine[];
+  },
+) {
+  const before = new Map(input.base.map((line) => [line.lineKey, line.minutes]));
+  for (const line of input.lines) {
+    const aiMinutes = line.facts.aiMinutes;
+    if (aiMinutes == null) continue;
+    const previous = before.get(line.facts.lineKey) ?? aiMinutes;
+    if (line.facts.minutes === previous) continue;
+    const id = randomUUID();
+    const stepMinutes = stepMinutesFor(aiMinutes, input.settings.timeSteps);
+    await scope.tx.insert(estimateAdjustments).values({
+      id,
+      businessId: scope.businessId,
+      jobId: input.jobId,
+      quoteVersionId: input.versionId,
+      lineKey: line.facts.lineKey,
+      category: line.reprice.category,
+      aiMinutes,
+      minutes: line.facts.minutes,
+      stepMinutes,
+    });
+    await appendEvent(scope, {
+      type: 'quote.estimate_adjusted',
+      actor: input.actor,
+      subjectId: id,
+      payload: {
+        jobId: input.jobId,
+        quoteVersionId: input.versionId,
+        lineKey: line.facts.lineKey,
+        category: line.reprice.category,
+        aiMinutes,
+        minutes: line.facts.minutes,
+        stepMinutes,
+      },
+      idempotencyKey: `quote.estimate_adjusted:${id}`,
+      jobId: input.jobId,
+    });
+  }
+}
+
+/** Receipt photos already on this job. Loaded once, before any version is written. */
+async function receiptIds(scope: BusinessScope, jobId: string): Promise<Set<string>> {
+  const rows = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'receipt'),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
 /**
  * The assigned handyman approves the quote, or changes its inputs and approves the result.
  *
- * He may change a line's time, the materials on it (from the price list) and the lines themselves.
- * The engine recalculates; he never sets a price. Inside the envelope (every time within the band
- * of the AI's estimate, the total within the job envelope) the result is approved in his name.
- * Outside it the result is stored unsent as a held version and becomes an exception for the
- * operator, while the version that stood goes on standing.
+ * He may change a line's time by the fixed steps, the materials on it (from the price list, or a
+ * receipt photo priced from the receipt) and the lines themselves. The engine recalculates; he
+ * never sets a customer price. Inside the steps the result is approved in his name. Outside them
+ * the result is stored unsent as a held version and becomes an exception for the operator, while
+ * the version that stood goes on standing. A receipt does not itself hold the quote.
  *
  * The operator may do the same on any job, and what the operator approves is approved wherever it
  * sits: the envelope is the limit of what a handyman approves himself, not of what the quote may be.
@@ -759,13 +896,19 @@ export async function approveOrEditQuote(
     if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
     const record = PricingRecord.parse(base.pricing);
     const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
+    const receipts = await receiptIds(scope, base.jobId);
     const plan = await planEdit(baseLines, checked.edit, {
       skuLookup: await loadSkuLookup(scope),
       editor,
       scheduledDate: record.scheduledDate,
+      hasReceipt: (documentId) => receipts.has(documentId),
     }).catch((error: unknown) => {
-      // A material or a service that is not on the price list is the edit's fault, said in its words.
-      if (error instanceof UnknownMaterialError || error instanceof SkuResolutionError)
+      // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
+      if (
+        error instanceof UnknownMaterialError ||
+        error instanceof SkuResolutionError ||
+        error instanceof UnknownReceiptError
+      )
         throw new QuoteEditRejectedError([error.message]);
       throw error;
     });
@@ -794,17 +937,13 @@ export async function approveOrEditQuote(
       settings,
     );
     const envelope = checkEnvelope({
-      timeBandPercent: settings.handymanTimeBandPercent,
-      jobEnvelopePercent: settings.jobEnvelopePercent,
-      engineTotalPence: base.engineTotalPence,
-      totalPence: plan.changed ? totals.finalPricePence : base.totalPence,
+      timeSteps: settings.timeSteps,
+      maxSteps: settings.handymanMaxSteps,
       lines: plan.lines.map((l) => ({
         lineKey: l.facts.lineKey,
         aiMinutes: l.facts.aiMinutes,
         minutes: l.facts.minutes,
       })),
-      // Extra scope is a new price the customer accepts, not a tweak of the engine's total.
-      ...(extra ? { enforceTotalEnvelope: false } : {}),
     });
     // Extra work never replaces the quote that stands, not even when the operator proposes it.
     const approves = !extra && (editor === 'operator' || envelope.check === 'inside');
@@ -850,6 +989,7 @@ export async function approveOrEditQuote(
       }
       return {
         quoteId: base.quoteId,
+        jobId: base.jobId,
         versionId: base.id,
         versionNo: base.versionNo,
         status: 'approved',
@@ -904,29 +1044,38 @@ export async function approveOrEditQuote(
       lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
       idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
     });
+    await recordAdjustments(scope, {
+      jobId: base.jobId,
+      versionId,
+      actor: by,
+      settings,
+      base: baseLines,
+      lines: plan.lines,
+    });
     if (written === 'held') {
-      const breach = envelope.breaches[0]!;
-      const estimated = plan.lines.filter((line) => line.facts.aiMinutes != null);
-      const [estimatedMinutes, proposedMinutes] =
-        breach.kind === 'time_outside_band'
-          ? [breach.aiMinutes, breach.minutes]
-          : [
-              estimated.reduce((sum, line) => sum + line.facts.aiMinutes!, 0),
-              estimated.reduce((sum, line) => sum + line.facts.minutes, 0),
-            ];
-      await raiseOutsideGuardrails(scope, {
-        jobId: base.jobId,
-        versionId,
-        handymanPartyId: input.byPartyId,
-        estimatedMinutes: Math.trunc(estimatedMinutes),
-        proposedMinutes: Math.trunc(proposedMinutes),
-        bandPercent: settings.handymanTimeBandPercent,
-        reason: breach.kind,
-        by,
-      });
+      const breach =
+        envelope.breaches.find((item) => item.kind === 'time_outside_steps') ?? envelope.breaches[0];
+      if (breach) {
+        const line = plan.lines.find((item) => item.facts.lineKey === breach.lineKey);
+        const timed = breach.kind === 'time_outside_steps';
+        await raiseOutsideGuardrails(scope, {
+          jobId: base.jobId,
+          versionId,
+          handymanPartyId: input.byPartyId,
+          estimatedMinutes: timed ? breach.aiMinutes : 0,
+          proposedMinutes: timed ? breach.minutes : (line?.facts.minutes ?? 0),
+          stepMinutes: timed
+            ? breach.stepMinutes
+            : stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
+          maxSteps: settings.handymanMaxSteps,
+          reason: breach.kind,
+          by,
+        });
+      }
     }
     return {
       quoteId: base.quoteId,
+      jobId: base.jobId,
       versionId,
       versionNo,
       status: written,
@@ -948,6 +1097,7 @@ export interface HeldDecisionInput {
 
 export interface HeldDecision {
   quoteId: string;
+  jobId: string;
   versionId: string;
   versionNo: number;
   /** `offered` is held extra work the operator approved: it goes to the customer to accept. */
@@ -1009,7 +1159,7 @@ export async function decideHeldQuote(
         by,
       });
       await closeExtraWorkOf(scope, held.id, 'declined', { actor: by, jobId: held.jobId });
-      return { ...summary, versionId: held.id, status: 'declined' };
+      return { ...summary, jobId: held.jobId, versionId: held.id, status: 'declined' };
     }
 
     if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
@@ -1051,7 +1201,8 @@ export async function decideHeldQuote(
         resolution: 'approved',
         by,
       });
-      return { ...summary, versionId: held.id, status: 'offered' };
+      await flagReceiptsOnVersion(scope, held.id, held.jobId, by);
+      return { ...summary, jobId: held.jobId, versionId: held.id, status: 'offered' };
     }
 
     const { current } = await liveVersions(scope, held.quoteId);
@@ -1078,7 +1229,8 @@ export async function decideHeldQuote(
       resolution: 'approved',
       by,
     });
-    return { ...summary, versionId: held.id, status: 'approved' };
+    await flagReceiptsOnVersion(scope, held.id, held.jobId, by);
+    return { ...summary, jobId: held.jobId, versionId: held.id, status: 'approved' };
   });
 }
 
@@ -1471,11 +1623,17 @@ export async function reissueQuote(
       });
       for (const material of materials) {
         const id = randomUUID();
+        const receipt = material.receiptDocumentId ?? null;
+        if (!receipt && !material.skuId) throw new Error('a price-list material has no sku');
         await scope.tx.insert(quoteLineMaterials).values({
           id,
           businessId: scope.businessId,
           quoteLineId: lineId,
-          skuId: material.skuId,
+          source: receipt ? 'receipt' : 'price_list',
+          skuId: receipt ? null : material.skuId,
+          name: receipt ? material.name : null,
+          receiptDocumentId: receipt,
+          needsCheck: receipt !== null,
           quantity: material.quantity,
           unitCostPence: material.unitCostPence,
         });
@@ -1483,12 +1641,21 @@ export async function reissueQuote(
           type: 'quote.line_material_priced',
           actor: input.by,
           subjectId: id,
-          payload: {
-            quoteLineId: lineId,
-            skuId: material.skuId,
-            quantity: material.quantity,
-            unitCostPence: material.unitCostPence,
-          },
+          payload: receipt
+            ? {
+                source: 'receipt',
+                quoteLineId: lineId,
+                documentId: receipt,
+                quantity: material.quantity,
+                unitCostPence: material.unitCostPence,
+              }
+            : {
+                source: 'price_list',
+                quoteLineId: lineId,
+                skuId: material.skuId as string,
+                quantity: material.quantity,
+                unitCostPence: material.unitCostPence,
+              },
           idempotencyKey: `quote.line_material_priced:${id}`,
           jobId: base.jobId,
         });

@@ -18,7 +18,7 @@
  */
 import { z } from 'zod';
 import { isJobCategory, type EstimateConfidence, type JobCategory } from '@handy-os/contracts';
-import type { MaterialRequest } from './engine-types';
+import type { SkuMaterial } from './engine-types';
 import { OutputLimitError, type AgentRunner, type AgentTool } from './model';
 import type { SkuLookup } from './sku';
 
@@ -48,7 +48,7 @@ export interface EstimateLine {
   minutesLow: number;
   minutesHigh: number;
   minutesPoint: number;
-  materials: MaterialRequest[];
+  materials: SkuMaterial[];
   /** Access and difficulty: 'ladder', 'no_parking', 'occupied', 'unknown_substrate'. */
   flags: string[];
   confidence: EstimateConfidence;

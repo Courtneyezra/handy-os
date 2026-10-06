@@ -1,10 +1,7 @@
 /**
  * The handyman's list, built for a phone: what is offered to him, what is his to check, what is with
- * the customer, and what is booked. Each card opens the job's sheet.
- *
- * It shows; it does not act. Answering an offer and approving a quote arrive with the matching and
- * pricing lanes, which add their controls to these cards (`actions`) and their own data to the
- * routes behind them.
+ * the customer, and what is booked. An offer, a quote that is out, and a booked job open the job's
+ * sheet. A quote waiting for him opens the screen where he approves or edits it.
  */
 import type { AssignedJobCard, OfferCard } from '@handy-os/contracts';
 import { Navigation, Timer } from 'lucide-react';
@@ -43,10 +40,18 @@ export function OfferRow({ offer, now, actions }: { offer: OfferCard; now: Date;
   );
 }
 
-export function AssignedRow({ job, actions }: { job: AssignedJobCard; actions?: ReactNode }) {
+export function AssignedRow({
+  job,
+  actions,
+  href = jobHref(job.jobId),
+}: {
+  job: AssignedJobCard;
+  actions?: ReactNode;
+  href?: string;
+}) {
   return (
     <li className="flex flex-col gap-2">
-      <CardLink href={jobHref(job.jobId)}>
+      <CardLink href={href}>
         <div>
           <h3 className="text-lg leading-snug font-bold text-white">{job.title}</h3>
           <p className="text-sm text-slate-400">For {job.customerName}</p>
@@ -63,18 +68,20 @@ function AssignedList({
   about,
   none,
   jobs,
+  hrefFor = (job) => jobHref(job.jobId),
 }: {
   title: string;
   about: string;
   none: string;
   jobs: AssignedJobCard[];
+  hrefFor?: (job: AssignedJobCard) => string;
 }) {
   return (
     <Section title={title} count={jobs.length} about={about}>
       {jobs.length ? (
         <ul className="flex flex-col gap-3">
           {jobs.map((job) => (
-            <AssignedRow key={job.jobId} job={job} />
+            <AssignedRow key={job.jobId} job={job} href={hrefFor(job)} />
           ))}
         </ul>
       ) : (
@@ -123,6 +130,7 @@ export function HandymanWork() {
             about="The quote is yours to check"
             none="Nothing to approve."
             jobs={toApprove}
+            hrefFor={(job) => `/jobs/${job.jobId}/quote`}
           />
           <AssignedList title="Quoted" about="With the customer" none="No quotes out." jobs={quoted} />
           <AssignedList

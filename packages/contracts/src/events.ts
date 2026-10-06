@@ -111,6 +111,7 @@ export const DOMAIN_TABLES = [
   'checkouts',
   'job_completions',
   'extra_work',
+  'estimate_adjustments',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -610,12 +611,35 @@ export const EVENT_REGISTRY = {
   },
   'quote.line_material_priced': {
     subject: 'quote_line_materials',
+    version: 2,
+    payload: z.discriminatedUnion('source', [
+      z.strictObject({
+        source: z.literal('price_list'),
+        quoteLineId: id,
+        skuId: id,
+        quantity: z.number().int().min(1),
+        unitCostPence: pence,
+      }),
+      z.strictObject({
+        source: z.literal('receipt'),
+        quoteLineId: id,
+        documentId: id,
+        quantity: z.number().int().min(1),
+        unitCostPence: pence,
+      }),
+    ]),
+  },
+  'quote.estimate_adjusted': {
+    subject: 'estimate_adjustments',
     version: 1,
     payload: z.strictObject({
-      quoteLineId: id,
-      skuId: id,
-      quantity: z.number().int().min(1),
-      unitCostPence: pence,
+      jobId: id,
+      quoteVersionId: id,
+      lineKey: z.string().min(1).max(80),
+      category: z.enum(JOB_CATEGORIES),
+      aiMinutes: z.number().int().min(0),
+      minutes: z.number().int().min(0),
+      stepMinutes: z.number().int().min(1),
     }),
   },
   'exception.raised': {

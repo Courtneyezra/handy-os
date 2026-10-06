@@ -2,38 +2,48 @@
  * The handyman's envelope: what the assigned handyman may change on a quote and approve himself.
  *
  * He changes the inputs, never the price: a line's time, the materials on it, the lines themselves.
- * The engine recalculates. The result is inside the envelope when
+ * The engine recalculates. The result is inside the envelope when every line's time is on the step
+ * grid of the estimate it is measured from, and at most the allowed number of steps either way.
  *
- *   - every line's time is within the time band of the AI's estimate for that line (25% either way,
- *     the captain's decision of 5 Oct 2026), and
- *   - every line has an estimate to be measured from (the AI's time, or the catalogue's for a
- *     service from the catalogue; a line of free text a person added, or one the estimator could
- *     not measure, has none), and
- *   - the recalculated total is within the job envelope of the engine's own total, give or take
- *     the whole-pound rounding: 50p for each line and £1.50 for the batch discount, so a change made
- *     only of times inside the band can never take the total outside.
+ * The steps are a setting. The default, standing in for the captain's replacement of the old
+ * plus-or-minus 25% limit: 15 minutes under 2 hours, 30 minutes from 2 hours through 6 hours, and
+ * 1 hour above that. One step either way is his; anything further is the operator's.
  *
- * Anything else is outside, and goes to the operator as an exception. This module only judges; it
- * prices nothing and stores nothing.
+ * A line with no estimate (free text he added, or one the estimator could not measure) is outside.
+ * This module only judges; it prices nothing and stores nothing.
  */
+
+/** One band of the step table. The first band whose `belowMinutes` the estimate is under wins. */
+export interface TimeStepBand {
+  /** This band covers an estimate strictly under this many minutes. Null is the last band, and covers the rest. */
+  belowMinutes: number | null;
+  stepMinutes: number;
+}
+
+/**
+ * Under 2 hours, 15 minutes. From 2 hours through 6 hours (120 and 360 included), 30 minutes.
+ * Above 6 hours, 1 hour. `belowMinutes: 361` is the first minute the hour step does not cover.
+ */
+export const DEFAULT_TIME_STEPS: readonly TimeStepBand[] = [
+  { belowMinutes: 120, stepMinutes: 15 },
+  { belowMinutes: 361, stepMinutes: 30 },
+  { belowMinutes: null, stepMinutes: 60 },
+];
+
+/** How many of those steps the handyman may take, either way, and still approve the quote himself. */
+export const DEFAULT_MAX_STEPS = 1;
 
 export type EnvelopeBreach =
   | {
-      kind: 'time_outside_band';
+      kind: 'time_outside_steps';
       lineKey: string;
       aiMinutes: number;
       minutes: number;
+      stepMinutes: number;
       allowedLowMinutes: number;
       allowedHighMinutes: number;
     }
-  | { kind: 'no_ai_estimate'; lineKey: string }
-  | {
-      kind: 'total_outside_envelope';
-      engineTotalPence: number;
-      totalPence: number;
-      allowedLowPence: number;
-      allowedHighPence: number;
-    };
+  | { kind: 'no_ai_estimate'; lineKey: string };
 
 export interface EnvelopeLine {
   /** The line's stable key across versions. */
@@ -45,21 +55,11 @@ export interface EnvelopeLine {
 }
 
 export interface EnvelopeInput {
-  /** How far a line's time may move from the AI's estimate, as a percentage either way. */
-  timeBandPercent: number;
-  /** How far the total may move from the engine's own total, as a percentage either way. */
-  jobEnvelopePercent: number;
-  /** The total of the engine's own draft. */
-  engineTotalPence: number;
-  /** The recalculated total. */
-  totalPence: number;
+  /** The step table, shortest estimates first, the last band open-ended. */
+  timeSteps: readonly TimeStepBand[];
+  /** How many steps either way are still his. */
+  maxSteps: number;
   lines: readonly EnvelopeLine[];
-  /**
-   * Whether the job-total envelope applies. Extra work found on site is a new price the customer
-   * accepts, not a tweak of the engine's total, so that path passes false. Defaults to true, which
-   * is the envelope a handyman's ordinary edit is held to.
-   */
-  enforceTotalEnvelope?: boolean;
 }
 
 export interface EnvelopeResult {
@@ -67,12 +67,47 @@ export interface EnvelopeResult {
   breaches: EnvelopeBreach[];
 }
 
-/** The whole minutes a line's time may take: the band either side of the AI's estimate, inclusive. */
-export function timeBand(aiMinutes: number, bandPercent: number): { low: number; high: number } {
-  return {
-    low: Math.ceil((aiMinutes * (100 - bandPercent)) / 100),
-    high: Math.floor((aiMinutes * (100 + bandPercent)) / 100),
-  };
+/** The step, in minutes, that an estimate of this length moves by. */
+export function stepMinutesFor(aiMinutes: number, steps: readonly TimeStepBand[]): number {
+  if (!Number.isInteger(aiMinutes) || aiMinutes < 0) {
+    throw new RangeError('an estimate is a whole number of minutes');
+  }
+  if (steps.length === 0) throw new RangeError('the time steps are empty');
+  let previous = 0;
+  for (let index = 0; index < steps.length; index += 1) {
+    const band = steps[index];
+    if (!band || !Number.isInteger(band.stepMinutes) || band.stepMinutes < 1) {
+      throw new RangeError('a step is a positive whole number of minutes');
+    }
+    const last = index === steps.length - 1;
+    if (last) {
+      if (band.belowMinutes !== null) throw new RangeError('the last time step covers every longer line');
+      return band.stepMinutes;
+    }
+    if (band.belowMinutes == null || !Number.isInteger(band.belowMinutes) || band.belowMinutes <= previous) {
+      throw new RangeError('the time steps get longer, and only the last one is open-ended');
+    }
+    if (aiMinutes < band.belowMinutes) return band.stepMinutes;
+    previous = band.belowMinutes;
+  }
+  throw new RangeError('the time steps have no final band');
+}
+
+/**
+ * The times a line may stand at: the estimate plus or minus whole steps, up to `maxSteps`, and
+ * never below one minute. A time between the ends that is not on a step is not in this list.
+ */
+export function allowedMinutes(aiMinutes: number, stepMinutes: number, maxSteps: number): number[] {
+  if (!Number.isInteger(maxSteps) || maxSteps < 0) throw new RangeError('the step cap is a whole number');
+  if (!Number.isInteger(stepMinutes) || stepMinutes < 1) {
+    throw new RangeError('a step is a positive whole number of minutes');
+  }
+  const allowed: number[] = [];
+  for (let steps = -maxSteps; steps <= maxSteps; steps += 1) {
+    const minutes = aiMinutes + steps * stepMinutes;
+    if (minutes >= 1) allowed.push(minutes);
+  }
+  return allowed;
 }
 
 export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
@@ -82,37 +117,19 @@ export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
       breaches.push({ kind: 'no_ai_estimate', lineKey: line.lineKey });
       continue;
     }
-    const band = timeBand(line.aiMinutes, input.timeBandPercent);
-    if (line.minutes < band.low || line.minutes > band.high) {
+    const stepMinutes = stepMinutesFor(line.aiMinutes, input.timeSteps);
+    const allowed = allowedMinutes(line.aiMinutes, stepMinutes, input.maxSteps);
+    if (!allowed.includes(line.minutes)) {
       breaches.push({
-        kind: 'time_outside_band',
+        kind: 'time_outside_steps',
         lineKey: line.lineKey,
         aiMinutes: line.aiMinutes,
         minutes: line.minutes,
-        allowedLowMinutes: band.low,
-        allowedHighMinutes: band.high,
+        stepMinutes,
+        allowedLowMinutes: allowed[0] ?? line.aiMinutes,
+        allowedHighMinutes: allowed[allowed.length - 1] ?? line.aiMinutes,
       });
     }
-  }
-  const roundingPence = 50 * input.lines.length + 150;
-  const allowedLowPence = Math.max(
-    0,
-    Math.ceil((input.engineTotalPence * (100 - input.jobEnvelopePercent)) / 100) - roundingPence,
-  );
-  const allowedHighPence =
-    Math.floor((input.engineTotalPence * (100 + input.jobEnvelopePercent)) / 100) + roundingPence;
-  // Extra work is priced as its own quote. The time band still applies; the job total does not.
-  if (
-    input.enforceTotalEnvelope !== false &&
-    (input.totalPence < allowedLowPence || input.totalPence > allowedHighPence)
-  ) {
-    breaches.push({
-      kind: 'total_outside_envelope',
-      engineTotalPence: input.engineTotalPence,
-      totalPence: input.totalPence,
-      allowedLowPence,
-      allowedHighPence,
-    });
   }
   return { check: breaches.length ? 'outside' : 'inside', breaches };
 }

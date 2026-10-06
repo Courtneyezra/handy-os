@@ -6,8 +6,9 @@
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * work runs in their business and no other (`withBusiness`), and the answer is held to the route's
  * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call,
- * the handyman's message leaves through the one outbound gate, Ben's putting a held message on its
- * job sends nothing, and the job commands take a booked job to done.
+ * the handyman's message leaves through the one outbound gate, a quote is approved or edited only
+ * through the one price writer, Ben's putting a held message on its job sends nothing, and the job
+ * commands take a booked job to done.
  *
  * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
  * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
@@ -35,9 +36,20 @@ import {
   type ApiRoute,
   type ApiRouteKey,
 } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
-import { can, type Principal } from '@handy-os/identity';
+import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { assertRoutingConfigured, memoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
+import {
+  approveOrEditQuote,
+  decideHeldQuote,
+  deliverApprovedQuote,
+  JobNotFoundError,
+  loadPricingSettings,
+  loadQuoteVersion,
+  QuoteEditRejectedError,
+  QuoteVersionNotFoundError,
+  StaleQuoteVersionError,
+} from '@handy-os/quoting';
 import { Hono } from 'hono';
 import {
   DeskActionError,
@@ -45,6 +57,7 @@ import {
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
+import { ReceiptPhotoError, attachReceipts } from './receipts';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
@@ -58,8 +71,9 @@ import {
 } from './commands';
 import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
-import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
+import { handymanWork, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
+import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from './views/quotes';
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { handleClerkWebhook } from './webhooks';
@@ -71,7 +85,7 @@ export interface AppOptions {
    * read; these do not replace it.
    */
   exceptionSources?: readonly ExceptionSource[];
-  /** Which of a handyman's jobs have a draft quote waiting for him. None when not given: the pricing lane's. */
+  /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
   draftQuotes?: DraftQuoteSource;
   /**
    * What places a bridged call. Absent, `placeCall` answers 503: the host has not handed a voice
@@ -96,6 +110,11 @@ export interface AppOptions {
   notices?: GateDeps | null;
   /** Where photos and signatures are kept. The memory store when not given. */
   photos?: ObjectStore;
+  /**
+   * How an approved quote's link is sent. When omitted, approving still stands and the link is not
+   * sent: a caller with no providers sends nothing.
+   */
+  delivery?: { providers: Providers; now?: () => Date };
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -127,15 +146,70 @@ const PLACE_STATUS: Record<PlaceCallRefusal, 403 | 404 | 409 | 422 | 502 | 503> 
 /** A caller's idempotency key, when they send one. Absent, the bridge mints its own. */
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
+class RouteRefusal extends Error {
+  constructor(
+    readonly status: 400 | 403 | 404 | 409,
+    readonly code: string,
+  ) {
+    super(code);
+    this.name = 'RouteRefusal';
+  }
+}
+
+function refusalOf(error: unknown): Response | null {
+  if (error instanceof RouteRefusal) return refuse(error.status, error.code);
+  if (error instanceof QuoteEditRejectedError || error instanceof ReceiptPhotoError)
+    return refuse(400, 'rejected');
+  if (error instanceof StaleQuoteVersionError) return refuse(409, 'stale');
+  if (error instanceof QuoteVersionNotFoundError || error instanceof JobNotFoundError)
+    return refuse(404, 'not_found');
+  if (error instanceof PermissionDeniedError) return refuse(403, 'forbidden');
+  return null;
+}
+
+function editOf(body: unknown): { versionId: string; edit?: unknown } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
+  const record = { ...(body as Record<string, unknown>) };
+  const { versionId } = record;
+  delete record.versionId;
+  if (typeof versionId !== 'string' || !isUuid(versionId)) throw new RouteRefusal(400, 'rejected');
+  return { versionId, ...(Object.keys(record).length ? { edit: record } : {}) };
+}
+
+function decisionOf(body: unknown): 'approve' | 'decline' {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
+  const { decision } = body as { decision?: unknown };
+  if (decision !== 'approve' && decision !== 'decline') throw new RouteRefusal(400, 'rejected');
+  return decision;
+}
+
+async function sendLink(
+  db: Database,
+  principal: Principal,
+  delivery: AppOptions['delivery'],
+  now: Date,
+  link: { status: string; quoteId: string; versionId: string; jobId: string },
+): Promise<boolean> {
+  if (link.status !== 'approved' || !delivery) return false;
+  return deliverApprovedQuote(db, principal, {
+    providers: delivery.providers,
+    now: delivery.now?.() ?? now,
+    quoteId: link.quoteId,
+    versionId: link.versionId,
+    jobId: link.jobId,
+  });
+}
+
 export function createApp({
   auth,
   exceptionSources = [],
-  draftQuotes = NO_DRAFT_QUOTES,
+  draftQuotes = jobsWithDraftQuotes,
   calls,
   quotePage,
   providers,
   notices = null,
   photos = memoryObjectStore(),
+  delivery,
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -209,6 +283,71 @@ export function createApp({
       desk: can(principal, 'desk.view_all'),
       now,
     });
+  });
+  serve('handymanQuote', async ({ scope, principal, params }) => {
+    const { jobId } = params;
+    return isUuid(jobId) ? quoteForHandyman(scope, principal.partyId, jobId) : null;
+  });
+
+  const quoteDecision = API_ROUTES.handymanQuoteDecision;
+  app.post(quoteDecision.path, async (c) => {
+    const principal = c.get('principal');
+    if (!quoteDecision.anyOf.some((capability) => can(principal, capability)))
+      return refuse(403, 'forbidden');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const now = auth.now?.() ?? new Date();
+    try {
+      const body: unknown = await c.req.json();
+      const parsed = editOf(body);
+      const gate = await withBusiness(auth.db, principal, (scope) =>
+        standingForLead(scope, principal.partyId, jobId, parsed.versionId),
+      );
+      if (gate.state === 'missing') return refuse(404, 'not_found');
+      if (gate.state === 'stale')
+        throw new StaleQuoteVersionError(parsed.versionId, gate.status, 'the version that stands');
+      await attachReceipts(auth.db, principal, jobId, body);
+      const decision = await approveOrEditQuote(auth.db, principal, {
+        versionId: parsed.versionId,
+        byPartyId: principal.partyId,
+        ...(parsed.edit ? { edit: parsed.edit } : {}),
+      });
+      const sent = await sendLink(auth.db, principal, delivery, now, decision);
+      const payPence = await withBusiness(auth.db, principal, async (scope) => {
+        const version = await loadQuoteVersion(scope, decision.versionId);
+        if (!version) throw new QuoteVersionNotFoundError(decision.versionId);
+        const { settings } = await loadPricingSettings(scope);
+        return payOf(version, settings.handymanLabourSharePercent);
+      });
+      return c.json(quoteDecision.response.parse({ status: decision.status, payPence, sent }));
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
+
+  const deskDecision = API_ROUTES.deskQuoteDecision;
+  app.post(deskDecision.path, async (c) => {
+    const principal = c.get('principal');
+    if (!deskDecision.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { versionId } = c.req.param();
+    if (!isUuid(versionId)) return refuse(404, 'not_found');
+    const now = auth.now?.() ?? new Date();
+    try {
+      const decision = decisionOf(await c.req.json());
+      const result = await decideHeldQuote(auth.db, principal, {
+        versionId,
+        byPartyId: principal.partyId,
+        decision,
+      });
+      const sent = await sendLink(auth.db, principal, delivery, now, result);
+      return c.json(deskDecision.response.parse({ status: result.status, sent }));
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
   });
 
   const message = API_ROUTES.handymanMessage;

@@ -5,7 +5,8 @@
  *
  * `createApp` is the API: the routes of the contract (`API_ROUTES` in @handy-os/contracts). A route
  * reads unless it says POST. `placeCall` places a bridged call, the handyman's message leaves through
- * the one outbound gate, and the job commands take a booked job to done. The customer's quote page
+ * the one outbound gate, the handyman approves or edits a quote through the one price writer, and the
+ * job commands take a booked job to done. The customer's quote page
  * (the quote behind a link, book-and-pay, the payment provider's signed webhook, the link's preview)
  * is mounted apart. The auth middleware, Clerk's webhook and the channel routes (provider webhooks,
  * each proving itself by signature over its raw body, including the signed voice routes, and the web

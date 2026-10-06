@@ -3,17 +3,29 @@
  *
  * Lifted and narrowed from handyservices-app `shared/contextual-pricing-types.ts`; see
  * docs/pricing-provenance.md. Two things are deliberately absent: a price override (nobody types a
- * price) and a typed material cost (a material is a row of the price list).
+ * price) and a typed cost for a price-list material. A receipt material carries the cost on the
+ * receipt, and nothing else does.
  */
 import type { JobCategory, PriceBasis } from '@handy-os/contracts';
 import type { PriceBuckets, Urgency } from '@handy-os/domain';
 import type { PricingModel } from './pricing-models';
 
-/** A material on a line: an item of the price list and how many. */
-export interface MaterialRequest {
+/** An item of the price list, and how many. Its cost is the list's, never a figure in this request. */
+export interface SkuMaterial {
   skuCode: string;
   quantity: number;
 }
+
+/** A material that is not on the price list: the name, how many, and the cost on the receipt photo. */
+export interface ReceiptMaterial {
+  name: string;
+  quantity: number;
+  receiptUnitPence: number;
+  receiptDocumentId: string;
+}
+
+/** A material on an edit: from the price list, or from a receipt. */
+export type MaterialRequest = SkuMaterial | ReceiptMaterial;
 
 export interface JobLine {
   /** The caller's id for the line, unique in the request. */
@@ -22,7 +34,7 @@ export interface JobLine {
   category: JobCategory;
   /** Time on site, in minutes. */
   timeEstimateMinutes: number;
-  materials?: MaterialRequest[];
+  materials?: SkuMaterial[];
   /** The line needs a trip to collect materials (once per quote, however many lines say so). */
   requiresMaterialCollection?: boolean;
   /** The tier chosen, for a fixed-fee category priced by tiers (a van load). */
@@ -95,12 +107,15 @@ export interface PricingAdjustmentFactor {
 }
 
 export interface PricedMaterial {
-  skuId: string;
-  skuCode: string;
+  /** Null on a receipt, which is not a row of the price list. */
+  skuId: string | null;
+  skuCode: string | null;
   name: string;
   quantity: number;
-  /** The price list's unit cost when the line was priced. */
+  /** The price list's unit cost, or the cost on the receipt. */
   unitCostPence: number;
+  /** The receipt photo. Absent or null on a price-list row. */
+  receiptDocumentId?: string | null;
 }
 
 export interface PricedSku {

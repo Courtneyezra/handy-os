@@ -5,7 +5,7 @@
 import type { EnvelopeBreach } from '@handy-os/domain';
 import { vatWithin } from '@handy-os/domain';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { PricedMaterial } from './engine-types';
 
 const { jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials, skus } = schema;
@@ -53,12 +53,14 @@ async function linesOf(
           quoteLineId: quoteLineMaterials.quoteLineId,
           skuId: quoteLineMaterials.skuId,
           skuCode: skus.code,
-          name: skus.name,
+          skuName: skus.name,
+          receiptName: quoteLineMaterials.name,
           quantity: quoteLineMaterials.quantity,
           unitCostPence: quoteLineMaterials.unitCostPence,
+          receiptDocumentId: quoteLineMaterials.receiptDocumentId,
         })
         .from(quoteLineMaterials)
-        .innerJoin(
+        .leftJoin(
           skus,
           and(eq(skus.businessId, quoteLineMaterials.businessId), eq(skus.id, quoteLineMaterials.skuId)),
         )
@@ -71,11 +73,20 @@ async function linesOf(
             ),
           ),
         )
-        .orderBy(asc(skus.code))
+        .orderBy(asc(sql`coalesce(${skus.code}, ${quoteLineMaterials.name})`))
     : [];
   const byLine = new Map<string, PricedMaterial[]>();
-  for (const { quoteLineId, ...material } of materials)
-    byLine.set(quoteLineId, [...(byLine.get(quoteLineId) ?? []), material]);
+  for (const row of materials) {
+    const material: PricedMaterial = {
+      skuId: row.skuId,
+      skuCode: row.skuCode,
+      name: row.skuName ?? row.receiptName ?? '',
+      quantity: row.quantity,
+      unitCostPence: row.unitCostPence,
+      receiptDocumentId: row.receiptDocumentId,
+    };
+    byLine.set(row.quoteLineId, [...(byLine.get(row.quoteLineId) ?? []), material]);
+  }
   for (const row of rows) {
     const linePence = row.labourPence + row.materialsPence + row.adjustmentPence;
     const view: QuoteLineView = {

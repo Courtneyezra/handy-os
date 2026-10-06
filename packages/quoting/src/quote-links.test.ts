@@ -321,7 +321,7 @@ describe('reissuing a lapsed quote', () => {
     const revised = await approveOrEditQuote(t.db, seeded.first, {
       versionId: reissued.versionId,
       byPartyId: seeded.first.parties.contractor,
-      edit: { lines: [{ lineKey: 'line_2', minutes: 100 }] },
+      edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
     });
     expect((await version(revised.versionId)).reissueKind).toBeNull();
     await open(revised.versionId, hoursOn(60));

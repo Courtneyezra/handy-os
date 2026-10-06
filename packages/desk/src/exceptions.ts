@@ -285,7 +285,8 @@ export const raiseOutsideGuardrails = (
     handymanPartyId: string;
     estimatedMinutes: number;
     proposedMinutes: number;
-    bandPercent: number;
+    stepMinutes: number;
+    maxSteps: number;
     /** Why it is outside the envelope: the first breach. */
     reason: EnvelopeBreachKind;
     by: Actor;
@@ -301,7 +302,8 @@ export const raiseOutsideGuardrails = (
       handymanPartyId: input.handymanPartyId,
       estimatedMinutes: input.estimatedMinutes,
       proposedMinutes: input.proposedMinutes,
-      bandPercent: input.bandPercent,
+      stepMinutes: input.stepMinutes,
+      maxSteps: input.maxSteps,
     },
     key: exceptionKey.outsideGuardrails(input.versionId),
     by: input.by,

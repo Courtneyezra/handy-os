@@ -2,8 +2,9 @@
  * What a person may change on a quote, and what the engine is asked to price as a result.
  *
  * A person changes the INPUTS and never the price: a line's time, the materials on it (items of
- * the price list and how many), the wording of its assumptions, and the lines themselves. There is
- * no field a price could be sent in, and a body that carries one anyway is refused before anything
+ * the price list, or a receipt priced from the receipt), the wording of its assumptions, and the
+ * lines themselves. There is no field a price could be sent in, and a body that carries one anyway
+ * is refused before anything
  * else is read.
  *
  * `validateQuoteEdit` holds the body to that; `planEdit` turns the edit and the version it was made
@@ -23,7 +24,7 @@ import {
 } from '@handy-os/contracts';
 import { MAX_LINE_MINUTES, MAX_MATERIAL_QUANTITY, resolveMaterials, SkuResolutionError } from './engine';
 import type { LabourBasis, RepriceLine } from './engine';
-import type { MaterialRequest, PricedMaterial } from './engine-types';
+import type { MaterialRequest, PricedMaterial, ReceiptMaterial, SkuMaterial } from './engine-types';
 import { findMoneyInText, findPriceFields } from './estimator';
 import { resolveServiceSku, type SkuLookup } from './sku';
 
@@ -54,14 +55,17 @@ export interface QuoteEdit {
 }
 
 const words = (max: number, items: number) => z.array(z.string().trim().min(1).max(max)).max(items);
-const Materials = z
-  .array(
-    z.strictObject({
-      skuCode: z.string().trim().min(1).max(80),
-      quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
-    }),
-  )
-  .max(MAX_MATERIALS_PER_LINE);
+const SkuMaterialBody = z.strictObject({
+  skuCode: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
+});
+const ReceiptMaterialBody = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
+  receiptUnitPence: z.number().int().min(1).max(100_000_000),
+  receiptDocumentId: z.uuid(),
+});
+const Materials = z.array(z.union([SkuMaterialBody, ReceiptMaterialBody])).max(MAX_MATERIALS_PER_LINE);
 const Minutes = z.number().int().min(1).max(MAX_LINE_MINUTES);
 const LineEditBody = z.strictObject({
   lineKey: z.string().trim().min(1).max(80),
@@ -93,9 +97,38 @@ export type EditValidation = { ok: true; edit: QuoteEdit } | { ok: false; errors
  * Hold an edit to what a person may change. `baseLineKeys` are the lines of the version being
  * edited: a line not mentioned is left as it is, a key that is not one of them must be an `add`.
  */
+/**
+ * A receipt's own cost is the one figure an edit may carry, and only on a receipt: a name, the
+ * photo, and no price-list code. Every other price-shaped key is still a typed price.
+ */
+function priceScanBody(input: unknown): unknown {
+  if (Array.isArray(input)) return input.map(priceScanBody);
+  if (!input || typeof input !== 'object') return input;
+  const record = input as Record<string, unknown>;
+  const receipt =
+    typeof record.name === 'string' &&
+    typeof record.receiptDocumentId === 'string' &&
+    !Object.hasOwn(record, 'skuCode');
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (receipt && key === 'receiptUnitPence') continue;
+    copy[key] = priceScanBody(value);
+  }
+  return copy;
+}
+
+const isReceipt = (material: MaterialRequest): material is ReceiptMaterial => 'receiptDocumentId' in material;
+
+export class UnknownReceiptError extends Error {
+  constructor() {
+    super('That receipt photo is not on this job.');
+    this.name = 'UnknownReceiptError';
+  }
+}
+
 export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]): EditValidation {
-  // First, before anything is read: nobody types a price.
-  const priced = [...findPriceFields(body), ...findMoneyInText(body)];
+  // First, before anything is read: nobody types a price. A receipt's cost is the receipt's, not a price.
+  const priced = [...findPriceFields(priceScanBody(body)), ...findMoneyInText(body)];
   if (priced.length) {
     return {
       ok: false,
@@ -138,9 +171,13 @@ export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]
       if (line.remove) errors.push(`Line ${lineKey} cannot be added and removed at once.`);
       if (line.minutes != null) errors.push(`Line ${lineKey}: an added line's time goes with what it is.`);
     }
-    const codes = (line.materials ?? []).map((m) => m.skuCode);
+    const materials = line.materials ?? [];
+    const codes = materials.flatMap((m) => ('skuCode' in m ? [m.skuCode] : []));
     for (const code of new Set(codes.filter((c, i) => codes.indexOf(c) !== i)))
       errors.push(`Line ${lineKey}: ${code} is listed twice. Give it once with the whole quantity.`);
+    const photos = materials.flatMap((m) => (isReceipt(m) ? [m.receiptDocumentId] : []));
+    if (new Set(photos).size !== photos.length)
+      errors.push(`Line ${lineKey}: that receipt photo is listed twice.`);
   }
   if (baseLineKeys.length - removed.size + added < 1)
     errors.push('Every line was removed. A quote needs at least one line.');
@@ -214,10 +251,26 @@ export interface EditPlan {
 
 export type Editor = 'handyman' | 'operator';
 
+const materialKey = (material: PricedMaterial | MaterialRequest): string => {
+  if ('receiptDocumentId' in material && material.receiptDocumentId) {
+    const cost = 'unitCostPence' in material ? material.unitCostPence : material.receiptUnitPence;
+    return `receipt:${material.receiptDocumentId}:${material.quantity}:${cost}`;
+  }
+  const code = 'skuCode' in material ? material.skuCode : '';
+  return `sku:${code}:${material.quantity}`;
+};
+
 const sameMaterials = (a: readonly PricedMaterial[], b: readonly MaterialRequest[]) => {
   if (a.length !== b.length) return false;
-  const have = new Map(a.map((m) => [m.skuCode, m.quantity]));
-  return b.every((m) => have.get(m.skuCode) === m.quantity);
+  const have = new Map<string, number>();
+  for (const material of a) have.set(materialKey(material), (have.get(materialKey(material)) ?? 0) + 1);
+  return b.every((material) => {
+    const key = materialKey(material);
+    const count = have.get(key) ?? 0;
+    if (!count) return false;
+    have.set(key, count - 1);
+    return true;
+  });
 };
 const sameWords = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
@@ -240,10 +293,42 @@ function labourBasisOf(line: BaseLine): LabourBasis {
  * what it had, down to the unit cost its materials were priced at; a materials list the edit sets
  * is read from the price list as it stands now, and refuses anything that is not on it.
  */
+async function plannedMaterials(
+  lineKey: string,
+  current: readonly PricedMaterial[],
+  requested: readonly MaterialRequest[] | undefined,
+  deps: { skuLookup: SkuLookup; hasReceipt: (documentId: string) => Promise<boolean> | boolean },
+): Promise<PricedMaterial[]> {
+  if (!requested || sameMaterials(current, requested)) return [...current];
+  const skus = requested.filter((material): material is SkuMaterial => 'skuCode' in material);
+  const receipts = requested.filter(isReceipt);
+  const resolved = skus.length
+    ? ((await resolveMaterials([{ id: lineKey, materials: skus }], deps.skuLookup)).get(lineKey) ?? [])
+    : [];
+  const pricedReceipts: PricedMaterial[] = [];
+  for (const receipt of receipts) {
+    if (!(await deps.hasReceipt(receipt.receiptDocumentId))) throw new UnknownReceiptError();
+    pricedReceipts.push({
+      skuId: null,
+      skuCode: null,
+      name: receipt.name,
+      quantity: receipt.quantity,
+      unitCostPence: receipt.receiptUnitPence,
+      receiptDocumentId: receipt.receiptDocumentId,
+    });
+  }
+  return [...resolved, ...pricedReceipts];
+}
+
 export async function planEdit(
   base: readonly BaseLine[],
   edit: QuoteEdit,
-  deps: { skuLookup: SkuLookup; editor: Editor; scheduledDate?: string | undefined },
+  deps: {
+    skuLookup: SkuLookup;
+    editor: Editor;
+    scheduledDate?: string | undefined;
+    hasReceipt: (documentId: string) => Promise<boolean> | boolean;
+  },
 ): Promise<EditPlan> {
   const { skuLookup, editor, scheduledDate } = deps;
   const edits = new Map(edit.lines.map((l) => [l.lineKey, l]));
@@ -258,12 +343,8 @@ export async function planEdit(
     }
     const minutes = change?.minutes ?? line.minutes;
     const timeMoved = minutes !== line.minutes;
-    let materials = line.materials;
-    if (change?.materials && !sameMaterials(line.materials, change.materials)) {
-      const resolved = await resolveMaterials([{ id: line.lineKey, materials: change.materials }], skuLookup);
-      materials = resolved.get(line.lineKey) ?? [];
-      changed = true;
-    }
+    const materials = await plannedMaterials(line.lineKey, line.materials, change?.materials, deps);
+    if (change?.materials && !sameMaterials(line.materials, change.materials)) changed = true;
     const assumptions = change?.assumptions ?? line.assumptions;
     const notIncluded = change?.notIncluded ?? line.notIncluded;
     if (timeMoved || !sameWords(assumptions, line.assumptions) || !sameWords(notIncluded, line.notIncluded))
@@ -306,10 +387,7 @@ export async function planEdit(
   for (const change of edit.lines) {
     if (!change.add || baseKeys.has(change.lineKey)) continue;
     changed = true;
-    const resolved = await resolveMaterials(
-      [{ id: change.lineKey, materials: change.materials ?? [] }],
-      skuLookup,
-    );
+    const addedMaterials = await plannedMaterials(change.lineKey, [], change.materials, deps);
     const facts = {
       lineKey: change.lineKey,
       minutesLow: null,
@@ -324,7 +402,7 @@ export async function planEdit(
       unresolved: null,
       aiLabourPence: null,
     };
-    const common = { lineId: change.lineKey, materials: resolved.get(change.lineKey) ?? [] };
+    const common = { lineId: change.lineKey, materials: addedMaterials };
     if ('skuCode' in change.add) {
       const sku = await skuLookup.service(change.add.skuCode);
       const priced = sku ? resolveServiceSku(sku, { ...change.add, scheduledDate }) : null;

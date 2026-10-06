@@ -13,7 +13,7 @@ const ME = answer('me', meAs('operator', 'Test Operator'));
 const outside: ExceptionItem = {
   id: 'outside_guardrails:quote-1',
   kind: 'outside_guardrails',
-  reason: 'time_outside_band',
+  reason: 'time_outside_steps',
   job: job(7, { title: 'Fit a new kitchen worktop' }),
   customerName: 'Test Customer',
   since: minutesAgo(45),
@@ -22,7 +22,8 @@ const outside: ExceptionItem = {
   handymanName: 'Test Handyman',
   estimatedMinutes: 240,
   proposedMinutes: 330,
-  bandPercent: 25,
+  stepMinutes: 30,
+  maxSteps: 1,
 };
 const held: ExceptionItem = {
   id: 'held:hold-1',
@@ -106,7 +107,7 @@ describe('the exceptions queue', () => {
     expect(
       within(part(card!, 'Your options'))
         .getAllByRole('listitem')
-        .map((li) => li.textContent),
+        .map((li) => li.textContent?.trim()),
     ).toEqual(['Assign a handyman by hand', 'Offer it round again']);
   });
 
@@ -125,35 +126,20 @@ describe('the exceptions queue', () => {
       'Test Handyman asked for 5h 30m for one of the jobs; its estimate was 4h (38% more).',
     );
     expect(part(card!, 'Why it stopped')).toHaveTextContent(
-      'He may change the time by up to 25% himself. Beyond that it is yours to approve.',
+      'He may move that time by one step of 30 min himself. Beyond that it is yours to approve.',
     );
     expect(
       within(part(card!, 'Your options'))
         .getAllByRole('listitem')
-        .map((li) => li.textContent),
+        .map((li) => li.textContent?.trim()),
     ).toEqual(["Approve the handyman's time", 'Keep the estimate']);
     expect(document.body).not.toHaveTextContent('£');
   });
 
-  it('words a quote outside the envelope by why: the price, or work with no estimate, never as a time change', async () => {
-    const priced: ExceptionItem = {
-      ...outside,
-      id: 'outside_guardrails:quote-2',
-      reason: 'total_outside_envelope',
-      estimatedMinutes: 120,
-      proposedMinutes: 120,
-    };
+  it('words work with no estimate as his to approve, never as a time change', async () => {
     const added: ExceptionItem = { ...outside, id: 'outside_guardrails:quote-3', reason: 'no_ai_estimate' };
-    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [priced, added] }) } });
-    const [price, extra] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
-    expect(part(price!, 'What happened')).toHaveTextContent(
-      'Test Handyman changed the quote, and its price is now outside what the job allows.',
-    );
-    expect(part(price!, 'Why it stopped')).toHaveTextContent(
-      'He may approve a price only inside the envelope. Beyond that it is yours to approve.',
-    );
-    expect(price).not.toHaveTextContent('the estimate was');
-    expect(within(price!).getByRole('button', { name: "Approve the handyman's change" })).toBeInTheDocument();
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [added] }) } });
+    const [extra] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
     expect(part(extra!, 'What happened')).toHaveTextContent(
       'Test Handyman added work the estimate has no time for.',
     );
@@ -281,6 +267,39 @@ describe('the exceptions queue', () => {
     expect(await screen.findByText('Nothing needs you')).toBeInTheDocument();
     expect(screen.getByText('Jobs that are going fine do not show here.')).toBeInTheDocument();
     expect(screen.getByText('Only what needs a decision shows here.')).toBeInTheDocument();
+  });
+
+  it('approves a time that left the steps, and shows a receipt with no price', async () => {
+    const receipt: ExceptionItem = {
+      id: 'receipt_to_check:doc-1',
+      kind: 'receipt_to_check',
+      job: job(9, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 10,
+      assignee: 'desk',
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [outside, receipt] }),
+        ...answer('resolveException', { id: outside.id, outcome: 'resolved' }, { exceptionId: outside.id }),
+      },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    await userEvent.click(within(card!).getByRole('button', { name: "Approve the handyman's time" }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: outside.id }),
+        method: 'POST',
+        body: { resolution: 'approved' },
+      }),
+    );
+    const receiptCard = cards()[1];
+    expect(receiptCard).toHaveTextContent('Receipt to check');
+    expect(receiptCard).toHaveTextContent('A receipt is waiting to be looked at.');
+    expect(receiptCard).toHaveTextContent('It does not hold the job up.');
+    expect(document.body).not.toHaveTextContent('£');
   });
 
   it('opens the job from its card, with the whole record one step away', async () => {

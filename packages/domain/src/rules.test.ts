@@ -4,8 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { depositFor } from './deposit';
-import { checkEnvelope, timeBand } from './envelope';
+import { allowedMinutes, checkEnvelope, DEFAULT_TIME_STEPS, stepMinutesFor } from './envelope';
 import { materialsAtMargin, materialsCostPence } from './materials';
+import { handymanPayPence } from './pay';
 import {
   nextReissue,
   priceLockExpiry,
@@ -74,32 +75,38 @@ describe('the job’s time allowance', () => {
 
 describe('the handyman’s envelope', () => {
   const input = {
-    timeBandPercent: 25,
-    jobEnvelopePercent: 25,
-    engineTotalPence: 20_000,
-    totalPence: 20_000,
+    timeSteps: DEFAULT_TIME_STEPS,
+    maxSteps: 1,
     lines: [{ lineKey: 'a', aiMinutes: 60, minutes: 60 }],
   };
 
-  it('a band of 25% either way is inclusive, in whole minutes', () => {
-    expect(timeBand(60, 25)).toEqual({ low: 45, high: 75 });
-    expect(timeBand(50, 25)).toEqual({ low: 38, high: 62 });
-    for (const minutes of [45, 60, 75])
+  it('steps by 15 minutes under 2 hours, 30 from 2 hours through 6, and an hour above', () => {
+    expect(stepMinutesFor(119, DEFAULT_TIME_STEPS)).toBe(15);
+    expect(stepMinutesFor(120, DEFAULT_TIME_STEPS)).toBe(30);
+    expect(stepMinutesFor(360, DEFAULT_TIME_STEPS)).toBe(30);
+    expect(stepMinutesFor(361, DEFAULT_TIME_STEPS)).toBe(60);
+    // One hour, one step either way: 45, 60 or 75. A short line may move by more than 25%.
+    expect(allowedMinutes(60, 15, 1)).toEqual([45, 60, 75]);
+    expect(allowedMinutes(30, 15, 1)).toEqual([15, 30, 45]);
+    for (const minutes of [45, 60, 75]) {
       expect(checkEnvelope({ ...input, lines: [{ lineKey: 'a', aiMinutes: 60, minutes }] }).check).toBe(
         'inside',
       );
+    }
   });
 
-  it('a time beyond the band is outside, and says which line and what was allowed', () => {
-    for (const minutes of [44, 76]) {
+  it('a time off the step, or more than one step away, is outside and says what was allowed', () => {
+    // 70 sits between 45 and 75 and is not a step. 90 is two steps of 15.
+    for (const minutes of [70, 90]) {
       expect(checkEnvelope({ ...input, lines: [{ lineKey: 'a', aiMinutes: 60, minutes }] })).toEqual({
         check: 'outside',
         breaches: [
           {
-            kind: 'time_outside_band',
+            kind: 'time_outside_steps',
             lineKey: 'a',
             aiMinutes: 60,
             minutes,
+            stepMinutes: 15,
             allowedLowMinutes: 45,
             allowedHighMinutes: 75,
           },
@@ -108,7 +115,24 @@ describe('the handyman’s envelope', () => {
     }
   });
 
-  it('a line nothing estimated is outside: there is no AI time to be within 25% of', () => {
+  it('drops a step that would land below one minute, and a time in the gap is still outside', () => {
+    // 10 minutes, a 15-minute step, one either way: 10 and 25. 15 is between them and not a step.
+    expect(allowedMinutes(10, 15, 1)).toEqual([10, 25]);
+    expect(
+      checkEnvelope({
+        ...input,
+        lines: [{ lineKey: 'a', aiMinutes: 10, minutes: 15 }],
+      }).check,
+    ).toBe('outside');
+    expect(
+      checkEnvelope({
+        ...input,
+        lines: [{ lineKey: 'a', aiMinutes: 10, minutes: 25 }],
+      }).check,
+    ).toBe('inside');
+  });
+
+  it('a line nothing estimated is outside: there is no time for a step to be measured from', () => {
     const result = checkEnvelope({
       ...input,
       lines: [...input.lines, { lineKey: 'new', aiMinutes: null, minutes: 30 }],
@@ -116,34 +140,31 @@ describe('the handyman’s envelope', () => {
     expect(result.breaches).toEqual([{ kind: 'no_ai_estimate', lineKey: 'new' }]);
   });
 
-  it('a total beyond the job envelope of the engine’s own total is outside, either way, give or take the rounding', () => {
-    // One line: 50p of its own rounding and £1.50 for the discount's, either side.
-    expect(checkEnvelope({ ...input, totalPence: 25_200 }).check).toBe('inside');
-    expect(checkEnvelope({ ...input, totalPence: 14_800 }).check).toBe('inside');
-    expect(checkEnvelope({ ...input, totalPence: 25_300 }).breaches).toEqual([
-      {
-        kind: 'total_outside_envelope',
-        engineTotalPence: 20_000,
-        totalPence: 25_300,
-        allowedLowPence: 14_800,
-        allowedHighPence: 25_200,
-      },
-    ]);
-    expect(checkEnvelope({ ...input, totalPence: 14_700 }).check).toBe('outside');
-    // Extra work is a new price. The time band still applies; this total does not hold it.
-    expect(checkEnvelope({ ...input, totalPence: 80_000, enforceTotalEnvelope: false }).check).toBe('inside');
+  it('refuses a step table that is not one', () => {
+    expect(() => stepMinutesFor(60, [])).toThrow(RangeError);
+    expect(() => stepMinutesFor(60, [{ belowMinutes: 30, stepMinutes: 15 }])).toThrow(RangeError);
+    expect(() => allowedMinutes(60, 15, -1)).toThrow(RangeError);
+  });
+});
+
+describe('the handyman’s pay', () => {
+  it('is his share of the labour, in whole pounds, plus a receipt at what it cost', () => {
+    expect(handymanPayPence({ labourPence: 15_000, sharePercent: 50, receiptCostPence: 0 })).toBe(7_500);
+    // £103.50 of labour at 50% is £51.75, which is £52, plus £4.50 he paid.
+    expect(handymanPayPence({ labourPence: 10_350, sharePercent: 50, receiptCostPence: 450 })).toBe(5_650);
+    expect(handymanPayPence({ labourPence: 0, sharePercent: 0, receiptCostPence: 200 })).toBe(200);
   });
 
-  it('a time inside the band never takes the total outside through the whole-pound rounding', () => {
-    // £90 for 60 minutes, moved to 75: £112.50 at the same rate, rounded to £113.
-    expect(
-      checkEnvelope({
-        ...input,
-        engineTotalPence: 9_000,
-        totalPence: 11_300,
-        lines: [{ lineKey: 'a', aiMinutes: 60, minutes: 75 }],
-      }).check,
-    ).toBe('inside');
+  it('refuses a share that is not a whole percentage, and a negative amount', () => {
+    expect(() => handymanPayPence({ labourPence: 100, sharePercent: 50.5, receiptCostPence: 0 })).toThrow(
+      RangeError,
+    );
+    expect(() => handymanPayPence({ labourPence: 100, sharePercent: 101, receiptCostPence: 0 })).toThrow(
+      RangeError,
+    );
+    expect(() => handymanPayPence({ labourPence: -1, sharePercent: 50, receiptCostPence: 0 })).toThrow(
+      RangeError,
+    );
   });
 });
 
