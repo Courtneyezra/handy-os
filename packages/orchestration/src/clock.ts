@@ -22,7 +22,7 @@ export interface QueuedWork<T extends 'offer.notify' | 'offer.expire' | 'escalat
 }
 
 export interface OfferChainWork {
-  'offer.notify'(work: QueuedWork<'offer.notify'>): Promise<Delivery>;
+  'offer.notify'(work: QueuedWork<'offer.notify'>, now: Date): Promise<Delivery>;
   'offer.expire'(
     work: QueuedWork<'offer.expire'>,
     now: Date,
@@ -37,8 +37,8 @@ export function offerChainWork(
   options: OfferChainOptions = {},
 ): OfferChainWork {
   return {
-    'offer.notify': (work) =>
-      deliverOfferNotice(db, notifier, { businessId: work.businessId, offerId: work.payload.offerId }),
+    'offer.notify': (work, now) =>
+      deliverOfferNotice(db, notifier, { businessId: work.businessId, offerId: work.payload.offerId }, now),
     'offer.expire': (work, now) =>
       withBusiness(db, work, (scope) => expireOffer(scope, { offerId: work.payload.offerId }, now, options)),
     'escalation.notify': (work) =>

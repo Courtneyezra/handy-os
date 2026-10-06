@@ -127,7 +127,9 @@ interface LockedJob {
 }
 
 const OVER: readonly JobStage[] = ['done', 'closed', 'cancelled'];
-const isOpen = (job: LockedJob) => job.closedAt === null && !OVER.includes(job.stage);
+/** Whether a job is still live: not closed, and not done, closed or cancelled. */
+export const isJobOpen = (job: { stage: JobStage; closedAt: Date | null }) =>
+  job.closedAt === null && !OVER.includes(job.stage);
 
 /** Take the job's row lock: the one every step of its chain queues behind. */
 async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> {
@@ -200,7 +202,7 @@ interface Advance {
  */
 async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Promise<ChainStep> {
   const { now } = step;
-  if (!isOpen(job)) return { outcome: 'stopped' };
+  if (!isJobOpen(job)) return { outcome: 'stopped' };
   const made = await offersOf(scope, job.id);
   const [next] = await step.match(
     scope,
@@ -297,7 +299,7 @@ export async function startOfferChain(
   options: OfferChainOptions = {},
 ): Promise<ChainStep> {
   const job = await lockJob(scope, input.jobId);
-  if (!isOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+  if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
   if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
   const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
   if (open) return offered(open);
@@ -409,7 +411,7 @@ export async function respondToOffer(
 
   const himself = partyActor(by.partyId);
   if (response === 'accepted') {
-    if (!isOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+    if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
     await close(scope, offer, 'accepted', himself, now);
     const assignmentId = await assign(
       scope,
@@ -465,7 +467,7 @@ export async function assignByOperator(
   if (input.by.businessId !== scope.businessId)
     throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
   const job = await lockJob(scope, input.jobId);
-  if (!isOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+  if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
   if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
   const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
   if (open) throw new OfferStillOpenError(job.id, open.id);

@@ -9,9 +9,10 @@
  */
 import type { EscalationReason } from '@handy-os/contracts';
 import { schema, withBusiness, type Database } from '@handy-os/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull } from 'drizzle-orm';
+import { isJobOpen } from './offers';
 
-const { assignments, offers } = schema;
+const { assignments, jobs, offers } = schema;
 
 /** A job has been offered to a handyman, who has until `expiresAt` to answer. */
 export interface OfferMadeNotice {
@@ -47,12 +48,20 @@ export async function deliverOfferNotice(
   db: Database,
   notifier: MatchingNotifier,
   job: { businessId: string; offerId: string },
+  now: Date,
 ): Promise<Delivery> {
   const [offer] = await withBusiness(db, job, ({ tx, businessId }) =>
     tx
       .select()
       .from(offers)
-      .where(and(eq(offers.businessId, businessId), eq(offers.id, job.offerId), isNull(offers.response))),
+      .where(
+        and(
+          eq(offers.businessId, businessId),
+          eq(offers.id, job.offerId),
+          isNull(offers.response),
+          gt(offers.expiresAt, now),
+        ),
+      ),
   );
   if (!offer) return 'skipped';
   await notifier.offerMade({
@@ -66,14 +75,22 @@ export async function deliverOfferNotice(
   return 'sent';
 }
 
-/** Tell the operator a job has nobody to do it. Skipped when somebody has taken it since. */
+/**
+ * Tell the operator a job has nobody to do it. Skipped when somebody has taken it since, or the job
+ * is over.
+ */
 export async function deliverEscalationNotice(
   db: Database,
   notifier: MatchingNotifier,
   job: { businessId: string; jobId: string; reason: EscalationReason; idempotencyKey: string },
 ): Promise<Delivery> {
-  const [lead] = await withBusiness(db, job, ({ tx, businessId }) =>
-    tx
+  const placed = await withBusiness(db, job, async ({ tx, businessId }) => {
+    const [row] = await tx
+      .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, businessId), eq(jobs.id, job.jobId)));
+    if (!row || !isJobOpen(row)) return true;
+    const [lead] = await tx
       .select({ id: assignments.id })
       .from(assignments)
       .where(
@@ -83,9 +100,10 @@ export async function deliverEscalationNotice(
           eq(assignments.role, 'lead'),
           isNull(assignments.releasedAt),
         ),
-      ),
-  );
-  if (lead) return 'skipped';
+      );
+    return lead !== undefined;
+  });
+  if (placed) return 'skipped';
   await notifier.jobUnassigned({
     businessId: job.businessId,
     jobId: job.jobId,

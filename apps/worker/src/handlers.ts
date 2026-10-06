@@ -17,7 +17,7 @@ export interface HandlerDependencies {
 export function queueHandlers({ db, notifier, offerChain }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
-    'offer.notify': (work) => offers['offer.notify'](work),
+    'offer.notify': (work, now) => offers['offer.notify'](work, now),
     'offer.expire': (work, now) => offers['offer.expire'](work, now),
     'escalation.notify': (work) => offers['escalation.notify'](work),
   };

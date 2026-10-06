@@ -2,9 +2,10 @@
  * The offer chain run by the worker, end to end on a database, with a clock the test moves and a
  * notifier that sends nothing: lead matched, handyman told, thirty minutes, next handyman, operator.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -13,6 +14,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadPrincipal } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
 import { assignByOperator, respondToOffer, startOfferChain, type ChainStep } from '@handy-os/orchestration';
 import {
   addTestHandyman,
@@ -151,6 +153,19 @@ describe('nobody answers', () => {
     expect(await eventsOf(jobId)).toEqual(['offer.made 1', 'offer.responded timed_out', 'offer.made 2']);
   });
 
+  it('a worker that comes back after an offer’s time is up does not tell that handyman', async () => {
+    const { far, jobId } = await twoHandymenAndAJob();
+    const notifier = createFakeNotifier();
+    const first = offerId(await start(jobId, T0));
+    // No worker ran while the offer was open: the first one starts forty minutes later.
+    await process(notifier, { now: after(40) }).worker.runDue();
+    expect(notifier.notices).toMatchObject([{ kind: 'offer_made', contractorPartyId: far }]);
+    expect(notifier.notices.some((notice) => notice.kind === 'offer_made' && notice.offerId === first)).toBe(
+      false,
+    );
+    expect(await eventsOf(jobId)).toEqual(['offer.made 1', 'offer.responded timed_out', 'offer.made 2']);
+  });
+
   it('out of hours the offer waits for the morning before it lapses', async () => {
     const { far, jobId } = await twoHandymenAndAJob();
     const notifier = createFakeNotifier();
@@ -240,6 +255,35 @@ describe('somebody answers', () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       assignByOperator(scope, { jobId, contractorPartyId: someone, by: operator }, after(1)),
     );
+    const notifier = createFakeNotifier();
+    await process(notifier, { now: after(2) }).worker.runDue();
+    expect(notifier.notices).toEqual([]);
+  });
+
+  it('the operator is not told about a job cancelled since it was handed over', async () => {
+    const jobId = await addTestJob(t.db, seeded.first, {
+      skills: [newSkill()],
+      customerPartyId: seeded.first.parties.customer,
+    });
+    expect(await start(jobId, T0)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'cancelled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: DESK,
+        subjectId: jobId,
+        payload: { from: job!.stage, to: 'cancelled' },
+        idempotencyKey: `test:job.stage_changed:${jobId}:${randomUUID()}`,
+        jobId,
+      });
+    });
     const notifier = createFakeNotifier();
     await process(notifier, { now: after(2) }).worker.runDue();
     expect(notifier.notices).toEqual([]);
