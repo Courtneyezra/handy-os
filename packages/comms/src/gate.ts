@@ -763,8 +763,12 @@ async function fallbackPlan(scope: BusinessScope, turn: typeof turns.$inferSelec
         eq(events.type, 'turn.recorded'),
       ),
     );
-  const entry = senderEntry((recorded?.payload as { sender?: string } | undefined)?.sender ?? '');
-  if (!entry || (await optOutBarring(scope, to.partyId, entry.purpose, entry))) return null;
+  const sender = (recorded?.payload as { sender?: string } | undefined)?.sender ?? '';
+  const entry = senderEntry(sender);
+  if (!entry) return null;
+  if (isSwitchable(entry) && !(await switchedOn(scope, sender as SenderKey))) return null;
+  if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
+  if (await optOutBarring(scope, to.partyId, entry.purpose, entry)) return null;
   return {
     turnId: turn.id,
     partyId: to.partyId,

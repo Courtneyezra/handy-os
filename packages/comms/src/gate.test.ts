@@ -102,6 +102,26 @@ const eventsOf = (subjectId: string) =>
     [subjectId],
   );
 
+const off = async (sender: SenderKey, business: SeededBusiness = seeded.first) =>
+  withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.settings).values({
+      id,
+      businessId: scope.businessId,
+      key: senderSwitchKey(sender),
+      kind: 'switch',
+      value: false,
+      changedBy: TEST,
+    });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: TEST,
+      subjectId: id,
+      payload: { key: senderSwitchKey(sender) },
+      idempotencyKey: `test:setting:${id}`,
+    });
+  });
+
 function expectRefused(result: SendResult, reason: string) {
   expect(result).toMatchObject({ outcome: 'refused', reason });
 }
@@ -308,25 +328,6 @@ describe('the sender registry: who may send what', () => {
 
   it('a switchable sender can be switched off; a person and what a job requires cannot', async () => {
     const customer = await whatsappCustomer();
-    const off = async (sender: SenderKey) =>
-      withBusiness(t.db, seeded.first, async (scope) => {
-        const id = randomUUID();
-        await scope.tx.insert(schema.settings).values({
-          id,
-          businessId: scope.businessId,
-          key: senderSwitchKey(sender),
-          kind: 'switch',
-          value: false,
-          changedBy: TEST,
-        });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: TEST,
-          subjectId: id,
-          payload: { key: senderSwitchKey(sender) },
-          idempotencyKey: `test:setting:${id}`,
-        });
-      });
     for (const sender of ['agent.desk', 'system.notification', 'desk.human_reply'] as const)
       await off(sender);
 
@@ -748,6 +749,33 @@ describe('what the provider reports afterwards', () => {
     );
     expect(await report(sent.deliveryId, 'failed', 63003)).toMatchObject({ outcome: 'failed' });
     expect(wires(sent.phone)).toEqual(['whatsapp']);
+  });
+
+  it('a person taking the customer over, or the sender switched off, since the send bars the SMS that would have replaced it', async () => {
+    const automatedSent = async () => {
+      const customer = await whatsappCustomer();
+      const result = await send(
+        reply(customer.partyId, { sender: 'system.lead_followup', approver: systemActor('lead_followup') }),
+      );
+      if (result.outcome !== 'sent') throw new Error('the send did not go');
+      return { ...customer, deliveryId: result.deliveryId! };
+    };
+
+    const takenOver = await automatedSent();
+    await withBusiness(t.db, seeded.first, async (scope) =>
+      setConversationControl(scope, {
+        conversationId: (await conversationOf(scope, takenOver.partyId))!.conversationId,
+        control: 'human',
+        by: operator,
+      }),
+    );
+    expect(await report(takenOver.deliveryId, 'failed', 63024)).toMatchObject({ outcome: 'failed' });
+    expect(wires(takenOver.phone)).toEqual(['whatsapp']);
+
+    const switchedOff = await automatedSent();
+    await off('system.lead_followup');
+    expect(await report(switchedOff.deliveryId, 'failed', 63024)).toMatchObject({ outcome: 'failed' });
+    expect(wires(switchedOff.phone)).toEqual(['whatsapp']);
   });
 
   it('a report about a message that is not ours, or another business’s, changes nothing', async () => {
