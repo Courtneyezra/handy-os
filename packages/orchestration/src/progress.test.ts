@@ -641,6 +641,33 @@ describe('from booked to done', () => {
     expect(standing?.current?.id).not.toBe(versionId);
   });
 
+  it('clears Ben’s card for held extra work the job was finished without', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-01-04', 'am', 90);
+    await arrive(jobId);
+    const held = await extra(jobId, {
+      title: 'Outside his band',
+      category: 'general_fixing',
+      minutes: 15,
+      changes: [{ lineKey: 'line_1', minutes: 1 }],
+    });
+    expect(held.status).toBe('held');
+    const [row] = await t.admin<{ quote_version_id: string }>(
+      `select quote_version_id from extra_work where id = $1`,
+      [held.extraWorkId],
+    );
+    const card = () =>
+      t.admin<{ resolution: string | null }>(`select resolution from exceptions where public_key = $1`, [
+        `outside_guardrails:${row!.quote_version_id}`,
+      ]);
+    expect(await card()).toEqual([{ resolution: null }]);
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await extraStatus(held.extraWorkId)).toBe('withdrawn');
+    expect(await card()).toEqual([{ resolution: 'cleared' }]);
+  });
+
   it('lets the customer decline extra work and leaves the booking where it is', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });

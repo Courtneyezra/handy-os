@@ -1132,6 +1132,20 @@ export async function acceptOfferedWithin(
   if (version.status === 'approved') return offeredDecision(version, 'approved');
   if (version.status !== 'offered')
     throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
+  // Held until this transaction ends, and only while it is still offered: a decline or a withdrawal
+  // that got there first stands.
+  const [still] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, version.id),
+        eq(quoteVersions.status, 'offered'),
+      ),
+    )
+    .for('update');
+  if (!still) throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
 
   const { current } = await liveVersions(scope, version.quoteId);
   if (current)
@@ -1178,10 +1192,19 @@ export async function declineOfferedWithin(
   if (version.status !== 'offered')
     throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
 
-  await scope.tx
+  const declined = await scope.tx
     .update(quoteVersions)
     .set({ status: 'declined', declinedBy: by, declinedAt: new Date() })
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, version.id),
+        eq(quoteVersions.status, 'offered'),
+      ),
+    )
+    .returning({ id: quoteVersions.id });
+  if (declined.length === 0)
+    throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
   await appendEvent(scope, {
     type: 'quote.version_declined',
     actor: by,
@@ -1227,6 +1250,13 @@ export async function withdrawOfferWithin(scope: BusinessScope, input: OfferedDe
     jobId: version.jobId,
   });
   await closeExtraWorkOf(scope, version.id, 'withdrawn', { actor: by, jobId: version.jobId });
+  // Held work that is withdrawn leaves Ben's queue with it.
+  if (version.status === 'held')
+    await resolveException(scope, {
+      key: exceptionKey.outsideGuardrails(version.id),
+      resolution: 'cleared',
+      by,
+    });
 }
 
 /** Accept extra work. Opens its own transaction; a diary change calls `acceptOfferedWithin` instead. */

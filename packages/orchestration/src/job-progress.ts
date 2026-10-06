@@ -43,6 +43,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
+  StaleQuoteVersionError,
   withdrawOfferWithin,
   type QuoteVersionView,
 } from '@handy-os/quoting';
@@ -911,10 +912,18 @@ export async function acceptExtraWork(
       idempotencyKey: `task.created:extra:${open.id}`,
       jobId: input.jobId,
     });
-    await scope.tx
+    const answered = await scope.tx
       .update(extraWork)
       .set({ status: 'accepted', taskId, acceptedBy: input.byPartyId })
-      .where(and(eq(extraWork.businessId, scope.businessId), eq(extraWork.id, open.id)));
+      .where(
+        and(
+          eq(extraWork.businessId, scope.businessId),
+          eq(extraWork.id, open.id),
+          eq(extraWork.status, 'proposed'),
+        ),
+      )
+      .returning({ id: extraWork.id });
+    if (answered.length === 0) throw new JobCommandError('out_of_order');
     await appendEvent(scope, {
       type: 'extra.work_accepted',
       actor,
@@ -937,8 +946,8 @@ export async function acceptExtraWork(
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
-    // The same proposal answered twice at once: the second sees the first's answer and replays it.
-    if (!(error instanceof DuplicateEventError)) throw error;
+    // Answered at the same moment as another answer or a withdrawal: read again, and the first stands.
+    if (!(error instanceof DuplicateEventError || error instanceof StaleQuoteVersionError)) throw error;
     return withBusiness(db, context, answer);
   });
 
@@ -1003,10 +1012,18 @@ export async function declineExtraWork(
     if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
     await declineOfferedWithin(scope, { versionId: open.quoteVersionId, byPartyId: input.byPartyId });
-    await scope.tx
+    const answered = await scope.tx
       .update(extraWork)
       .set({ status: 'declined' })
-      .where(and(eq(extraWork.businessId, scope.businessId), eq(extraWork.id, open.id)));
+      .where(
+        and(
+          eq(extraWork.businessId, scope.businessId),
+          eq(extraWork.id, open.id),
+          eq(extraWork.status, 'proposed'),
+        ),
+      )
+      .returning({ id: extraWork.id });
+    if (answered.length === 0) throw new JobCommandError('out_of_order');
     await appendEvent(scope, {
       type: 'extra.work_declined',
       actor: partyActor(input.byPartyId),
@@ -1025,8 +1042,8 @@ export async function declineExtraWork(
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
-    // The same proposal answered twice at once: the second sees the first's answer and replays it.
-    if (!(error instanceof DuplicateEventError)) throw error;
+    // Answered at the same moment as another answer or a withdrawal: read again, and the first stands.
+    if (!(error instanceof DuplicateEventError || error instanceof StaleQuoteVersionError)) throw error;
     return withBusiness(db, context, answer);
   });
   if (plan.write) {
