@@ -422,11 +422,12 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         body,
         approver: direction === 'outbound' ? `party:${parties.operator}` : null,
         retentionClass: 'conversation',
+        jobId,
       });
       await record(
         'turn.recorded',
         id,
-        { conversationId, direction, channel: 'whatsapp' },
+        { conversationId, direction, channel: 'whatsapp', jobId },
         { jobId, channel: 'whatsapp' },
       );
       return id;

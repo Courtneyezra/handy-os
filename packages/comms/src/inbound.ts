@@ -54,6 +54,7 @@ import {
 } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { ensureConversation, noteEmailThread } from './conversations';
+import { liveJobsOf } from './handyman-thread';
 import { detectOptOut } from './opt-out-detect';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
@@ -183,9 +184,13 @@ interface NewInboundTurn {
 /** Write the turn on the person's conversation, with its documents and its event. */
 async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   const conversation = await ensureConversation(scope, turn.from.partyId, INTAKE);
+  // One live job: the turn is about that job. More than one: it is not guessed. None yet: the
+  // desk attributes it when it opens the enquiry.
+  const live = await liveJobsOf(scope, turn.from.partyId);
+  const jobId = live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: conversation.jobId,
+    jobId: jobId ?? conversation.jobId,
     media: turn.media ?? [],
   });
   const turnId = randomUUID();
@@ -202,19 +207,25 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     media: documentIds,
     deliveryId: turn.deliveryId,
     retentionClass: 'conversation',
+    jobId,
     occurredAt: turn.at,
   });
   await appendEvent(scope, {
     type: 'turn.recorded',
     actor: partyActor(turn.from.partyId),
     subjectId: turnId,
-    payload: { conversationId: conversation.conversationId, direction: 'inbound', channel: turn.channel },
+    payload: {
+      conversationId: conversation.conversationId,
+      direction: 'inbound',
+      channel: turn.channel,
+      ...(jobId ? { jobId } : {}),
+    },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
     occurredAt: turn.at,
     partyId: turn.from.partyId,
     channel: turn.channel,
-    ...(conversation.jobId ? { jobId: conversation.jobId } : {}),
+    ...(jobId ? { jobId } : {}),
   });
   return {
     turnId,

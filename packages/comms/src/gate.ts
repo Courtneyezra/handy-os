@@ -406,6 +406,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     runId: message.runId ?? null,
     templateId: message.template?.id ?? null,
     retentionClass: 'conversation',
+    jobId,
     occurredAt: now,
   });
   await appendEvent(scope, {
@@ -417,6 +418,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       direction: 'outbound',
       channel,
       sender: message.sender,
+      ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),
     partyId: message.toPartyId,

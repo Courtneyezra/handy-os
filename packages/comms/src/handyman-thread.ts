@@ -18,8 +18,12 @@
  *                               sent. A figure or a date in them is still read. Free text gets
  *                               every check, including cash and a contact detail.
  *
- * The thread is the channel turns on the conversation linked to the job. It carries no phone
- * number and no address.
+ * The thread is the channel turns attributed to the job. It carries no phone number and no
+ * address. Sending does not move the conversation onto that job.
+ *
+ * A customer's message is routed to him only while she has exactly one live job (accepted,
+ * scheduled, in progress, or verifying) and he holds it. Two live jobs are not guessed: the desk
+ * asks which one, and the turn stays unattributed until that is known.
  */
 import {
   partyActor,
@@ -31,7 +35,14 @@ import {
   type JobStage,
   type MessageChannel,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   CaseFileConflictError,
   canonical,
@@ -48,11 +59,11 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { conversationOf, linkConversationJob, setConversationControl } from './conversations';
+import { conversationOf, setConversationControl } from './conversations';
 import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
 import type { Providers } from './providers/types';
 
-const { assignments, conversations, jobs, parties, quoteLines, quotes, quoteVersions, turns } = schema;
+const { assignments, jobs, parties, quoteLines, quotes, quoteVersions, turns } = schema;
 
 const TEXT_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 const VISIBLE_STATUSES = ['received', 'pending', 'sent', 'delivered'] as const;
@@ -134,6 +145,73 @@ const blocked = (explanations: string[]): HandymanMessageResult => ({
   explanations,
   presets: [...HANDYMAN_MESSAGE_TEMPLATES],
 });
+
+/** Stages in which her reply belongs to the assigned handyman. Enquiry, scoping and quoted stay with the desk. */
+export const LIVE_JOB_STAGES = [
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'verifying',
+] as const satisfies readonly JobStage[];
+
+/**
+ * Her live jobs, one row each: a live lead, and a stage in {@link LIVE_JOB_STAGES}.
+ * Two of them are not a guess about which message is which.
+ */
+export async function liveJobsOf(
+  scope: BusinessScope,
+  customerPartyId: string,
+): Promise<{ jobId: string; contractorPartyId: string }[]> {
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, contractorPartyId: assignments.contractorPartyId })
+    .from(jobs)
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.businessId, jobs.businessId),
+        eq(assignments.jobId, jobs.id),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.customerPartyId, customerPartyId),
+        inArray(jobs.stage, [...LIVE_JOB_STAGES]),
+      ),
+    );
+  const byJob = new Map<string, { jobId: string; contractorPartyId: string }>();
+  for (const row of rows) if (!byJob.has(row.jobId)) byJob.set(row.jobId, row);
+  return [...byJob.values()];
+}
+
+/**
+ * Attribute a turn to a job, once. A turn that already names a job is left there. The event is the
+ * same key on a retry, so the row change is not recorded twice.
+ */
+export async function attributeTurnToJob(
+  scope: BusinessScope,
+  input: { turnId: string; jobId: string; by: Actor },
+): Promise<void> {
+  const [row] = await scope.tx
+    .select({ jobId: turns.jobId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  if (!row || row.jobId) return;
+  await scope.tx
+    .update(turns)
+    .set({ jobId: input.jobId })
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  await appendEvent(scope, {
+    type: 'turn.job_attributed',
+    actor: input.by,
+    subjectId: input.turnId,
+    payload: { jobId: input.jobId },
+    idempotencyKey: `turn.job_attributed:${input.turnId}`,
+    jobId: input.jobId,
+  });
+}
 
 /** The handyman who holds the job now: the live lead. Null when nobody does. */
 export async function liveAssigneeOf(scope: BusinessScope, jobId: string): Promise<string | null> {
@@ -574,7 +652,8 @@ export async function sendHandymanMessage(
       body: ready.message.body,
       ...(ready.message.template ? { template: ready.message.template } : {}),
       ...(ready.message.lines ? { lines: ready.message.lines } : {}),
-      idempotencyKey: input.idempotencyKey,
+      // His key is namespaced so it cannot match another send in the business.
+      idempotencyKey: `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`,
       jobId: input.jobId,
     },
     { providers: deps.providers, now: () => now },
@@ -583,11 +662,6 @@ export async function sendHandymanMessage(
   await withBusiness(db, context, async (scope) => {
     const conversation = await conversationOf(scope, ready.customerPartyId);
     if (!conversation) throw new Error('the send went and the customer has no conversation');
-    await linkConversationJob(scope, {
-      conversationId: conversation.conversationId,
-      jobId: input.jobId,
-      by: ready.approver,
-    });
     await setConversationControl(scope, {
       conversationId: conversation.conversationId,
       control: 'human',
@@ -638,34 +712,26 @@ export async function readHandymanThread(
   const assignee = await liveAssigneeOf(scope, job.id);
   if (!input.desk && assignee !== input.partyId) return null;
   const reach = await reachOf(scope, job.customerPartyId, input.now);
-  const [conversation] = await scope.tx
-    .select({ id: conversations.id })
-    .from(conversations)
-    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.jobId, job.id)))
-    .orderBy(desc(conversations.createdAt))
-    .limit(1);
-  const rows = conversation
-    ? await scope.tx
-        .select({
-          id: turns.id,
-          at: turns.occurredAt,
-          direction: turns.direction,
-          body: turns.body,
-          status: turns.status,
-          approver: turns.approver,
-          channel: turns.channel,
-        })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.businessId, scope.businessId),
-            eq(turns.conversationId, conversation.id),
-            inArray(turns.channel, [...TEXT_CHANNELS]),
-            inArray(turns.status, [...VISIBLE_STATUSES]),
-          ),
-        )
-        .orderBy(asc(turns.occurredAt), asc(turns.id))
-    : [];
+  const rows = await scope.tx
+    .select({
+      id: turns.id,
+      at: turns.occurredAt,
+      direction: turns.direction,
+      body: turns.body,
+      status: turns.status,
+      approver: turns.approver,
+      channel: turns.channel,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.jobId, job.id),
+        inArray(turns.channel, [...TEXT_CHANNELS]),
+        inArray(turns.status, [...VISIBLE_STATUSES]),
+      ),
+    )
+    .orderBy(asc(turns.occurredAt), asc(turns.id));
   return {
     jobId: job.id,
     customerName: job.customerName,

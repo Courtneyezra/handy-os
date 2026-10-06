@@ -38,7 +38,10 @@ export {
 export {
   HANDYMAN_MESSAGE_TEMPLATES,
   HANDYMAN_THREAD_BANNER,
+  LIVE_JOB_STAGES,
+  attributeTurnToJob,
   liveAssigneeOf,
+  liveJobsOf,
   readHandymanThread,
   sendHandymanMessage,
   type HandymanSendInput,

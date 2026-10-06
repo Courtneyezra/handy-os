@@ -16,7 +16,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { openEnquiryJob } from '@handy-os/desk';
-import { addIdentifier, createParty } from '@handy-os/identity';
+import { addIdentifier, assignRole, createParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { conversationControl } from './conversations';
 import {
@@ -159,6 +159,94 @@ describe("the assigned handyman's message", () => {
     );
     expect(held.control).toBe('human');
     expect(held.by).toBe(approver());
+  });
+
+  it('does not move the conversation, and the other job does not show the message', async () => {
+    const side = business();
+    const [before] = await t.admin<{ job_id: string | null }>(
+      `select job_id from conversations where id = $1`,
+      [side.conversationId],
+    );
+    const otherJobId = await withBusiness(t.db, side, async (scope) => {
+      // The VAT joiner is a second contractor in the seed, with no role until a test gives him one.
+      await assignRole(scope, { partyId: side.parties.vatContractor, role: 'contractor', by: TEST });
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId: side.objectiveId,
+        propertyId: side.propertyId,
+        customerPartyId: side.parties.customer,
+        stage: 'accepted',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { objectiveId: side.objectiveId, stage: 'accepted' },
+        idempotencyKey: `test:job.created:${jobId}`,
+        jobId,
+      });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: side.parties.vatContractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: TEST,
+        subjectId: assignmentId,
+        payload: { jobId, contractorPartyId: side.parties.vatContractor, role: 'lead' },
+        idempotencyKey: `test:assignment.made:${assignmentId}`,
+        jobId,
+      });
+      return jobId;
+    });
+    const result = await send({
+      jobId: otherJobId,
+      contractorPartyId: side.parties.vatContractor,
+      text: 'The worktop is measured.',
+      idempotencyKey: 'shared-key',
+    });
+    expect(result).toMatchObject({ outcome: 'sent', body: 'The worktop is measured.' });
+    if (result.outcome !== 'sent') return;
+    const [after] = await t.admin<{ job_id: string | null }>(
+      `select job_id from conversations where id = $1`,
+      [side.conversationId],
+    );
+    expect(after!.job_id).toBe(before!.job_id);
+    const [turn] = await t.admin<{ job_id: string }>(`select job_id from turns where id = $1`, [
+      result.turnId,
+    ]);
+    expect(turn!.job_id).toBe(otherJobId);
+    const [recorded] = await t.admin<{ idempotency_key: string }>(
+      `select idempotency_key from events where subject_id = $1 and type = 'turn.recorded'`,
+      [result.turnId],
+    );
+    expect(recorded!.idempotency_key).toBe(
+      `turn.recorded:send:contractor.message:${otherJobId}:${side.parties.vatContractor}:shared-key`,
+    );
+    const his = await withBusiness(t.db, side, (scope) =>
+      readHandymanThread(scope, {
+        jobId: otherJobId,
+        partyId: side.parties.vatContractor,
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(his?.messages.map((message) => message.body)).toContain('The worktop is measured.');
+    const seededThread = await withBusiness(t.db, side, (scope) =>
+      readHandymanThread(scope, {
+        jobId: side.jobId,
+        partyId: contractor(),
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(seededThread?.messages.map((message) => message.body)).not.toContain('The worktop is measured.');
   });
 
   it('sends the same message once, and a blocked one never uses the key up', async () => {
