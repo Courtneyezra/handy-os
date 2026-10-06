@@ -636,10 +636,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const { checkout: row, standing } = open;
     if (row?.providerReference && row.provider === deps.payments.name) {
       const withdrawn = await deps.payments.cancelPayment(row.providerReference);
-      if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed')
-        await withBusiness(deps.db, { businessId }, (scope) =>
-          cancelCheckout(scope, { checkoutId: row.id, by: partyActor(standing.customerPartyId) }, clock()),
-        );
+      if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
+        const now = clock();
+        const by = partyActor(standing.customerPartyId);
+        // The date goes with the payment: choosing again, even the same date, holds it afresh.
+        await withBusiness(deps.db, { businessId }, async (scope) => {
+          if (await cancelCheckout(scope, { checkoutId: row.id, by }, now))
+            await releaseHold(scope, { bookingId: row.bookingId, reason: 'replaced', by }, now);
+        });
+      }
     }
     return view(token, false);
   }

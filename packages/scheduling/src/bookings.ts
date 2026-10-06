@@ -221,7 +221,7 @@ async function lockedBooking(scope: BusinessScope, bookingId: string): Promise<B
 }
 
 /**
- * Give up a held place: the customer chose again, or their payment failed. A place already given up
+ * Give up a held place: the customer chose again or cancelled their payment, or it failed. A place already given up
  * stays given up, and a confirmed booking is not a hold: releasing either changes nothing.
  */
 export async function releaseHold(

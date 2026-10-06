@@ -473,6 +473,26 @@ describe('book and pay in one step', () => {
     expect((await page(token)).quote?.totalPence).toBe(20_400);
   });
 
+  it('gives the same date a full window again when it is chosen after a cancel', async () => {
+    const { token, jobId } = await quoted();
+    await checkout(token, DEPOSIT);
+    now = minutesOn(15);
+    await page(token, 'cancel');
+    expect(await one(`select status, released_reason from bookings where job_id = $1`, [jobId])).toEqual({
+      status: 'released',
+      released_reason: 'replaced',
+    });
+
+    // The same morning again: held afresh for the whole window from this press, not the five minutes left.
+    const again = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
+    expect(again.holdExpiresAt).toBe(minutesOn(35).toISOString());
+    expect(await payments.getPayment(referenceOf(again.payUrl))).toMatchObject({ expiresAt: minutesOn(35) });
+    expect(await t.admin(`select status from bookings where job_id = $1 order by held_at`, [jobId])).toEqual([
+      { status: 'released' },
+      { status: 'held' },
+    ]);
+  });
+
   it('leaves a payment the provider has already taken to settle when the customer cancels', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
