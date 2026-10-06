@@ -48,12 +48,4 @@ export {
   type UnassignedJob,
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
-export {
-  DEFAULT_OFFER_CLOCK,
-  DEFAULT_OFFER_TIMEOUT_MINUTES,
-  InvalidSettingError,
-  OFFER_CLOCK_SETTING,
-  OFFER_TIMEOUT_SETTING,
-  readMatchingSettings,
-  type MatchingSettings,
-} from './settings';
+export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';

@@ -12,7 +12,6 @@
     "@handy-os/db": "workspace:*",
     "@handy-os/identity": "workspace:*",
     "@handy-os/scheduling": "workspace:*",
-    "drizzle-orm": "^0.45.3",
-    "zod": "^4.6.5"
+    "drizzle-orm": "^0.45.3"
   }
 }

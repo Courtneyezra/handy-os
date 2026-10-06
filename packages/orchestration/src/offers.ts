@@ -13,8 +13,8 @@
  * takes the job's row lock first, so two steps on one job run one after the other, and the database
  * itself refuses a second open offer on a job (`offers_open_key`).
  *
- * THE CLOCK. An offer lasts `matching.offer_timeout_minutes` (thirty) counted inside
- * `matching.offer_clock`; out of hours the count waits for the next opening (08:00). Whoever answers
+ * THE CLOCK. An offer lasts `DEFAULT_OFFER_TIMEOUT_MINUTES` (thirty) counted inside
+ * `DEFAULT_OFFER_CLOCK`; out of hours the count waits for the next opening (08:00). Whoever answers
  * first wins: an acceptance that arrives after the time is up but before the clock has been applied
  * still stands, because a willing handyman is better than a punctual refusal.
  *
@@ -41,7 +41,7 @@ import {
 import { addWorkingMinutes } from '@handy-os/scheduling';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { JobNotFoundError, matchJob, type JobMatcher, type MatchCandidate } from './matcher';
-import { readMatchingSettings } from './settings';
+import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
 
 const { assignments, jobs, offers } = schema;
 
@@ -238,7 +238,6 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     return { outcome: 'escalated', reason };
   }
 
-  const settings = await readMatchingSettings(scope);
   const offer = {
     id: randomUUID(),
     businessId: scope.businessId,
@@ -247,7 +246,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     rank: Math.max(0, ...made.map((o) => o.rank)) + 1,
     reasons: reasonsFor(next),
     offeredAt: now,
-    expiresAt: addWorkingMinutes(now, settings.offerTimeoutMinutes, settings.offerClock),
+    expiresAt: addWorkingMinutes(now, DEFAULT_OFFER_TIMEOUT_MINUTES, DEFAULT_OFFER_CLOCK),
   };
   await scope.tx.insert(offers).values(offer);
   if (step.after) {

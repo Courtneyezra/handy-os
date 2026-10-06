@@ -15,8 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadPrincipal, PermissionDeniedError, type Principal } from '@handy-os/identity';
-import { OFFICE_HOURS } from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { JobNotFoundError, matchJob, type JobMatcher } from './matcher';
 import {
   assignByOperator,
@@ -32,7 +31,6 @@ import {
   unassignedJobs,
   type ChainStep,
 } from './offers';
-import { InvalidSettingError, OFFER_CLOCK_SETTING, OFFER_TIMEOUT_SETTING } from './settings';
 import { addTestHandyman, addTestJob, milesNorth, type TestHandyman, type TestJob } from './testing';
 
 let t: TestDatabase;
@@ -357,60 +355,6 @@ describe('the clock', () => {
     expect(offeredTo(await start(jobId, uk('2026-10-07T06:10:00'))).expiresAt).toEqual(
       uk('2026-10-07T08:30:00'),
     );
-  });
-
-  describe('as a business sets it', () => {
-    const second = () => seeded.second;
-    const set = (key: string, value: unknown) =>
-      within(second(), async (scope) => {
-        const [held] = await scope.tx
-          .select({ id: schema.settings.id })
-          .from(schema.settings)
-          .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
-        const id = held?.id ?? randomUUID();
-        if (held) await scope.tx.update(schema.settings).set({ value }).where(eq(schema.settings.id, id));
-        else
-          await scope.tx
-            .insert(schema.settings)
-            .values({ id, businessId: scope.businessId, key, value, changedBy: DESK });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: DESK,
-          subjectId: id,
-          payload: { key },
-          idempotencyKey: `test:setting.changed:${id}:${randomUUID()}`,
-        });
-      });
-    const startInSecond = async (now: Date) => {
-      const skill = newSkill();
-      await handyman({ skills: [skill] }, second());
-      return start(await job({ skills: [skill] }, second()), now, second());
-    };
-
-    it('the minutes and the hours are the business’s own settings', async () => {
-      await set(OFFER_TIMEOUT_SETTING, 45);
-      expect(offeredTo(await startInSecond(NOW)).expiresAt).toEqual(minutesAfter(NOW, 45));
-
-      // Office hours: an offer made on a Saturday waits for Monday morning.
-      await set(OFFER_CLOCK_SETTING, OFFICE_HOURS);
-      expect(offeredTo(await startInSecond(uk('2026-10-10T11:00:00'))).expiresAt).toEqual(
-        uk('2026-10-12T08:45:00'),
-      );
-      // The first business is untouched by the second's settings.
-      const { jobId } = await twoHandymenAndAJob();
-      expect(offeredTo(await start(jobId, uk('2026-10-10T11:00:00'))).expiresAt).toEqual(
-        uk('2026-10-10T11:30:00'),
-      );
-    });
-
-    it('a setting that is present and unusable stops the offer rather than running a clock nobody meant', async () => {
-      await set(OFFER_CLOCK_SETTING, { startHour: 20, endHour: 8, days: [1] });
-      await expect(startInSecond(NOW)).rejects.toThrow(InvalidSettingError);
-      await set(OFFER_CLOCK_SETTING, OFFICE_HOURS);
-      await set(OFFER_TIMEOUT_SETTING, 'half an hour');
-      await expect(startInSecond(NOW)).rejects.toThrow(/matching.offer_timeout_minutes is not usable/);
-      await set(OFFER_TIMEOUT_SETTING, 30);
-    });
   });
 });
 
