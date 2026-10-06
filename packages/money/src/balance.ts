@@ -11,7 +11,8 @@
  *   - due 14 days after presentation (`BALANCE_DUE_DAYS`);
  *   - reminders on days 7, 14 and 21, and a day-30 escalation that sends nothing
  *     (`INVOICE_REMINDER_STEPS`, `CUSTOMER_REMINDER_STEPS`, `BALANCE_ESCALATION_STEP`);
- *   - day 14 says the balance is due today; overdue wording starts after that date;
+ *   - a reminder's opening words come from the UK date it is sent on against the due date: before
+ *     it friendly, on it due today, after it overdue (`reminderLead`);
  *   - which channel, after a stop (`invoiceDeliveryPlan`);
  *   - the PDF is kept in the document store under a token, and the invoice links to it;
  *   - the handyman's pay is an input here. Pay tiers are not built.
@@ -96,11 +97,14 @@ const READY_TO_FINISH = [
   'verifying',
 ] as const satisfies readonly JobStage[];
 
-const REMINDER_LEAD: Record<CustomerReminderStep, string> = {
-  7: 'Friendly reminder',
-  14: 'Due today',
-  21: 'Overdue. Final notice',
-};
+/** The last reminder the customer is sent says so. */
+const FINAL_REMINDER_STEP = CUSTOMER_REMINDER_STEPS[CUSTOMER_REMINDER_STEPS.length - 1];
+
+/** A reminder's opening words: the UK date it goes on, against the date the balance falls due. */
+export function reminderLead(today: string, dueOn: string | null, step: CustomerReminderStep): string {
+  const lead = !dueOn || today < dueOn ? 'Friendly reminder' : today === dueOn ? 'Due today' : 'Overdue';
+  return step === FINAL_REMINDER_STEP ? `${lead}. Final notice` : lead;
+}
 
 export interface BalanceNotice {
   kind: 'invoice' | 'reminder';
@@ -246,22 +250,28 @@ const invoiceBody = (view: BalanceInvoiceView, label: string, invoiceUrl: string
   );
 };
 
-const reminderBody = (view: BalanceInvoiceView, label: string, step: CustomerReminderStep): string => {
+const reminderBody = (
+  view: BalanceInvoiceView,
+  label: string,
+  step: CustomerReminderStep,
+  today: string,
+): string => {
   const due = view.dueOn ? formatDate(view.dueOn) : 'the date on the invoice';
   const pay = view.payUrl ? `\n\nPay here: ${view.payUrl}` : '';
-  return `${REMINDER_LEAD[step]}. Invoice ${label}: ${formatPounds(view.balancePence)} is still outstanding, due by ${due}.${pay}`;
+  return `${reminderLead(today, view.dueOn, step)}. Invoice ${label}: ${formatPounds(view.balancePence)} is still outstanding, due by ${due}.${pay}`;
 };
 
 function noticesFor(
   view: BalanceInvoiceView,
-  send: { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep },
+  send:
+    { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep; today: string },
   plan: Awaited<ReturnType<typeof deliveryFor>>,
 ): BalanceNotice[] {
   const label = invoiceNumberLabel(view.number);
   const body =
     send.kind === 'invoice'
       ? invoiceBody(view, label, send.invoiceUrl)
-      : reminderBody(view, label, send.step);
+      : reminderBody(view, label, send.step, send.today);
   const fields: BalanceNotice['fields'] = {
     number: label,
     balance: formatPounds(view.balancePence),
@@ -599,7 +609,7 @@ export async function runInvoiceReminder(
     if (input.step === BALANCE_ESCALATION_STEP) return { notices: [], skipped: 'escalation' as const };
     if (!isCustomerStep(input.step)) return { notices: [], skipped: 'escalation' as const };
     const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
-    const notices = noticesFor(view, { kind: 'reminder', step: input.step }, plan);
+    const notices = noticesFor(view, { kind: 'reminder', step: input.step, today: ukDate(input.now) }, plan);
     return { notices, skipped: notices.length === 0 ? ('suppressed' as const) : null };
   });
   for (const notice of decided.notices) await deps.deliver(notice);

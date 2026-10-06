@@ -148,8 +148,9 @@ outstanding: presented, not issued again.
 
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry.
-- Reminders go on days 7, 14 and 21. Day 14 says the balance is due today. Overdue wording starts
-  only after that date. Day 30 tells the operator and sends the customer nothing
+- Reminders go on days 7, 14 and 21. A reminder's opening words come from the UK date it is sent
+  on (`reminderLead`): before the due date it is friendly, on it the balance is due today, and only
+  after it is the balance overdue. Day 30 tells the operator and sends the customer nothing
   (`INVOICE_REMINDER_STEPS`).
 - After a plain STOP the invoice and its three reminders go on one channel: email where there is
   one, otherwise WhatsApp (rulings 213 and 227). A do-not-contact still gets the invoice once, on

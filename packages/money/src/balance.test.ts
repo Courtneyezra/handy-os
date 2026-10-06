@@ -427,7 +427,15 @@ describe('paying the balance and reminding', () => {
     const dueToday = await remind(14, new Date(at.getTime() + 14 * DAY));
     expect(dueToday.notices[0]?.body).toContain('Due today');
     expect(dueToday.notices[0]?.body).not.toContain('Overdue');
-    expect((await remind(21, new Date(at.getTime() + 21 * DAY))).notices[0]?.body).toContain('Overdue');
+    expect((await remind(21, new Date(at.getTime() + 21 * DAY))).notices[0]?.body).toMatch(
+      /^Overdue\. Final notice\./,
+    );
+    // The words follow the date it goes on, not the step: a day-14 reminder run a day late is overdue,
+    // and one run a day early is not yet due.
+    expect((await remind(14, new Date(at.getTime() + 15 * DAY))).notices[0]?.body).toMatch(/^Overdue\. /);
+    expect((await remind(14, new Date(at.getTime() + 13 * DAY))).notices[0]?.body).toMatch(
+      /^Friendly reminder\. /,
+    );
     expect(await remind(30, new Date(at.getTime() + 30 * DAY))).toEqual({
       result: { sent: 0, skipped: 'escalation' },
       notices: [],
