@@ -87,6 +87,12 @@ const EMPTY = 'Type a message, or pick a quick one.';
 const FAILED = 'That did not go through. It was not sent. Try again.';
 const STILL_SENDING = 'That is still being sent.';
 
+/** Which of his words to take out: the first words the guard quoted from his message. */
+function leaveOut(failure: string): string {
+  const words = /"([^"]+)"/.exec(failure)?.[1];
+  return words ? `Leave out "${words}".` : 'Leave that out.';
+}
+
 /** Plain words for a check that refused his message. Never the guard's own note. */
 function explainOne(failure: string): string {
   if (/window is shut/i.test(failure)) return WINDOW_NOTICE;
@@ -99,11 +105,11 @@ function explainOne(failure: string): string {
     case 'commitment_fault':
       return "Don't make a promise, and don't say it was your fault.";
     case 'business_claim':
-      return 'Leave that out.';
+      return leaveOut(failure);
     case 'disclosure':
       return 'Leave that out. That is for the office.';
     case 'regulated':
-      return 'Leave that out.';
+      return leaveOut(failure);
     case 'held_part':
       return 'Leave that part out.';
     case 'voice':

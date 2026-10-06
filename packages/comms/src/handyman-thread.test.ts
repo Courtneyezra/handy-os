@@ -313,6 +313,7 @@ describe("the assigned handyman's message", () => {
         'Every message goes through the business number, and yours is never shown.',
       ],
       ['Please pay cash when you see me', 'The customer pays Handy, not you directly.'],
+      ['Morning, I will bring the worktop at 9.', 'Leave out "I will bring".'],
       ['', 'Type a message, or pick a quick one.'],
     ] as const) {
       const result = await send({ jobId: business().jobId, text });
