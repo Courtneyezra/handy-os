@@ -61,6 +61,11 @@ Also in V1, from the same definition and the 6 October additions:
 - Each quote link carries a mini preview image of that quote.
 - Handy guarantees a job booked through Handy. If something is not right, the customer says so and the
   handyman who did the work comes back to put it right.
+- Handy Services sells the job (the captain's decision of 6 October 2026). Quotes, the booking and
+  invoices name Handy Services. Customer prices are shown including VAT, and the invoice itemises the
+  VAT. The handyman is named as the person who is coming, not as the seller.
+- A handyman sees only his own assigned jobs and their messages, in every tab and every list.
+- Handy owns the customer, the property and the job history.
 
 ### Screen decisions already made
 
