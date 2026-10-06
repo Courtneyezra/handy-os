@@ -1014,8 +1014,9 @@ frames depending on the ai estimated range."
 The prototype draws 15-minute steps, one step under the AI's time and one step over, and assumes
 30-minute steps once a task is over about three hours and one-hour steps over a day. Those thresholds
 are the prototype's assumption. On a task under an hour, one 15-minute step is already more than 25%,
-so the old band and the new steps disagree. Ruling 261 and the persona playbook still say plus or
-minus 25%.
+so the old band and the new steps disagree. Ruling 261 still says plus or minus 25%. The persona
+playbook and the build use 15 minutes under 2 hours, 30 minutes from 2 to 6 hours and 1 hour above,
+one step either way; those sizes are a default the captain can change.
 
 The options left open on the prototype:
 
