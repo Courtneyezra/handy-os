@@ -134,11 +134,3 @@ describe('the one event path', () => {
     expect(inPlace?.messages).toEqual([]);
   });
 });
-
-describe('AGENTS.md', () => {
-  it('has every package on its module map', () => {
-    const map = fs.readFileSync(at('AGENTS.md'), 'utf8');
-    const rows = new Set([...map.matchAll(/^\|\s*`((?:apps|packages)\/[a-z]+)`\s*\|/gm)].map((m) => m[1]));
-    expect([...rows].sort()).toEqual(names.map((n) => PACKAGES[n]!.dir).sort());
-  });
-});

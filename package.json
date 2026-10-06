@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm db:check",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm db:check && pnpm evals:list",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
