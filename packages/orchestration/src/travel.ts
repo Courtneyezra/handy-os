@@ -35,6 +35,8 @@ const ESTIMATE_SPEED_MPH = 22;
 const METRES_PER_MILE = 1609.344;
 /** Two stops in one postcode district, with nothing measured and no coordinates to estimate from. */
 const SAME_AREA_DRIVE_MINUTES = 10;
+/** How long the self-hosted table is waited for before the drive is estimated instead. */
+const OSRM_TIMEOUT_MS = 3000;
 
 const ROUTING = systemActor('routing');
 
@@ -75,7 +77,10 @@ export interface TravelTimeProvider {
   legs(points: readonly LatLng[]): Promise<ReadonlyArray<ReadonlyArray<TravelLeg | null>>>;
 }
 
-type TravelFetch = (url: string) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+type TravelFetch = (
+  url: string,
+  init: { signal: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
 const estimateLeg = (from: LatLng, to: LatLng): TravelLeg => {
   const miles = distanceMiles(from, to);
@@ -119,7 +124,9 @@ export function osrmTravelTime(
     source: 'osrm',
     async legs(points) {
       if (points.length === 0) return [];
-      const response = await fetchImpl(tableUrl(baseUrl, points));
+      const response = await fetchImpl(tableUrl(baseUrl, points), {
+        signal: AbortSignal.timeout(OSRM_TIMEOUT_MS),
+      });
       if (!response.ok) throw new Error(`the routing table answered ${response.status}`);
       const body = (await response.json()) as TableBody;
       if (body.code !== 'Ok' || !body.durations) throw new Error('the routing table did not answer');
@@ -173,7 +180,9 @@ const canStore = (leg: TravelLeg): boolean =>
 
 /**
  * Directed minutes between the places, from the cache, then a provider, then a same-district
- * assumption. `persist` writes a measured pair that was not already cached. A read passes false.
+ * assumption. A provider that fails leaves the drive to the estimate. `persist` writes a pair the
+ * self-hosted table measured that was not already cached; an estimate is never stored, so it never
+ * stands in for a measured drive. A read passes false.
  */
 export async function driveMinutes(
   scope: BusinessScope,
@@ -223,16 +232,17 @@ export async function driveMinutes(
   const located = [...reps.keys()];
   const missing = located.some((from) => located.some((to) => from !== to && !cache.has(pairKey(from, to))));
   if (missing && located.length >= 2) {
-    const matrix = await provider.legs(located.map((key) => reps.get(key)!));
+    const matrix = await provider.legs(located.map((key) => reps.get(key)!)).catch(() => []);
     located.forEach((from, row) => {
       located.forEach((to, column) => {
         if (row === column || cache.has(pairKey(from, to))) return;
-        measured.set(pairKey(from, to), matrix[row]?.[column] ?? null);
+        const leg = matrix[row]?.[column];
+        if (leg !== undefined) measured.set(pairKey(from, to), leg);
       });
     });
   }
 
-  if (options.persist) {
+  if (options.persist && provider.source !== 'estimate') {
     for (const [key, leg] of measured) {
       if (!leg || !canStore(leg)) continue;
       const split = key.indexOf('\0');

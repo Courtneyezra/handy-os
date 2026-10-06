@@ -518,14 +518,18 @@ export const SuggestedDayView = z.object({
 });
 export type SuggestedDayView = z.infer<typeof SuggestedDayView>;
 
-/** One date the customer can be offered, in the order the picker should show it. */
+/**
+ * One date the customer can be offered, in the order the picker should show it. A customer is given
+ * the day alone; why it is ranked there is the handyman's day and his pay, and only the desk sees it.
+ */
 export const SuggestedDate = z.object({
   day: z.iso.date(),
-  /** A handyman is already nearby that day. */
-  grouped: z.boolean(),
-  /** How far that day's pay would be from the aim, in pence. */
-  aimGapPence: z.number().int().nonnegative(),
-  payPence: z.number().int().nonnegative(),
+  /** The desk only. A handyman is already nearby that day. */
+  grouped: z.boolean().optional(),
+  /** The desk only. How far that day's pay would be from the aim, in pence. */
+  aimGapPence: z.number().int().nonnegative().optional(),
+  /** The desk only. His pay for that day. */
+  payPence: z.number().int().nonnegative().optional(),
 });
 export type SuggestedDate = z.infer<typeof SuggestedDate>;
 

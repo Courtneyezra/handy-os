@@ -3,8 +3,8 @@
  * handyman the job brings closest to his aim, and the dates a customer is shown put a day he is
  * already nearby first.
  *
- * Diary reads go through the one resolver. The resolver does not subtract work that has already
- * been packed onto a day, so the packer does. Travel is not capacity. A job longer than one working
+ * Diary reads go through the one resolver. It takes booked and held work off a day; work that is
+ * only packed onto a day it does not know about, so the packer does. Travel is not capacity. A job longer than one working
  * day is left off this single-day plan; booking it across days comes later.
  */
 import type { SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
@@ -15,6 +15,7 @@ import {
   FULL_DAY_WORK_MINUTES,
   insertionScore,
   orderSuggestedDays,
+  planDay,
   postcodeDistrict,
   rankByAim,
   type DayPlan,
@@ -22,12 +23,12 @@ import {
   type DriveTable,
 } from '@handy-os/domain';
 import { capacityOverDays, dayFits, ukDay, ukParts, type DayCapacity } from '@handy-os/scheduling';
-import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import { MATCH_HORIZON_DAYS, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
 import { readDayPlanSettings, type RoutingSettings } from './settings';
 import { driveMinutes, type TravelPlace, type TravelTimeProvider } from './travel';
 
-const { assignments, jobs, objectives, offers, payouts, properties, tasks } = schema;
+const { assignments, bookings, jobs, objectives, offers, payouts, properties, tasks } = schema;
 
 const OPEN_STAGES = JOB_STAGES.filter(
   (stage) => stage !== 'done' && stage !== 'closed' && stage !== 'cancelled',
@@ -54,12 +55,16 @@ interface OpenJob extends JobFacts {
   state: 'offer' | 'accepted';
   offerId: string | null;
   expiresAt: Date | null;
+  /** The days a held or confirmed booking puts it on. The resolver has already taken its minutes. */
+  bookedDays: string[];
 }
 
 interface PackedDay {
   day: string;
   plan: DayPlan;
   jobs: OpenJob[];
+  /** Minutes of unbooked work packed onto the day: what the resolver does not know about. */
+  used: number;
 }
 
 const townOf = (address: unknown): string | null => {
@@ -80,7 +85,7 @@ const toStop = (job: OpenJob): DayStop => ({
   district: job.postcode ? postcodeDistrict(job.postcode) : null,
   durationMinutes: job.durationMinutes,
   payPence: job.payPence,
-  kept: job.state === 'accepted',
+  kept: job.state === 'accepted' || job.bookedDays.length > 0,
 });
 
 const placesOf = (work: readonly OpenJob[]): TravelPlace[] =>
@@ -114,7 +119,10 @@ const canTake = (day: DayCapacity, duration: number, used: number): boolean => {
   return used + duration <= day.freeMinutes.am + day.freeMinutes.pm;
 };
 
-/** Greedy: closest to the aim, grouped days first, then the sooner day. A job that fits nowhere is left out. */
+/**
+ * A booked job sits on its booked days, its time and pay spread across them. Then the rest, greedy:
+ * closest to the aim, grouped days first, then the sooner day. A job that fits nowhere is left out.
+ */
 function pack(
   work: readonly OpenJob[],
   diary: readonly DayCapacity[],
@@ -123,9 +131,25 @@ function pack(
 ): PackedDay[] {
   const placed = new Map<string, { jobs: OpenJob[]; plan: DayPlan }>();
   const used = new Map<string, number>();
-  const ordered = [...work].sort(
-    (a, b) => b.payPence - a.payPence || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0),
-  );
+  const inDiary = new Set(diary.map((day) => day.day));
+  for (const job of work) {
+    const share = job.bookedDays.length;
+    for (const day of job.bookedDays) {
+      if (!inDiary.has(day)) continue;
+      const jobs = [
+        ...(placed.get(day)?.jobs ?? []),
+        {
+          ...job,
+          durationMinutes: Math.min(FULL_DAY_WORK_MINUTES, Math.ceil(job.durationMinutes / share)),
+          payPence: Math.round(job.payPence / share),
+        },
+      ];
+      placed.set(day, { jobs, plan: planDay(jobs.map(toStop), drive, settings) });
+    }
+  }
+  const ordered = work
+    .filter((job) => !job.bookedDays.length)
+    .sort((a, b) => b.payPence - a.payPence || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
   for (const job of ordered) {
     const scored: Array<{ day: string; grouped: boolean; aimGapPence: number; plan: DayPlan }> = [];
     for (const day of diary) {
@@ -139,11 +163,11 @@ function pack(
     if (!best) continue;
     const previous = placed.get(best.day)?.jobs ?? [];
     placed.set(best.day, { jobs: [...previous, job], plan: best.plan });
-    used.set(best.day, best.plan.totalWorkMinutes);
+    used.set(best.day, (used.get(best.day) ?? 0) + job.durationMinutes);
   }
   return [...placed.entries()]
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([day, value]) => ({ day, plan: value.plan, jobs: value.jobs }));
+    .map(([day, value]) => ({ day, plan: value.plan, jobs: value.jobs, used: used.get(day) ?? 0 }));
 }
 
 async function durations(scope: BusinessScope, jobIds: readonly string[]): Promise<Map<string, number>> {
@@ -307,6 +331,7 @@ async function loadOpenWork(
       state,
       offerId,
       expiresAt,
+      bookedDays: [],
     });
   };
   for (const row of offered) remember(row, 'offer', row.offerId, row.expiresAt);
@@ -327,6 +352,24 @@ async function loadOpenWork(
         ),
       );
     for (const row of rows) recorded.set(row.jobId, row.netPence);
+    const booked = await scope.tx
+      .select({ jobId: bookings.jobId, days: bookings.days })
+      .from(bookings)
+      .where(
+        and(
+          eq(bookings.businessId, scope.businessId),
+          eq(bookings.contractorPartyId, partyId),
+          inArray(bookings.jobId, ids),
+          or(
+            eq(bookings.status, 'confirmed'),
+            and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
+          ),
+        ),
+      );
+    for (const row of booked) {
+      const job = byJob.get(row.jobId);
+      if (job) job.bookedDays = row.days;
+    }
   }
   for (const job of byJob.values()) {
     job.durationMinutes = minutes.get(job.jobId) ?? 0;
@@ -362,7 +405,7 @@ async function bestFit(
     persist: options.persist ?? true,
   });
   const packed = pack(others, diary, drive, settings);
-  const used = new Map(packed.map((day) => [day.day, day.plan.totalWorkMinutes]));
+  const used = new Map(packed.map((day) => [day.day, day.used]));
   let best: { aimGapPence: number; addedDriveMinutes: number } | null = null;
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
@@ -411,6 +454,7 @@ export async function routedDayMatch(
       state: 'offer',
       offerId: null,
       expiresAt: null,
+      bookedDays: [],
     };
     const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, options);
     fits.push({ ...fit, matcherRank: index, candidate });
@@ -424,7 +468,7 @@ export async function suggestedDates(
   jobId: string,
   now: Date,
   options: Pick<DayOptions, 'provider'> = {},
-): Promise<SuggestedDate[]> {
+): Promise<Required<SuggestedDate>[]> {
   const [best] = await routedDayMatch(scope, { jobId }, now, { provider: options.provider, persist: false });
   if (!best) return [];
   const settings = await readDayPlanSettings(scope);
@@ -443,6 +487,7 @@ export async function suggestedDates(
     state: 'offer',
     offerId: null,
     expiresAt: null,
+    bookedDays: [],
   };
   const others = await loadOpenWork(scope, best.contractorPartyId, now, settings.dayAimPence, jobId);
   const diary = await diaryOf(scope, best.contractorPartyId, now);
@@ -451,8 +496,8 @@ export async function suggestedDates(
     persist: false,
   });
   const packed = pack(others, diary, drive, settings);
-  const used = new Map(packed.map((day) => [day.day, day.plan.totalWorkMinutes]));
-  const dates: SuggestedDate[] = [];
+  const used = new Map(packed.map((day) => [day.day, day.used]));
+  const dates: Required<SuggestedDate>[] = [];
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];

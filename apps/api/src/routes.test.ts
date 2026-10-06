@@ -28,7 +28,7 @@ import { and, eq } from 'drizzle-orm';
 import { onAssigneeStatus } from '@handy-os/comms';
 import { createFakeVoiceProvider, type FakeVoiceProvider } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { addTestJob } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -805,26 +805,23 @@ describe('GET /v1/handyman/day', () => {
   it('shows the soonest packed day, his pay, and nothing of another handyman or another business', async () => {
     const before = await travelCount();
     const day = await read('handymanDay', { as: 'handyman' });
-    expect(day.day).toBe('2026-10-12');
+    // The tap is booked for Wednesday morning, so it sits there and nowhere else.
+    expect(day.day).toBe('2026-10-07');
     expect(day.aimPence).toBe(20_000);
     expect(day.maxDriveMinutes).toBe(25);
     expect(day.withinDriveLimit).toBe(true);
-    expect(day.stops[0]).toMatchObject({ driveMinutesBefore: 0, startAt: '2026-10-12T08:00:00.000Z' });
-    const titles = day.stops.map((stop) => stop.title);
-    expect(titles).not.toContain('Put up shelves in the study');
-    for (const stop of day.stops) {
-      expect(stop.area).toMatch(/^Nottingham NG/);
-      expect(stop.area).not.toMatch(/Example|Test Street/);
-      if (stop.title === 'Fix the dripping kitchen tap') expect(stop.payPence).toBe(5000);
-    }
-    const doorsAndTap = day.jobCount === 2 && day.totalPayPence === 15_000 && day.workMinutes === 330;
-    const worktopAlone = day.jobCount === 1 && day.totalPayPence === 10_000 && day.workMinutes === 240;
-    expect(doorsAndTap || worktopAlone).toBe(true);
-    if (doorsAndTap) {
-      expect(titles).toEqual(['Fix the dripping kitchen tap', 'Hang three internal doors']);
-      expect(day.stops[1]?.driveMinutesBefore).toBe(12);
-    }
-    if (worktopAlone) expect(titles).toEqual(['Fit a new kitchen worktop']);
+    expect(day.stops).toEqual([
+      expect.objectContaining({
+        jobId: seeded.first.jobId,
+        title: 'Fix the dripping kitchen tap',
+        area: 'Nottingham NG1',
+        state: 'accepted',
+        startAt: '2026-10-07T08:00:00.000Z',
+        driveMinutesBefore: 0,
+        payPence: 5000,
+      }),
+    ]);
+    expect(day).toMatchObject({ jobCount: 1, totalPayPence: 5000, workMinutes: 90 });
 
     const other = await read('handymanDay', { as: 'other' });
     expect(other).toMatchObject({
@@ -837,7 +834,7 @@ describe('GET /v1/handyman/day', () => {
     });
 
     const second = await read('handymanDay', { as: 'handyman', in: seeded.second });
-    expect(second.day).toBe('2026-10-12');
+    expect(second.day).toBe('2026-10-07');
     const firstIds = day.stops.map((stop) => stop.jobId);
     expect(second.stops.map((stop) => stop.jobId).filter((id) => firstIds.includes(id))).toEqual([]);
     expect(await travelCount()).toBe(before);
@@ -873,6 +870,28 @@ describe('GET /v1/jobs/:jobId/dates', () => {
     expect(
       await t.admin<{ n: number }>(`select count(*)::int as n from travel_times`).then((rows) => rows[0]!.n),
     ).toBe(before);
+  });
+
+  it('gives a customer the dates alone, and the desk why each is there', async () => {
+    const skill = 'dates_only_skill';
+    await addTestHandyman(t.db, seeded.first, { skills: [skill], now: NOW });
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: [skill],
+    });
+    const desk = await read('jobDates', { as: 'operator', jobId });
+    expect(desk.days.length).toBeGreaterThan(0);
+    expect(desk.days[0]).toEqual({
+      day: expect.any(String),
+      grouped: expect.any(Boolean),
+      aimGapPence: expect.any(Number),
+      payPence: expect.any(Number),
+    });
+
+    const response = await ask(pathOf('jobDates', jobId), { as: 'customer' });
+    expect(response.status).toBe(200);
+    const own = (await response.json()) as { jobId: string; days: Array<Record<string, unknown>> };
+    expect(own.days).toEqual(desk.days.map(({ day }) => ({ day })));
   });
 });
 

@@ -12,8 +12,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { setTypedDay } from '@handy-os/scheduling';
-import { suggestedDates, ukWallToUtc } from './day';
+import { confirmBooking, holdSlot, setTypedDay } from '@handy-os/scheduling';
+import { suggestedDates, suggestedDay, ukWallToUtc } from './day';
 import { startOfferChain } from './offers';
 import { readDayPlanSettings } from './settings';
 import {
@@ -24,7 +24,7 @@ import {
   type TestHandyman,
   type TestJob,
 } from './testing';
-import { driveMinutes, type TravelTimeProvider } from './travel';
+import { driveMinutes, osrmTravelTime, type TravelTimeProvider } from './travel';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -90,7 +90,7 @@ describe('the travel cache', () => {
   it('keeps a measured pair, once, and the event carries the cell rather than a door', async () => {
     let asked = 0;
     const provider: TravelTimeProvider = {
-      source: 'estimate',
+      source: 'osrm',
       async legs(points) {
         asked += 1;
         return points.map((_, row) =>
@@ -113,8 +113,8 @@ describe('the travel cache', () => {
       (row) => row.from_key === '52.95,-1.16' || row.from_key === '53.10,-1.16',
     );
     expect(pair).toEqual([
-      { from_key: '52.95,-1.16', to_key: '53.10,-1.16', minutes: 12, source: 'estimate' },
-      { from_key: '53.10,-1.16', to_key: '52.95,-1.16', minutes: 12, source: 'estimate' },
+      { from_key: '52.95,-1.16', to_key: '53.10,-1.16', minutes: 12, source: 'osrm' },
+      { from_key: '53.10,-1.16', to_key: '52.95,-1.16', minutes: 12, source: 'osrm' },
     ]);
 
     const again = await inFirst((scope) => driveMinutes(scope, places, { provider, persist: true }));
@@ -132,9 +132,61 @@ describe('the travel cache', () => {
       [seeded.first.businessId],
     );
     expect(events.map((event) => event.payload)).toEqual([
-      { fromKey: '52.95,-1.16', toKey: '53.10,-1.16', minutes: 12, source: 'estimate' },
+      { fromKey: '52.95,-1.16', toKey: '53.10,-1.16', minutes: 12, source: 'osrm' },
     ]);
     expect(JSON.stringify(events)).not.toMatch(/NG1 1AA|Test Street/);
+  });
+
+  it('never stores an estimate, so a self-hosted table configured later still measures the pair', async () => {
+    const places = [
+      { id: 'guess-from', latitude: 52.91, longitude: -1.3 },
+      { id: 'guess-to', latitude: 53.02, longitude: -1.3 },
+    ];
+    const guessed = await inFirst((scope) => driveMinutes(scope, places, { persist: true }));
+    expect(guessed.minutes('guess-from', 'guess-to')).toBeGreaterThan(0);
+    const stored = () =>
+      travelRows(seeded.first.businessId).then((rows) =>
+        rows.filter((row) => row.from_key === '52.91,-1.30'),
+      );
+    expect(await stored()).toEqual([]);
+
+    let asked = 0;
+    const osrm: TravelTimeProvider = {
+      source: 'osrm',
+      async legs(points) {
+        asked += 1;
+        return points.map((_, row) =>
+          points.map((__, column) =>
+            row === column ? { minutes: 0, metres: 0 } : { minutes: 19, metres: 9000 },
+          ),
+        );
+      },
+    };
+    const measured = await inFirst((scope) => driveMinutes(scope, places, { provider: osrm, persist: true }));
+    expect(asked).toBe(1);
+    expect(measured.minutes('guess-from', 'guess-to')).toBe(19);
+    expect(await stored()).toEqual([
+      { from_key: '52.91,-1.30', to_key: '53.02,-1.30', minutes: 19, source: 'osrm' },
+    ]);
+  });
+
+  it('estimates the drive when the self-hosted table is down, and stores nothing', async () => {
+    const places = [
+      { id: 'down-from', latitude: 52.88, longitude: -1.4 },
+      { id: 'down-to', latitude: 52.99, longitude: -1.4 },
+    ];
+    const down = osrmTravelTime('http://10.0.0.8:5000', async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    }));
+    const table = await inFirst((scope) => driveMinutes(scope, places, { provider: down, persist: true }));
+    const estimate = await inFirst((scope) => driveMinutes(scope, places));
+    expect(table.minutes('down-from', 'down-to')).toBe(estimate.minutes('down-from', 'down-to'));
+    expect(table.minutes('down-from', 'down-to')).toBeGreaterThan(0);
+    expect(
+      (await travelRows(seeded.first.businessId)).filter((row) => row.from_key === '52.88,-1.40'),
+    ).toEqual([]);
   });
 
   it('does not store two stops in one sector as a drive, and still estimates the minutes', async () => {
@@ -192,6 +244,40 @@ describe('who the job is offered to', () => {
 
     const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
     expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: near });
+  });
+});
+
+describe('his suggested day', () => {
+  it('shows a booked job on its booked day, and does not take its time twice', async () => {
+    const skill = newSkill();
+    const partyId = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    const booked = await job({ skills: [skill], minutes: 180, location: milesNorth(0.2) });
+    await lead(booked, partyId);
+    await inFirst(async (scope) => {
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: booked,
+          contractorPartyId: partyId,
+          day: '2026-10-08',
+          slot: 'am',
+          minutes: 180,
+          by: FIXTURE,
+        },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, NOW);
+    });
+
+    const day = await inFirst((scope) => suggestedDay(scope, partyId, NOW));
+    expect(day.day).toBe('2026-10-08');
+    expect(day.stops.map((stop) => stop.jobId)).toEqual([booked]);
+    expect(day.workMinutes).toBe(180);
+
+    // Thursday has an hour of the morning and the afternoon left: a four-hour job still fits beside it.
+    const jobId = await job({ skills: [skill], minutes: 240, location: milesNorth(0.3) });
+    const dates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
+    expect(dates.find((date) => date.day === '2026-10-08')).toMatchObject({ grouped: true });
   });
 });
 

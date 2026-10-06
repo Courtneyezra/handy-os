@@ -18,8 +18,9 @@ export function handymanDay(scope: BusinessScope, partyId: string, now: Date): P
 }
 
 /**
- * Dates for a job, best first. The desk may read any job in the business. A customer may read only
- * their own; anyone else is told there is no such job.
+ * Dates for a job, best first. The desk may read any job in the business, and sees why each date is
+ * where it is. A customer may read only their own, and is given the dates alone: nothing of the
+ * handyman's pay or his other jobs. Anyone else is told there is no such job.
  */
 export async function jobDates(
   scope: BusinessScope,
@@ -32,6 +33,8 @@ export async function jobDates(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return null;
-  if (!can(principal, 'desk.view_all') && job.customerPartyId !== principal.partyId) return null;
-  return { jobId, days: await suggestedDates(scope, jobId, now) };
+  const desk = can(principal, 'desk.view_all');
+  if (!desk && job.customerPartyId !== principal.partyId) return null;
+  const dates = await suggestedDates(scope, jobId, now);
+  return { jobId, days: desk ? dates : dates.map(({ day }) => ({ day })) };
 }
