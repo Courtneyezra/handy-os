@@ -1,6 +1,8 @@
 /**
  * Travel time for the suggested day. A customer's location stays here: the only provider that may
- * be asked is a self-hosted OSRM, and only with coordinates, never a postcode. With no base URL
+ * be asked is a self-hosted OSRM, on this machine, a private network, or a host the operator names
+ * in `HANDY_OSRM_ALLOWED_HOSTS` (none by default). Anything else is refused. It is asked only with
+ * coordinates rounded to a cell of about a kilometre, never a door or a postcode. With no base URL
  * configured, the drive is estimated on this machine and nothing is asked at all.
  *
  * Measured drives are kept by postcode sector (`NG1 1`) or a coordinate cell of about a kilometre.
@@ -15,20 +17,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 
 const { travelTimes } = schema;
-
-/** The public demo and the hosted routing companies. A customer's location is not sent to any of them. */
-const REFUSED_EXACT = new Set(['api.mapbox.cn']);
-const REFUSED_SUFFIXES = [
-  'mapbox.com',
-  'mapbox.cn',
-  'googleapis.com',
-  'hereapi.com',
-  'openrouteservice.org',
-  'traveltime.com',
-  'traveltimeapp.com',
-  'graphhopper.com',
-  'project-osrm.org',
-];
 
 /** A local stand-in for a town drive, miles per hour, when no self-hosted table is configured. */
 const ESTIMATE_SPEED_MPH = 22;
@@ -45,19 +33,50 @@ const ROUTING = systemActor('routing');
 
 export class OutsideRoutingError extends Error {
   constructor(readonly host: string) {
-    super(`routing host ${host} is an outside company; a customer's location is not sent there`);
+    super(`routing host ${host} is not ours; a customer's location is not sent there`);
     this.name = 'OutsideRoutingError';
   }
 }
 
-const refusedHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/\.$/, '');
-  if (REFUSED_EXACT.has(host)) return true;
-  return REFUSED_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+/** The hosts the operator has named as our own routing table, from `HANDY_OSRM_ALLOWED_HOSTS`. */
+function allowedRoutingHosts(): string[] {
+  return (process.env.HANDY_OSRM_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase().replace(/\.$/, ''))
+    .filter(Boolean);
+}
+
+const octets = (host: string): number[] | null => {
+  const parts = host.split('.');
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return null;
+  const numbers = parts.map(Number);
+  return numbers.every((n) => n <= 255) ? numbers : null;
 };
 
-/** Refuse anything but our own OSRM. Runs before a request is made, so a refused host is never asked. */
-export function assertSelfHosted(baseUrl: string): URL {
+/** Loopback, a private network (RFC 1918), or the shared space a tailnet uses (100.64.0.0/10). */
+const privateHost = (host: string): boolean => {
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  const v4 = octets(host);
+  if (v4) {
+    const [a = -1, b = -1] = v4;
+    return (
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  if (!host.startsWith('[') || !host.endsWith(']')) return false;
+  const v6 = host.slice(1, -1);
+  return v6 === '::1' || /^f[cd][0-9a-f]{0,2}:/.test(v6) || /^fe[89ab][0-9a-f]?:/.test(v6);
+};
+
+/**
+ * Refuse anything but our own OSRM: a host on this machine or a private network, or one the
+ * operator has named. Runs before a request is made, so a refused host is never asked.
+ */
+export function assertSelfHosted(baseUrl: string, allowed: readonly string[] = allowedRoutingHosts()): URL {
   let url: URL;
   try {
     url = new URL(baseUrl);
@@ -65,7 +84,8 @@ export function assertSelfHosted(baseUrl: string): URL {
     throw new OutsideRoutingError(baseUrl);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new OutsideRoutingError(url.protocol);
-  if (refusedHost(url.hostname)) throw new OutsideRoutingError(url.hostname.toLowerCase());
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (!privateHost(host) && !allowed.includes(host)) throw new OutsideRoutingError(host);
   return url;
 }
 
@@ -114,18 +134,25 @@ interface TableBody {
   distances?: Array<Array<number | null>>;
 }
 
+/** About a kilometre: the cell a drive is kept by. A door is never sent. */
+const cell = (degrees: number): string => (Math.round(degrees * 100) / 100).toFixed(2);
+
 const tableUrl = (baseUrl: string, points: readonly LatLng[]): string => {
   const root = assertSelfHosted(baseUrl);
   const prefix = root.href.endsWith('/') ? root.href : `${root.href}/`;
-  const coords = points.map((point) => `${point.longitude},${point.latitude}`).join(';');
+  const coords = points.map((point) => `${cell(point.longitude)},${cell(point.latitude)}`).join(';');
   return `${prefix}table/v1/driving/${coords}?annotations=duration,distance`;
 };
 
-/** A self-hosted OSRM table. `fetchImpl` is the tests' fake; production uses the platform fetch. */
+/**
+ * A self-hosted OSRM table. A host that is not ours is refused here, when it is configured, and
+ * again on every call. `fetchImpl` is the tests' fake; production uses the platform fetch.
+ */
 export function osrmTravelTime(
   baseUrl: string,
   fetchImpl: TravelFetch = globalThis.fetch,
 ): TravelTimeProvider {
+  assertSelfHosted(baseUrl);
   return {
     source: 'osrm',
     async legs(points, deadline) {

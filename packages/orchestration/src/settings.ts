@@ -6,7 +6,8 @@
  * - `routing.max_drive_minutes` is 25. Two jobs share a day only inside that drive.
  * - `routing.grouped_days_first` is on. Dates he is already nearby are offered first.
  * - `routing.outside_provider` is `none`. A customer's location is not sent to an outside routing
- *   company. A stored value cannot name one; the travel provider refuses those hosts itself.
+ *   company. A stored value cannot name one; the travel provider asks only a host on this machine,
+ *   a private network, or one the operator lists in `HANDY_OSRM_ALLOWED_HOSTS`.
  *
  * Until pay tiers exist, a job's pay on the day is this aim spread over a full working day
  * (480 minutes). A recorded payout net for that handyman and job replaces the estimate.
@@ -39,7 +40,7 @@ export const ROUTING_SETTING_KEYS = {
 } as const;
 
 export interface RoutingSettings extends DayPlanSettings {
-  /** Always `none`. The denylist on the travel provider is what enforces it. */
+  /** Always `none`. The travel provider's allowlist of our own hosts is what enforces it. */
   outsideProvider: typeof OUTSIDE_ROUTING_PROVIDER;
 }
 
