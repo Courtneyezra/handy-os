@@ -67,17 +67,6 @@ const urgencyOf = (kind: ExceptionKind, given: number | undefined): number => {
   return Math.min(100, Math.max(0, Math.trunc(raw)));
 };
 
-const isUniqueViolation = (error: unknown): boolean => {
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (current && typeof current === 'object' && !seen.has(current)) {
-    seen.add(current);
-    if ('code' in current && (current as { code: unknown }).code === '23505') return true;
-    current = 'cause' in current ? (current as { cause: unknown }).cause : undefined;
-  }
-  return false;
-};
-
 async function findOpen(scope: BusinessScope, key: string) {
   const [row] = await scope.tx
     .select()
@@ -139,8 +128,9 @@ export async function raiseException<K extends ExceptionKind>(
   const raisedBefore = prior?.n ?? 0;
   const id = randomUUID();
   const at = input.at ?? new Date();
-  try {
-    await scope.tx.insert(exceptions).values({
+  const inserted = await scope.tx
+    .insert(exceptions)
+    .values({
       id,
       businessId: scope.businessId,
       jobId: input.jobId,
@@ -152,25 +142,27 @@ export async function raiseException<K extends ExceptionKind>(
       raisedAt: at,
       raisedBy: input.by,
       assignee,
-    });
-    await appendEvent(scope, {
-      type: 'exception.raised',
-      actor: input.by,
-      subjectId: id,
-      payload: { jobId: input.jobId, kind: input.kind, reason: input.reason, urgency, assignee },
-      idempotencyKey:
-        raisedBefore === 0
-          ? `exception.raised:${input.key}`
-          : `exception.raised:${input.key}:${raisedBefore}`,
-      occurredAt: at,
-      jobId: input.jobId,
-    });
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
+    })
+    .onConflictDoNothing({
+      target: [exceptions.businessId, exceptions.publicKey],
+      where: isNull(exceptions.resolvedAt),
+    })
+    .returning({ id: exceptions.id });
+  if (inserted.length === 0) {
     const won = await findOpen(scope, input.key);
-    if (won) return toOpen({ ...won, kind: input.kind, assignee: won.assignee });
-    throw error;
+    if (!won) throw new Error(`exception ${input.key} was raised and closed while this raise ran`);
+    return toOpen({ ...won, kind: input.kind, assignee: won.assignee });
   }
+  await appendEvent(scope, {
+    type: 'exception.raised',
+    actor: input.by,
+    subjectId: id,
+    payload: { jobId: input.jobId, kind: input.kind, reason: input.reason, urgency, assignee },
+    idempotencyKey:
+      raisedBefore === 0 ? `exception.raised:${input.key}` : `exception.raised:${input.key}:${raisedBefore}`,
+    occurredAt: at,
+    jobId: input.jobId,
+  });
   return {
     id,
     jobId: input.jobId,
@@ -190,14 +182,19 @@ export async function raiseException<K extends ExceptionKind>(
  */
 export async function resolveException(
   scope: BusinessScope,
-  input: { key: string; resolution: ExceptionResolution; by: Actor; at?: Date },
+  input: { key: string; resolution: ExceptionResolution; by: Actor; at?: Date; note?: string },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key);
   if (!open) return null;
   const at = input.at ?? new Date();
   await scope.tx
     .update(exceptions)
-    .set({ resolvedAt: at, resolvedBy: input.by, resolution: input.resolution })
+    .set({
+      resolvedAt: at,
+      resolvedBy: input.by,
+      resolution: input.resolution,
+      resolutionNote: input.note ?? null,
+    })
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
   await appendEvent(scope, {
     type: 'exception.resolved',

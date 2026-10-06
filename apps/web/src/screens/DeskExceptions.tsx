@@ -2,8 +2,8 @@
  * The desk's exceptions: the one queue of what needs a person, most urgent first and, within that,
  * the longest wait first. A job that needs no decision is not here.
  *
- * Each item carries what Ben needs to decide it. Resolving and reassigning go through the API.
- * Placing a handyman by hand is not drawn here: that stays a later step.
+ * Each item carries what Ben needs to decide it. Resolving, reassigning and placing a handyman go
+ * through the API.
  */
 import type { ExceptionItem, ExceptionKind, ExceptionResolution } from '@handy-os/contracts';
 import { Hourglass } from 'lucide-react';
@@ -136,7 +136,9 @@ function contextOf(item: ExceptionItem, now: Date): Context {
 interface Action {
   label: string;
   key: 'resolveException' | 'reassignException';
-  body: { resolution: ExceptionResolution } | { to: 'desk' };
+  body: { resolution: ExceptionResolution } | { to: 'desk' } | Record<string, never>;
+  /** What Ben must give before it can be sent: how he settled it, or who takes the job. */
+  needs?: 'note' | 'handyman';
 }
 
 const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
@@ -147,7 +149,9 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
     return [...takeIt(), done(item)];
   }
-  if (item.kind === 'unassigned' || item.kind === 'held') return [];
+  if (item.kind === 'unassigned')
+    return [{ label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' }];
+  if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
     return [
       { label: "Approve the handyman's time", key: 'resolveException', body: { resolution: 'approved' } },
@@ -189,6 +193,15 @@ export function ExceptionCard({
   const actions = actionsFor(item, canManage);
   const action = useExceptionAction();
   const [failed, setFailed] = useState(false);
+  const [note, setNote] = useState('');
+  const [handyman, setHandyman] = useState('');
+  const given = { note: note.trim(), handyman };
+  const bodyOf = (next: Action) =>
+    next.needs === 'note'
+      ? { ...next.body, note: given.note }
+      : next.needs === 'handyman'
+        ? { contractorPartyId: given.handyman }
+        : next.body;
   return (
     <li>
       <Card className="flex flex-col gap-4">
@@ -243,19 +256,50 @@ export function ExceptionCard({
                   <li key={option}>{option}</li>
                 ))}
               </ul>
+              {actions.some((next) => next.needs === 'note') && (
+                <label className="mt-3 flex flex-col gap-1.5 text-slate-300">
+                  How you settled it
+                  <textarea
+                    value={note}
+                    maxLength={500}
+                    rows={2}
+                    onChange={(event) => setNote(event.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100"
+                  />
+                </label>
+              )}
+              {item.kind === 'unassigned' && actions.some((next) => next.needs === 'handyman') && (
+                <label className="mt-3 flex flex-col gap-1.5 text-slate-300">
+                  Handyman
+                  <select
+                    value={handyman}
+                    onChange={(event) => setHandyman(event.target.value)}
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-slate-100"
+                  >
+                    <option value="">Choose a handyman</option>
+                    {item.handymen.map((person) => (
+                      <option key={person.partyId} value={person.partyId}>
+                        {person.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {actions.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {actions.map((next) => (
                     <Button
                       key={next.label}
                       variant={
-                        next.label === 'Done' || next.label.startsWith('Approve') ? 'primary' : 'quiet'
+                        next.label === 'Done' || next.label === 'Assign' || next.label.startsWith('Approve')
+                          ? 'primary'
+                          : 'quiet'
                       }
-                      disabled={action.isPending}
+                      disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
                       onClick={() => {
                         setFailed(false);
                         void action
-                          .mutateAsync({ key: next.key, exceptionId: item.id, body: next.body })
+                          .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
                           .catch(() => setFailed(true));
                       }}
                     >

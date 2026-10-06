@@ -16,7 +16,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { raiseComplaint, raiseRefund, resolveException } from '@handy-os/desk';
+import { raiseComplaint, raisePaidVersionReplaced, raiseRefund, resolveException } from '@handy-os/desk';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -425,6 +425,7 @@ describe('GET /v1/desk/exceptions', () => {
       since: new Date(NOW.getTime() - 180 * 60_000).toISOString(),
     });
     expect(fence).toMatchObject({ reason: 'offers_ran_out', job: { area: 'Nottingham NG5' } });
+    expect(window?.kind === 'unassigned' && window.handymen.map((h) => h.name)).toContain('Test Handyman');
     expect(fence?.kind === 'unassigned' && fence.offers.map((o) => o.response)).toEqual([
       'declined',
       'timed_out',
@@ -542,6 +543,40 @@ describe('POST /v1/desk/exceptions', () => {
       expect(await resolved.json()).toEqual({ id: key, outcome: 'resolved' });
       const after = await read('deskExceptions', { as: 'operator' });
       expect(after.items.map((item) => item.id)).not.toContain(key);
+    } finally {
+      await close(key);
+    }
+  });
+
+  it('a held card closes only with a note of how it was settled, and the note stays on the row', async () => {
+    const checkoutId = randomUUID();
+    const raised = await withBusiness(t.db, seeded.first, (scope) =>
+      raisePaidVersionReplaced(scope, {
+        jobId: fixtures.first.jobs.doors,
+        checkoutId,
+        by: systemActor('test'),
+      }),
+    );
+    const key = raised.key;
+    try {
+      const bare = await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' });
+      expect(bare.status).toBe(400);
+      const settled = await post(
+        'resolveException',
+        key,
+        { resolution: 'cleared', note: 'Refunded the difference by card.' },
+        { as: 'operator' },
+      );
+      expect(settled.status).toBe(200);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.map((item) => item.id)).not.toContain(key);
+      const rows = await withBusiness(t.db, seeded.first, (scope) =>
+        scope.tx
+          .select({ note: schema.exceptions.resolutionNote })
+          .from(schema.exceptions)
+          .where(eq(schema.exceptions.publicKey, key)),
+      );
+      expect(rows).toEqual([{ note: 'Refunded the difference by card.' }]);
     } finally {
       await close(key);
     }

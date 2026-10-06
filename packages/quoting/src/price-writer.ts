@@ -317,6 +317,7 @@ interface VersionRef {
   id: string;
   quoteId: string;
   versionNo: number;
+  status: string;
 }
 
 async function supersede(
@@ -340,20 +341,14 @@ async function supersede(
   await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
   // A checkout already paid for this version keeps that price. Ben settles the difference.
   await noteReplacedPaidVersion(scope, version.id, by.actor, by.at);
-}
-
-/** A held version that a later one replaces leaves Ben's queue. Never raised: nothing to close. */
-async function clearHeldException(
-  scope: BusinessScope,
-  version: { id: string; status: string },
-  actor: Actor,
-) {
-  if (version.status !== 'held') return;
-  await resolveException(scope, {
-    key: exceptionKey.outsideGuardrails(version.id),
-    resolution: 'cleared',
-    by: actor,
-  });
+  // A held version that a later one replaces leaves Ben's queue.
+  if (version.status === 'held')
+    await resolveException(scope, {
+      key: exceptionKey.outsideGuardrails(version.id),
+      resolution: 'cleared',
+      by: by.actor,
+      at: by.at,
+    });
 }
 
 /** The handyman who holds the job, when someone does. */
@@ -525,7 +520,6 @@ export async function draftQuote(
     for (const version of [live.current, live.held]) {
       if (!version) continue;
       await supersede(scope, version, { versionId, actor: PRICING_ENGINE, jobId: input.jobId });
-      await clearHeldException(scope, version, PRICING_ENGINE);
     }
 
     const versionNo = await nextVersionNo(scope, quote.id);
@@ -768,7 +762,6 @@ export async function approveOrEditQuote(
       const { held } = await liveVersions(scope, base.quoteId);
       if (held) {
         await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
-        await clearHeldException(scope, held, by);
       }
       return {
         quoteId: base.quoteId,
@@ -788,7 +781,6 @@ export async function approveOrEditQuote(
     // replaced only by one that is approved.
     if (live.held) {
       await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId, at: now });
-      await clearHeldException(scope, live.held, by);
     }
     if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
     const versionNo = await nextVersionNo(scope, base.quoteId);

@@ -54,12 +54,14 @@ export async function resolveDeskException(
   exceptionId: string,
   resolution: ExceptionResolution,
   now: Date,
+  note?: string,
 ): Promise<ExceptionActionResult> {
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
   if (open.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
+  if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {
     if (resolution !== 'approved' && resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
     try {
@@ -76,7 +78,13 @@ export async function resolveDeskException(
     return { id: exceptionId, outcome: 'resolved' };
   }
   const closed = await withBusiness(db, principal, (scope) =>
-    resolveException(scope, { key: exceptionId, resolution, by: partyActor(principal.partyId), at: now }),
+    resolveException(scope, {
+      key: exceptionId,
+      resolution,
+      by: partyActor(principal.partyId),
+      at: now,
+      note,
+    }),
   );
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };

@@ -1974,6 +1974,8 @@ export const exceptions = pgTable(
     resolvedAt: at('resolved_at'),
     resolvedBy: text('resolved_by'),
     resolution: text('resolution', { enum: EXCEPTION_RESOLUTIONS }),
+    /** What the person who closed it wrote about how. A person's words: never in an event. */
+    resolutionNote: text('resolution_note'),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),

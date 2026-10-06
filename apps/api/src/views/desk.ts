@@ -7,11 +7,14 @@
  * request. Nothing here decides anything.
  */
 import {
+  ROLES,
+  roleGrants,
   UNASSIGNED_REASONS,
   type DeskJobsView,
   type ExceptionItem,
   type ExceptionsView,
   type OfferTrail,
+  type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -20,13 +23,38 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES, type JobRecord } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, jobs, parties } = schema;
+const { assignments, jobs, parties, roleAssignments } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
 
 const isUnassignedReason = (reason: string): reason is UnassignedReason =>
   (UNASSIGNED_REASONS as readonly string[]).includes(reason);
+
+type Handyman = UnassignedException['handymen'][number];
+
+/** Everyone who may be offered work in this business now, by name. */
+async function loadHandymen(scope: BusinessScope): Promise<Handyman[]> {
+  const rows = await scope.tx
+    .selectDistinct({ partyId: parties.id, name: parties.displayName })
+    .from(roleAssignments)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, roleAssignments.businessId), eq(parties.id, roleAssignments.partyId)),
+    )
+    .where(
+      and(
+        eq(roleAssignments.businessId, scope.businessId),
+        isNull(roleAssignments.revokedAt),
+        inArray(
+          roleAssignments.role,
+          ROLES.filter((role) => roleGrants(role, 'offers.respond')),
+        ),
+        isNull(parties.mergedIntoPartyId),
+      ),
+    );
+  return rows.sort((a, b) => a.name.localeCompare(b.name) || a.partyId.localeCompare(b.partyId));
+}
 
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
 export const storedExceptions: ExceptionSource = async (scope) => {
@@ -40,6 +68,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
   const handymanIds = open.flatMap((row) =>
     row.kind === 'outside_guardrails' ? [row.context.handymanPartyId] : [],
   );
+  const handymen = open.some((row) => row.kind === 'unassigned') ? await loadHandymen(scope) : [];
   const names = new Map<string, string>();
   if (handymanIds.length) {
     const rows = await scope.tx
@@ -50,7 +79,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
   }
   return open.flatMap((row) => {
     const record = records.get(row.jobId);
-    return record ? [toItem(row, record, trails.get(row.jobId) ?? [], names)] : [];
+    return record ? [toItem(row, record, trails.get(row.jobId) ?? [], names, handymen)] : [];
   });
 };
 
@@ -59,6 +88,7 @@ function toItem(
   record: JobRecord,
   offers: OfferTrail[],
   names: ReadonlyMap<string, string>,
+  handymen: Handyman[],
 ): ExceptionItem {
   const shared = {
     id: row.key,
@@ -75,6 +105,7 @@ function toItem(
         kind: 'unassigned',
         reason: isUnassignedReason(row.reason) ? row.reason : 'nobody_to_offer',
         offers,
+        handymen,
       };
     case 'outside_guardrails':
       return {

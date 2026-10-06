@@ -185,6 +185,50 @@ describe('the exceptions queue', () => {
     );
   });
 
+  it('closes a held card only once he has written how he settled it', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [held] }),
+        ...answer('resolveException', { id: held.id, outcome: 'resolved' }, { exceptionId: held.id }),
+      },
+    });
+    const done = await screen.findByRole('button', { name: 'Done' });
+    expect(done).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('How you settled it'), 'Refunded the difference.');
+    await userEvent.click(done);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: held.id }),
+        method: 'POST',
+        body: { resolution: 'cleared', note: 'Refunded the difference.' },
+      }),
+    );
+  });
+
+  it('places a job nobody took on the handyman he picks', async () => {
+    const item = unassigned(6, 90, [trail(1)]);
+    const pick = item.kind === 'unassigned' ? item.handymen[0]! : null;
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('reassignException', { id: item.id, outcome: 'assigned' }, { exceptionId: item.id }),
+      },
+    });
+    const assign = await screen.findByRole('button', { name: 'Assign' });
+    expect(assign).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Handyman'), pick!.name);
+    await userEvent.click(assign);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('reassignException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { contractorPartyId: pick!.partyId },
+      }),
+    );
+  });
+
   it('says when a decision did not save', async () => {
     renderApp({
       answers: {

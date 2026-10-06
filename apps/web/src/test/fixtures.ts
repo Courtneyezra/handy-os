@@ -116,4 +116,5 @@ export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[
   assignee: 'desk',
   reason: offers.length ? 'offers_ran_out' : 'nobody_to_offer',
   offers,
+  handymen: [{ partyId: uuid(901), name: 'Test Handyman' }],
 });

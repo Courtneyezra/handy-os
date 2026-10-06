@@ -168,8 +168,11 @@ export function createApp({
   };
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution } = body as { resolution: Parameters<typeof resolveDeskException>[3] };
-    return resolveDeskException(auth.db, principal, params.exceptionId ?? '', resolution, now);
+    const { resolution, note } = body as {
+      resolution: Parameters<typeof resolveDeskException>[3];
+      note?: string;
+    };
+    return resolveDeskException(auth.db, principal, params.exceptionId ?? '', resolution, now, note);
   });
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(
