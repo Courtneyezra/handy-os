@@ -119,16 +119,17 @@ function explainClaim(failure: string): string {
   return cantSend(claim, 'it reads as the business making a promise or a claim');
 }
 
-/** The kind of contact detail his words carry: a number, an email address, a link, or a social handle. */
-function contactKind(words: string): string {
-  if (/@/.test(words) || /\bemail\b/i.test(words)) return 'email address';
-  if (/wa\.me|https?:|www\./i.test(words)) return 'link';
-  if (/insta|facebook/i.test(words)) return 'social handle';
-  return 'number';
+/** The kind of contact detail his whole message carries: a number, an email address, a link, or a social handle. Null when it only asks to be contacted directly. */
+function contactKind(message: string): string | null {
+  if (/[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(message)) return 'email address';
+  if (/wa\.me|https?:|www\./i.test(message)) return 'link';
+  if (/\d(?:[\s().-]?\d){8,}/.test(message)) return 'number';
+  if (/\b(?:insta(?:gram)?|facebook|whats ?app)\b/i.test(message)) return 'social handle';
+  return null;
 }
 
 /** Plain words for a check that refused his message. Never the guard's own note. */
-function explainOne(failure: string): string {
+function explainOne(failure: string, message: string): string {
   if (/window is shut/i.test(failure)) return WINDOW_NOTICE;
   if (/^there are no words/i.test(failure)) return EMPTY;
   switch (failure.split(':')[0]?.trim()) {
@@ -158,10 +159,12 @@ function explainOne(failure: string): string {
     case 'length':
       return cantSend(undefined, 'it is too long - shorten it');
     case 'contact_detail': {
-      const words = quoted(failure);
+      const kind = contactKind(message);
       return cantSend(
-        words,
-        `it shares your ${contactKind(words ?? '')}, and your personal details are never shown; every message goes through the business number`,
+        quoted(failure),
+        kind
+          ? `it shares your ${kind}, and your personal details are never shown; every message goes through the business number`
+          : 'it asks them to contact you directly, and every message goes through the business number',
       );
     }
     case 'cash':
@@ -171,10 +174,10 @@ function explainOne(failure: string): string {
   }
 }
 
-function explanationsFor(failures: readonly string[]): string[] {
+function explanationsFor(failures: readonly string[], message: string): string[] {
   const out: string[] = [];
   for (const failure of failures) {
-    const line = explainOne(failure);
+    const line = explainOne(failure, message);
     if (!out.includes(line)) out.push(line);
   }
   return out.length ? out : ['That cannot be sent. Change it and try again.'];
@@ -521,7 +524,7 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
     approvedTemplate: !!preset && reach.state === 'shut',
     now,
   });
-  if (!check.ok) return blocked(explanationsFor(check.failures));
+  if (!check.ok) return blocked(explanationsFor(check.failures, words));
   return {
     outcome: 'ready',
     customerPartyId: loaded.customerPartyId,

@@ -329,6 +329,22 @@ describe("the assigned handyman's message", () => {
         'We can\'t send "my instagram" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
       ],
       [
+        'Message me on my Instagram',
+        'We can\'t send "Message me on my Instagram" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Easier to message me on my whatsapp',
+        'We can\'t send "message me on my whatsapp" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Just call me directly about it',
+        'We can\'t send "call me directly" because it asks them to contact you directly, and every message goes through the business number.',
+      ],
+      [
+        'Text me directly if anything changes',
+        'We can\'t send "Text me directly" because it asks them to contact you directly, and every message goes through the business number.',
+      ],
+      [
         'Please pay cash when you see me',
         'We can\'t send "cash" because the customer pays Handy, not you directly.',
       ],

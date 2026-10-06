@@ -114,7 +114,7 @@ const RE_PHONE =
 const RE_EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 /** A handle on another service, offered as a way to reach him. */
 const RE_OFF_PLATFORM =
-  /\b(?:my (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook)|(?:text|call|ring|message|email|whats ?app) me (?:direct(?:ly)?|on my|at my))\b/i;
+  /\b(?:my (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook)|(?:text|call|ring|message|email|whats ?app) me (?:direct(?:ly)?|(?:on|at) my(?: (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook))?))\b/i;
 /** Paying him directly, in cash or any other way: a transfer, his bank details, a payment app. The customer pays Handy. */
 const RE_CASH =
   /\b(?:cash|bank transfer|(?:pay|paying|transfer|send)(?: (?:it|the money|that))?(?: to)? me (?:direct(?:ly)?|in person|personally)|(?:my|the) (?:bank|account) details|sort code|account number|pay ?pal|revolut|monzo)\b/i;
