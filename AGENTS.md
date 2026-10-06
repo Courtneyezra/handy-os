@@ -20,7 +20,7 @@ allow.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
 | `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event vocabulary  | built                           |
 | `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`) | built                           |
-| `packages/identity`      | Role assignments, the one permission check (`can`), the auth seam (`AuthProvider`)                                 | roles and auth seam built       |
+| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter      | roles, logins, Clerk adapter    |
 | `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock        | spec and guard built; no runner |
 | `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                          | empty                           |
 | `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                         | empty                           |
@@ -31,7 +31,7 @@ allow.
 | `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                        | empty                           |
 | `packages/agents`        | Model layer, router, specialists, tool servers                                                                     | empty                           |
 | `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                         | empty                           |
-| `apps/api`               | Typed routes, auth middleware, webhooks                                                                            | empty                           |
+| `apps/api`               | Typed routes, auth middleware, webhooks                                                                            | auth middleware, Clerk webhook  |
 | `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                | empty                           |
 | `apps/web`               | Customer pages, the contractor app, the dashboards                                                                 | empty                           |
 
@@ -168,4 +168,3 @@ These are copies of the signed specification. They are not edited to fit the cod
   between customer and handyman (an agent) is open pending tax advice. It decides who invoices, where
   VAT falls and how payouts are shaped. **Do not build payments, invoices or the ledger until it is
   answered.** `packages/money` is empty on purpose.
-- **Auth library.** `AuthProvider` in `packages/identity` is the seam; no library is adopted yet.

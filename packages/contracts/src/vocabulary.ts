@@ -23,6 +23,13 @@ export type PartySource = (typeof PARTY_SOURCES)[number];
 export const IDENTIFIER_KINDS = ['phone_e164', 'email', 'whatsapp_id', 'google_sub'] as const;
 export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
 
+/**
+ * The hosted services that can prove who is signing in. The provider says who; what that person is
+ * here, and what they may do, is this system's own record (a login identity and role assignments).
+ */
+export const LOGIN_PROVIDERS = ['clerk'] as const;
+export type LoginProvider = (typeof LOGIN_PROVIDERS)[number];
+
 /** The channels a turn can arrive or leave on. */
 export const CHANNELS = ['whatsapp', 'sms', 'email', 'form', 'call'] as const;
 export type Channel = (typeof CHANNELS)[number];

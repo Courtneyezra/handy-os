@@ -19,7 +19,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { authenticate, createStubAuthProvider, type AuthSession } from './auth';
+import { authenticate, createStubAuthProvider, type AuthIdentity } from './auth';
+import { linkLogin } from './logins';
 import { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
 import { assignRole, loadPrincipal, revokeRole } from './roles';
 
@@ -200,16 +201,21 @@ describe('role assignments', () => {
 
 describe('the auth seam', () => {
   const NOW = new Date('2026-10-06T12:00:00Z');
-  const session = (over: Partial<AuthSession> = {}): AuthSession => ({
-    businessId: seeded.first.businessId,
-    partyId: seeded.first.parties.operator,
+  const identity = (over: Partial<AuthIdentity> = {}): AuthIdentity => ({
+    provider: 'clerk',
+    subject: seeded.first.operatorLogin.subject,
     expiresAt: new Date('2026-10-06T13:00:00Z'),
     ...over,
   });
 
-  it('turns an accepted credential into the party and the roles they hold in that business', async () => {
-    const provider = createStubAuthProvider({ 'operator-token': session() });
-    const who = await authenticate(t.db, provider, 'operator-token', NOW);
+  it('turns an accepted credential into the party its login is linked to, with the roles they hold in that business', async () => {
+    const provider = createStubAuthProvider({ 'operator-token': identity() });
+    const who = await authenticate(
+      t.db,
+      provider,
+      { credential: 'operator-token', businessId: seeded.first.businessId },
+      NOW,
+    );
     expect(who).toEqual({
       businessId: seeded.first.businessId,
       partyId: seeded.first.parties.operator,
@@ -218,15 +224,62 @@ describe('the auth seam', () => {
     expect(can(who!, 'approvals.decide')).toBe(true);
   });
 
-  it('answers nobody for no credential, an unknown one, a session that has run out, and a party from another business', async () => {
+  it('the same login is a different party in each business, and only in a business that linked it', async () => {
+    const provider = createStubAuthProvider({ token: identity() });
+    const second = await authenticate(
+      t.db,
+      provider,
+      { credential: 'token', businessId: seeded.second.businessId },
+      NOW,
+    );
+    expect(second?.partyId).toBe(seeded.second.parties.operator);
+    expect(second?.businessId).toBe(seeded.second.businessId);
+  });
+
+  it('answers nobody for no credential, an unknown one, a session that has run out, no business, and a login nobody linked', async () => {
     const provider = createStubAuthProvider({
-      expired: session({ expiresAt: NOW }),
-      crossed: session({ partyId: seeded.second.parties.operator }),
-      nowhere: session({ businessId: randomUUID() }),
+      good: identity(),
+      expired: identity({ expiresAt: NOW }),
+      stranger: identity({ subject: 'user_nobodyinvited' }),
     });
-    for (const credential of [null, undefined, '', 'unknown', 'expired', 'crossed', 'nowhere']) {
-      expect(await authenticate(t.db, provider, credential, NOW), String(credential)).toBeNull();
+    const here = seeded.first.businessId;
+    const requests: Array<[string | null | undefined, string | null | undefined]> = [
+      [null, here],
+      [undefined, here],
+      ['', here],
+      ['unknown', here],
+      ['expired', here],
+      ['stranger', here],
+      ['good', null],
+      ['good', undefined],
+      ['good', 'handy-services'],
+      ['good', randomUUID()],
+    ];
+    for (const [credential, businessId] of requests) {
+      expect(
+        await authenticate(t.db, provider, { credential, businessId }, NOW),
+        `${String(credential)} in ${String(businessId)}`,
+      ).toBeNull();
     }
+    expect(await authenticate(t.db, provider, { credential: 'good', businessId: here }, NOW)).not.toBeNull();
+  });
+
+  it('a linked login with no role may do nothing: there is no default role', async () => {
+    const by = partyActor(seeded.second.parties.owner);
+    const partyId = seeded.second.parties.admin;
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      await linkLogin(scope, { partyId, provider: 'clerk', subject: 'user_formeradmin', by });
+      await revokeRole(scope, { partyId, role: 'admin', by });
+    });
+    const provider = createStubAuthProvider({ token: identity({ subject: 'user_formeradmin' }) });
+    const who = await authenticate(
+      t.db,
+      provider,
+      { credential: 'token', businessId: seeded.second.businessId },
+      NOW,
+    );
+    expect(who).toEqual({ businessId: seeded.second.businessId, partyId, roles: [] });
+    for (const capability of CAPABILITIES) expect(can(who!, capability), capability).toBe(false);
   });
 
   it('the stub provider refuses to exist in production', () => {

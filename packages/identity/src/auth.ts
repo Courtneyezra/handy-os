@@ -1,55 +1,69 @@
+import { isUuid, type LoginProvider } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
+import { resolveLogin } from './logins';
 import type { Principal } from './permissions';
 import { loadPrincipal } from './roles';
 
-/** What an auth library proves about a request: which party it is, in which business, and until when. */
-export interface AuthSession {
-  businessId: string;
-  partyId: string;
+/** What an auth library proves about a credential: whose login it is at the provider, and until when. */
+export interface AuthIdentity {
+  provider: LoginProvider;
+  /** The provider's id for the login (a Clerk user id). */
+  subject: string;
   expiresAt: Date;
 }
 
 /**
  * THE AUTH SEAM. The one interface an auth library sits behind: it turns the credential a request
- * carries (a session cookie, a bearer token) into a session, or null. It answers null for a
- * credential it does not accept and throws only when it could not check.
+ * carries (a session cookie, a bearer token) into the login it proves, or null. It answers null for
+ * a credential it does not accept and throws only when it could not check.
  *
- * Everything else, who the party is and what they may do, is this package's and is read from the
- * database; the library is never asked about roles. No library is chosen yet: the pull request that
- * added this seam recommends one, and adopting it is one adapter implementing this interface.
+ * The library is identity only. Which party that login is in a business is this package's record
+ * (`login_identities`, written by invitation), and what they may do is their role assignments; the
+ * library is never asked about either. The adapter in use is Clerk (`createClerkAuthProvider`).
  */
 export interface AuthProvider {
-  authenticate(credential: string): Promise<AuthSession | null>;
+  authenticate(credential: string): Promise<AuthIdentity | null>;
+}
+
+/** What a request offers: a credential, and the business it says it is acting in. */
+export interface AuthRequest {
+  credential: string | null | undefined;
+  businessId: string | null | undefined;
 }
 
 /**
- * The principal behind a credential, or null. Null for no credential, one the provider does not
- * accept, a session that has run out, and a party the business does not hold.
+ * The principal behind a request, or null. Null for no credential, one the provider does not accept,
+ * a session that has run out, no business named, and a login that business has not linked to a
+ * party: signing up at the provider makes nobody here. The principal carries the roles the party
+ * holds, which may be none; there is no default role.
  */
 export async function authenticate(
   db: Database,
   provider: AuthProvider,
-  credential: string | null | undefined,
+  request: AuthRequest,
   now: Date = new Date(),
 ): Promise<Principal | null> {
-  if (!credential) return null;
-  const session = await provider.authenticate(credential);
-  if (!session || !(session.expiresAt.getTime() > now.getTime())) return null;
-  return withBusiness(db, { businessId: session.businessId }, (scope) =>
-    loadPrincipal(scope, session.partyId),
-  );
+  const { credential, businessId } = request;
+  if (!credential || !isUuid(businessId)) return null;
+  const identity = await provider.authenticate(credential);
+  if (!identity || !(identity.expiresAt.getTime() > now.getTime())) return null;
+  return withBusiness(db, { businessId }, async (scope) => {
+    const partyId = await resolveLogin(scope, identity);
+    return partyId ? loadPrincipal(scope, partyId) : null;
+  });
 }
 
 /**
- * An auth provider for tests and local development: a fixed table of credentials. It refuses to be
- * built in production, where a table of known tokens would be a way in.
+ * An auth provider for tests and local development: a fixed table of credentials, in memory, with no
+ * keys and no network. It refuses to be built in production, where a table of known tokens would be
+ * a way in.
  */
 export function createStubAuthProvider(
-  sessions: Readonly<Record<string, AuthSession>>,
+  identities: Readonly<Record<string, AuthIdentity>>,
   env: NodeJS.ProcessEnv = process.env,
 ): AuthProvider {
   if (env.NODE_ENV === 'production')
     throw new Error('the stub auth provider is for tests and local development, never production');
-  const table = new Map(Object.entries(sessions));
+  const table = new Map(Object.entries(identities));
   return { authenticate: async (credential) => table.get(credential) ?? null };
 }
