@@ -320,8 +320,9 @@ export const QuotePageView = z.object({
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
   /**
-   * A payment in progress: the customer started it and the provider has not said how it ended. While
-   * it stands the page offers no other date or way to pay.
+   * A payment in progress: the customer started it and the provider has not said how it ended. Until
+   * `holdExpiresAt`, when its window ends, the page offers no other date or way to pay, unless the
+   * customer cancels it.
    */
   checkout: z
     .object({
@@ -360,7 +361,7 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   quote_changed     the quote is not the one on the screen any more: reload
  *   already_accepted  it is already paid for
  *   payment_in_progress  a payment is already under way: no other date or way to pay until it is
- *                     paid, refused, or its price lock lapses
+ *                     paid, refused, cancelled, or its window (the time the date is held) ends
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -381,6 +382,8 @@ export const QUOTE_PAGE_ROUTES = {
   checkout: '/public/v1/quotes/:token/checkout',
   /** POST: the customer asks for an expired quote again, its one reissue. Answers the view. */
   refresh: '/public/v1/quotes/:token/refresh',
+  /** POST: the customer cancels the payment in progress, to choose again. Answers the view. */
+  cancel: '/public/v1/quotes/:token/cancel',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */

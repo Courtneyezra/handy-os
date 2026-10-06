@@ -109,6 +109,15 @@ describe('the quote page’s client', () => {
     ]);
   });
 
+  it('cancels the payment in progress with a post, and answers the page as it then stands', async () => {
+    const api = answering(() => Response.json(VIEW));
+    expect(await clientFor(api.fetch).cancel()).toEqual(VIEW);
+    expect(api.calls[0]).toMatchObject({
+      url: `https://api.example.invalid${QUOTE_PAGE_ROUTES.cancel.replace(':token', TOKEN)}`,
+      method: 'POST',
+    });
+  });
+
   it('encodes the token, and turns a refusal into the API’s status and word', async () => {
     const refused = answering(() => Response.json({ error: 'not_found' }, { status: 404 }));
     const client = createQuoteClient({ token: 'a b', fetch: refused.fetch });

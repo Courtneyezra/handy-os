@@ -6,6 +6,7 @@
  *   POST /public/v1/quotes/:token/open       the customer has it open: the first one starts the price lock
  *   POST /public/v1/quotes/:token/checkout   hold the date and start the one payment
  *   POST /public/v1/quotes/:token/refresh    the customer asks for the expired quote again: its one reissue
+ *   POST /public/v1/quotes/:token/cancel     the customer cancels the payment in progress, to choose again
  *   POST /webhooks/payments/:businessId      the provider says what became of a payment
  *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
  *   GET  /q/:token/preview.png               the preview picture
@@ -18,9 +19,12 @@
  * price writer), the dates are the one resolver's, the deposit is the money package's rule, and the
  * money moves through `settleCheckout`, which posts to the one ledger. This file puts them in order:
  *
- *   checkout   one transaction holds the date and opens the checkout until the price lock lapses; the
- *              provider is asked for the payment, expiring then too, after it commits, never inside
- *              it; a second records what the provider said
+ *   checkout   one transaction holds the date and opens the checkout for the payment window: as long
+ *              as the date is held (the longer of the hold and the provider's shortest session),
+ *              never beyond the price lock; the provider is asked for the payment, expiring then
+ *              too, after it commits, never inside it; a second records what the provider said
+ *   cancel     the provider withdraws the payment first; only then is the checkout closed, and the
+ *              customer chooses again at the price that is still held
  *   webhook    proves itself by signature over its raw body before a field is read, then one
  *              transaction issues the invoice, records the payment, books the date and moves the
  *              job on. A payment for a checkout that no longer stands books nothing: it is held
@@ -44,6 +48,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  cancelCheckout,
   failCheckout,
   InvoiceExistsError,
   invoiceBalance,
@@ -87,6 +92,7 @@ import {
   loadJobBooking,
   openDays,
   releaseHold,
+  SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
@@ -300,7 +306,7 @@ async function pageOf(
 
   // A payment in progress is the page until it ends: no other date or way to pay is offered.
   const open = await loadOpenCheckout(scope, standing.jobId);
-  if (open?.payUrl && booking?.id === open.bookingId)
+  if (open?.payUrl && open.expiresAt > now && booking?.id === open.bookingId)
     return {
       ...base,
       state: 'open',
@@ -312,7 +318,7 @@ async function pageOf(
         paymentOption: open.paymentOption,
         amountPence: open.amountPence,
         payUrl: open.payUrl,
-        holdExpiresAt: booking.holdExpiresAt.toISOString(),
+        holdExpiresAt: open.expiresAt.toISOString(),
       },
     };
 
@@ -351,7 +357,13 @@ const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'quoted'];
  * Hold the date and open the checkout, in one transaction: either the customer has both or neither.
  * Null for a token that opens nothing.
  */
-async function startCheckout(scope: BusinessScope, token: string, request: QuoteCheckoutRequest, now: Date) {
+async function startCheckout(
+  scope: BusinessScope,
+  token: string,
+  request: QuoteCheckoutRequest,
+  sessionMinutes: number,
+  now: Date,
+) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
   if (!NOT_YET_ACCEPTED.includes(standing.stage)) throw new CheckoutRefused('already_accepted');
@@ -361,6 +373,12 @@ async function startCheckout(scope: BusinessScope, token: string, request: Quote
   const lock = await recordQuoteOpened(scope, version, now);
   if (lock.state !== 'live' || !lock.lockedUntil) throw new CheckoutRefused('quote_expired');
 
+  // The payment window: the date is held while the customer pays, for no less than the provider's
+  // shortest session, and never beyond the price lock.
+  const windowEnds = Math.min(
+    now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000,
+    lock.lockedUntil.getTime(),
+  );
   const by = partyActor(standing.customerPartyId);
   try {
     const held = await holdSlot(
@@ -371,6 +389,7 @@ async function startCheckout(scope: BusinessScope, token: string, request: Quote
         day: request.day,
         slot: request.slot,
         minutes: onSiteMinutes(version.lines),
+        holdMinutes: (windowEnds - now.getTime()) / 60_000,
         by,
       },
       now,
@@ -383,7 +402,7 @@ async function startCheckout(scope: BusinessScope, token: string, request: Quote
         lines: pricedLinesOfQuote(version.lines),
         bookingId: held.bookingId,
         paymentOption: request.paymentOption,
-        expiresAt: lock.lockedUntil,
+        expiresAt: held.holdExpiresAt,
         by,
         terms: await paymentTerms(scope),
       },
@@ -444,6 +463,7 @@ const ROUTES = {
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
   refresh: pattern(QUOTE_PAGE_ROUTES.refresh),
+  cancel: pattern(QUOTE_PAGE_ROUTES.cancel),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   webhook: /^\/webhooks\/payments\/([0-9a-f-]{36})$/,
@@ -496,7 +516,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     let started;
     try {
-      started = await inBusinessOf(token, (scope) => startCheckout(scope, token, parsed.data, now));
+      started = await inBusinessOf(token, (scope) =>
+        startCheckout(scope, token, parsed.data, deps.payments.minSessionMinutes, now),
+      );
     } catch (error) {
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
       throw error;
@@ -598,6 +620,28 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // A payment that is no checkout of this business's: said so, so it shows in the provider's log and is retried.
     if (outcome === null) return json(404, { error: 'unknown_payment' });
     return json(200, { ok: true, outcome });
+  }
+
+  /**
+   * Cancel the payment in progress. The provider withdraws it first; a payment it has already taken
+   * is left to settle. Answers the page as it then stands.
+   */
+  async function cancel(token: string): Promise<Response> {
+    const businessId = businessOfQuoteLinkToken(token);
+    const open = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      return standing ? { checkout: await loadOpenCheckout(scope, standing.jobId), standing } : null;
+    });
+    if (!open || !businessId) return json(404, NOT_FOUND, cors);
+    const { checkout: row, standing } = open;
+    if (row?.providerReference && row.provider === deps.payments.name) {
+      const withdrawn = await deps.payments.cancelPayment(row.providerReference);
+      if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed')
+        await withBusiness(deps.db, { businessId }, (scope) =>
+          cancelCheckout(scope, { checkoutId: row.id, by: partyActor(standing.customerPartyId) }, clock()),
+        );
+    }
+    return view(token, false);
   }
 
   async function refresh(token: string): Promise<Response> {
@@ -704,7 +748,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.view)) ||
         (token = tokenOf(ROUTES.open)) ||
         (token = tokenOf(ROUTES.checkout)) ||
-        (token = tokenOf(ROUTES.refresh))
+        (token = tokenOf(ROUTES.refresh)) ||
+        (token = tokenOf(ROUTES.cancel))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -717,6 +762,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';
           return await refresh(token);
+        }
+        if (ROUTES.cancel.test(pathname)) {
+          name = 'quotes/cancel';
+          return await cancel(token);
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
         return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);

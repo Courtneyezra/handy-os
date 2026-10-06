@@ -18,7 +18,7 @@ export class InvalidLinesError extends MoneyRuleError {}
 
 /**
  * The job's customer has started paying: the provider has been asked for that payment, so no other
- * date or way to pay is opened until it is paid, refused, or its checkout is closed.
+ * date or way to pay is opened until it is paid, refused, cancelled, or its window ends.
  */
 export class PaymentInProgressError extends MoneyRuleError {
   constructor(jobId: string) {

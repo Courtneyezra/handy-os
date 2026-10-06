@@ -25,6 +25,7 @@ import { cn } from '../lib/cn';
 import { QuoteFailure, type QuoteClient } from './api';
 import {
   bookingLabel,
+  clockLabel,
   countdownLabel,
   dayLabel,
   durationLabel,
@@ -46,6 +47,7 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
 };
 const COULD_NOT_START = 'We could not start your payment. Please try again.';
+const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 
 export interface QuotePageProps {
@@ -360,7 +362,7 @@ function BookAndPay({
       <Panel>
         {price}
         {checking}
-        <Waiting checkout={view.checkout} />
+        <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
       </Panel>
     );
 
@@ -518,7 +520,21 @@ function PayChoice({
 }
 
 /** A payment the customer started and the provider has not yet said how it ended. */
-function Waiting({ checkout }: { checkout: NonNullable<QuotePageView['checkout']> }) {
+function Waiting({
+  checkout,
+  client,
+  onChanged,
+}: {
+  checkout: NonNullable<QuotePageView['checkout']>;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const queries = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => client.cancel(),
+    onSuccess: (next) => queries.setQueryData(['quote'], next),
+    onError: onChanged,
+  });
   return (
     <section
       aria-label="Your payment"
@@ -530,7 +546,8 @@ function Waiting({ checkout }: { checkout: NonNullable<QuotePageView['checkout']
         <span>
           Your payment for{' '}
           <span className="font-semibold text-slate-900">{bookingLabel([checkout.day], checkout.slot)}</span>{' '}
-          is under way. If it does not go through, you can choose again.
+          is under way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel
+          it, you can choose again at the same price.
         </span>
       </p>
       <a
@@ -539,6 +556,19 @@ function Waiting({ checkout }: { checkout: NonNullable<QuotePageView['checkout']
       >
         Finish paying {pounds(checkout.amountPence)}
       </a>
+      <button
+        type="button"
+        disabled={cancel.isPending}
+        onClick={() => cancel.mutate()}
+        className="min-h-11 text-sm font-semibold text-slate-700 underline disabled:text-slate-400"
+      >
+        Cancel this payment and choose again
+      </button>
+      {cancel.isError && (
+        <p role="alert" className="text-sm text-red-700">
+          {COULD_NOT_CANCEL}
+        </p>
+      )}
     </section>
   );
 }

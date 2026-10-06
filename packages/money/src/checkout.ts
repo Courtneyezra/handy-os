@@ -10,9 +10,10 @@
  * transactions and records what it answered (`recordPaymentRequested`); the provider's webhook is
  * what settles it.
  *
- * A checkout stands only while the price lock it was opened under holds and its quote version is
- * the one that stands. When either stops, it is closed (`expireCheckout` on the queue's clock,
- * `closeCheckoutsOfVersion` from the price writer), and every close queues the withdrawal of its
+ * A checkout stands only while its payment window is open (the held date, never beyond the price
+ * lock) and its quote version is the one that stands. When either stops, or the customer cancels,
+ * it is closed (`expireCheckout` on the queue's clock, `closeCheckoutsOfVersion` from the price
+ * writer, `cancelCheckout`), and every close queues the withdrawal of its
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
@@ -56,7 +57,10 @@ export interface OpenCheckout {
   /** The held place in the diary this payment books. */
   bookingId: string;
   paymentOption: PaymentOption;
-  /** When the version's price lock lapses: the checkout is closed then, and the provider takes nothing after it. */
+  /**
+   * When the payment window ends: with the held date, and never after the version's price lock. The
+   * checkout is closed then, and the provider takes nothing after it.
+   */
   expiresAt: Date;
   by: Actor;
   terms?: PaymentTerms;
@@ -111,7 +115,7 @@ async function close(
  * Open a job's checkout for a quote version, a held date and a way to pay. A job has one open at a
  * time: the same choice again answers the one that is open, and a different choice replaces it
  * only until the provider has been asked for its payment. From then the payment is in progress and
- * nothing replaces it until it is paid, refused, or closed. Refused once the job has an invoice: it
+ * nothing replaces it until it is paid, refused, cancelled (`cancelCheckout`) or its window ends. Refused once the job has an invoice: it
  * is already accepted.
  */
 export async function openCheckout(
@@ -150,7 +154,8 @@ export async function openCheckout(
         eq(checkouts.status, 'open'),
       ),
     );
-  if (open) {
+  if (open && open.expiresAt <= now) await close(scope, open, 'expired', input.by, now);
+  else if (open) {
     const same =
       open.quoteVersionId === input.quoteVersionId &&
       open.bookingId === input.bookingId &&
@@ -214,7 +219,7 @@ export async function loadCheckout(scope: BusinessScope, checkoutId: string): Pr
   return row ?? null;
 }
 
-/** The price lock a checkout was opened under has run out: closed, if it is still open. True when it was. */
+/** A checkout's payment window has ended: closed, if it is still open. True when it was. */
 export async function expireCheckout(
   scope: BusinessScope,
   checkoutId: string,
@@ -227,6 +232,25 @@ export async function expireCheckout(
     .for('update');
   if (!checkout || checkout.status !== 'open' || now < checkout.expiresAt) return false;
   await close(scope, checkout, 'expired', CHECKOUT_CLOCK, now);
+  return true;
+}
+
+/**
+ * The customer cancelled a payment in progress, and the provider has withdrawn it: the checkout is
+ * closed, so they can choose again. True when it was still open.
+ */
+export async function cancelCheckout(
+  scope: BusinessScope,
+  input: { checkoutId: string; by: Actor },
+  now: Date = new Date(),
+): Promise<boolean> {
+  const [checkout] = await scope.tx
+    .select()
+    .from(checkouts)
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)))
+    .for('update');
+  if (!checkout || checkout.status !== 'open') return false;
+  await close(scope, checkout, 'abandoned', input.by, now);
   return true;
 }
 
@@ -423,7 +447,7 @@ async function holdUnallocated(
 }
 
 /**
- * When a checkout stopped taking payment: when it was closed, or when its price lock lapsed if
+ * When a checkout stopped taking payment: when it was closed, or when its payment window ended if
  * that came first. A payment the provider received before then was made while the checkout stood,
  * whatever closed it since. A refused payment never stands.
  */
@@ -432,7 +456,7 @@ const standsUntil = (checkout: CheckoutRow): Date =>
 
 /**
  * The money for a checkout has arrived. When the checkout still stands (the provider received it
- * before the checkout closed or its price lock lapsed, and the job is not yet paid for), the
+ * before the checkout closed or its payment window ended, and the job is not yet paid for), the
  * customer has accepted the version they paid for, even if a later one has replaced it since: the
  * invoice is issued from the lines they saw, under the terms they saw, and the payment recorded
  * against it, which is the tax point and the posting to the one ledger. Otherwise the money is held

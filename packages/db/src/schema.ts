@@ -1585,7 +1585,7 @@ export const checkouts = pgTable(
     terms: jsonb('terms').$type<CheckoutTerms>().notNull(),
     /** What the one payment is for: the deposit, or the discounted total when paying in full. */
     amountPence: pence('amount_pence'),
-    /** When the price lock it was opened under lapses: the provider takes no payment for it after this. */
+    /** When its payment window ends, with the held date and never after the price lock: the provider takes no payment for it after this. */
     expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),
     /** The provider asked for the payment, its own reference for it, and where the customer pays. */

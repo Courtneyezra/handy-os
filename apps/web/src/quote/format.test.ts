@@ -1,6 +1,14 @@
 /** How the quote page says an amount, a day, a booking and the time left on a price. */
 import { describe, expect, it } from 'vitest';
-import { bookingLabel, countdownLabel, dayLabel, durationLabel, pounds, whatsappLink } from './format';
+import {
+  bookingLabel,
+  clockLabel,
+  countdownLabel,
+  dayLabel,
+  durationLabel,
+  pounds,
+  whatsappLink,
+} from './format';
 
 const at = (iso: string) => new Date(iso);
 
@@ -30,7 +38,10 @@ describe('how a customer reads a quote', () => {
     expect(countdownLabel('2026-10-06T09:00:00Z', now)).toBe('00:00');
   });
 
-  it('says a working time the way a person would', () => {
+  it('says a moment on the UK clock, and a working time the way a person would', () => {
+    // October: the UK is an hour ahead of UTC.
+    expect(clockLabel('2026-10-06T10:20:00Z')).toBe('11:20');
+    expect(clockLabel('2026-12-01T09:30:00Z')).toBe('09:30');
     expect([45, 60, 90, 180].map(durationLabel)).toEqual([
       'about 45 minutes',
       'about 1 hour',

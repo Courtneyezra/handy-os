@@ -79,6 +79,7 @@ function answering(page: View): QuoteClient {
       throw new Error('this test does not pay');
     },
     refresh: async () => page,
+    cancel: async () => page,
   };
 }
 
@@ -99,13 +100,14 @@ interface Harness {
   opens: number;
   views: number;
   refreshes: number;
+  cancels: number;
 }
 
 function renderQuote(
   sequence: View[],
   options: { fail?: QuoteFailure; returned?: boolean; app?: { search: string } } = {},
 ): Harness {
-  const harness: Harness = { checkouts: [], paid: [], opens: 0, views: 0, refreshes: 0 };
+  const harness: Harness = { checkouts: [], paid: [], opens: 0, views: 0, refreshes: 0, cancels: 0 };
   let read = 0;
   const next = () => sequence[Math.min(read++, sequence.length - 1)]!;
   const client: QuoteClient = {
@@ -124,6 +126,10 @@ function renderQuote(
     },
     refresh: async () => {
       harness.refreshes += 1;
+      return next();
+    },
+    cancel: async () => {
+      harness.cancels += 1;
       return next();
     },
   };
@@ -410,6 +416,9 @@ describe('the customer’s quote', () => {
       refresh: async () => {
         throw new Error('not refreshing');
       },
+      cancel: async () => {
+        throw new Error('not cancelling');
+      },
     };
     render(
       <Holder>
@@ -433,6 +442,9 @@ describe('the customer’s quote', () => {
       },
       refresh: async () => {
         throw new Error('not refreshing');
+      },
+      cancel: async () => {
+        throw new Error('not cancelling');
       },
     };
     render(
@@ -461,7 +473,9 @@ describe('the customer’s quote', () => {
     renderQuote([held]);
     const payment = await screen.findByRole('region', { name: 'Your payment' });
     expect(within(payment).getByRole('heading', { name: 'Payment in progress' })).toBeInTheDocument();
-    expect(payment).toHaveTextContent('Your payment for Wed 7 Oct, morning is under way.');
+    expect(payment).toHaveTextContent(
+      'Your payment for Wed 7 Oct, morning is under way. It stays open until 11:20; after that, or if you cancel it, you can choose again at the same price.',
+    );
     expect(screen.getByRole('link', { name: 'Finish paying £69' })).toHaveAttribute('href', PAY_URL);
     // No other date or way to pay is offered until it ends.
     expect(screen.queryByRole('heading', { name: 'When suits you?' })).not.toBeInTheDocument();
@@ -471,6 +485,26 @@ describe('the customer’s quote', () => {
     const harness = renderQuote([OPEN], { returned: true });
     expect(await screen.findByRole('status')).toHaveTextContent('Checking your payment');
     expect(harness.opens).toBe(1);
+  });
+
+  it('cancels a payment in progress, and offers the dates again', async () => {
+    const user = userEvent.setup();
+    const held = view({
+      dates: [],
+      checkout: {
+        day: '2026-10-07',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        amountPence: 6900,
+        payUrl: PAY_URL,
+        holdExpiresAt: '2026-10-06T10:20:00.000Z',
+      },
+    });
+    const harness = renderQuote([held, OPEN]);
+    await user.click(await screen.findByRole('button', { name: 'Cancel this payment and choose again' }));
+    expect(await screen.findByRole('button', { name: 'Wed 7 Oct' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Your payment' })).not.toBeInTheDocument();
+    expect(harness.cancels).toBe(1);
   });
 
   it('comes back from paying through the address, and follows the payment the API started', async () => {

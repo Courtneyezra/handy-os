@@ -35,6 +35,8 @@ export interface QuoteClient {
   checkout(request: QuoteCheckoutRequest): Promise<QuoteCheckoutStarted>;
   /** Ask for the expired quote again, at its refreshed price. */
   refresh(): Promise<QuotePageView>;
+  /** Cancel the payment in progress, to choose again. */
+  cancel(): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -84,5 +86,6 @@ export function createQuoteClient({
     view: () => ask('view', QuotePageView),
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
     refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),
+    cancel: () => ask('cancel', QuotePageView, { method: 'POST' }),
   };
 }

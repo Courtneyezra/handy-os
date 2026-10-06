@@ -83,6 +83,8 @@ export interface WebhookDelivery {
 export interface PaymentProvider {
   /** The provider's name, recorded on every payment and payout it carries. */
   readonly name: string;
+  /** The shortest time the provider lets a payment stay open for, in minutes. */
+  readonly minSessionMinutes: number;
   /** Ask a customer for a payment. Nothing has been paid until its status is `succeeded`. */
   requestPayment(request: PaymentRequest): Promise<ProviderPayment>;
   getPayment(reference: string): Promise<ProviderPayment | null>;
@@ -161,17 +163,21 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   return { id, type, reference, amountPence, occurredAt: at };
 }
 
+/** One sequence for every fake in the process, as a real provider's references never repeat. */
+let sequence = 0;
+
 /**
  * A payment provider that exists only in memory. It keeps the rules a real one keeps (whole pence, a
  * retried request answered with the first, a payout that succeeds or fails) and touches nothing
  * outside the process.
  */
-export function createFakePaymentProvider(options: { now?: () => Date } = {}): FakePaymentProvider {
+export function createFakePaymentProvider(
+  options: { now?: () => Date; minSessionMinutes?: number } = {},
+): FakePaymentProvider {
   const now = options.now ?? (() => new Date());
   const payments = new Map<string, ProviderPayment>();
   const transfers = new Map<string, ProviderTransfer>();
   const byKey = new Map<string, string>();
-  let sequence = 0;
   let payoutsFail = false;
 
   const amount = (value: number) => {
@@ -193,6 +199,7 @@ export function createFakePaymentProvider(options: { now?: () => Date } = {}): F
 
   return {
     name: 'fake',
+    minSessionMinutes: options.minSessionMinutes ?? 0,
     async requestPayment(request) {
       const seen = byKey.get(`payment:${request.idempotencyKey}`);
       if (seen) return { ...known(seen) };
