@@ -172,6 +172,20 @@ async function assignedJob(
   };
 }
 
+/**
+ * Completing the job and accepting extra work take the job first, and only then a quote version: one
+ * waits for the other, and sees what it did. An accept on a finished job adds nothing; a completion
+ * after an accept counts the new task.
+ */
+async function lockJob(scope: BusinessScope, jobId: string): Promise<void> {
+  if (!isUuid(jobId)) return;
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('update');
+}
+
 function requireBooked(
   job: Assigned,
 ): asserts job is Assigned & { bookingId: string; bookingMinutes: number } {
@@ -369,12 +383,17 @@ export async function completeJob(
   notices?: GateDeps | null,
 ): Promise<ProgressResult> {
   const plan = await withBusiness(db, context, async (scope) => {
+    await lockJob(scope, input.jobId);
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     const words = progressWords(job.handymanName, 'complete');
     if (job.progressStep === 'complete' || job.stage === 'done')
       return { words, toPartyId: job.customerPartyId, send: true as const };
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
+
+    const unanswered = await openExtra(scope, input.jobId);
+    if (unanswered)
+      await withdrawOfferWithin(scope, { versionId: unanswered.quoteVersionId, byPartyId: input.byPartyId });
 
     const taskRows = await scope.tx
       .select({ id: tasks.id })
@@ -408,10 +427,6 @@ export async function completeJob(
     });
     if (!gate.ready) throw new JobCommandError('not_ready', gate.failures);
     if (!notices) throw new JobCommandError('notices_not_configured');
-
-    const unanswered = await openExtra(scope, input.jobId);
-    if (unanswered)
-      await withdrawOfferWithin(scope, { versionId: unanswered.quoteVersionId, byPartyId: input.byPartyId });
 
     const actor = partyActor(input.byPartyId);
     let signatureDocumentId: string | null = null;
@@ -848,6 +863,7 @@ export async function acceptExtraWork(
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
   const answer = async (scope: BusinessScope) => {
+    await lockJob(scope, input.jobId);
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');

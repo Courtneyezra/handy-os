@@ -668,6 +668,23 @@ describe('from booked to done', () => {
     expect(await card()).toEqual([{ resolution: 'cleared' }]);
   });
 
+  it('counts extra work accepted before completion: its task needs its own photos', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-01-11', 'am', 90);
+    await arrive(jobId);
+    await photographAll(jobId);
+    await extra(jobId, { title: 'Seal the window', category: 'general_fixing', minutes: 20 });
+    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    await expect(completeJob(t.db, seeded.first, signedOff(jobId), photos, notices())).rejects.toMatchObject({
+      code: 'not_ready',
+      failures: [`photo_before:${accepted.taskId}`, `photo_after:${accepted.taskId}`],
+    });
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await t.admin(`select stage from jobs where id = $1`, [jobId])).toEqual([{ stage: 'done' }]);
+  });
+
   it('lets the customer decline extra work and leaves the booking where it is', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
