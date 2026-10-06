@@ -669,6 +669,16 @@ function Accepted({ view, quote }: { view: QuotePageView; quote: Quote }) {
             </div>
           </dl>
         )}
+        {booking?.invoiceUrl && (
+          <a
+            href={booking.invoiceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-brand-dark underline"
+          >
+            Your invoice (PDF)
+          </a>
+        )}
       </section>
       <Price view={view} quote={quote} />
     </Panel>

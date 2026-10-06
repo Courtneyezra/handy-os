@@ -1,9 +1,12 @@
 /**
  * The balance reminder, run by the worker through the outbound gate: email goes, a shut WhatsApp
- * window falls back to SMS without blocking the email, and day 30 sends nothing.
+ * window falls back to SMS without blocking the email, the named template goes with its variables
+ * only while the window is shut, a notice that reached nobody is the operator's, and day 30 sends
+ * nothing.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -16,6 +19,7 @@ import { liftOptOut } from '@handy-os/identity';
 import {
   balanceExceptions,
   completeJob,
+  createFakeDocumentStore,
   createFakePaymentProvider,
   issueInvoice,
   setMoneySetting,
@@ -35,6 +39,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 const DAY = 86_400_000;
+const pdf = { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid' };
 
 describe('the balance reminder on the queue', () => {
   it('sends the invoice and the three reminders, and uses SMS when WhatsApp is shut', async () => {
@@ -65,6 +70,7 @@ describe('the balance reminder on the queue', () => {
       { jobId: prepared.jobId, by: TEST },
       {
         provider: payments,
+        pdf,
         deliver: (notice) => sendBalanceNotice(t.db, seeded.first, notice, comms),
         at,
       },
@@ -77,7 +83,7 @@ describe('the balance reminder on the queue', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider: payments, deliver: async () => {}, at },
+      { provider: payments, pdf, deliver: async () => {}, at },
     );
     expect(providers.email.sent).toHaveLength(1);
 
@@ -145,12 +151,17 @@ describe('the balance reminder on the queue', () => {
     ).toBe(true);
   });
 
-  it('sends the named WhatsApp template when the window is shut, and does not also text', async () => {
+  it('sends the named WhatsApp template with its variables when the window is shut, and does not also text', async () => {
     const business = seeded.second;
     const at = new Date(Date.now() + 2 * DAY);
     await withBusiness(t.db, business, async (scope) => {
       await liftOptOut(scope, { consentId: business.consentId, by: TEST });
-      await setMoneySetting(scope, 'invoice.whatsapp_template', 'HXinvoice', TEST);
+      await setMoneySetting(
+        scope,
+        'invoice.whatsapp_template',
+        { id: 'HXinvoice', variables: { '1': 'number', '2': 'balance', '3': 'due_on', '4': 'pay_url' } },
+        TEST,
+      );
     });
     const prepared = await withBusiness(t.db, business, async (scope) => {
       const jobId = await newJob(scope, business);
@@ -164,21 +175,118 @@ describe('the balance reminder on the queue', () => {
       await addCompletionPhoto(scope, jobId);
       return { jobId };
     });
-    const providers = createFakeProviders();
-    await completeJob(
+    const providers = createFakeProviders('-template');
+    const presented = await completeJob(
       t.db,
       business,
       { jobId: prepared.jobId, by: TEST },
       {
         provider: createFakePaymentProvider(),
+        pdf,
         deliver: (notice) => sendBalanceNotice(t.db, business, notice, { providers, now: () => at }),
         at,
       },
     );
+    const [notice] = presented.notices.filter((one) => one.channel === 'whatsapp');
     expect(providers.email.sent).toHaveLength(1);
     expect(providers.messaging.sent).toEqual([
-      expect.objectContaining({ channel: 'whatsapp', template: { id: 'HXinvoice' } }),
+      expect.objectContaining({
+        channel: 'whatsapp',
+        template: {
+          id: 'HXinvoice',
+          variables: {
+            '1': notice!.fields.number,
+            '2': '£60.00',
+            '3': notice!.fields.due_on,
+            '4': presented.payUrl,
+          },
+        },
+      }),
     ]);
+    expect(notice!.fields.number).toMatch(/^INV-/);
+
+    // Inside the window the full notice goes as free text, not the template.
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${business.customerPhone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Thanks, got it',
+        providerMessageId: `SMin${randomUUID().replaceAll('-', '')}`,
+        profileName: null,
+        media: [],
+      },
+      { now: () => at },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      setMoneySetting(
+        scope,
+        'invoice.reminder_whatsapp_template',
+        { id: 'HXreminder', variables: { '1': 'number' } },
+        TEST,
+      ),
+    );
+    const handlers = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments: createFakePaymentProvider(),
+      comms: { providers },
+    });
+    await handlers['invoice.remind'](
+      {
+        id: randomUUID(),
+        businessId: business.businessId,
+        type: 'invoice.remind',
+        payload: { invoiceId: presented.invoiceId, step: 7 },
+        attempt: 1,
+      },
+      new Date(at.getTime() + 60_000),
+    );
+    const reminder = providers.messaging.sent.at(-1);
+    expect(reminder).toMatchObject({ channel: 'whatsapp' });
+    expect(reminder && 'template' in reminder ? reminder.template : undefined).toBeUndefined();
+    expect(reminder?.body).toMatch(/^Friendly reminder\. Invoice INV-/);
+  });
+
+  it('raises the invoice when the email it was sent on did not go', async () => {
+    const business = seeded.second;
+    const at = new Date(Date.now() + 2 * DAY);
+    const prepared = await withBusiness(t.db, business, async (scope) => {
+      const jobId = await newJob(scope, business);
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+      await addCompletionPhoto(scope, jobId);
+      return { jobId, invoiceId: invoice.invoiceId };
+    });
+    const providers = createFakeProviders('-email');
+    providers.email.failNext(business.customerEmail);
+    const presented = await completeJob(
+      t.db,
+      business,
+      { jobId: prepared.jobId, by: TEST },
+      {
+        provider: createFakePaymentProvider(),
+        pdf,
+        deliver: async (notice) => {
+          if (notice.channel === 'email')
+            await sendBalanceNotice(t.db, business, notice, { providers, now: () => at });
+        },
+        at,
+      },
+    );
+    expect(presented.notices.map((notice) => notice.channel)).toContain('email');
+    expect(providers.email.sent).toHaveLength(0);
+    const listed = await withBusiness(t.db, business, (scope) => balanceExceptions(scope, at));
+    expect(listed.find((row) => row.invoiceId === prepared.invoiceId)).toEqual(
+      expect.objectContaining({ reason: 'undelivered' }),
+    );
   });
 
   it('raises the invoice when WhatsApp and SMS both refuse', async () => {
@@ -207,6 +315,7 @@ describe('the balance reminder on the queue', () => {
       { jobId: prepared.jobId, by: TEST },
       {
         provider: createFakePaymentProvider(),
+        pdf,
         deliver: (notice) => sendBalanceNotice(t.db, seeded.first, notice, { providers, now: () => at }),
         at,
       },

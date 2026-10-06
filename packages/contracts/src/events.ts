@@ -430,7 +430,7 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, balancePence: Pence, dueOn: IsoDate }),
   },
   /**
-   * The invoice or a reminder reached the customer on neither WhatsApp nor SMS. The operator's
+   * The invoice or a reminder reached the customer on no channel it was meant for. The operator's
    * list carries it. No address and no words: those stay on the turns.
    */
   'invoice.notice_undelivered': {

@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentActor,
+  invoicePdfPath,
   QUOTE_PAGE_ROUTES,
   quoteLinkPath,
   QuoteCheckoutStarted,
@@ -20,7 +21,15 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakePaymentProvider, signFakeWebhook, type FakePaymentProvider } from '@handy-os/money';
+import {
+  completeJob,
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  signFakeWebhook,
+  type FakeDocumentStore,
+  type FakePaymentProvider,
+} from '@handy-os/money';
+import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
@@ -39,6 +48,7 @@ const THU = '2026-10-08';
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 let payments: FakePaymentProvider;
+let documents: FakeDocumentStore;
 let secrets: Map<string, string>;
 let errors: unknown[];
 let now: Date;
@@ -50,9 +60,11 @@ beforeAll(async () => {
   secrets = new Map([[seeded.first.businessId, SECRET]]);
   errors = [];
   payments = createFakePaymentProvider({ now: () => now });
+  documents = createFakeDocumentStore();
   routes = createQuotePageRoutes({
     db: t.db,
     payments,
+    documents,
     paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
     publicBaseUrl: `${API}/`,
     webBaseUrl: WEB,
@@ -257,6 +269,7 @@ describe('the quote behind a link', () => {
     const auth = { db: t.db, provider: null, clerkWebhookSigningSecret: null, now: () => NOW };
     const quotePage = {
       payments,
+      documents,
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
       webBaseUrl: WEB,
@@ -518,6 +531,7 @@ describe('book and pay in one step', () => {
     const longer = createQuotePageRoutes({
       db: t.db,
       payments: stripeLike,
+      documents,
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
       webBaseUrl: WEB,
@@ -563,6 +577,7 @@ describe('book and pay in one step', () => {
           return Promise.reject(new Error('the provider did not answer'));
         },
       },
+      documents,
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
       webBaseUrl: WEB,
@@ -718,6 +733,38 @@ describe('the payment provider’s webhook', () => {
     // Accepted, it takes no second payment.
     const again = await post(path('checkout', token), { ...DEPOSIT, day: THU });
     expect([again.status, await again.json()]).toEqual([409, { error: 'already_accepted' }]);
+  });
+
+  it('links the balance invoice once the work is finished, and serves its PDF to that link alone', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(2));
+    now = minutesOn(3);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    expect(await page(token)).toMatchObject({ booking: { invoiceUrl: null } });
+
+    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId, by: TEST },
+      { provider: payments, pdf: { documents, publicBaseUrl: API }, deliver: async () => {}, at: now },
+    );
+    const shown = await page(token);
+    expect(shown.booking?.invoiceUrl).toBe(presented.invoiceUrl);
+    expect(presented.invoiceUrl.startsWith(`${API}/public/v1/invoices/`)).toBe(true);
+
+    const served = await routes(new Request(presented.invoiceUrl));
+    expect([served.status, served.headers.get('content-type')]).toEqual([200, 'application/pdf']);
+    expect(Buffer.from(await served.arrayBuffer()).equals(Buffer.from(presented.pdf))).toBe(true);
+
+    // A guessed token, or another business's, opens nothing.
+    const pdfToken = decodeURIComponent(
+      presented.invoiceUrl.slice(API.length).match(/invoices\/(.+)\.pdf$/)![1]!,
+    );
+    const guessed = pdfToken.slice(0, 22) + 'A'.repeat(22);
+    expect((await get(invoicePdfPath(guessed))).status).toBe(404);
+    expect((await get(invoicePdfPath('not-a-token'))).status).toBe(404);
   });
 
   it('changes nothing when the provider delivers the same payment again', async () => {

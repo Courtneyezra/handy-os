@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sendMessage, type ReceivedEmail } from '@handy-os/comms';
 import { createFakeProviders, signSvix, signTwilio, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -15,6 +16,14 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import {
+  balanceExceptions,
+  completeJob,
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  issueInvoice,
+} from '@handy-os/money';
+import { addCompletionPhoto, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
 const BASE = 'https://api.handy.example.invalid';
@@ -264,6 +273,74 @@ describe('the Twilio status webhooks', () => {
     expect(
       (await twilio('message-status', { MessageSid: sent.deliveryId!, MessageStatus: 'queued' })).status,
     ).toBe(204);
+  });
+
+  it('a balance invoice whose WhatsApp fails later goes by SMS, and when that fails too it is the operator’s', async () => {
+    const business = seeded.first;
+    const { jobId, invoiceId } = await withBusiness(t.db, business, async (scope) => {
+      const job = await newJob(scope, business);
+      const invoice = await issueInvoice(scope, {
+        jobId: job,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
+      await addCompletionPhoto(scope, job);
+      return { jobId: job, invoiceId: invoice.invoiceId };
+    });
+    await completeJob(
+      t.db,
+      business,
+      { jobId, by: TEST },
+      {
+        provider: createFakePaymentProvider(),
+        pdf: { documents: createFakeDocumentStore(), publicBaseUrl: BASE },
+        deliver: async () => {},
+        at: NOW,
+      },
+    );
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'system.invoice',
+        approver: systemActor('invoice'),
+        toPartyId: business.parties.customer,
+        channel: 'whatsapp',
+        body: 'Your invoice is ready.',
+        template: { id: 'HXinvoice', variables: { '1': 'INV-1' } },
+        idempotencyKey: `test:${randomUUID()}`,
+        jobId,
+      },
+      { providers, now: () => NOW },
+    );
+    if (sent.outcome !== 'sent') throw new Error('the invoice did not go');
+    const listed = () =>
+      withBusiness(t.db, business, (scope) => balanceExceptions(scope, NOW)).then((rows) =>
+        rows.find((row) => row.invoiceId === invoiceId),
+      );
+
+    // A failure that is not "not on WhatsApp" still goes by SMS, because this is the invoice.
+    await twilio('message-status', {
+      MessageSid: sent.deliveryId!,
+      MessageStatus: 'failed',
+      ErrorCode: '63016',
+    });
+    const [fallback] = await t.admin<{ channel: string; status: string; delivery_id: string }>(
+      `select channel, status, delivery_id from turns where id = $1`,
+      [sent.turnId],
+    );
+    expect(fallback).toMatchObject({ channel: 'sms', status: 'sent' });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({ channel: 'sms', body: 'Your invoice is ready.' });
+    expect(await listed()).toBeUndefined();
+
+    await twilio('message-status', {
+      MessageSid: fallback!.delivery_id,
+      MessageStatus: 'undelivered',
+      ErrorCode: '30003',
+    });
+    expect(await listed()).toMatchObject({ invoiceId, reason: 'undelivered' });
   });
 
   it('a call’s statuses and its recording are recorded, signed; unsigned they are refused', async () => {

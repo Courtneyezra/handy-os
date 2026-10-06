@@ -18,6 +18,7 @@ export * from './checkout';
 export * from './cis';
 export * from './contractors';
 export * from './dates';
+export * from './document-store';
 export * from './documents';
 export * from './errors';
 export * from './invoice-delivery';

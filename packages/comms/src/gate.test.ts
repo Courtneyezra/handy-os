@@ -786,6 +786,8 @@ describe('what the provider reports afterwards', () => {
         outcome: 'failed',
         turnId: sent.turnId,
         whatsappFailure,
+        sender: 'desk.human_reply',
+        jobId: null,
       });
       expect(wires(sent.phone)).toEqual(['whatsapp']);
       const [turn] = await t.admin(`select channel, status from turns where id = $1`, [sent.turnId]);

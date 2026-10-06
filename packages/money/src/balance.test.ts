@@ -19,8 +19,10 @@ import {
   balanceExceptions,
   balanceInvoice,
   completeJob,
+  createFakeDocumentStore,
   createFakePaymentProvider,
   jobsRecordedOnProperty,
+  loadInvoicePdf,
   noteBalanceUndelivered,
   renderBalanceInvoicePdf,
   runInvoiceReminder,
@@ -59,6 +61,8 @@ const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.
 const DAY = 86_400_000;
 const at = new Date('2026-10-12T10:00:00Z');
 const handyman = () => seeded.first.parties.contractor;
+const documents = createFakeDocumentStore();
+const pdf = { documents, publicBaseUrl: 'https://api.example.invalid/' };
 
 const recording = () => {
   const notices: BalanceNotice[] = [];
@@ -108,7 +112,7 @@ describe('presenting the balance', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: sent.deliver, at },
+      { provider, pdf, deliver: sent.deliver, at },
     );
 
     expect(presented).toMatchObject({
@@ -126,14 +130,25 @@ describe('presenting the balance', () => {
     expect(sent.notices[0]?.body).toContain('£60.00');
     expect(sent.notices[0]?.body).toContain('£10.00');
     expect(sent.notices[0]?.idempotencyKey).toBe(`invoice.balance:${presented.invoiceId}:email`);
+    expect(presented.invoiceUrl).toMatch(
+      /^https:\/\/api\.example\.invalid\/public\/v1\/invoices\/[\w-]{44}\.pdf$/,
+    );
+    expect(sent.notices[0]?.body).toContain(`Your invoice: ${presented.invoiceUrl}`);
+    expect(sent.notices[0]?.fields).toEqual({
+      number: expect.stringMatching(/^INV-/),
+      balance: '£60.00',
+      due_on: expect.any(String),
+      pay_url: presented.payUrl,
+    });
 
     const again = await completeJob(
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: sent.deliver, at },
+      { provider, pdf, deliver: sent.deliver, at },
     );
     expect(again.presented).toBe(false);
+    expect(again.invoiceUrl).toBe(presented.invoiceUrl);
     expect(again.providerReference).toBe(presented.providerReference);
     expect(Buffer.from(again.pdf).equals(Buffer.from(presented.pdf))).toBe(true);
     expect(requests()).toBe(1);
@@ -151,11 +166,17 @@ describe('presenting the balance', () => {
       const pdfs = docs.filter((doc) => doc.kind === 'invoice_pdf');
       expect(pdfs).toHaveLength(1);
       expect(pdfs[0]).toMatchObject({
-        durability: 'local_only',
+        durability: 'stored',
         retentionClass: 'financial_record',
-        storageKey: `invoice-pdf/${presented.invoiceId}.pdf`,
       });
       expect(pdfs[0]?.contentHash).toMatch(/^[0-9a-f]{64}$/);
+      const kept = documents.kept.get(pdfs[0]!.storageKey);
+      expect(kept?.contentType).toBe('application/pdf');
+      expect(Buffer.from(kept!.bytes).equals(Buffer.from(presented.pdf))).toBe(true);
+      const token = presented.invoiceUrl.match(/invoices\/([\w-]+)\.pdf$/)![1]!;
+      expect(pdfs[0]?.storageKey).toBe(`invoice-pdf/${token}.pdf`);
+      expect(await loadInvoicePdf(scope, documents, token)).toEqual(kept!.bytes);
+      expect(await loadInvoicePdf(scope, documents, token.slice(0, 22) + 'A'.repeat(22))).toBeNull();
       const queued = await scope.tx
         .select({ step: queueSchema.queueJobs.payload, runAt: queueSchema.queueJobs.runAt })
         .from(queueSchema.queueJobs)
@@ -194,7 +215,7 @@ describe('presenting the balance', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider: createFakePaymentProvider(), deliver: sent.deliver, at },
+      { provider: createFakePaymentProvider(), pdf, deliver: sent.deliver, at },
     );
     expect(sent.notices.map((notice) => notice.channel)).toEqual(['email', 'whatsapp']);
     expect(presented.notices).toHaveLength(2);
@@ -217,7 +238,7 @@ describe('presenting the balance', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: sent.deliver, at },
+      { provider, pdf, deliver: sent.deliver, at },
     );
     expect(presented).toMatchObject({
       balancePence: 0,
@@ -253,7 +274,7 @@ describe('presenting the balance', () => {
     const { provider } = countingProvider();
     const sent = recording();
     const finish = (jobId: string) =>
-      completeJob(t.db, seeded.first, { jobId, by: TEST }, { provider, deliver: sent.deliver, at });
+      completeJob(t.db, seeded.first, { jobId, by: TEST }, { provider, pdf, deliver: sent.deliver, at });
 
     const enquiry = await first(async (scope) => {
       const jobId = randomUUID();
@@ -334,7 +355,7 @@ describe('paying the balance and reminding', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: async () => {}, at },
+      { provider, pdf, deliver: async () => {}, at },
     );
     const reference = presented.providerReference;
     if (!reference) throw new Error('the balance was not asked of the provider');
@@ -360,7 +381,7 @@ describe('paying the balance and reminding', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: async () => {}, at },
+      { provider, pdf, deliver: async () => {}, at },
     );
     if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
     inner.settlePayment(presented.providerReference, new Date('2026-10-20T15:00:00Z'));
@@ -389,7 +410,7 @@ describe('paying the balance and reminding', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider: createFakePaymentProvider(), deliver: async () => {}, at },
+      { provider: createFakePaymentProvider(), pdf, deliver: async () => {}, at },
     );
     const remind = (step: 7 | 14 | 21 | 30, now: Date) => {
       const sent = recording();
@@ -442,7 +463,7 @@ describe('paying the balance and reminding', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider: createFakePaymentProvider(), deliver: sent.deliver, at },
+      { provider: createFakePaymentProvider(), pdf, deliver: sent.deliver, at },
     );
     expect(sent.notices.map((notice) => notice.channel)).toEqual(['email']);
     expect(sent.notices[0]?.sender).toBe('system.invoice');
@@ -502,7 +523,7 @@ describe('sign-off', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: async () => {}, at },
+      { provider, pdf, deliver: async () => {}, at },
     );
     if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
     const signedOffAt = new Date('2026-10-20T16:00:00Z');
@@ -537,7 +558,7 @@ describe('sign-off', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider, deliver: async () => {}, at },
+      { provider, pdf, deliver: async () => {}, at },
     );
     if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
     inner.settlePayment(presented.providerReference, at);
@@ -555,7 +576,7 @@ describe('sign-off', () => {
       t.db,
       seeded.first,
       { jobId: prepared.jobId, by: TEST },
-      { provider: createFakePaymentProvider(), deliver: async () => {}, at },
+      { provider: createFakePaymentProvider(), pdf, deliver: async () => {}, at },
     );
     await first((scope) => noteBalanceUndelivered(scope, { invoiceId: presented.invoiceId, by: TEST, at }));
     await first(async (scope) => {

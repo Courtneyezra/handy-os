@@ -22,7 +22,7 @@
  * Then the channel. An explicit channel is obeyed. A UK landline never attempts WhatsApp: it goes
  * by SMS. A WhatsApp send the provider refuses because the recipient is not on WhatsApp is retried
  * as SMS with the same words; any other refusal, a shut window or our own misconfigured sender
- * among them, is not.
+ * among them, is not, unless the sender's registry row says any failure goes by SMS (the invoice).
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, the provider is asked outside the transaction, and the outcome is written with its own
@@ -97,8 +97,12 @@ export function whatsappFailureOf(code: number | null): WhatsAppFailure {
   return 'provider_error';
 }
 
-/** Whether a failed WhatsApp may be carried by SMS instead: only when the recipient is not on WhatsApp. */
-const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_on_whatsapp';
+/**
+ * Whether a failed WhatsApp may be carried by SMS instead: when the recipient is not on WhatsApp, or
+ * for any failure when the sender's row says so.
+ */
+const fallsBackToSms = (failure: WhatsAppFailure, entry: SenderEntry): boolean =>
+  failure === 'not_on_whatsapp' || entry.smsWhenWhatsAppFails === true;
 
 /** An agent run's id as a send names it: a letter or digit, then up to 127 of those or `._:-`. */
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -206,6 +210,8 @@ interface Plan {
   body: string;
   subject: string | null;
   template: TemplateRef | null;
+  /** The sender's registry row: what decides whether a failed WhatsApp goes by SMS. */
+  entry: SenderEntry;
   from: { whatsapp?: string; sms?: string; email?: string };
   /** Why WhatsApp is not being tried at all, when it was asked for. */
   whatsappFailure?: WhatsAppFailure;
@@ -427,6 +433,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       body,
       subject,
       template: message.template ?? null,
+      entry,
       from,
       ...(whatsappFailure ? { whatsappFailure } : {}),
       emailThread: opened.emailThread,
@@ -604,7 +611,7 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   );
   if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
-  if (!fallsBackToSms(whatsappFailure) || !plan.from.sms)
+  if (!fallsBackToSms(whatsappFailure, plan.entry) || !plan.from.sms)
     return { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
   return { attempts: [whatsapp, fallback], sent: sentBy(fallback), whatsappFailure };
@@ -681,7 +688,14 @@ export type DeliveryOutcome =
   /** Nothing to do: the turn had already moved on. */
   | { outcome: 'unchanged'; turnId: string }
   | { outcome: 'delivered'; turnId: string }
-  | { outcome: 'failed'; turnId: string; whatsappFailure?: WhatsAppFailure }
+  /** Failed for good. `sender` and `jobId` are the send's own, from its record, for whoever must know. */
+  | {
+      outcome: 'failed';
+      turnId: string;
+      whatsappFailure?: WhatsAppFailure;
+      sender: string | null;
+      jobId: string | null;
+    }
   /** The WhatsApp failed after it was accepted, and SMS carried the same words. */
   | { outcome: 'fell_back'; turnId: string; deliveryId: string; whatsappFailure: WhatsAppFailure };
 
@@ -689,8 +703,9 @@ const systemGate: Actor = 'system:outbound_gate';
 
 /**
  * What a provider reported about a message after accepting it. A delivery is recorded. A failure is
- * recorded, and a WhatsApp that failed because the recipient is not on WhatsApp is sent again as
- * SMS with the same words: this is where that failure usually surfaces, after a 200.
+ * recorded, and a WhatsApp that failed because the recipient is not on WhatsApp (or, for a sender
+ * whose row says so, for any reason) is sent again as SMS with the same words: this is where that
+ * failure usually surfaces, after a 200.
  *
  * It is part of the gate because it can send. The SMS goes only if the first send's own rules still
  * hold: the opt-out ledger is asked again, under the purpose the turn left with.
@@ -703,7 +718,7 @@ export async function deliveryReported(
 ): Promise<DeliveryOutcome> {
   const step = await withBusiness(db, context, (scope) => noteReport(scope, report));
   if (!('plan' in step)) return step;
-  const { plan, whatsappFailure } = step;
+  const { plan, whatsappFailure, recorded } = step;
   const tried = await attempt('sms', () =>
     deps.providers.messaging.sendSms({ from: plan.from.sms!, to: plan.to, body: smsBody(plan.body) }),
   );
@@ -713,13 +728,35 @@ export async function deliveryReported(
   );
   return result.outcome === 'sent'
     ? { outcome: 'fell_back', turnId: plan.turnId, deliveryId: result.deliveryId!, whatsappFailure }
-    : { outcome: 'failed', turnId: plan.turnId, whatsappFailure };
+    : { outcome: 'failed', turnId: plan.turnId, whatsappFailure, ...recorded };
+}
+
+interface RecordedSend {
+  sender: string | null;
+  jobId: string | null;
+}
+
+/** The sender and job a turn left under, from its own record. */
+async function recordedSend(scope: BusinessScope, turnId: string): Promise<RecordedSend> {
+  const [recorded] = await scope.tx
+    .select({ payload: events.payload, jobId: events.jobId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'turns'),
+        eq(events.subjectId, turnId),
+        eq(events.type, 'turn.recorded'),
+      ),
+    );
+  const sender = (recorded?.payload as { sender?: string } | undefined)?.sender;
+  return { sender: sender ?? null, jobId: recorded?.jobId ?? null };
 }
 
 async function noteReport(
   scope: BusinessScope,
   report: DeliveryReport,
-): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure }> {
+): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure; recorded: RecordedSend }> {
   const [turn] = await scope.tx
     .select()
     .from(turns)
@@ -751,7 +788,8 @@ async function noteReport(
   }
 
   const whatsappFailure = channel === 'whatsapp' ? whatsappFailureOf(report.code ?? null) : undefined;
-  const plan = whatsappFailure && fallsBackToSms(whatsappFailure) ? await fallbackPlan(scope, turn) : null;
+  const recorded = await recordedSend(scope, turn.id);
+  const plan = whatsappFailure ? await fallbackPlan(scope, turn, whatsappFailure, recorded.sender) : null;
   // `pending` again while the SMS is with the provider: a second report of the same failure finds
   // the turn no longer `sent` and does nothing.
   await scope.tx
@@ -770,12 +808,19 @@ async function noteReport(
     idempotencyKey: `turn.send_failed:${turn.id}:${report.deliveryId}`,
     channel,
   });
-  if (plan && whatsappFailure) return { plan, whatsappFailure };
-  return { outcome: 'failed', turnId: turn.id, ...(whatsappFailure ? { whatsappFailure } : {}) };
+  if (plan && whatsappFailure) return { plan, whatsappFailure, recorded };
+  return { outcome: 'failed', turnId: turn.id, ...(whatsappFailure ? { whatsappFailure } : {}), ...recorded };
 }
 
 /** The SMS that may carry a failed WhatsApp turn's words, or null when it may not go. */
-async function fallbackPlan(scope: BusinessScope, turn: typeof turns.$inferSelect): Promise<Plan | null> {
+async function fallbackPlan(
+  scope: BusinessScope,
+  turn: typeof turns.$inferSelect,
+  whatsappFailure: WhatsAppFailure,
+  sender: string | null,
+): Promise<Plan | null> {
+  const entry = senderEntry(sender ?? '');
+  if (!entry || !fallsBackToSms(whatsappFailure, entry)) return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
@@ -786,20 +831,6 @@ async function fallbackPlan(scope: BusinessScope, turn: typeof turns.$inferSelec
   const sms = await senderIdentityFor(scope, 'sms');
   if (!to || !sms) return null;
   // The purpose the turn left with, from its own record: an opt-out since then still bars the SMS.
-  const [recorded] = await scope.tx
-    .select({ payload: events.payload })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.subjectTable, 'turns'),
-        eq(events.subjectId, turn.id),
-        eq(events.type, 'turn.recorded'),
-      ),
-    );
-  const sender = (recorded?.payload as { sender?: string } | undefined)?.sender ?? '';
-  const entry = senderEntry(sender);
-  if (!entry) return null;
   if (isSwitchable(entry) && !(await switchedOn(scope, sender as SenderKey))) return null;
   if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
   if (await optOutBarring(scope, to.partyId, entry.purpose, entry)) return null;
@@ -811,6 +842,7 @@ async function fallbackPlan(scope: BusinessScope, turn: typeof turns.$inferSelec
     body: turn.body,
     subject: null,
     template: null,
+    entry,
     from: { sms: sms.address },
     emailThread: null,
     jobId: null,

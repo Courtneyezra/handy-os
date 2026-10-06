@@ -13,13 +13,16 @@
  *     (`INVOICE_REMINDER_STEPS`, `CUSTOMER_REMINDER_STEPS`, `BALANCE_ESCALATION_STEP`);
  *   - day 14 says the balance is due today; overdue wording starts after that date;
  *   - which channel, after a stop (`invoiceDeliveryPlan`);
+ *   - the PDF is kept in the document store under a token, and the invoice links to it;
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
+  invoicePdfPath,
   type Actor,
   type InvoiceReminderStep,
+  type InvoiceTemplateField,
   type JobStage,
 } from '@handy-os/contracts';
 import {
@@ -33,8 +36,14 @@ import {
 } from '@handy-os/db';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
-import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
+import { balanceInvoice, liveInvoiceId, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
+import {
+  businessOfInvoicePdfToken,
+  invoicePdfStorageKey,
+  newInvoicePdfToken,
+  type DocumentStore,
+} from './document-store';
 import { renderDocument } from './render';
 import {
   BalanceNotRequestedError,
@@ -63,6 +72,12 @@ import { jobStatementFor, loadIssuer } from './statements';
 const { documents, invoices, jobs, parties, properties, senderIdentities } = schema;
 
 const DAY_MS = 86_400_000;
+
+const PDF = 'application/pdf';
+
+/** The senders a balance notice leaves under. */
+export const BALANCE_NOTICE_SENDERS = ['system.invoice', 'system.invoice_reminder'] as const;
+export type BalanceNoticeSender = (typeof BALANCE_NOTICE_SENDERS)[number];
 
 /** The three reminders a customer is sent. Day 30 is not one of them. */
 export const CUSTOMER_REMINDER_STEPS = [7, 14, 21] as const satisfies readonly InvoiceReminderStep[];
@@ -96,8 +111,17 @@ export interface BalanceNotice {
   channel: 'email' | 'whatsapp';
   subject: string;
   body: string;
+  /** The facts a WhatsApp template's variables are filled from, as the words give them. */
+  fields: Record<InvoiceTemplateField, string>;
   idempotencyKey: string;
-  sender: 'system.invoice' | 'system.invoice_reminder';
+  sender: BalanceNoticeSender;
+}
+
+/** Where the branded PDF is kept, and the API origin its link is served from. */
+export interface InvoicePdfDelivery {
+  documents: DocumentStore;
+  /** e.g. `https://api.example.invalid`. */
+  publicBaseUrl: string;
 }
 
 /** Sends one notice. Called only after the transaction that decided it has committed. */
@@ -116,6 +140,8 @@ export interface PresentedBalance {
   /** False when the balance was already presented and nothing was written. */
   presented: boolean;
   pdf: Uint8Array;
+  /** Where the customer opens the PDF. */
+  invoiceUrl: string;
   notices: BalanceNotice[];
 }
 
@@ -206,16 +232,17 @@ async function invoiceClaims(scope: BusinessScope): Promise<InvoicePdfClaims> {
   };
 }
 
-const invoiceBody = (view: BalanceInvoiceView, label: string): string => {
+const invoiceBody = (view: BalanceInvoiceView, label: string, invoiceUrl: string): string => {
+  const link = `\n\nYour invoice: ${invoiceUrl}`;
   if (view.balancePence === 0) {
-    return `Your invoice ${label} for ${formatPounds(view.totalGrossPence)} is paid. Thank you.`;
+    return `Your invoice ${label} for ${formatPounds(view.totalGrossPence)} is paid. Thank you.${link}`;
   }
   const due = view.dueOn ? formatDate(view.dueOn) : 'the date on the invoice';
   const pay = view.payUrl ? `\n\nPay here: ${view.payUrl}` : '';
   return (
     `Your invoice ${label} is ready. ${formatPounds(view.paidPence)} has been paid and ` +
     `${formatPounds(view.balancePence)} is due by ${due}. ` +
-    `The VAT inside the balance is ${formatPounds(view.balanceVatPence)}.${pay}`
+    `The VAT inside the balance is ${formatPounds(view.balanceVatPence)}.${pay}${link}`
   );
 };
 
@@ -227,33 +254,83 @@ const reminderBody = (view: BalanceInvoiceView, label: string, step: CustomerRem
 
 function noticesFor(
   view: BalanceInvoiceView,
-  send: 'invoice' | 'reminder',
-  step: CustomerReminderStep | null,
+  send: { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep },
   plan: Awaited<ReturnType<typeof deliveryFor>>,
 ): BalanceNotice[] {
   const label = invoiceNumberLabel(view.number);
-  const body = send === 'invoice' ? invoiceBody(view, label) : reminderBody(view, label, step!);
+  const body =
+    send.kind === 'invoice'
+      ? invoiceBody(view, label, send.invoiceUrl)
+      : reminderBody(view, label, send.step);
+  const fields: BalanceNotice['fields'] = {
+    number: label,
+    balance: formatPounds(view.balancePence),
+    due_on: view.dueOn ? formatDate(view.dueOn) : '',
+    pay_url: view.payUrl ?? '',
+  };
   return plannedChannels(plan).map((channel) => ({
-    kind: send,
-    ...(step !== null ? { step } : {}),
+    kind: send.kind,
+    ...(send.kind === 'reminder' ? { step: send.step } : {}),
     invoiceId: view.invoiceId,
     jobId: view.jobId,
     toPartyId: view.customerPartyId,
     channel,
     subject: `Invoice ${label}`,
     body,
+    fields,
     idempotencyKey:
-      send === 'invoice'
+      send.kind === 'invoice'
         ? `invoice.balance:${view.invoiceId}:${channel}`
-        : `invoice.remind:${view.invoiceId}:${step}:${channel}`,
-    sender: send === 'invoice' ? 'system.invoice' : 'system.invoice_reminder',
+        : `invoice.remind:${view.invoiceId}:${send.step}:${channel}`,
+    sender: send.kind === 'invoice' ? 'system.invoice' : 'system.invoice_reminder',
   }));
+}
+
+/** The token of a job's invoice PDF, once the balance has been presented. */
+export async function invoicePdfTokenOfJob(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [document] = await scope.tx
+    .select({ storageKey: documents.storageKey })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'invoice_pdf'),
+      ),
+    )
+    .orderBy(asc(documents.createdAt))
+    .limit(1);
+  const token = document?.storageKey.match(/^invoice-pdf\/(.+)\.pdf$/)?.[1];
+  return token && businessOfInvoicePdfToken(token) === scope.businessId ? token : null;
+}
+
+/** The PDF a token opens, in this business. Null for a token this business never issued. */
+export async function loadInvoicePdf(
+  scope: BusinessScope,
+  store: DocumentStore,
+  token: string,
+): Promise<Uint8Array | null> {
+  if (businessOfInvoicePdfToken(token) !== scope.businessId) return null;
+  const storageKey = invoicePdfStorageKey(token);
+  const [document] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.storageKey, storageKey),
+        eq(documents.kind, 'invoice_pdf'),
+      ),
+    );
+  if (!document) return null;
+  return (await store.get(storageKey))?.bytes ?? null;
 }
 
 async function presentBalance(
   scope: BusinessScope,
   input: { jobId: string; by: Actor },
   provider: PaymentProvider,
+  pdfDelivery: InvoicePdfDelivery,
   at: Date,
 ): Promise<PresentedBalance> {
   const [job] = await scope.tx
@@ -344,14 +421,18 @@ async function presentBalance(
     producedAt: view.presentedAt,
     claims: await invoiceClaims(scope),
   });
+  let token = presenting ? null : await invoicePdfTokenOfJob(scope, job.id);
   if (presenting) {
+    token = newInvoicePdfToken(scope.businessId);
+    const storageKey = invoicePdfStorageKey(token);
+    await pdfDelivery.documents.put(storageKey, pdf, PDF);
     const documentId = randomUUID();
     await scope.tx.insert(documents).values({
       id: documentId,
       businessId: scope.businessId,
       kind: 'invoice_pdf',
-      storageKey: `invoice-pdf/${invoice.id}.pdf`,
-      durability: 'local_only',
+      storageKey,
+      durability: 'stored',
       contentHash: sha256(pdf),
       retentionClass: 'financial_record',
       jobId: job.id,
@@ -391,6 +472,8 @@ async function presentBalance(
       }
     }
   }
+  if (!token) throw new NotFoundError('invoice PDF', invoice.id);
+  const invoiceUrl = `${pdfDelivery.publicBaseUrl.replace(/\/+$/, '')}${invoicePdfPath(token)}`;
   const plan = await deliveryFor(scope, invoice.customerPartyId, 'invoice');
   const [stored] = await scope.tx
     .select({
@@ -411,7 +494,8 @@ async function presentBalance(
     payUrl: view.payUrl,
     presented: presenting,
     pdf,
-    notices: noticesFor(view, 'invoice', null, plan),
+    invoiceUrl,
+    notices: noticesFor(view, { kind: 'invoice', invoiceUrl }, plan),
   };
 }
 
@@ -424,11 +508,11 @@ export async function completeJob(
   db: Database,
   context: BusinessContext,
   input: { jobId: string; by: Actor },
-  deps: { provider: PaymentProvider; deliver: NoticeDelivery; at?: Date },
+  deps: { provider: PaymentProvider; pdf: InvoicePdfDelivery; deliver: NoticeDelivery; at?: Date },
 ): Promise<PresentedBalance> {
   const at = deps.at ?? new Date();
   const presented = await withBusiness(db, context, (scope) =>
-    presentBalance(scope, input, deps.provider, at),
+    presentBalance(scope, input, deps.provider, deps.pdf, at),
   );
   for (const notice of presented.notices) await deps.deliver(notice);
   return presented;
@@ -515,7 +599,7 @@ export async function runInvoiceReminder(
     if (input.step === BALANCE_ESCALATION_STEP) return { notices: [], skipped: 'escalation' as const };
     if (!isCustomerStep(input.step)) return { notices: [], skipped: 'escalation' as const };
     const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
-    const notices = noticesFor(view, 'reminder', input.step, plan);
+    const notices = noticesFor(view, { kind: 'reminder', step: input.step }, plan);
     return { notices, skipped: notices.length === 0 ? ('suppressed' as const) : null };
   });
   for (const notice of decided.notices) await deps.deliver(notice);
@@ -585,8 +669,9 @@ export async function jobsRecordedOnProperty(
 export type BalanceExceptionReason = 'undelivered' | 'do_not_contact' | 'day_30';
 
 /**
- * The invoice or a reminder reached the customer on neither WhatsApp nor SMS. Recorded once. A
- * later success does not wipe it: the operator still has the balance to collect.
+ * The invoice or a reminder did not reach the customer: on the phone, neither WhatsApp nor SMS
+ * delivered it; by email, the email did not go. Recorded once. A later success does not wipe it:
+ * the operator still has the balance to collect.
  */
 export async function noteBalanceUndelivered(
   scope: BusinessScope,
@@ -615,6 +700,21 @@ export async function noteBalanceUndelivered(
   return { noted: true };
 }
 
+/**
+ * A provider reported, after accepting it, that a send failed for good. When the send was a balance
+ * notice, its job's invoice is noted undelivered. Any other send is not money's.
+ */
+export async function noteBalanceNoticeFailed(
+  scope: BusinessScope,
+  input: { sender: string | null; jobId: string | null; by: Actor; at: Date },
+): Promise<{ noted: boolean }> {
+  if (!input.jobId || !(BALANCE_NOTICE_SENDERS as readonly (string | null)[]).includes(input.sender))
+    return { noted: false };
+  const invoiceId = await liveInvoiceId(scope, input.jobId);
+  if (!invoiceId) return { noted: false };
+  return noteBalanceUndelivered(scope, { invoiceId, by: input.by, at: input.at });
+}
+
 export interface BalanceException {
   invoiceId: string;
   jobId: string;
@@ -625,8 +725,8 @@ export interface BalanceException {
 }
 
 /**
- * Unpaid balances a person should see. One that reached the customer on neither WhatsApp nor SMS is
- * here at once. A do-not-contact is here from the first reminder day, because the reminders were not
+ * Unpaid balances a person should see. One whose notice reached the customer on no channel it was
+ * meant for is here at once. A do-not-contact is here from the first reminder day, because the reminders were not
  * sent. Everyone else is here from day 30, when the cadence stops writing to the customer. Names are
  * not on this list.
  */

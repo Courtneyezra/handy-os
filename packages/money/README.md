@@ -40,6 +40,7 @@ change.
 | `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, sign off and record the job on the property                |
 | `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                 |
 | `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
+| `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
 | `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
 
@@ -129,6 +130,8 @@ but not yet done are the accountant's.
 
 - **No live payment provider.** `provider.ts` is an interface and a fake: no library, no key, no
   network call. Stripe Connect is a later change.
+- **No durable document store.** `document-store.ts` is an interface and an in-memory fake. Hosting
+  one is a later change.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
 - No refunds, and no voiding or reissuing of an invoice. Money that arrives for a checkout already
@@ -151,13 +154,20 @@ outstanding: presented, not issued again.
   one, otherwise WhatsApp (rulings 213 and 227). A do-not-contact still gets the invoice once, on
   that one channel, and gets no reminder; the unpaid invoice is on the operator's list from day 7
   (ruling 214).
-- Outside the 24-hour WhatsApp window the invoice and each reminder go as an approved template,
-  named by `invoice.whatsapp_template` and `invoice.reminder_whatsapp_template`. Both are unset
-  until the captain submits the templates. With no template, or when WhatsApp refuses, the same
-  words go by SMS. When neither phone channel delivered, the invoice is on the operator's list.
-  Other senders still do not turn free text into SMS when the window is shut.
+- Inside the 24-hour WhatsApp window the full notice goes as free text. Outside it the invoice and
+  each reminder go as an approved template, named by `invoice.whatsapp_template` and
+  `invoice.reminder_whatsapp_template`, each with the map of its numbered variables to the notice's
+  invoice number, balance, due date and pay link. Both are unset until the captain submits the
+  templates. With no template the same words go by SMS. A WhatsApp that fails, at once or in the
+  provider's later status report, goes by SMS too: the invoice's senders say so in the comms
+  registry. Other senders still do not turn free text into SMS when the window is shut.
+- When the notice reached the customer on no channel it was meant for (an email that did not go,
+  or neither WhatsApp nor SMS, at once or when the provider reports it later), the invoice is on
+  the operator's list.
 - The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
-  and no bank account. The phone and mailbox on it are the business's own sender identities.
+  and no bank account. It is kept in the document store under a key with an unguessable token,
+  which is the customer's link to it: the invoice message carries that link, the quote page shows
+  it once the balance is presented, and the API serves the PDF at `/public/v1/invoices/:token.pdf`. The phone and mailbox on it are the business's own sender identities.
   Standard PDF fonts stand in for Poppins, which this repository does not carry. A character those
   fonts cannot draw is replaced, so a name cannot stop the invoice being presented. Insurance,
   review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
