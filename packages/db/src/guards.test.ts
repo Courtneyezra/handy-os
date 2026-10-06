@@ -13,6 +13,8 @@ import { createTestDatabase, MIGRATIONS_FOLDER, type TestDatabase } from './test
 
 /** The tables that are the event path's own plumbing rather than state. */
 const EVENT_PATH_TABLES = ['event_outbox', 'events'];
+/** The records that are written once and never changed: the event record and the ledger. */
+const APPEND_ONLY_TABLES = ['events', 'ledger_entries', 'ledger_postings'];
 
 let t: TestDatabase;
 let tables: string[];
@@ -101,7 +103,7 @@ describe('every table', () => {
     }
   });
 
-  it('lets the application role read, insert and update, never delete; and only read and insert the event record', async () => {
+  it('lets the application role read, insert and update, never delete; and only read and insert the event record and the ledger', async () => {
     for (const table of tables) {
       const [p] = await t.admin<{ s: boolean; i: boolean; u: boolean; d: boolean; tr: boolean }>(
         `select has_table_privilege('handy_app', $1, 'select') s, has_table_privilege('handy_app', $1, 'insert') i,
@@ -109,8 +111,27 @@ describe('every table', () => {
                 has_table_privilege('handy_app', $1, 'truncate') tr`,
         [`public.${table}`],
       );
-      expect(p, table).toEqual({ s: true, i: true, u: table !== 'events', d: false, tr: false });
+      expect(p, table).toEqual({
+        s: true,
+        i: true,
+        u: !APPEND_ONLY_TABLES.includes(table),
+        d: false,
+        tr: false,
+      });
     }
+  });
+
+  it('refuses any change to an append-only record, whoever asks', async () => {
+    const guarded = await t.admin<{ relname: string; tgname: string }>(
+      `select c.relname, g.tgname from pg_trigger g join pg_class c on c.oid = g.tgrelid
+       where g.tgname ~ '_(append_only|no_truncate)$' order by 1, 2`,
+    );
+    expect(guarded.map((r) => `${r.relname}:${r.tgname}`)).toEqual(
+      APPEND_ONLY_TABLES.flatMap((table) => [
+        `${table}:${table}_append_only`,
+        `${table}:${table}_no_truncate`,
+      ]),
+    );
   });
 });
 

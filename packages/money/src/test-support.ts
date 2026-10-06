@@ -1,0 +1,140 @@
+/**
+ * What the money tests share: a fresh job to charge for, the lines of a small quote, and the steps
+ * that take a job to sign-off. Everyone and everything here is invented.
+ */
+import { randomUUID } from 'node:crypto';
+import { systemActor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import type { SeededBusiness } from '@handy-os/db/testing';
+import { issueInvoice, recordCustomerPayment, type IssuedInvoice } from './invoices';
+import { setMoneySetting, setVatRegistration } from './settings';
+import { pricedLine } from './vat';
+
+export const TEST = systemActor('test');
+
+/** £86 of labour and £15 of materials: a repair within the Construction Industry Scheme. */
+export const REPAIR_LINES: PricedLine[] = [
+  pricedLine('general_repairs', 'labour', 8600),
+  pricedLine('general_repairs', 'materials', 1500),
+];
+/** The same money for work outside the scheme: putting up blinds. */
+export const BLINDS_LINES: PricedLine[] = [
+  pricedLine('curtain_blind_fitting', 'labour', 8600),
+  pricedLine('curtain_blind_fitting', 'materials', 1500),
+];
+
+/** A new job for the seeded customer, with a handyman assigned to it. */
+export async function newJob(
+  scope: BusinessScope,
+  seeded: SeededBusiness,
+  contractorPartyId: string = seeded.parties.contractor,
+): Promise<string> {
+  const jobId = randomUUID();
+  await scope.tx.insert(schema.jobs).values({
+    id: jobId,
+    businessId: scope.businessId,
+    objectiveId: seeded.objectiveId,
+    propertyId: seeded.propertyId,
+    customerPartyId: seeded.parties.customer,
+    stage: 'accepted',
+  });
+  await appendEvent(scope, {
+    type: 'job.created',
+    actor: TEST,
+    subjectId: jobId,
+    payload: { objectiveId: seeded.objectiveId, stage: 'accepted' },
+    idempotencyKey: `test:job.created:${jobId}`,
+    jobId,
+  });
+  const assignmentId = randomUUID();
+  await scope.tx
+    .insert(schema.assignments)
+    .values({ id: assignmentId, businessId: scope.businessId, jobId, contractorPartyId, role: 'lead' });
+  await appendEvent(scope, {
+    type: 'assignment.made',
+    actor: TEST,
+    subjectId: assignmentId,
+    payload: { jobId, contractorPartyId, role: 'lead' },
+    idempotencyKey: `test:assignment.made:${assignmentId}`,
+    jobId,
+  });
+  return jobId;
+}
+
+/** A completion photo on the job's file. */
+export async function addCompletionPhoto(scope: BusinessScope, jobId: string): Promise<void> {
+  const id = randomUUID();
+  await scope.tx.insert(schema.documents).values({
+    id,
+    businessId: scope.businessId,
+    kind: 'after',
+    storageKey: `test/${id}.jpg`,
+    durability: 'local_only',
+    retentionClass: 'job_record',
+    jobId,
+  });
+  await appendEvent(scope, {
+    type: 'document.recorded',
+    actor: TEST,
+    subjectId: id,
+    payload: { kind: 'after' },
+    idempotencyKey: `test:document.recorded:${id}`,
+    jobId,
+  });
+}
+
+/** Put the business on a VAT footing: unregistered, standard accounting, or the Flat Rate Scheme at 9.5%. */
+export async function useVat(
+  scope: BusinessScope,
+  scheme: 'not_registered' | 'standard' | 'flat_rate',
+): Promise<void> {
+  await setVatRegistration(scope, {
+    vatNumber: scheme === 'not_registered' ? null : 'GB000000000',
+    by: TEST,
+  });
+  if (scheme === 'not_registered') return;
+  await setMoneySetting(scope, 'vat.scheme', scheme, TEST);
+  if (scheme === 'flat_rate') await setMoneySetting(scope, 'vat.flat_rate_bps', 950, TEST);
+}
+
+let payments = 0;
+/** A customer payment against an invoice, as the provider would report it. */
+export const pay = (scope: BusinessScope, invoiceId: string, amountPence: number, receivedAt: Date) =>
+  recordCustomerPayment(scope, {
+    invoiceId,
+    amountPence,
+    provider: 'fake',
+    providerReference: `test_pay_${++payments}_${randomUUID()}`,
+    receivedAt,
+    by: TEST,
+  });
+
+export interface SignedOffJob {
+  jobId: string;
+  invoice: IssuedInvoice;
+}
+
+/** A job taken all the way to sign-off: invoiced, deposit and balance paid, completion photo on file. */
+export async function signedOffJob(
+  scope: BusinessScope,
+  seeded: SeededBusiness,
+  options: {
+    lines?: PricedLine[];
+    contractorPartyId?: string;
+    paymentOption?: PaymentOption;
+    paidAt?: Date;
+  } = {},
+): Promise<SignedOffJob> {
+  const paidAt = options.paidAt ?? new Date('2026-10-12T10:00:00Z');
+  const jobId = await newJob(scope, seeded, options.contractorPartyId);
+  const invoice = await issueInvoice(scope, {
+    jobId,
+    lines: options.lines ?? REPAIR_LINES,
+    paymentOption: options.paymentOption ?? 'deposit_then_balance',
+    by: TEST,
+  });
+  await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, paidAt);
+  if (invoice.balancePence > 0) await pay(scope, invoice.invoiceId, invoice.balancePence, paidAt);
+  await addCompletionPhoto(scope, jobId);
+  return { jobId, invoice };
+}

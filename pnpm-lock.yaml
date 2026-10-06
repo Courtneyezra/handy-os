@@ -281,7 +281,17 @@ importers:
         specifier: ^1.13.14
         version: 1.13.14
 
-  packages/money: {}
+  packages/money:
+    dependencies:
+      '@handy-os/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@handy-os/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: ^0.45.3
+        version: 0.45.3(@electric-sql/pglite@0.5.8)
 
   packages/orchestration: {}
 

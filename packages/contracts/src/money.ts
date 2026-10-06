@@ -1,0 +1,212 @@
+import { z } from 'zod';
+
+/**
+ * The money vocabulary: what a priced line is, how VAT and the Construction Industry Scheme describe
+ * it, and the closed words the ledger and the handyman's paperwork are written in.
+ *
+ * Every amount is a whole number of pence. Nothing here or anywhere else holds money in a float.
+ *
+ * The working assumption behind all of it (6 Oct 2026, pending a UK tax adviser's confirmation):
+ * Handy sells the job as principal, and the handyman is its self-employed subcontractor. See
+ * packages/money/README.md.
+ */
+
+/** A whole number of pence, zero or more. */
+export const Pence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/** A rate in basis points: 2000 is 20%. */
+export const BasisPoints = z.number().int().min(0).max(10_000);
+
+/** A calendar date in the UK, as the database writes one: 2026-10-06. */
+export const IsoDate = z.iso.date();
+
+// ---------------------------------------------------------------- priced lines
+
+/** Whether a line is the handyman's time or goods. The deposit rule and the scheme deduction both turn on it. */
+export const LINE_KINDS = ['labour', 'materials'] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
+
+/**
+ * What kind of work a line is. The Construction Industry Scheme flag of a job is derived from these
+ * (packages/money/src/cis.ts holds which are construction operations).
+ */
+export const LINE_CATEGORIES = [
+  'general_repairs',
+  'sealant',
+  'plastering',
+  'painting_decorating',
+  'carpentry',
+  'door_fitting',
+  'kitchen_fitting',
+  'bathroom_fitting',
+  'tiling',
+  'hard_flooring',
+  'fencing',
+  'curtain_blind_fitting',
+  'carpet_fitting',
+  'flat_pack_assembly',
+  'furniture_repair',
+  'garden_maintenance',
+  'waste_removal',
+  'pressure_washing',
+  'system_small_addition',
+] as const;
+export type LineCategory = (typeof LINE_CATEGORIES)[number];
+
+/** The VAT rate a line is sold at. The rate itself is recorded on the line beside the name. */
+export const VAT_RATES = ['standard', 'reduced', 'zero'] as const;
+export type VatRate = (typeof VAT_RATES)[number];
+
+/** One line of a quote as money sees it: what it is, what the customer pays for it, and its VAT rate. */
+export const PricedLine = z
+  .strictObject({
+    category: z.enum(LINE_CATEGORIES),
+    kind: z.enum(LINE_KINDS),
+    /** What the customer pays for the line, VAT included. */
+    grossPence: Pence,
+    vatRate: z.enum(VAT_RATES),
+    /** The rate in force when the line was priced: recorded, so a later change of rate cannot rewrite it. */
+    vatRateBps: BasisPoints,
+  })
+  .refine((line) => line.vatRate !== 'zero' || line.vatRateBps === 0, {
+    message: 'a zero-rated line carries a rate of 0',
+    path: ['vatRateBps'],
+  })
+  .refine((line) => line.vatRate === 'zero' || line.vatRateBps > 0, {
+    message: 'a standard or reduced rate is more than 0',
+    path: ['vatRateBps'],
+  });
+export type PricedLine = z.infer<typeof PricedLine>;
+
+// ---------------------------------------------------------------- VAT accounting
+
+/**
+ * How the business accounts for VAT to HMRC. Whether it is registered at all is a fact of the
+ * business record; once it is, the scheme is a setting. `flat_rate` is the Flat Rate Scheme: a
+ * percentage of VAT-inclusive takings, held in settings.
+ */
+export const VAT_SCHEMES = ['not_registered', 'standard', 'flat_rate'] as const;
+export type VatScheme = (typeof VAT_SCHEMES)[number];
+
+/** The schemes a registered business chooses between. */
+export const REGISTERED_VAT_SCHEMES = ['standard', 'flat_rate'] as const;
+export type RegisteredVatScheme = (typeof REGISTERED_VAT_SCHEMES)[number];
+
+// ---------------------------------------------------------------- Construction Industry Scheme
+
+/**
+ * A subcontractor's standing with HMRC under the scheme, which sets what is withheld from his labour:
+ * `unverified` 30%, `registered_net` 20%, `registered_gross` nothing (gross payment status).
+ */
+export const CIS_STATUSES = ['unverified', 'registered_net', 'registered_gross'] as const;
+export type CisStatus = (typeof CIS_STATUSES)[number];
+
+// ---------------------------------------------------------------- the ledger
+
+/** The five kinds of account. An asset or an expense grows on the debit side; the others on the credit side. */
+export const LEDGER_ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'] as const;
+export type LedgerAccountType = (typeof LEDGER_ACCOUNT_TYPES)[number];
+
+/** The chart of accounts: every account money can be posted to, and what kind it is. */
+export const LEDGER_ACCOUNT_TYPE = {
+  /** Money held for the business by the payment provider. */
+  provider_clearing: 'asset',
+  bank: 'asset',
+  /** VAT owed to HMRC. */
+  vat_control: 'liability',
+  /** Scheme deductions withheld from handymen and owed to HMRC. */
+  cis_control: 'liability',
+  /** What the business owes each handyman; every posting names him. */
+  contractor_payable: 'liability',
+  owner_equity: 'equity',
+  sales: 'income',
+  subcontract_labour: 'expense',
+  materials: 'expense',
+  /** VAT a handyman charged that the business cannot reclaim under its scheme. */
+  irrecoverable_vat: 'expense',
+  payment_fees: 'expense',
+} as const satisfies Record<string, LedgerAccountType>;
+export type LedgerAccount = keyof typeof LEDGER_ACCOUNT_TYPE;
+export const LEDGER_ACCOUNTS = Object.keys(LEDGER_ACCOUNT_TYPE) as [LedgerAccount, ...LedgerAccount[]];
+
+export const POSTING_DIRECTIONS = ['debit', 'credit'] as const;
+export type PostingDirection = (typeof POSTING_DIRECTIONS)[number];
+
+/** Why money moved. */
+export const LEDGER_ENTRY_KINDS = [
+  'customer_payment',
+  'contractor_payout_due',
+  'contractor_payout_paid',
+  'provider_fee',
+  'provider_settlement',
+  'hmrc_payment',
+  'adjustment',
+] as const;
+export type LedgerEntryKind = (typeof LEDGER_ENTRY_KINDS)[number];
+
+// ---------------------------------------------------------------- invoices, payments, payouts
+
+/** How the customer chose to pay: a deposit at acceptance and the balance at sign-off, or all of it at once. */
+export const PAYMENT_OPTIONS = ['deposit_then_balance', 'pay_in_full'] as const;
+export type PaymentOption = (typeof PAYMENT_OPTIONS)[number];
+
+export const INVOICE_STATUSES = ['open', 'paid', 'void'] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
+export const PAYMENT_KINDS = ['deposit', 'balance', 'full'] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+
+/** `due`: signed off and owed to the handyman. `paid`: sent. */
+export const PAYOUT_STATUSES = ['due', 'paid'] as const;
+export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
+
+// ---------------------------------------------------------------- the contractor agreement
+
+/** The clauses of the contractor agreement that the system relies on, and so records acceptance of. */
+export const AGREEMENT_CLAUSES = ['statements', 'self_billing', 'substitute_or_helper'] as const;
+export type AgreementClause = (typeof AGREEMENT_CLAUSES)[number];
+
+// ---------------------------------------------------------------- settings
+
+/** A postal address as paperwork prints one. */
+export const PostalAddress = z.strictObject({
+  line1: z.string().min(1),
+  line2: z.string().min(1).optional(),
+  town: z.string().min(1),
+  postcode: z.string().min(1),
+});
+export type PostalAddress = z.infer<typeof PostalAddress>;
+
+/** The business as a document it issues names it. */
+export interface DocumentIssuer {
+  tradingName: string;
+  legalEntity: string | null;
+  vatNumber: string | null;
+  /** Its employer reference with HMRC as a Construction Industry Scheme contractor. */
+  cisEmployerReference: string | null;
+}
+
+/** The handyman as a document made out to him names him. */
+export interface DocumentSubcontractor {
+  partyId: string;
+  legalName: string;
+  address: PostalAddress;
+  utr: string | null;
+  vatNumber: string | null;
+  cisVerificationReference: string | null;
+}
+
+/**
+ * The settings money reads, each with the shape of its value. Rates that the business chooses or
+ * HMRC assigns to it live here, in the settings table, and never in code.
+ */
+export const MONEY_SETTINGS = {
+  /** How a VAT-registered business accounts for it. Unset means standard accounting. */
+  'vat.scheme': z.enum(REGISTERED_VAT_SCHEMES),
+  /** The Flat Rate Scheme percentage for the business's sector, in basis points of VAT-inclusive takings. */
+  'vat.flat_rate_bps': BasisPoints,
+  /** The business's employer reference with HMRC as a scheme contractor; printed on every monthly statement. */
+  'cis.employer_reference': z.string().min(1),
+} as const;
+export type MoneySettingKey = keyof typeof MONEY_SETTINGS;
+export type MoneySettingValue<K extends MoneySettingKey> = z.infer<(typeof MONEY_SETTINGS)[K]>;
