@@ -66,7 +66,7 @@ export const PACKAGES = {
   },
   scheduling: {
     dir: 'packages/scheduling',
-    about: 'The one availability resolver, holds, bookings, reschedule. Phase 1.',
+    about: 'The one availability resolver and working-hours arithmetic; holds, bookings, reschedule to come.',
     mayImport: service('scheduling'),
   },
   money: {
@@ -99,7 +99,7 @@ export const PACKAGES = {
   },
   orchestration: {
     dir: 'packages/orchestration',
-    about: 'Objective to task graph, allocation, verification, re-planning. Phase 4.',
+    about: 'Matching and the offer chain; objective to task graph, verification, re-planning in phase 4.',
     mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents'],
   },
   evals: {

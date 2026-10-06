@@ -8,6 +8,7 @@ import {
   CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  ESCALATION_REASONS,
   IDENTIFIER_KINDS,
   JOB_STAGES,
   LOGIN_PROVIDERS,
@@ -64,6 +65,10 @@ export const DOMAIN_TABLES = [
   'task_dependencies',
   'offers',
   'assignments',
+  'contractor_profiles',
+  'availability_patterns',
+  'availability_exceptions',
+  'blocked_dates',
   'settings',
   'consents',
   'documents',
@@ -94,6 +99,8 @@ export interface EventDefinition {
 
 const none = z.strictObject({});
 const id = z.uuid();
+/** A calendar day in the business's own time zone, as 'YYYY-MM-DD'. */
+const day = z.iso.date();
 
 export const EVENT_REGISTRY = {
   'business.created': {
@@ -163,6 +170,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ from: z.enum(JOB_STAGES), to: z.enum(JOB_STAGES) }),
   },
+  'job.escalated_to_operator': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(ESCALATION_REASONS) }),
+  },
   'task.created': { subject: 'tasks', version: 1, payload: z.strictObject({ jobId: id }) },
   'task.dependency_added': {
     subject: 'task_dependencies',
@@ -185,6 +197,27 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, contractorPartyId: id, role: z.enum(ASSIGNMENT_ROLES) }),
   },
   'assignment.released': { subject: 'assignments', version: 1, payload: none },
+  'contractor.profile_set': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id }),
+  },
+  'availability.pattern_set': {
+    subject: 'availability_patterns',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      dayOfWeek: z.number().int().min(0).max(6),
+      isActive: z.boolean(),
+    }),
+  },
+  'availability.exception_set': {
+    subject: 'availability_exceptions',
+    version: 1,
+    payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean() }),
+  },
+  'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
+  'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'setting.changed': { subject: 'settings', version: 1, payload: z.strictObject({ key: z.string().min(1) }) },
   'consent.recorded': {
     subject: 'consents',

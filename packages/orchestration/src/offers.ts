@@ -1,0 +1,545 @@
+/**
+ * The offer chain: a job is put to one handyman at a time, best match first. He accepts, declines,
+ * or the clock runs out; a decline or no answer puts it to the next; when there is nobody left it
+ * goes to the operator.
+ *
+ *   startOfferChain   match the job and make the first offer (or go straight to the operator)
+ *   respondToOffer    the handyman's own answer: accepting makes him the job's lead
+ *   expireOffer       the clock ran out (the queue calls this when the offer's time comes)
+ *   assignByOperator  the operator places a job by hand once the chain has stopped
+ *
+ * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
+ * that follows it (the notice to send, the clock to run) queued in that same transaction. Each step
+ * takes the job's row lock first, so two steps on one job run one after the other, and the database
+ * itself refuses a second open offer on a job (`offers_open_key`).
+ *
+ * THE CLOCK. An offer lasts `matching.offer_timeout_minutes` (thirty) counted inside
+ * `matching.offer_clock`; out of hours the count waits for the next opening (08:00). Whoever answers
+ * first wins: an acceptance that arrives after the time is up but before the clock has been applied
+ * still stands, because a willing handyman is better than a punctual refusal.
+ *
+ * DECLINING COSTS NOTHING. A decline is recorded on that offer and read by nothing but this job's
+ * own chain, which does not put the same job to him twice. The matcher never sees it.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  isUuid,
+  partyActor,
+  systemActor,
+  type Actor,
+  type EscalationReason,
+  type JobStage,
+} from '@handy-os/contracts';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import {
+  can,
+  loadPrincipal,
+  PermissionDeniedError,
+  requireCapability,
+  type Principal,
+} from '@handy-os/identity';
+import { addWorkingMinutes } from '@handy-os/scheduling';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { JobNotFoundError, matchJob, type JobMatcher, type MatchCandidate } from './matcher';
+import { readMatchingSettings } from './settings';
+
+const { assignments, jobs, offers } = schema;
+
+/** The chain moving on by itself: the next offer after a decline, the hand-over to the operator. */
+const OFFER_CHAIN = systemActor('offer-chain');
+/** The clock running out on an offer. */
+const OFFER_CLOCK = systemActor('offer-clock');
+
+export interface OfferChainOptions {
+  /** How the next handyman is chosen. `matchJob` unless something wraps it (the routed day will). */
+  match?: JobMatcher;
+}
+
+/** What the chain did when it was asked to move. */
+export type ChainStep =
+  | { outcome: 'offered'; offerId: string; contractorPartyId: string; rank: number; expiresAt: Date }
+  | { outcome: 'escalated'; reason: EscalationReason }
+  /** The job is closed or cancelled: nobody else is offered it. */
+  | { outcome: 'stopped' };
+
+export class OfferNotFoundError extends Error {
+  constructor(readonly offerId: string) {
+    super(`offer ${offerId} is not held by this business`);
+    this.name = 'OfferNotFoundError';
+  }
+}
+
+/** The offer has already been answered another way, or its time ran out and it moved on. */
+export class OfferClosedError extends Error {
+  constructor(
+    readonly offerId: string,
+    readonly response: string,
+  ) {
+    super(`offer ${offerId} is closed: it was ${response.replace('_', ' ')}`);
+    this.name = 'OfferClosedError';
+  }
+}
+
+/** The queue ran an offer's clock before its time. The queue tries again. */
+export class OfferNotDueError extends Error {
+  constructor(
+    readonly offerId: string,
+    readonly expiresAt: Date,
+  ) {
+    super(`offer ${offerId} runs until ${expiresAt.toISOString()}`);
+    this.name = 'OfferNotDueError';
+  }
+}
+
+export class JobAlreadyAssignedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} already has a handyman`);
+    this.name = 'JobAlreadyAssignedError';
+  }
+}
+
+export class JobNotOpenError extends Error {
+  constructor(
+    readonly jobId: string,
+    readonly stage: string,
+  ) {
+    super(`job ${jobId} is ${stage}: it is not looking for a handyman`);
+    this.name = 'JobNotOpenError';
+  }
+}
+
+/** The job is in front of a handyman now; the operator places it once the chain has stopped. */
+export class OfferStillOpenError extends Error {
+  constructor(
+    readonly jobId: string,
+    readonly offerId: string,
+  ) {
+    super(`job ${jobId} is on offer (${offerId}) and cannot be placed by hand until that is answered`);
+    this.name = 'OfferStillOpenError';
+  }
+}
+
+interface LockedJob {
+  id: string;
+  stage: JobStage;
+  closedAt: Date | null;
+  escalatedToOperatorAt: Date | null;
+}
+
+const OVER: readonly JobStage[] = ['done', 'closed', 'cancelled'];
+const isOpen = (job: LockedJob) => job.closedAt === null && !OVER.includes(job.stage);
+
+/** Take the job's row lock: the one every step of its chain queues behind. */
+async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> {
+  if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
+  const [job] = await scope.tx
+    .select({
+      id: jobs.id,
+      stage: jobs.stage,
+      closedAt: jobs.closedAt,
+      escalatedToOperatorAt: jobs.escalatedToOperatorAt,
+    })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('update');
+  if (!job) throw new JobNotFoundError(jobId);
+  return job;
+}
+
+async function liveLead(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [lead] = await scope.tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return lead?.id ?? null;
+}
+
+const offersOf = (scope: BusinessScope, jobId: string) =>
+  scope.tx
+    .select()
+    .from(offers)
+    .where(and(eq(offers.businessId, scope.businessId), eq(offers.jobId, jobId)));
+
+type Offer = Awaited<ReturnType<typeof offersOf>>[number];
+
+const offered = (offer: Offer): ChainStep => ({
+  outcome: 'offered',
+  offerId: offer.id,
+  contractorPartyId: offer.contractorPartyId,
+  rank: offer.rank,
+  expiresAt: offer.expiresAt,
+});
+
+/** Why this handyman, as kept on the offer: the three things the matcher decided on. */
+const reasonsFor = (candidate: MatchCandidate) => ({
+  skills: candidate.skills,
+  distanceMiles: candidate.distanceMiles === null ? null : Math.round(candidate.distanceMiles * 10) / 10,
+  firstFreeDay: candidate.firstFreeDay,
+  freeDays: candidate.freeDays,
+});
+
+interface Advance {
+  now: Date;
+  /** Who is recorded as making the next offer or the hand-over. */
+  by: Actor;
+  /** The offer just answered, which the next one follows. */
+  after?: Offer;
+  match: JobMatcher;
+}
+
+/**
+ * Move the chain on: put the job to the best handyman it has not been put to, or hand it to the
+ * operator when there is none. The caller holds the job's lock and has made sure nothing is open.
+ */
+async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Promise<ChainStep> {
+  const { now } = step;
+  if (!isOpen(job)) return { outcome: 'stopped' };
+  const made = await offersOf(scope, job.id);
+  const [next] = await step.match(
+    scope,
+    { jobId: job.id, exclude: made.map((o) => o.contractorPartyId) },
+    now,
+  );
+
+  if (!next) {
+    const reason: EscalationReason = made.length ? 'chain_exhausted' : 'no_match';
+    // Already with the operator, and nobody has been offered it since: nothing has changed.
+    const since = job.escalatedToOperatorAt;
+    if (since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
+    await scope.tx
+      .update(jobs)
+      .set({ escalatedToOperatorAt: now })
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+    await appendEvent(scope, {
+      type: 'job.escalated_to_operator',
+      actor: step.by,
+      subjectId: job.id,
+      payload: { reason },
+      idempotencyKey: `job.escalated_to_operator:${job.id}:${made.length}`,
+      occurredAt: now,
+      jobId: job.id,
+    });
+    await enqueueJob(
+      scope,
+      {
+        type: 'escalation.notify',
+        payload: { jobId: job.id, reason },
+        dedupeKey: `escalation.notify:${job.id}:${made.length}`,
+      },
+      now,
+    );
+    return { outcome: 'escalated', reason };
+  }
+
+  const settings = await readMatchingSettings(scope);
+  const offer = {
+    id: randomUUID(),
+    businessId: scope.businessId,
+    jobId: job.id,
+    contractorPartyId: next.contractorPartyId,
+    rank: Math.max(0, ...made.map((o) => o.rank)) + 1,
+    reasons: reasonsFor(next),
+    offeredAt: now,
+    expiresAt: addWorkingMinutes(now, settings.offerTimeoutMinutes, settings.offerClock),
+  };
+  await scope.tx.insert(offers).values(offer);
+  if (step.after) {
+    await scope.tx
+      .update(offers)
+      .set({ nextOfferId: offer.id })
+      .where(and(eq(offers.businessId, scope.businessId), eq(offers.id, step.after.id)));
+  }
+  await appendEvent(scope, {
+    type: 'offer.made',
+    actor: step.by,
+    subjectId: offer.id,
+    payload: { jobId: job.id, contractorPartyId: offer.contractorPartyId, rank: offer.rank },
+    idempotencyKey: `offer.made:${offer.id}`,
+    occurredAt: now,
+    jobId: job.id,
+    partyId: offer.contractorPartyId,
+  });
+  await enqueueJob(
+    scope,
+    { type: 'offer.notify', payload: { offerId: offer.id }, dedupeKey: `offer.notify:${offer.id}` },
+    now,
+  );
+  await enqueueJob(scope, {
+    type: 'offer.expire',
+    payload: { offerId: offer.id },
+    dedupeKey: `offer.expire:${offer.id}`,
+    runAt: offer.expiresAt,
+  });
+  return {
+    outcome: 'offered',
+    offerId: offer.id,
+    contractorPartyId: offer.contractorPartyId,
+    rank: offer.rank,
+    expiresAt: offer.expiresAt,
+  };
+}
+
+/**
+ * Start (or restart) the chain for a job: match it and put it to the best handyman it has not yet
+ * been put to. Asked again while an offer is open it answers with that offer and changes nothing, so
+ * a caller that is retried does no harm.
+ */
+export async function startOfferChain(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date = new Date(),
+  options: OfferChainOptions = {},
+): Promise<ChainStep> {
+  const job = await lockJob(scope, input.jobId);
+  if (!isOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+  if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
+  const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
+  if (open) return offered(open);
+  return advance(scope, job, { now, by: input.by, match: options.match ?? matchJob });
+}
+
+/** Find an offer, take its job's lock, and read the offer again under it. */
+async function lockOffer(scope: BusinessScope, offerId: string): Promise<{ job: LockedJob; offer: Offer }> {
+  if (!isUuid(offerId)) throw new OfferNotFoundError(offerId);
+  const read = () =>
+    scope.tx
+      .select()
+      .from(offers)
+      .where(and(eq(offers.businessId, scope.businessId), eq(offers.id, offerId)));
+  const [found] = await read();
+  if (!found) throw new OfferNotFoundError(offerId);
+  const job = await lockJob(scope, found.jobId);
+  const [offer] = await read();
+  return { job, offer: offer! };
+}
+
+async function close(
+  scope: BusinessScope,
+  offer: Offer,
+  response: 'accepted' | 'declined' | 'timed_out',
+  by: Actor,
+  now: Date,
+): Promise<void> {
+  await scope.tx
+    .update(offers)
+    .set({ response, respondedAt: now })
+    .where(and(eq(offers.businessId, scope.businessId), eq(offers.id, offer.id)));
+  await appendEvent(scope, {
+    type: 'offer.responded',
+    actor: by,
+    subjectId: offer.id,
+    payload: { response },
+    idempotencyKey: `offer.responded:${offer.id}`,
+    occurredAt: now,
+    jobId: offer.jobId,
+    partyId: offer.contractorPartyId,
+  });
+}
+
+async function assign(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; offerId: string | null; by: Actor },
+  now: Date,
+): Promise<string> {
+  const assignmentId = randomUUID();
+  await scope.tx.insert(assignments).values({
+    id: assignmentId,
+    businessId: scope.businessId,
+    jobId: input.jobId,
+    contractorPartyId: input.contractorPartyId,
+    offerId: input.offerId,
+    role: 'lead',
+    assignedAt: now,
+  });
+  await appendEvent(scope, {
+    type: 'assignment.made',
+    actor: input.by,
+    subjectId: assignmentId,
+    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, role: 'lead' },
+    idempotencyKey: `assignment.made:${assignmentId}`,
+    occurredAt: now,
+    jobId: input.jobId,
+    partyId: input.contractorPartyId,
+  });
+  return assignmentId;
+}
+
+/**
+ * `changed` is false when this is the answer he had already given: nothing was written. `next` is
+ * what the chain did after a decline; null on a decline that was already recorded.
+ */
+export type OfferAnswer =
+  | { response: 'accepted'; changed: boolean; assignmentId: string }
+  | { response: 'declined'; changed: boolean; next: ChainStep | null };
+
+/**
+ * A handyman answers an offer. Only the handyman it was made to may answer it. Accepting makes him
+ * the job's lead; declining puts the job to the next handyman, and is held against him nowhere.
+ */
+export async function respondToOffer(
+  scope: BusinessScope,
+  input: { offerId: string; response: 'accepted' | 'declined'; by: Principal },
+  now: Date = new Date(),
+  options: OfferChainOptions = {},
+): Promise<OfferAnswer> {
+  const { by, response } = input;
+  if (response !== 'accepted' && response !== 'declined')
+    throw new TypeError(`an offer is accepted or declined, not ${JSON.stringify(response)}`);
+  requireCapability(by, 'offers.respond');
+  const { job, offer } = await lockOffer(scope, input.offerId);
+  // An offer made to somebody else is answered as if it did not exist: he is not told it does.
+  if (by.businessId !== scope.businessId || offer.contractorPartyId !== by.partyId)
+    throw new OfferNotFoundError(input.offerId);
+
+  if (offer.response !== null) {
+    if (offer.response !== response) throw new OfferClosedError(offer.id, offer.response);
+    if (response === 'declined') return { response, changed: false, next: null };
+    const [assignment] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.offerId, offer.id)));
+    return { response, changed: false, assignmentId: assignment!.id };
+  }
+
+  const himself = partyActor(by.partyId);
+  if (response === 'accepted') {
+    if (!isOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+    await close(scope, offer, 'accepted', himself, now);
+    const assignmentId = await assign(
+      scope,
+      { jobId: job.id, contractorPartyId: by.partyId, offerId: offer.id, by: himself },
+      now,
+    );
+    return { response, changed: true, assignmentId };
+  }
+  await close(scope, offer, 'declined', himself, now);
+  const next = await advance(scope, job, {
+    now,
+    by: OFFER_CHAIN,
+    after: offer,
+    match: options.match ?? matchJob,
+  });
+  return { response, changed: true, next };
+}
+
+/**
+ * Apply an offer's clock: if he has not answered, the offer is timed out and the job goes to the
+ * next handyman. `expired` is false when he answered first, and nothing is changed.
+ */
+export async function expireOffer(
+  scope: BusinessScope,
+  input: { offerId: string },
+  now: Date = new Date(),
+  options: OfferChainOptions = {},
+): Promise<{ expired: boolean; next: ChainStep | null }> {
+  const { job, offer } = await lockOffer(scope, input.offerId);
+  if (offer.response !== null) return { expired: false, next: null };
+  if (now.getTime() < offer.expiresAt.getTime()) throw new OfferNotDueError(offer.id, offer.expiresAt);
+  await close(scope, offer, 'timed_out', OFFER_CLOCK, now);
+  const next = await advance(scope, job, {
+    now,
+    by: OFFER_CLOCK,
+    after: offer,
+    match: options.match ?? matchJob,
+  });
+  return { expired: true, next };
+}
+
+/**
+ * The operator places a job by hand: the way out of the exceptions list. It needs the capability to
+ * decide what is held for a person, a job that is not in front of a handyman, and somebody who may
+ * be offered work.
+ */
+export async function assignByOperator(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; by: Principal },
+  now: Date = new Date(),
+): Promise<{ assignmentId: string }> {
+  requireCapability(input.by, 'approvals.decide');
+  if (input.by.businessId !== scope.businessId)
+    throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
+  const job = await lockJob(scope, input.jobId);
+  if (!isOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+  if (await liveLead(scope, job.id)) throw new JobAlreadyAssignedError(job.id);
+  const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
+  if (open) throw new OfferStillOpenError(job.id, open.id);
+  const contractor = await loadPrincipal(scope, input.contractorPartyId);
+  if (!contractor || !can(contractor, 'offers.respond'))
+    throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
+
+  const assignmentId = await assign(
+    scope,
+    {
+      jobId: job.id,
+      contractorPartyId: contractor.partyId,
+      offerId: null,
+      by: partyActor(input.by.partyId),
+    },
+    now,
+  );
+  return { assignmentId };
+}
+
+export interface UnassignedJob {
+  jobId: string;
+  /** When it last went to the operator. */
+  escalatedAt: Date;
+  /** How many handymen it was put to before it did. */
+  offersMade: number;
+}
+
+/**
+ * The jobs waiting on the operator: handed over by the chain, with no handyman since and nobody
+ * being asked now. Oldest first. This is a read of the same rows the chain writes, not a list kept
+ * beside them.
+ */
+export async function unassignedJobs(scope: BusinessScope): Promise<UnassignedJob[]> {
+  const escalated = await scope.tx
+    .select({ jobId: jobs.id, escalatedAt: jobs.escalatedToOperatorAt, stage: jobs.stage })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        isNotNull(jobs.escalatedToOperatorAt),
+        isNull(jobs.closedAt),
+      ),
+    )
+    .orderBy(jobs.escalatedToOperatorAt, jobs.id);
+  const waiting = escalated.filter((job) => !OVER.includes(job.stage));
+  if (!waiting.length) return [];
+  const jobIds = waiting.map((job) => job.jobId);
+
+  const made = await scope.tx
+    .select({ jobId: offers.jobId, response: offers.response })
+    .from(offers)
+    .where(and(eq(offers.businessId, scope.businessId), inArray(offers.jobId, jobIds)));
+  const leads = await scope.tx
+    .select({ jobId: assignments.jobId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        inArray(assignments.jobId, jobIds),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const taken = new Set([
+    ...leads.map((lead) => lead.jobId),
+    ...made.filter((offer) => offer.response === null).map((offer) => offer.jobId),
+  ]);
+  return waiting
+    .filter((job) => !taken.has(job.jobId))
+    .map((job) => ({
+      jobId: job.jobId,
+      escalatedAt: job.escalatedAt!,
+      offersMade: made.filter((offer) => offer.jobId === job.jobId).length,
+    }));
+}

@@ -1,0 +1,234 @@
+/**
+ * The queue's consumer: the one place queued work is claimed and run. It lives in apps/worker, which
+ * no package may import, so no other process can come to run a clock or a send by accident.
+ *
+ * How a job is run:
+ *
+ *   - It is claimed when its time has come (`run_at`), under a lease (`locked_until`). Two workers
+ *     never claim the same job (the claim skips locked rows), and a worker that dies mid-job simply
+ *     stops renewing nothing: when the lease lapses the job is claimed again.
+ *   - Its state is the row. A timer set before a restart is a pending row after it, so nothing held
+ *     in memory is lost with the process.
+ *   - It is delivered at least once, so handlers are written to be run twice (they change state
+ *     through events with idempotency keys, and hand notices on with one).
+ *   - A handler that throws is tried again later, backing off, up to the job's `max_attempts`; then
+ *     the job is `dead` and `onDead` is told, because work that silently stops is the failure to
+ *     avoid.
+ *
+ * The queue is read here across businesses, as the role that owns the table; each claimed job is
+ * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
+ */
+import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
+import { queueSchema, type Database } from '@handy-os/db';
+import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+
+const { queueJobs } = queueSchema;
+
+/** A claimed job, as its handler sees it. */
+export interface QueueWork<T extends QueueJobType = QueueJobType> {
+  /** The queue's own id for this piece of work: the same on every attempt. */
+  id: string;
+  businessId: string;
+  type: T;
+  payload: QueueJobPayload<T>;
+  /** Which try this is, from 1. */
+  attempt: number;
+}
+
+/** Runs one kind of queued work. It may be run more than once for the same job. */
+export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Date) => Promise<unknown>;
+export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
+
+export interface DeadJob {
+  id: string;
+  businessId: string;
+  type: string;
+  attempts: number;
+  error: string;
+}
+
+export interface WorkerOptions {
+  db: Database;
+  handlers: QueueHandlers;
+  /** The time, for claiming and for handlers. Tests set it; the process uses the wall clock. */
+  clock?: () => Date;
+  /** How long a claim holds before another worker may take the job, in milliseconds. */
+  leaseMs?: number;
+  /** How many jobs one claim takes. */
+  batchSize?: number;
+  /** How long to wait before the next try, given the attempt that just failed (from 1). */
+  retryDelayMs?: (attempt: number) => number;
+  /** Told when a job has failed for the last time. */
+  onDead?: (job: DeadJob) => void;
+  /** Told when polling itself fails (the database is away). The loop carries on. */
+  onError?: (error: unknown) => void;
+}
+
+export interface RunSummary {
+  done: number;
+  retried: number;
+  dead: number;
+}
+
+export interface Worker {
+  /** Run everything that is due now, including work those jobs queue for now. */
+  runDue(): Promise<RunSummary>;
+  /** Poll for due work until stopped. */
+  start(pollMs?: number): void;
+  /** Stop polling, and wait for the run in hand to finish. */
+  stop(): Promise<void>;
+}
+
+export const DEFAULT_LEASE_MS = 5 * 60_000;
+export const DEFAULT_BATCH_SIZE = 20;
+/** Half a minute, doubling, to an hour at most. */
+export const defaultRetryDelayMs = (attempt: number): number =>
+  Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 60 * 60_000);
+
+/** A guard on one run, never a limit real work meets: a handler that requeues itself for now forever. */
+const MAX_BATCHES_PER_RUN = 1_000;
+
+const errorText = (error: unknown): string =>
+  (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
+
+type Row = typeof queueJobs.$inferSelect;
+
+export function createWorker(options: WorkerOptions): Worker {
+  const { db, handlers } = options;
+  const clock = options.clock ?? (() => new Date());
+  const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
+  const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
+  const retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+
+  /** Take the lease on a batch of due jobs. A job another worker holds is passed over, not waited for. */
+  const claim = (now: Date): Promise<Row[]> =>
+    db.transaction(async (tx) => {
+      const due = await tx
+        .select({ id: queueJobs.id })
+        .from(queueJobs)
+        .where(
+          and(
+            eq(queueJobs.status, 'pending'),
+            lte(queueJobs.runAt, now),
+            or(isNull(queueJobs.lockedUntil), lt(queueJobs.lockedUntil, now)),
+          ),
+        )
+        .orderBy(asc(queueJobs.runAt), asc(queueJobs.createdAt))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      if (!due.length) return [];
+      return tx
+        .update(queueJobs)
+        .set({ lockedUntil: new Date(now.getTime() + leaseMs), attempts: sql`${queueJobs.attempts} + 1` })
+        .where(
+          inArray(
+            queueJobs.id,
+            due.map((r) => r.id),
+          ),
+        )
+        .returning();
+    });
+
+  const finish = (id: string, now: Date) =>
+    db
+      .update(queueJobs)
+      .set({ status: 'done', finishedAt: now, lockedUntil: null, lastError: null })
+      .where(eq(queueJobs.id, id));
+
+  /** Record a failure: another try later, or the end of the road. */
+  async function fail(
+    row: Row,
+    error: unknown,
+    now: Date,
+    summary: RunSummary,
+    final = false,
+  ): Promise<void> {
+    const lastError = errorText(error);
+    if (final || row.attempts >= row.maxAttempts) {
+      await db
+        .update(queueJobs)
+        .set({ status: 'dead', finishedAt: now, lockedUntil: null, lastError })
+        .where(eq(queueJobs.id, row.id));
+      summary.dead++;
+      options.onDead?.({
+        id: row.id,
+        businessId: row.businessId,
+        type: row.type,
+        attempts: row.attempts,
+        error: lastError,
+      });
+      return;
+    }
+    await db
+      .update(queueJobs)
+      .set({ runAt: new Date(now.getTime() + retryDelayMs(row.attempts)), lockedUntil: null, lastError })
+      .where(eq(queueJobs.id, row.id));
+    summary.retried++;
+  }
+
+  async function run(row: Row, now: Date, summary: RunSummary): Promise<void> {
+    // Work the vocabulary does not know, or whose payload is not its type's, can never succeed.
+    if (!isQueueJobType(row.type))
+      return fail(row, new Error(`${row.type} is not in the queue vocabulary`), now, summary, true);
+    // Claimed more often than it may be tried: every worker that took it died holding it.
+    if (row.attempts > row.maxAttempts)
+      return fail(row, new Error('no worker survived an attempt at this job'), now, summary, true);
+    const payload = QUEUE_REGISTRY[row.type].payload.safeParse(row.payload);
+    if (!payload.success)
+      return fail(row, new Error(`the payload is not a ${row.type} payload`), now, summary, true);
+    try {
+      const handler = handlers[row.type] as QueueHandler<QueueJobType>;
+      await handler(
+        {
+          id: row.id,
+          businessId: row.businessId,
+          type: row.type,
+          payload: payload.data,
+          attempt: row.attempts,
+        },
+        now,
+      );
+    } catch (error) {
+      return fail(row, error, now, summary);
+    }
+    await finish(row.id, now);
+    summary.done++;
+  }
+
+  async function runDue(): Promise<RunSummary> {
+    const summary: RunSummary = { done: 0, retried: 0, dead: 0 };
+    for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
+      const now = clock();
+      const claimed = await claim(now);
+      if (!claimed.length) break;
+      for (const row of claimed) await run(row, now, summary);
+    }
+    return summary;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let running: Promise<unknown> = Promise.resolve();
+  let stopped = true;
+
+  return {
+    runDue,
+    start(pollMs = 1_000) {
+      if (!stopped) return;
+      stopped = false;
+      const tick = () => {
+        running = runDue()
+          .catch((error: unknown) => options.onError?.(error))
+          .finally(() => {
+            if (!stopped) timer = setTimeout(tick, pollMs);
+          });
+      };
+      tick();
+    },
+    async stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      await running;
+    },
+  };
+}

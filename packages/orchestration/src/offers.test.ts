@@ -1,0 +1,596 @@
+/**
+ * The offer chain on a database: one handyman at a time, thirty working minutes each, a decline or
+ * no answer to the next, then the operator; every step an event; and a decline held against nobody.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  failure,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { loadPrincipal, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import { OFFICE_HOURS } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import { JobNotFoundError, matchJob, type JobMatcher } from './matcher';
+import {
+  assignByOperator,
+  expireOffer,
+  JobAlreadyAssignedError,
+  JobNotOpenError,
+  OfferClosedError,
+  OfferNotDueError,
+  OfferNotFoundError,
+  OfferStillOpenError,
+  respondToOffer,
+  startOfferChain,
+  unassignedJobs,
+  type ChainStep,
+} from './offers';
+import { InvalidSettingError, OFFER_CLOCK_SETTING, OFFER_TIMEOUT_SETTING } from './settings';
+import { addTestHandyman, addTestJob, milesNorth, type TestHandyman, type TestJob } from './testing';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+/** Tuesday 6 October 2026, 10:00 in the UK. */
+const NOW = new Date('2026-10-06T09:00:00Z');
+const minutesAfter = (from: Date, minutes: number) => new Date(from.getTime() + minutes * 60_000);
+const DESK = systemActor('desk');
+
+let n = 0;
+/** A skill no other test names, so each test's chain runs through only the handymen it made. */
+const newSkill = () => `skill_${++n}`;
+
+const within = <T>(business: SeededBusiness, work: (scope: BusinessScope) => Promise<T>) =>
+  withBusiness(t.db, business, work);
+const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => within(seeded.first, work);
+const handyman = (h: Omit<TestHandyman, 'now'>, business: SeededBusiness = seeded.first) =>
+  addTestHandyman(t.db, business, { ...h, now: NOW });
+const job = (j: Omit<TestJob, 'customerPartyId'>, business: SeededBusiness = seeded.first) =>
+  addTestJob(t.db, business, { ...j, customerPartyId: business.parties.customer });
+const who = async (partyId: string, business: SeededBusiness = seeded.first): Promise<Principal> =>
+  (await within(business, (scope) => loadPrincipal(scope, partyId)))!;
+
+const start = (jobId: string, now: Date = NOW, business: SeededBusiness = seeded.first) =>
+  within(business, (scope) => startOfferChain(scope, { jobId, by: DESK }, now));
+const answer = async (
+  offerId: string,
+  partyId: string,
+  response: 'accepted' | 'declined',
+  now: Date = minutesAfter(NOW, 5),
+) => {
+  const by = await who(partyId);
+  return inFirst((scope) => respondToOffer(scope, { offerId, response, by }, now));
+};
+const expire = (offerId: string, now: Date) => inFirst((scope) => expireOffer(scope, { offerId }, now));
+
+function offeredTo(step: ChainStep | null): Extract<ChainStep, { outcome: 'offered' }> {
+  if (step?.outcome !== 'offered') throw new Error(`expected an offer, got ${JSON.stringify(step)}`);
+  return step;
+}
+const eventsOf = (jobId: string) =>
+  t.admin<{ type: string; actor: string; payload: Record<string, unknown> }>(
+    `select type, actor, payload from events where job_id = $1 and type not in ('job.created', 'task.created') order by seq`,
+    [jobId],
+  );
+const queuedFor = async (key: string) =>
+  (
+    await t.admin<{ type: string; run_at: Date; payload: unknown }>(
+      `select type, run_at, payload from queue.jobs where dedupe_key like $1 order by type`,
+      [`%${key}%`],
+    )
+  ).map((r) => ({ ...r }));
+
+/** A job only the two given handymen can do, the first of them nearer. */
+async function twoHandymenAndAJob() {
+  const skill = newSkill();
+  const near = await handyman({ skills: [skill], base: milesNorth(1) });
+  const far = await handyman({ skills: [skill], base: milesNorth(3) });
+  return { skill, near, far, jobId: await job({ skills: [skill] }) };
+}
+
+describe('offered and accepted', () => {
+  it('puts the job to the nearest handyman for thirty minutes, and his yes makes him the job’s lead', async () => {
+    const { near, jobId, skill } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    expect(first).toMatchObject({ contractorPartyId: near, rank: 1, expiresAt: minutesAfter(NOW, 30) });
+
+    const [row] = await t.admin(`select reasons, offered_at, response from offers where id = $1`, [
+      first.offerId,
+    ]);
+    expect(row).toEqual({
+      reasons: { skills: [skill], distanceMiles: 1, firstFreeDay: '2026-10-06', freeDays: 22 },
+      offered_at: NOW,
+      response: null,
+    });
+    // The notice to send now and the clock to run in thirty minutes are queued with the offer.
+    expect(await queuedFor(first.offerId)).toEqual([
+      { type: 'offer.expire', run_at: minutesAfter(NOW, 30), payload: { offerId: first.offerId } },
+      { type: 'offer.notify', run_at: NOW, payload: { offerId: first.offerId } },
+    ]);
+
+    const accepted = await answer(first.offerId, near, 'accepted');
+    expect(accepted).toMatchObject({ response: 'accepted', changed: true });
+    expect(
+      await t.admin(
+        `select contractor_party_id, offer_id, role, released_at from assignments where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual([{ contractor_party_id: near, offer_id: first.offerId, role: 'lead', released_at: null }]);
+
+    expect(await eventsOf(jobId)).toEqual([
+      { type: 'offer.made', actor: DESK, payload: { jobId, contractorPartyId: near, rank: 1 } },
+      { type: 'offer.responded', actor: partyActor(near), payload: { response: 'accepted' } },
+      {
+        type: 'assignment.made',
+        actor: partyActor(near),
+        payload: { jobId, contractorPartyId: near, role: 'lead' },
+      },
+    ]);
+  });
+
+  it('asked to start again while an offer is open, it answers with that offer and changes nothing', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    expect(await start(jobId, minutesAfter(NOW, 10))).toEqual(first);
+    expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(1);
+  });
+
+  it('the same answer given twice is recorded once', async () => {
+    const { near, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    const once = await answer(first.offerId, near, 'accepted');
+    const twice = await answer(first.offerId, near, 'accepted', minutesAfter(NOW, 9));
+    expect(twice).toEqual({ ...once, changed: false });
+    expect(await t.admin(`select 1 from assignments where job_id = $1`, [jobId])).toHaveLength(1);
+    await expect(answer(first.offerId, near, 'declined')).rejects.toThrow(OfferClosedError);
+  });
+});
+
+describe('declined, or not answered', () => {
+  it('a decline puts the job to the next handyman, and when nobody is left it goes to the operator', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+
+    const declinedAt = minutesAfter(NOW, 12);
+    const declined = await answer(first.offerId, near, 'declined', declinedAt);
+    if (declined.response !== 'declined') throw new Error('expected a decline');
+    const second = offeredTo(declined.next);
+    // The next handyman gets his own thirty minutes, from the moment he is asked.
+    expect(second).toMatchObject({
+      contractorPartyId: far,
+      rank: 2,
+      expiresAt: minutesAfter(declinedAt, 30),
+    });
+    expect(
+      await t.admin(`select response, next_offer_id from offers where id = $1`, [first.offerId]),
+    ).toEqual([{ response: 'declined', next_offer_id: second.offerId }]);
+    expect(await inFirst((scope) => unassignedJobs(scope))).not.toContainEqual(
+      expect.objectContaining({ jobId }),
+    );
+
+    const lastAt = minutesAfter(NOW, 20);
+    expect(await answer(second.offerId, far, 'declined', lastAt)).toEqual({
+      response: 'declined',
+      changed: true,
+      next: { outcome: 'escalated', reason: 'chain_exhausted' },
+    });
+    expect(await t.admin(`select escalated_to_operator_at from jobs where id = $1`, [jobId])).toEqual([
+      { escalated_to_operator_at: lastAt },
+    ]);
+    expect(await queuedFor(`escalation.notify:${jobId}`)).toEqual([
+      { type: 'escalation.notify', run_at: lastAt, payload: { jobId, reason: 'chain_exhausted' } },
+    ]);
+    expect(await inFirst((scope) => unassignedJobs(scope))).toContainEqual({
+      jobId,
+      escalatedAt: lastAt,
+      offersMade: 2,
+    });
+
+    expect(
+      (await eventsOf(jobId)).map(
+        (e) => `${e.type} by ${e.actor.split(':')[0]}:${e.actor.split(':')[1]?.slice(0, 11)}`,
+      ),
+    ).toEqual([
+      'offer.made by system:desk',
+      `offer.responded by party:${near.slice(0, 11)}`,
+      'offer.made by system:offer-chain',
+      `offer.responded by party:${far.slice(0, 11)}`,
+      'job.escalated_to_operator by system:offer-chain',
+    ]);
+  });
+
+  it('no answer in thirty minutes times the offer out and puts the job to the next handyman', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+
+    // The clock cannot be applied early.
+    await expect(expire(first.offerId, minutesAfter(NOW, 29))).rejects.toThrow(OfferNotDueError);
+    expect(await t.admin(`select response from offers where id = $1`, [first.offerId])).toEqual([
+      { response: null },
+    ]);
+
+    const due = minutesAfter(NOW, 30);
+    const timedOut = await expire(first.offerId, due);
+    expect(timedOut.expired).toBe(true);
+    expect(offeredTo(timedOut.next)).toMatchObject({
+      contractorPartyId: far,
+      rank: 2,
+      expiresAt: minutesAfter(due, 30),
+    });
+    expect(await eventsOf(jobId)).toMatchObject([
+      { type: 'offer.made' },
+      { type: 'offer.responded', actor: 'system:offer-clock', payload: { response: 'timed_out' } },
+      { type: 'offer.made', actor: 'system:offer-clock', payload: { contractorPartyId: far, rank: 2 } },
+    ]);
+
+    // The clock applied a second time does nothing; nor can he answer an offer that has moved on.
+    expect(await expire(first.offerId, minutesAfter(due, 1))).toEqual({ expired: false, next: null });
+    await expect(answer(first.offerId, near, 'accepted', minutesAfter(due, 2))).rejects.toThrow(
+      OfferClosedError,
+    );
+    expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(2);
+  });
+
+  it('whoever answers first wins: a yes after the time is up, before the clock is applied, stands', async () => {
+    const { near, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    expect(await answer(first.offerId, near, 'accepted', minutesAfter(NOW, 31))).toMatchObject({
+      response: 'accepted',
+      changed: true,
+    });
+    expect(await expire(first.offerId, minutesAfter(NOW, 32))).toEqual({ expired: false, next: null });
+    expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(1);
+  });
+
+  it('a job nobody fits goes straight to the operator, once', async () => {
+    const jobId = await job({ skills: [newSkill()] });
+    expect(await start(jobId)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+    expect(await start(jobId, minutesAfter(NOW, 5))).toEqual({ outcome: 'escalated', reason: 'no_match' });
+    expect(await eventsOf(jobId)).toEqual([
+      { type: 'job.escalated_to_operator', actor: DESK, payload: { reason: 'no_match' } },
+    ]);
+    expect(await queuedFor(`escalation.notify:${jobId}`)).toHaveLength(1);
+    expect(await inFirst((scope) => unassignedJobs(scope))).toContainEqual({
+      jobId,
+      escalatedAt: NOW,
+      offersMade: 0,
+    });
+  });
+
+  it('started again after it went to the operator, it tries a handyman who has since become free', async () => {
+    const skill = newSkill();
+    const jobId = await job({ skills: [skill] });
+    expect(await start(jobId)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+
+    const newcomer = await handyman({ skills: [skill] });
+    const later = minutesAfter(NOW, 60);
+    expect(offeredTo(await start(jobId, later))).toMatchObject({ contractorPartyId: newcomer, rank: 1 });
+    expect(await inFirst((scope) => unassignedJobs(scope))).not.toContainEqual(
+      expect.objectContaining({ jobId }),
+    );
+    // He declines too: it is the operator's again, and that is a second hand-over, recorded as one.
+    const [open] = await t.admin<{ id: string }>(`select id from offers where job_id = $1`, [jobId]);
+    await answer(open!.id, newcomer, 'declined', minutesAfter(later, 5));
+    expect((await eventsOf(jobId)).filter((e) => e.type === 'job.escalated_to_operator')).toEqual([
+      { type: 'job.escalated_to_operator', actor: DESK, payload: { reason: 'no_match' } },
+      {
+        type: 'job.escalated_to_operator',
+        actor: 'system:offer-chain',
+        payload: { reason: 'chain_exhausted' },
+      },
+    ]);
+  });
+});
+
+describe('declining costs nothing', () => {
+  it('a handyman who declined and let offers lapse is still asked first for the next job', async () => {
+    const skill = newSkill();
+    const near = await handyman({ skills: [skill], base: milesNorth(1) });
+    const far = await handyman({ skills: [skill], base: milesNorth(3) });
+    const firstJob = await job({ skills: [skill] });
+    const before = await inFirst((scope) => matchJob(scope, { jobId: firstJob }, NOW));
+
+    for (let i = 0; i < 3; i++) {
+      const declined = offeredTo(await start(await job({ skills: [skill] })));
+      await answer(declined.offerId, near, 'declined');
+      const lapsed = offeredTo(await start(await job({ skills: [skill] })));
+      await expire(lapsed.offerId, minutesAfter(NOW, 30));
+    }
+
+    const nextJob = await job({ skills: [skill] });
+    const after = await inFirst((scope) => matchJob(scope, { jobId: nextJob }, NOW));
+    expect(after).toEqual(before);
+    expect(after.map((c) => c.contractorPartyId)).toEqual([near, far]);
+    expect(offeredTo(await start(nextJob))).toMatchObject({ contractorPartyId: near, rank: 1 });
+  });
+
+  it('the chain does not put the same job to the same handyman twice', async () => {
+    const skill = newSkill();
+    const only = await handyman({ skills: [skill] });
+    const jobId = await job({ skills: [skill] });
+    const first = offeredTo(await start(jobId));
+    expect(await answer(first.offerId, only, 'declined')).toMatchObject({
+      next: { outcome: 'escalated', reason: 'chain_exhausted' },
+    });
+    expect(await start(jobId, minutesAfter(NOW, 90))).toEqual({
+      outcome: 'escalated',
+      reason: 'chain_exhausted',
+    });
+    expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(1);
+  });
+});
+
+describe('the clock', () => {
+  const uk = (iso: string) => new Date(`${iso}+01:00`);
+
+  it('out of hours the thirty minutes wait for 08:00', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    const lateEvening = uk('2026-10-06T22:15:00');
+    const first = offeredTo(await start(jobId, lateEvening));
+    expect(first.expiresAt).toEqual(uk('2026-10-07T08:30:00'));
+    // At 08:29 the next morning he still has a minute.
+    await expect(expire(first.offerId, uk('2026-10-07T08:29:00'))).rejects.toThrow(OfferNotDueError);
+    expect((await expire(first.offerId, uk('2026-10-07T08:30:00'))).expired).toBe(true);
+  });
+
+  it('an offer made near the end of the day carries what is left of its thirty minutes to the morning', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    expect(offeredTo(await start(jobId, uk('2026-10-06T19:50:00'))).expiresAt).toEqual(
+      uk('2026-10-07T08:20:00'),
+    );
+  });
+
+  it('early in the morning the count starts at 08:00 the same day', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    expect(offeredTo(await start(jobId, uk('2026-10-07T06:10:00'))).expiresAt).toEqual(
+      uk('2026-10-07T08:30:00'),
+    );
+  });
+
+  describe('as a business sets it', () => {
+    const second = () => seeded.second;
+    const set = (key: string, value: unknown) =>
+      within(second(), async (scope) => {
+        const [held] = await scope.tx
+          .select({ id: schema.settings.id })
+          .from(schema.settings)
+          .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
+        const id = held?.id ?? randomUUID();
+        if (held) await scope.tx.update(schema.settings).set({ value }).where(eq(schema.settings.id, id));
+        else
+          await scope.tx
+            .insert(schema.settings)
+            .values({ id, businessId: scope.businessId, key, value, changedBy: DESK });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: DESK,
+          subjectId: id,
+          payload: { key },
+          idempotencyKey: `test:setting.changed:${id}:${randomUUID()}`,
+        });
+      });
+    const startInSecond = async (now: Date) => {
+      const skill = newSkill();
+      await handyman({ skills: [skill] }, second());
+      return start(await job({ skills: [skill] }, second()), now, second());
+    };
+
+    it('the minutes and the hours are the business’s own settings', async () => {
+      await set(OFFER_TIMEOUT_SETTING, 45);
+      expect(offeredTo(await startInSecond(NOW)).expiresAt).toEqual(minutesAfter(NOW, 45));
+
+      // Office hours: an offer made on a Saturday waits for Monday morning.
+      await set(OFFER_CLOCK_SETTING, OFFICE_HOURS);
+      expect(offeredTo(await startInSecond(uk('2026-10-10T11:00:00'))).expiresAt).toEqual(
+        uk('2026-10-12T08:45:00'),
+      );
+      // The first business is untouched by the second's settings.
+      const { jobId } = await twoHandymenAndAJob();
+      expect(offeredTo(await start(jobId, uk('2026-10-10T11:00:00'))).expiresAt).toEqual(
+        uk('2026-10-10T11:30:00'),
+      );
+    });
+
+    it('a setting that is present and unusable stops the offer rather than running a clock nobody meant', async () => {
+      await set(OFFER_CLOCK_SETTING, { startHour: 20, endHour: 8, days: [1] });
+      await expect(startInSecond(NOW)).rejects.toThrow(InvalidSettingError);
+      await set(OFFER_CLOCK_SETTING, OFFICE_HOURS);
+      await set(OFFER_TIMEOUT_SETTING, 'half an hour');
+      await expect(startInSecond(NOW)).rejects.toThrow(/matching.offer_timeout_minutes is not usable/);
+      await set(OFFER_TIMEOUT_SETTING, 30);
+    });
+  });
+});
+
+describe('who may answer', () => {
+  it('only the handyman the offer was made to: to anybody else it does not exist', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    await expect(answer(first.offerId, far, 'accepted')).rejects.toThrow(OfferNotFoundError);
+    await expect(answer(randomUUID(), near, 'accepted')).rejects.toThrow(OfferNotFoundError);
+    await expect(answer('not-an-offer', near, 'accepted')).rejects.toThrow(OfferNotFoundError);
+    expect(await t.admin(`select response from offers where id = $1`, [first.offerId])).toEqual([
+      { response: null },
+    ]);
+  });
+
+  it('nobody without the capability to answer offers, whoever they are', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    for (const partyId of [seeded.first.parties.customer, seeded.first.parties.operator])
+      await expect(answer(first.offerId, partyId, 'accepted')).rejects.toThrow(PermissionDeniedError);
+  });
+
+  it('a principal of another business cannot answer an offer here', async () => {
+    const { near, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    const forged: Principal = { ...(await who(near)), businessId: seeded.second.businessId };
+    await expect(
+      inFirst((scope) =>
+        respondToOffer(scope, { offerId: first.offerId, response: 'accepted', by: forged }, NOW),
+      ),
+    ).rejects.toThrow(OfferNotFoundError);
+    // And from inside the other business the offer is not there at all.
+    await expect(
+      within(seeded.second, (scope) =>
+        respondToOffer(scope, { offerId: first.offerId, response: 'accepted', by: forged }, NOW),
+      ),
+    ).rejects.toThrow(OfferNotFoundError);
+    await expect(start(jobId, NOW, seeded.second)).rejects.toThrow(JobNotFoundError);
+  });
+
+  it('an answer is a yes or a no', async () => {
+    const { near, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    await expect(answer(first.offerId, near, 'timed_out' as 'declined')).rejects.toThrow(
+      /accepted or declined/,
+    );
+  });
+});
+
+describe('a job that is not looking for a handyman', () => {
+  const setStage = (jobId: string, to: 'cancelled' | 'scoping') =>
+    inFirst(async (scope) => {
+      await scope.tx.update(schema.jobs).set({ stage: to }).where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: DESK,
+        subjectId: jobId,
+        payload: { from: to === 'cancelled' ? 'scoping' : 'cancelled', to },
+        idempotencyKey: `test:job.stage_changed:${jobId}:${to}:${randomUUID()}`,
+        jobId,
+      });
+    });
+
+  it('is not offered again once it has a handyman', async () => {
+    const { near, jobId } = await twoHandymenAndAJob();
+    await answer(offeredTo(await start(jobId)).offerId, near, 'accepted');
+    await expect(start(jobId, minutesAfter(NOW, 40))).rejects.toThrow(JobAlreadyAssignedError);
+  });
+
+  it('a cancelled job is not offered, cannot be accepted, and a decline goes no further', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    await setStage(jobId, 'cancelled');
+    await expect(answer(first.offerId, near, 'accepted')).rejects.toThrow(JobNotOpenError);
+    expect(await answer(first.offerId, near, 'declined')).toEqual({
+      response: 'declined',
+      changed: true,
+      next: { outcome: 'stopped' },
+    });
+    await expect(start(jobId, minutesAfter(NOW, 40))).rejects.toThrow(JobNotOpenError);
+    expect(await t.admin(`select contractor_party_id from offers where job_id = $1`, [jobId])).toEqual([
+      { contractor_party_id: near },
+    ]);
+    expect(far).not.toBe(near);
+  });
+
+  it('the database itself refuses a second open offer on a job', async () => {
+    const { far, jobId } = await twoHandymenAndAJob();
+    await start(jobId);
+    const reason = await failure(
+      inFirst(async (scope) => {
+        const id = randomUUID();
+        await scope.tx.insert(schema.offers).values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: far,
+          rank: 2,
+          offeredAt: NOW,
+          expiresAt: minutesAfter(NOW, 30),
+        });
+        await appendEvent(scope, {
+          type: 'offer.made',
+          actor: DESK,
+          subjectId: id,
+          payload: { jobId, contractorPartyId: far, rank: 2 },
+          idempotencyKey: `test:offer.made:${id}`,
+        });
+      }),
+    );
+    expect(reason).toMatch(/offers_open_key/);
+  });
+});
+
+describe('the operator places a job by hand', () => {
+  it('once the chain has stopped, to a handyman of the business, and the job leaves the list', async () => {
+    const skill = newSkill();
+    const only = await handyman({ skills: [skill] });
+    const elsewhere = await handyman({ skills: [newSkill()] });
+    const jobId = await job({ skills: [skill] });
+    const first = offeredTo(await start(jobId));
+    const operator = await who(seeded.first.parties.operator);
+    const place = (contractorPartyId: string, by: Principal = operator) =>
+      inFirst((scope) => assignByOperator(scope, { jobId, contractorPartyId, by }, minutesAfter(NOW, 50)));
+
+    // Not while it is in front of a handyman.
+    await expect(place(elsewhere)).rejects.toThrow(OfferStillOpenError);
+    await answer(first.offerId, only, 'declined');
+    expect(await inFirst((scope) => unassignedJobs(scope))).toContainEqual(
+      expect.objectContaining({ jobId }),
+    );
+
+    // Not by somebody who does not decide exceptions, and not to somebody who is not a handyman.
+    await expect(place(elsewhere, await who(only))).rejects.toThrow(PermissionDeniedError);
+    await expect(place(seeded.first.parties.customer)).rejects.toThrow(/not a handyman/);
+    await expect(place(seeded.second.parties.contractor)).rejects.toThrow(/not a handyman/);
+
+    const { assignmentId } = await place(elsewhere);
+    expect(
+      await t.admin(`select contractor_party_id, offer_id from assignments where id = $1`, [assignmentId]),
+    ).toEqual([{ contractor_party_id: elsewhere, offer_id: null }]);
+    expect((await eventsOf(jobId)).at(-1)).toEqual({
+      type: 'assignment.made',
+      actor: partyActor(operator.partyId),
+      payload: { jobId, contractorPartyId: elsewhere, role: 'lead' },
+    });
+    expect(await inFirst((scope) => unassignedJobs(scope))).not.toContainEqual(
+      expect.objectContaining({ jobId }),
+    );
+    await expect(place(elsewhere)).rejects.toThrow(JobAlreadyAssignedError);
+  });
+
+  it('each business sees only its own unassigned jobs', async () => {
+    const jobId = await job({ skills: [newSkill()] });
+    await start(jobId);
+    const mine = await inFirst((scope) => unassignedJobs(scope));
+    const theirs = await within(seeded.second, (scope) => unassignedJobs(scope));
+    expect(mine.map((j) => j.jobId)).toContain(jobId);
+    expect(theirs.map((j) => j.jobId)).not.toContain(jobId);
+  });
+});
+
+describe('the seam for the routed day', () => {
+  it('the chain asks whatever matcher it is given, each time it moves on', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const asked: string[][] = [];
+    // A matcher that wraps the usual one and turns its order round, as a day-fit ranking might.
+    const farFirst: JobMatcher = async (scope, query, now) => {
+      asked.push([...(query.exclude ?? [])]);
+      return (await matchJob(scope, query, now)).reverse();
+    };
+    const first = offeredTo(
+      await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW, { match: farFirst })),
+    );
+    expect(first.contractorPartyId).toBe(far);
+    const by = await who(far);
+    const declined = await inFirst((scope) =>
+      respondToOffer(scope, { offerId: first.offerId, response: 'declined', by }, NOW, { match: farFirst }),
+    );
+    expect(declined).toMatchObject({ next: { outcome: 'offered', contractorPartyId: near, rank: 2 } });
+    expect(asked).toEqual([[], [far]]);
+  });
+});

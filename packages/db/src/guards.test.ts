@@ -148,7 +148,9 @@ describe('the event guards', () => {
 
   it('applying the guards again changes nothing, and a table with no business is refused', async () => {
     await t.admin(`select handy_apply_guards()`);
-    const policies = await t.admin(`select 1 from pg_policy`);
+    const policies = await t.admin(
+      `select 1 from pg_policy p join pg_class c on c.oid = p.polrelid where c.relnamespace = 'public'::regnamespace`,
+    );
     expect(policies).toHaveLength(tables.length);
     await t.admin(`create table public.stray (id uuid primary key)`);
     await expect(t.admin(`select handy_apply_guards()`)).rejects.toThrow(
