@@ -970,6 +970,27 @@ describe('the payment provider’s webhook', () => {
     ]);
   });
 
+  it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    now = minutesOn(2);
+    const paid = await webhook(reference);
+    expect([paid.status, await paid.json()]).toEqual([200, { ok: true, outcome: 'booked' }]);
+    expect(await exceptionsOf(jobId)).toEqual([]);
+
+    const edited = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      minutesOn(3),
+    );
+    expect(edited.status).toBe('approved');
+    expect(await exceptionsOf(jobId)).toMatchObject([
+      { kind: 'held', reason: 'paid_version_replaced', since: minutesOn(1).toISOString() },
+    ]);
+  });
+
   it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
     const { token, jobId } = await quoted();
     const first = referenceOf((await checkout(token, DEPOSIT)).payUrl);
@@ -1189,6 +1210,14 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
+    // The paid version is replaced by one the customer accepted: nothing for Ben to settle.
+    expect(
+      await one(`select status from quote_versions where id = (select quote_version_id from checkouts
+        where job_id = $1 and status = 'paid')`, [jobId]),
+    ).toEqual({ status: 'superseded' });
+    expect(await exceptionsOf(jobId)).not.toContainEqual(
+      expect.objectContaining({ reason: 'paid_version_replaced' }),
+    );
     expect(
       await one(`select count(*)::int as n from tasks where job_id = $1 and title = $2`, [
         jobId,

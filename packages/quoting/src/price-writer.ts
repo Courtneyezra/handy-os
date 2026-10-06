@@ -371,7 +371,7 @@ async function closeExtraWorkOf(
 async function supersede(
   scope: BusinessScope,
   version: VersionRef,
-  by: { versionId: string; actor: Actor; jobId: string; at?: Date },
+  by: { versionId: string; actor: Actor; jobId: string; at?: Date; acceptedByCustomer?: boolean },
 ) {
   await scope.tx
     .update(quoteVersions)
@@ -388,8 +388,9 @@ async function supersede(
   await closeExtraWorkOf(scope, version.id, 'withdrawn', by);
   // A customer part way through paying the old price is stopped: that price no longer stands.
   await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
-  // A checkout already paid for this version keeps that price. Ben settles the difference.
-  await noteReplacedPaidVersion(scope, version.id, by.actor, by.at);
+  // A checkout already paid for this version keeps that price. Ben settles the difference, unless
+  // the customer accepted the new version themselves: the balance at completion collects it.
+  if (!by.acceptedByCustomer) await noteReplacedPaidVersion(scope, version.id, by.actor, by.at);
   // A held version that a later one replaces leaves Ben's queue.
   if (version.status === 'held')
     await resolveException(scope, {
@@ -1133,7 +1134,13 @@ export async function acceptOfferedWithin(
     throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
 
   const { current } = await liveVersions(scope, version.quoteId);
-  if (current) await supersede(scope, current, { versionId: version.id, actor: by, jobId: version.jobId });
+  if (current)
+    await supersede(scope, current, {
+      versionId: version.id,
+      actor: by,
+      jobId: version.jobId,
+      acceptedByCustomer: true,
+    });
   await scope.tx
     .update(quoteVersions)
     .set({ status: 'approved' })
