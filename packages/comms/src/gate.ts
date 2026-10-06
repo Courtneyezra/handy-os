@@ -62,6 +62,7 @@ import {
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { conversationOf, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
+import { liveJobsOf, unendedJob } from './live-jobs';
 import { senderIdentityFor } from './sender-identities';
 import {
   isSwitchable,
@@ -390,7 +391,11 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
   const turnId = randomUUID();
-  const jobId = message.jobId ?? opened.jobId;
+  // With more than one live job, or once the conversation's job has ended, that job is not hers to
+  // assume: the turn names none.
+  const jobId =
+    message.jobId ??
+    ((await liveJobsOf(scope, message.toPartyId)).length > 1 ? null : await unendedJob(scope, opened.jobId));
   await scope.tx.insert(turns).values({
     id: turnId,
     businessId: scope.businessId,
