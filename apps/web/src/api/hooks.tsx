@@ -4,6 +4,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type UseMutationResult,
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
@@ -41,6 +42,21 @@ export function useRoute<K extends ApiRouteKey>(
 ): UseQueryResult<ApiResponse<K>, Error> {
   const client = useApiClient();
   return useQuery({ queryKey: [key, params ?? null], queryFn: () => client.get(key, params), ...options });
+}
+
+/** Post to one route of the contract; once it has answered, the routes it changes are read again. */
+export function usePost<K extends ApiRouteKey>(
+  key: K,
+  params: Readonly<Record<string, string>>,
+  changes: readonly ApiRouteKey[],
+): UseMutationResult<ApiResponse<K>, Error, unknown> {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: unknown) => client.post(key, params, body),
+    onSuccess: () =>
+      Promise.all(changes.map((changed) => queries.invalidateQueries({ queryKey: [changed] }))),
+  });
 }
 
 /** The API's word for why a read failed, when it failed by refusal. */

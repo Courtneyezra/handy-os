@@ -3,13 +3,14 @@
  * the longest wait first. A job that needs no decision is not here.
  *
  * Each item carries what Ben needs to decide it. Resolving, reassigning and placing a handyman go
- * through the API.
+ * through the API. A message held because it named none of her live jobs (`which_job`) is shown on
+ * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import type { ExceptionItem, ExceptionKind, ExceptionResolution } from '@handy-os/contracts';
 import { Hourglass } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
-import { useExceptionAction, LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Badge, type BadgeTone } from '../ui/badge';
@@ -140,12 +141,66 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Reconcile the call'],
       };
     case 'held':
+      if (item.reason === 'which_job' && item.turnId)
+        return {
+          happened: <HeldMessage turnId={item.turnId} now={now} />,
+          stopped: 'She has more than one live job and the message names none, so no handyman has it yet.',
+          options: [
+            'Put it on the job it is about, while it is live',
+            'Mark it done once you have answered her',
+          ],
+        };
       return {
         happened: <p>The desk held this for a person: {wordsOf(item.reason).toLowerCase()}.</p>,
         stopped: 'It goes no further until someone decides.',
         options: ['Open the job and decide'],
       };
   }
+}
+
+/** The held message, the jobs it was held between, the action that puts it on a live one, and Done. */
+function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
+  const held = useRoute('deskHeldTurn', { turnId });
+  const route = usePost('deskRouteHeldTurn', { turnId }, ['deskExceptions']);
+  const done = usePost('deskCloseHeldTurn', { turnId }, ['deskExceptions']);
+  const busy = route.isPending || done.isPending;
+  if (held.isPending) return <Loading label="Loading her message" />;
+  if (held.isError) return <Failed what="her message" onRetry={() => void held.refetch()} />;
+  return (
+    <>
+      <ul aria-label="Her message" className="flex flex-col gap-1">
+        {held.data.messages.map((message) => (
+          <li key={message.id}>
+            <p className="whitespace-pre-wrap">{message.body}</p>
+            <p className="text-xs text-slate-400">
+              {timeLabel(message.at, now)}
+              {message.photos > 0 && `, ${plural(message.photos, 'photo')}`}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <ul aria-label="Her jobs" className="flex flex-col gap-2">
+        {held.data.jobs.map((job) => (
+          <li key={job.jobId} className="flex flex-wrap items-center gap-2">
+            <span>{job.title}</span>
+            {held.data.routableJobIds.includes(job.jobId) ? (
+              <Button variant="quiet" disabled={busy} onClick={() => route.mutate({ jobId: job.jobId })}>
+                Put it on this job
+              </Button>
+            ) : (
+              <span className="text-xs text-slate-400">No longer live</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button variant="quiet" disabled={busy} onClick={() => done.mutate({})}>
+          Done, I have answered her
+        </Button>
+      </div>
+      {(route.isError || done.isError) && <p className="text-red-300">That did not go through. Try again.</p>}
+    </>
+  );
 }
 
 interface Action {
@@ -159,6 +214,8 @@ interface Action {
 const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
 
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
+  // A held message carries its own actions on the card (`HeldMessage`).
+  if (item.kind === 'held' && item.turnId) return [];
   if (item.assignee === 'founder') {
     if (!canManage) return [];
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
