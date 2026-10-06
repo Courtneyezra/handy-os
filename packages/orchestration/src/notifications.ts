@@ -76,8 +76,8 @@ export async function deliverOfferNotice(
 }
 
 /**
- * Tell the operator a job has nobody to do it. Skipped when somebody has taken it since, or the job
- * is over.
+ * Tell the operator a job has nobody to do it. Skipped when somebody has taken it since, a handyman
+ * is being asked again, or the job is over.
  */
 export async function deliverEscalationNotice(
   db: Database,
@@ -101,7 +101,12 @@ export async function deliverEscalationNotice(
           isNull(assignments.releasedAt),
         ),
       );
-    return lead !== undefined;
+    if (lead) return true;
+    const [open] = await tx
+      .select({ id: offers.id })
+      .from(offers)
+      .where(and(eq(offers.businessId, businessId), eq(offers.jobId, job.jobId), isNull(offers.response)));
+    return open !== undefined;
   });
   if (placed) return 'skipped';
   await notifier.jobUnassigned({

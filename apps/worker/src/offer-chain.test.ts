@@ -260,6 +260,23 @@ describe('somebody answers', () => {
     expect(notifier.notices).toEqual([]);
   });
 
+  it('the operator is not told about a job a handyman is being asked about again', async () => {
+    const skill = newSkill();
+    const jobId = await addTestJob(t.db, seeded.first, {
+      skills: [skill],
+      customerPartyId: seeded.first.parties.customer,
+    });
+    expect(await start(jobId, T0)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+    // The operator finds a handyman and starts the chain again before the worker is back.
+    const someone = await addTestHandyman(t.db, seeded.first, { skills: [skill], now: T0 });
+    const again = offerId(await start(jobId, after(1)));
+    const notifier = createFakeNotifier();
+    await process(notifier, { now: after(2) }).worker.runDue();
+    expect(notifier.notices).toMatchObject([
+      { kind: 'offer_made', contractorPartyId: someone, jobId, offerId: again },
+    ]);
+  });
+
   it('the operator is not told about a job cancelled since it was handed over', async () => {
     const jobId = await addTestJob(t.db, seeded.first, {
       skills: [newSkill()],
