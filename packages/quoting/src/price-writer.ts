@@ -697,7 +697,7 @@ export interface ApproveOrEditInput {
    * operator, and the customer is not asked. Absent, an edit approves or holds as before.
    *
    * EXTRA_WORK: a new on-site line is measured from the minutes he stepped. The job-total envelope
-   * does not apply. An existing line still uses the time band.
+   * does not apply. An existing line is judged by the same time steps.
    */
   kind?: 'quote_edit' | 'extra_work';
 }
