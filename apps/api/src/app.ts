@@ -271,7 +271,15 @@ export function createApp({
       resolution: Parameters<typeof resolveDeskException>[3];
       note?: string;
     };
-    return resolveDeskException(auth.db, principal, params.exceptionId ?? '', resolution, now, note);
+    return resolveDeskException(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      resolution,
+      now,
+      note,
+      notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
+    );
   });
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),

@@ -59,7 +59,7 @@ import {
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raisePaidWithoutDate, resolveException } from '@handy-os/desk';
 import {
-  acceptedExtraWorkVersion,
+  hasAcceptedExtraWork,
   acceptExtraWork,
   declineExtraWork,
   pendingExtraWork,
@@ -327,13 +327,12 @@ async function pageOf(
   const booking = await loadJobBooking(scope, standing.jobId);
   const paid = await loadPaidCheckout(scope, standing.jobId);
   if (paid) {
-    // Accepted: the job as now agreed (extra work accepted since included), what they paid, and the
-    // date if it was kept. The balance grows by what the agreed job adds to the paid quote; the
-    // invoice itself is not changed here.
-    const accepted = await loadQuoteVersion(scope, paid.quoteVersionId);
-    const agreed = (await acceptedExtraWorkVersion(scope, standing.jobId)) ?? accepted;
+    // Accepted: what they paid for, or, once extra work has been accepted, the job's approved version
+    // as it now stands; what they paid, and the date if it was kept. With extra work, what is due
+    // when the job is done is the approved total less what was paid. The invoice is not changed here.
     const balance = await invoiceBalance(scope, paid.invoiceId!);
-    const added = agreed && accepted ? agreed.totalPence - accepted.totalPence : 0;
+    const extended = (await hasAcceptedExtraWork(scope, standing.jobId)) ? standing.version : null;
+    const agreed = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     return {
@@ -344,7 +343,9 @@ async function pageOf(
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
         paidPence: balance.paidPence,
-        balancePence: Math.max(0, balance.outstandingPence + added),
+        balancePence: extended
+          ? Math.max(0, extended.totalPence - balance.paidPence)
+          : balance.outstandingPence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
       },
       extraWork: await extraWorkOnPage(scope, standing.jobId),

@@ -39,6 +39,7 @@ import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quot
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
+import { resolveDeskException } from './actions/exceptions';
 
 const API = 'https://api.handy.example.invalid';
 const WEB = 'https://app.handy.example.invalid';
@@ -1184,9 +1185,7 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(after.quote?.lines.map((line) => line.description)).toContain('Board over the hole');
     expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);
     expect(after.booking?.paidPence).toBe(before.booking?.paidPence);
-    expect(after.booking?.balancePence).toBe(
-      before.booking!.balancePence + before.extraWork!.totalPence - before.quote!.totalPence,
-    );
+    expect(after.booking?.balancePence).toBe(before.extraWork!.totalPence - before.booking!.paidPence);
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
@@ -1203,6 +1202,25 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
+    // A later edit approved inside his steps is the job as it now stands: the page follows it.
+    const current = await one<{ id: string; minutes: number }>(
+      `select v.id, l.minutes from quote_versions v join quote_lines l on l.quote_version_id = v.id
+        where v.status = 'approved' and l.line_key = 'line_1'
+          and v.quote_id = (select quote_id from quote_links where token = $1)`,
+      [token],
+    );
+    const edited = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: current!.id,
+      byPartyId: handyman,
+      edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 1 }] },
+    });
+    expect(edited.status).toBe('approved');
+    const later = QuotePageView.parse(
+      await (await telling(new Request(`${API}${path('view', token)}`))).json(),
+    );
+    expect(later.quote?.totalPence).toBe(edited.totalPence);
+    expect(later.booking?.balancePence).toBe(Math.max(0, edited.totalPence - later.booking!.paidPence));
+
     // A token that is not this quote's answers nothing.
     const stranger = await answerAt(
       'acceptExtraWork',
@@ -1210,6 +1228,66 @@ describe('extra work found on site, answered on the quote page', () => {
       newQuoteLinkToken(seeded.first.businessId),
     );
     expect(stranger.status).toBe(404);
+    expect(errors).toEqual([]);
+  });
+
+  it('puts held extra work Ben approves on his queue to the customer, with the quote link', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
+    const held = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: {
+          title: 'Rehang the gate',
+          category: 'general_fixing',
+          minutes: 30,
+          changes: [{ lineKey: 'line_1', minutes: 1 }],
+        },
+      },
+      links,
+    );
+    expect(held.status).toBe('held');
+    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'outside_guardrails');
+    expect(card).toBeDefined();
+    const ben = {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    };
+    const texted = () =>
+      texting.messaging.sent.filter(
+        (message) => message.body.includes('Rehang the gate') && message.body.includes(quoteLinkPath(token)),
+      );
+
+    // With nobody to text, approving changes nothing.
+    await expect(
+      resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, null),
+    ).rejects.toMatchObject({ status: 503, code: 'notices_not_configured' });
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'held',
+    });
+
+    const resolved = await resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, links);
+    expect(resolved).toEqual({ id: card!.id, outcome: 'resolved' });
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(texted()).toHaveLength(1);
+    expect(texted()[0]?.body).toContain('and the other work has been updated');
+    // Approving does not replace the quote that stands: the customer answers on the page.
+    const shown = QuotePageView.parse(await (await get(path('view', token))).json());
+    expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
     expect(errors).toEqual([]);
   });
 });

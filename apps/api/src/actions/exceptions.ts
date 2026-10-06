@@ -10,13 +10,17 @@ import { openException, reassignException, resolveException } from '@handy-os/de
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
   assignByOperator,
+  decideHeldExtraWork,
   JobAlreadyAssignedError,
+  JobCommandError,
   JobNotOpenError,
   OfferStillOpenError,
   startOfferChain,
+  type ExtraWorkNotices,
 } from '@handy-os/orchestration';
 import {
   decideHeldQuote,
+  loadQuoteVersion,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
@@ -25,8 +29,8 @@ import {
 /** A refusal the route turns into a status. Anything else is a fault. */
 export class DeskActionError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404,
-    readonly code: 'bad_request' | 'forbidden' | 'not_found',
+    readonly status: 400 | 403 | 404 | 503,
+    readonly code: 'bad_request' | 'forbidden' | 'not_found' | 'notices_not_configured',
   ) {
     super(code);
     this.name = 'DeskActionError';
@@ -44,11 +48,20 @@ const badRequest = (error: unknown): DeskActionError | null => {
   )
     return new DeskActionError(400, 'bad_request');
   if (error instanceof QuoteVersionNotFoundError) return new DeskActionError(404, 'not_found');
+  if (error instanceof JobCommandError) {
+    if (error.code === 'not_found') return new DeskActionError(404, 'not_found');
+    if (error.code === 'notices_not_configured') return new DeskActionError(503, 'notices_not_configured');
+    return new DeskActionError(400, 'bad_request');
+  }
   if (error instanceof PermissionDeniedError) return new DeskActionError(403, 'forbidden');
   return null;
 };
 
-/** Close an open exception. A quote outside its guardrails is decided by the price writer. */
+/**
+ * Close an open exception. A quote outside its guardrails is decided by the price writer. Extra work
+ * found on site is decided as extra work: approved, it is put to the customer with their quote link,
+ * which needs `notices`; it never replaces the standing quote on Ben's word alone.
+ */
 export async function resolveDeskException(
   db: Database,
   principal: Principal,
@@ -56,6 +69,7 @@ export async function resolveDeskException(
   resolution: ExceptionResolution,
   now: Date,
   note?: string,
+  notices?: ExtraWorkNotices | null,
 ): Promise<ExceptionActionResult> {
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
@@ -65,12 +79,29 @@ export async function resolveDeskException(
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {
     if (resolution !== 'approved' && resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
+    const decision = resolution === 'approved' ? 'approve' : 'decline';
     try {
-      await decideHeldQuote(db, principal, {
-        versionId: open.context.versionId,
-        byPartyId: principal.partyId,
-        decision: resolution === 'approved' ? 'approve' : 'decline',
-      });
+      const held = await withBusiness(db, principal, (scope) =>
+        loadQuoteVersion(scope, open.context.versionId),
+      );
+      if ((held?.pricing as { extraWork?: unknown } | undefined)?.extraWork === true)
+        await decideHeldExtraWork(
+          db,
+          principal,
+          {
+            jobId: held!.jobId,
+            byPartyId: principal.partyId,
+            decision,
+            quoteVersionId: open.context.versionId,
+          },
+          notices,
+        );
+      else
+        await decideHeldQuote(db, principal, {
+          versionId: open.context.versionId,
+          byPartyId: principal.partyId,
+          decision,
+        });
     } catch (error) {
       const mapped = badRequest(error);
       if (mapped) throw mapped;

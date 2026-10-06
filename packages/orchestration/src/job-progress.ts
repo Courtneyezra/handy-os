@@ -612,13 +612,10 @@ export async function pendingExtraWork(scope: BusinessScope, jobId: string): Pro
   return row?.status === 'proposed' ? offerOf(scope, jobId, row) : null;
 }
 
-/** The quote version of the extra work the customer last accepted: the job as they have agreed it. */
-export async function acceptedExtraWorkVersion(
-  scope: BusinessScope,
-  jobId: string,
-): Promise<QuoteVersionView | null> {
+/** Whether the customer has accepted extra work on this job since they paid for it. */
+export async function hasAcceptedExtraWork(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [row] = await scope.tx
-    .select({ quoteVersionId: extraWork.quoteVersionId })
+    .select({ id: extraWork.id })
     .from(extraWork)
     .where(
       and(
@@ -627,9 +624,8 @@ export async function acceptedExtraWorkVersion(
         eq(extraWork.status, 'accepted'),
       ),
     )
-    .orderBy(desc(extraWork.createdAt))
     .limit(1);
-  return row ? loadQuoteVersion(scope, row.quoteVersionId) : null;
+  return row !== undefined;
 }
 
 interface StandingExtra {
@@ -769,7 +765,13 @@ export async function proposeExtraWork(
 export async function decideHeldExtraWork(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; decision: 'approve' | 'decline' },
+  input: {
+    jobId: string;
+    byPartyId: string;
+    decision: 'approve' | 'decline';
+    /** The held version the decision is for. Another open proposal is refused, and nothing changes. */
+    quoteVersionId?: string;
+  },
   notices?: ExtraWorkNotices | null,
 ): Promise<ExtraWorkResult> {
   const open = await withBusiness(db, context, async (scope) => {
@@ -778,6 +780,8 @@ export async function decideHeldExtraWork(
       throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
     const row = await openExtra(scope, input.jobId);
     if (!row) throw new JobCommandError('not_found');
+    if (input.quoteVersionId !== undefined && row.quoteVersionId !== input.quoteVersionId)
+      throw new JobCommandError('out_of_order');
     return row;
   });
   if (open.status === 'held') {
@@ -842,7 +846,7 @@ export async function acceptExtraWork(
   input: { jobId: string; byPartyId: string; extraWorkId?: string },
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
-  const plan = await withBusiness(db, context, async (scope) => {
+  const answer = async (scope: BusinessScope) => {
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
@@ -931,6 +935,11 @@ export async function acceptExtraWork(
       title,
       bookingId: booking.id,
     };
+  };
+  const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
+    // The same proposal answered twice at once: the second sees the first's answer and replays it.
+    if (!(error instanceof DuplicateEventError)) throw error;
+    return withBusiness(db, context, answer);
   });
 
   if (plan.write) {
@@ -977,7 +986,7 @@ export async function declineExtraWork(
   input: { jobId: string; byPartyId: string; extraWorkId?: string },
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
-  const plan = await withBusiness(db, context, async (scope) => {
+  const answer = async (scope: BusinessScope) => {
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
@@ -1014,6 +1023,11 @@ export async function declineExtraWork(
       toPartyId: customerPartyId,
       name: lead?.name ?? 'Your handyman',
     };
+  };
+  const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
+    // The same proposal answered twice at once: the second sees the first's answer and replays it.
+    if (!(error instanceof DuplicateEventError)) throw error;
+    return withBusiness(db, context, answer);
   });
   if (plan.write) {
     if (!notices) throw new JobCommandError('notices_not_configured');
