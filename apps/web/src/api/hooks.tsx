@@ -1,0 +1,41 @@
+import type { ApiResponse, ApiRouteKey } from '@handy-os/contracts';
+import { QueryClient, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { createContext, useContext } from 'react';
+import { ApiFailure, type ApiClient } from './client';
+
+const ApiContext = createContext<ApiClient | null>(null);
+export const ApiProvider = ApiContext.Provider;
+
+function useApiClient(): ApiClient {
+  const client = useContext(ApiContext);
+  if (!client) throw new Error('nothing provides the API client: this screen is outside the signed-in app');
+  return client;
+}
+
+/** How often a list that changes under someone refreshes by itself. */
+export const LIVE_REFRESH_MS = 30_000;
+
+/** One cache per sign-in: what one person was shown is gone when the next signs in. */
+export const createQueryClient = (): QueryClient =>
+  new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 10_000,
+        // A refusal is an answer, not a fault: asking again gets the same one.
+        retry: (failures, error) => !(error instanceof ApiFailure && error.status >= 400) && failures < 2,
+      },
+    },
+  });
+
+/** Read one route of the contract, cached by the route and its parameters. */
+export function useRoute<K extends ApiRouteKey>(
+  key: K,
+  params?: Readonly<Record<string, string>>,
+  options: { refetchInterval?: number } = {},
+): UseQueryResult<ApiResponse<K>, Error> {
+  const client = useApiClient();
+  return useQuery({ queryKey: [key, params ?? null], queryFn: () => client.get(key, params), ...options });
+}
+
+/** The API's word for why a read failed, when it failed by refusal. */
+export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);

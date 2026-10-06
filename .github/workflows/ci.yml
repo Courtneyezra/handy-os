@@ -33,3 +33,5 @@ jobs:
       - run: pnpm test
       - run: pnpm db:check
       - run: pnpm evals:list
+      # The web app builds: what a person would be served is what was checked.
+      - run: pnpm web:build

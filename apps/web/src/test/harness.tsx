@@ -1,0 +1,71 @@
+/**
+ * What the screens' tests stand on: the app mounted over a fixed session, a fixed clock, an
+ * in-memory address bar, and an API that is a table of answers. No provider, no keys, no network.
+ */
+import '@testing-library/jest-dom/vitest';
+import { API_ROUTES, type ApiResponse, type ApiRouteKey } from '@handy-os/contracts';
+import { cleanup, render } from '@testing-library/react';
+import { afterEach } from 'vitest';
+import { Router } from 'wouter';
+import { memoryLocation } from 'wouter/memory-location';
+import { App } from '../app';
+import { ClockProvider } from '../lib/clock';
+import { fakeSignedIn, FakeSession } from '../session/fake';
+import type { Session } from '../session/session';
+import { NOW } from './fixtures';
+
+afterEach(cleanup);
+
+/** A refusal, as the API words one. */
+export const refusal = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
+
+/** What the API answers, by path: a body the contract promises, or a refusal. An unlisted path is a 404. */
+export type Answers = Record<string, unknown>;
+
+/** The answer to a route, checked against the contract so a test cannot render a shape the API would never send. */
+export function answer<K extends ApiRouteKey>(
+  key: K,
+  body: ApiResponse<K>,
+  params: Record<string, string> = {},
+): Answers {
+  API_ROUTES[key].response.parse(body);
+  const path = API_ROUTES[key].path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name] ?? '');
+  return { [path]: body };
+}
+
+export interface Call {
+  path: string;
+  headers: Record<string, string>;
+}
+
+export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] } {
+  const calls: Call[] = [];
+  const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    calls.push({ path, headers: { ...(init?.headers as Record<string, string>) } });
+    const found = answers[path];
+    if (found instanceof Response) return found.clone();
+    if (found === undefined) return refusal(404, 'not_found');
+    return new Response(JSON.stringify(found), { status: 200 });
+  }) as typeof fetch;
+  return { fetch: fakeFetch, calls };
+}
+
+export function renderApp({
+  session = fakeSignedIn(),
+  answers = {},
+  at = '/',
+}: { session?: Session; answers?: Answers; at?: string } = {}) {
+  const location = memoryLocation({ path: at, record: true });
+  const api = fakeApi(answers);
+  const view = render(
+    <ClockProvider value={() => NOW}>
+      <FakeSession session={session}>
+        <Router hook={location.hook}>
+          <App api={{ fetch: api.fetch }} />
+        </Router>
+      </FakeSession>
+    </ClockProvider>,
+  );
+  return { ...view, calls: api.calls, path: () => location.history?.at(-1) };
+}

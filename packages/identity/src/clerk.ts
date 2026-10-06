@@ -11,7 +11,7 @@
  *     with. A Clerk user with no invitation is nobody here.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isUuid, systemActor } from '@handy-os/contracts';
+import { CLERK_METADATA_KEY, isUuid, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import { errors, importSPKI, jwtVerify, type JWTPayload } from 'jose';
 import type { AuthProvider } from './auth';
@@ -229,8 +229,8 @@ export function verifyClerkWebhook(
   return { deliveryId: id, type: event.type, data: event.data as Record<string, unknown> };
 }
 
-/** The key, in a Clerk user's public metadata, under which an invitation's pointer travels. */
-export const CLERK_METADATA_KEY = 'handy_os';
+// The key the pointer travels under is the contract's: the web app reads the same metadata.
+export { CLERK_METADATA_KEY };
 
 /**
  * The public metadata to put on the Clerk invitation for a login invitation (`inviteLogin`). Clerk

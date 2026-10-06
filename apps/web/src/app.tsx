@@ -1,0 +1,135 @@
+/**
+ * The app: who is signed in, what the API says they are, and the screens that follows.
+ *
+ * Signed out, a person sees the provider's sign-in and nothing else. Signed in, the API is asked who
+ * they are here (`GET /v1/me`); a login the business has not invited is nobody, and is told so. For
+ * everyone else the navigation and the routes are the ones their capabilities open: a screen a
+ * person may not ask for is not there for them, as a link or as an address.
+ */
+import { routeOpenTo, type ApiRouteKey, type MeView } from '@handy-os/contracts';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Redirect, Route, Switch } from 'wouter';
+import { createApiClient } from './api/client';
+import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
+import { DeskExceptions } from './screens/DeskExceptions';
+import { DeskJobs } from './screens/DeskJobs';
+import { HandymanWork } from './screens/HandymanWork';
+import { JobSheet } from './screens/JobSheet';
+import { useSessionSeam, type SignedIn } from './session/session';
+import { AppShell } from './shell/AppShell';
+import { navFor } from './shell/nav';
+import { Button } from './ui/button';
+import { Empty, Loading, Notice } from './ui/states';
+
+export interface AppProps {
+  /** Where the API is and how it is reached; the app's own origin and the browser's fetch when not given. */
+  api?: { baseUrl?: string; fetch?: typeof fetch };
+}
+
+export function App({ api }: AppProps) {
+  const { session, SignIn } = useSessionSeam();
+  if (session.status === 'loading') return <Loading />;
+  if (session.status === 'signed_out') return <SignIn />;
+  return <SignedInApp session={session} api={api} />;
+}
+
+function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api'] }) {
+  // Made on sign-in and dropped on sign-out: nothing one person was shown is kept for the next.
+  const [queries] = useState(createQueryClient);
+  const client = useMemo(() => createApiClient({ session, ...api }), [session, api]);
+  return (
+    <QueryClientProvider client={queries}>
+      <ApiProvider value={client}>
+        <Home onSignOut={() => void session.signOut()} />
+      </ApiProvider>
+    </QueryClientProvider>
+  );
+}
+
+function Home({ onSignOut }: { onSignOut: () => void }) {
+  const me = useRoute('me');
+  const signOut = (
+    <Button variant="quiet" onClick={onSignOut}>
+      Sign out
+    </Button>
+  );
+
+  if (me.isPending) return <Loading />;
+  if (me.isError)
+    return refusalOf(me.error) === 'unauthenticated' ? (
+      <Notice title="This login has not been invited" action={signOut}>
+        Handy is by invitation. Ask whoever runs your business to invite you, then sign in with the login they
+        invited.
+      </Notice>
+    ) : (
+      <Notice
+        title="Handy could not be reached"
+        action={
+          <div className="flex gap-3">
+            <Button onClick={() => void me.refetch()}>Try again</Button>
+            {signOut}
+          </div>
+        }
+      >
+        Check your connection and try again.
+      </Notice>
+    );
+
+  return (
+    <AppShell me={me.data} onSignOut={onSignOut}>
+      <Screens me={me.data} />
+    </AppShell>
+  );
+}
+
+/** A screen, for whoever may ask the route it reads. For anyone else the address is not a screen. */
+function Gate({ me, route, children }: { me: MeView; route: ApiRouteKey; children: ReactNode }) {
+  return routeOpenTo(route, me.capabilities) ? children : <NotHere />;
+}
+
+function NotHere() {
+  return <Empty title="There is nothing at this address" />;
+}
+
+function Screens({ me }: { me: MeView }) {
+  const [home] = navFor(me.capabilities);
+  return (
+    <Switch>
+      <Route path="/">
+        {home ? (
+          <Redirect to={home.href} replace />
+        ) : (
+          <Empty title="Nothing for you here yet">
+            Your login works, but it has not been given anything to do.
+          </Empty>
+        )}
+      </Route>
+      <Route path="/work">
+        <Gate me={me} route="handymanWork">
+          <HandymanWork />
+        </Gate>
+      </Route>
+      <Route path="/jobs/:jobId">
+        {({ jobId }) => (
+          <Gate me={me} route="jobSheet">
+            <JobSheet jobId={jobId} backHref={home?.href ?? '/'} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/desk">
+        <Gate me={me} route="deskExceptions">
+          <DeskExceptions />
+        </Gate>
+      </Route>
+      <Route path="/desk/jobs">
+        <Gate me={me} route="deskJobs">
+          <DeskJobs />
+        </Gate>
+      </Route>
+      <Route>
+        <NotHere />
+      </Route>
+    </Switch>
+  );
+}

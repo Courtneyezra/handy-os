@@ -1,0 +1,157 @@
+/**
+ * The job sheet: one job with its scope, tasks, materials and photos, cut to who is asking.
+ *
+ * Staff see all of it. The job's handyman sees the work, the customer's name and the door. A
+ * handyman who has only been offered the job sees the work and the area, and nothing that says
+ * whose home it is. Anyone else is told there is no such job.
+ */
+import type { EventActorKind, JobSheet, JobViewer } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { can, type Principal } from '@handy-os/identity';
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { loadJobs, PHOTO_KINDS } from './jobs';
+import { loadOfferTrails } from './offers';
+
+const { assignments, documents, events, offers, parties, tasks } = schema;
+
+/** The most events a sheet's timeline carries: the newest are kept. */
+const TIMELINE_LIMIT = 200;
+
+/**
+ * The order a table's rows were recorded in: each row's place in the event record. Rows written in
+ * one transaction share a `created_at`, so the clock cannot say which came first; the record can.
+ */
+const recordedOrder = (table: typeof tasks | typeof documents, name: 'tasks' | 'documents') =>
+  asc(
+    sql`(select min(${events.seq}) from ${events} where ${events.businessId} = ${table.businessId} and ${events.subjectTable} = ${name} and ${events.subjectId} = ${table.id})`,
+  );
+
+const ACTOR_KINDS: Record<string, EventActorKind> = { party: 'person', agent: 'agent', system: 'system' };
+
+/** How the principal stands to the job, or null when it is none of theirs. */
+async function viewerOf(
+  scope: BusinessScope,
+  principal: Principal,
+  jobId: string,
+  now: Date,
+): Promise<JobViewer | null> {
+  if (can(principal, 'desk.view_all')) return 'desk';
+  if (can(principal, 'jobs.view_assigned')) {
+    const [held] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, jobId),
+          eq(assignments.contractorPartyId, principal.partyId),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    if (held) return 'assigned';
+  }
+  if (can(principal, 'offers.respond')) {
+    const [open] = await scope.tx
+      .select({ id: offers.id })
+      .from(offers)
+      .where(
+        and(
+          eq(offers.businessId, scope.businessId),
+          eq(offers.jobId, jobId),
+          eq(offers.contractorPartyId, principal.partyId),
+          isNull(offers.response),
+          gt(offers.expiresAt, now),
+        ),
+      );
+    if (open) return 'offered';
+  }
+  return null;
+}
+
+export async function jobSheet(
+  scope: BusinessScope,
+  principal: Principal,
+  jobId: string,
+  now: Date,
+): Promise<JobSheet | null> {
+  const viewer = await viewerOf(scope, principal, jobId, now);
+  if (!viewer) return null;
+  const record = (await loadJobs(scope, [jobId])).get(jobId);
+  if (!record) return null;
+
+  const work = await scope.tx
+    .select({
+      taskId: tasks.id,
+      title: tasks.title,
+      trade: tasks.trade,
+      estimatedMinutes: tasks.estimatedMinutes,
+      status: tasks.status,
+    })
+    .from(tasks)
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .orderBy(recordedOrder(tasks, 'tasks'));
+
+  const pictures = await scope.tx
+    .select({ documentId: documents.id, kind: documents.kind })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        inArray(documents.kind, PHOTO_KINDS),
+      ),
+    )
+    .orderBy(recordedOrder(documents, 'documents'));
+
+  const [lead] = await scope.tx
+    .select({ partyId: parties.id, name: parties.displayName, assignedAt: assignments.assignedAt })
+    .from(assignments)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+
+  const sheet: JobSheet = {
+    job: record.card,
+    viewer,
+    scope: { summary: record.scopeSummary, version: record.scopeVersion },
+    tasks: work,
+    materials: record.materials,
+    // The file store is not wired, so no photo has an address to load it from yet.
+    photos: pictures.map((picture) => ({ ...picture, url: null })),
+    visit:
+      viewer === 'offered'
+        ? null
+        : {
+            customerName: record.customerName,
+            address: record.address,
+            accessNotes: record.accessNotes,
+            parkingNotes: record.parkingNotes,
+          },
+    lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
+    offers: [],
+    timeline: [],
+  };
+  if (viewer !== 'desk') return sheet;
+
+  sheet.offers = (await loadOfferTrails(scope, [jobId])).get(jobId) ?? [];
+  const recorded = await scope.tx
+    .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.jobId, jobId)))
+    .orderBy(asc(events.seq));
+  sheet.timeline = recorded.slice(-TIMELINE_LIMIT).map((event) => ({
+    type: event.type,
+    at: event.occurredAt.toISOString(),
+    actor: ACTOR_KINDS[event.actor.split(':')[0] ?? ''] ?? 'system',
+  }));
+  return sheet;
+}

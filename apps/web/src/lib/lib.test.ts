@@ -1,0 +1,93 @@
+/** The small rules the screens stand on: labels, the navigation, and which session a build runs on. */
+import { ROLE_CAPABILITIES, ROLES } from '@handy-os/contracts';
+import { describe, expect, it } from 'vitest';
+import { chooseSession } from '../session/choose';
+import { navFor } from '../shell/nav';
+import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from './format';
+
+describe('labels', () => {
+  it('say a working time the way a person would', () => {
+    expect([0, 45, 60, 90, 240, 330].map(minutesLabel)).toEqual([
+      '0 min',
+      '45 min',
+      '1h',
+      '1h 30m',
+      '4h',
+      '5h 30m',
+    ]);
+  });
+
+  it('say how long between two moments, coarsely and never backwards', () => {
+    const from = new Date('2026-10-06T10:00:00Z');
+    const after = (minutes: number) => spanLabel(from, new Date(from.getTime() + minutes * 60_000));
+    expect([0, 1, 59, 60, 179, 1439, 1440, 4320].map(after)).toEqual([
+      'now',
+      '1 min',
+      '59 min',
+      '1h',
+      '2h',
+      '23h',
+      '1 day',
+      '3 days',
+    ]);
+    expect(after(-30)).toBe('now');
+  });
+
+  it('give the time on Nottingham’s clock, with the day when it is not today', () => {
+    const now = new Date('2026-10-06T10:00:00Z');
+    expect(timeLabel('2026-10-06T10:20:00Z', now)).toBe('11:20');
+    expect(timeLabel('2026-10-05T08:00:00Z', now)).toBe('Mon 5 Oct, 09:00');
+    // Winter: the clock is the same as UTC.
+    expect(timeLabel('2026-12-01T09:30:00Z', new Date('2026-12-01T12:00:00Z'))).toBe('09:30');
+    // Late evening in UTC is already tomorrow in Nottingham in summer.
+    expect(timeLabel('2026-07-01T23:30:00Z', new Date('2026-07-01T12:00:00Z'))).toBe('Thu 2 Jul, 00:30');
+  });
+
+  it('turn a vocabulary word into words, and count things', () => {
+    expect(wordsOf('refund_request')).toBe('Refund request');
+    expect(wordsOf('job.stage_changed')).toBe('Job stage changed');
+    expect([plural(1, 'offer'), plural(2, 'offer'), plural(2, 'handyman', 'handymen')]).toEqual([
+      '1 offer',
+      '2 offers',
+      '2 handymen',
+    ]);
+  });
+});
+
+describe('the navigation', () => {
+  it('is what each role’s capabilities open, and nothing for a role that opens no screen', () => {
+    const labels = Object.fromEntries(
+      ROLES.map((role) => [role, navFor(ROLE_CAPABILITIES[role]).map((item) => item.label)]),
+    );
+    expect(labels).toEqual({
+      owner: ['Needs you', 'All jobs'],
+      admin: ['Needs you', 'All jobs'],
+      operator: ['Needs you', 'All jobs'],
+      contractor: ['My work'],
+      customer: [],
+      landlord: [],
+      tenant: [],
+    });
+    expect(navFor([])).toEqual([]);
+  });
+
+  it('follows the capability, not the role: the list of every job needs only the right to see them', () => {
+    expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual(['All jobs']);
+    expect(navFor(['approvals.decide']).map((item) => item.label)).toEqual(['Needs you']);
+    expect(navFor(['offers.respond']).map((item) => item.label)).toEqual(['My work']);
+  });
+});
+
+describe('the session a build runs on', () => {
+  it('is Clerk when a key is configured, wherever it runs', () => {
+    expect(chooseSession({ clerkPublishableKey: 'pk_test_example', dev: false })).toBe('clerk');
+    expect(chooseSession({ clerkPublishableKey: 'pk_test_example', dev: true })).toBe('clerk');
+  });
+
+  it('is the stand-in only on the development server, and nobody at all in a built app with no key', () => {
+    expect(chooseSession({ dev: true })).toBe('dev');
+    expect(chooseSession({ clerkPublishableKey: '  ', dev: true })).toBe('dev');
+    expect(chooseSession({ dev: false })).toBe('none');
+    expect(chooseSession({ clerkPublishableKey: '', dev: false })).toBe('none');
+  });
+});

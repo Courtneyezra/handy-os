@@ -22,7 +22,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.tsx'],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     plugins: { handy: { rules: { boundaries } } },
     rules: {
@@ -37,7 +37,7 @@ export default tseslint.config(
   },
   {
     // The one event path and the one gate, everywhere but in their own files.
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.tsx'],
     rules: { 'no-restricted-syntax': ['error', EVENT_INSERT, PROVIDER_WIRE] },
   },
   {
