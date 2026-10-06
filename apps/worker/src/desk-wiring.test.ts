@@ -478,7 +478,7 @@ describe('a turn the desk cannot handle', () => {
         if (++attempt === MAX_ATTEMPTS)
           await withBusiness(t.db, business, async (scope) => {
             const held = (await openCaseFileOf(scope, lead.partyId))!;
-            held.file.waits!.push({ partyId: lead.partyId, holder: 'stray' } as unknown as TurnWait);
+            held.file.waits!.push(null as unknown as TurnWait);
             await saveCaseFile(scope, held, { by: DESK_INTAKE });
           });
         throw new Error('the desk cannot read this turn');
@@ -510,6 +510,69 @@ describe('a turn the desk cannot handle', () => {
     expect(await queueRow(lead.turnId)).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
     expect(await queueRow(second.turnId)).toMatchObject({ status: 'delivered' });
     expect(only(wiresTo(other)).body).toMatch(/postcode/);
+  });
+
+  it('clears a burst a later turn took over and gave up on, so the next message is answered on its own', async () => {
+    const phone = mobile();
+    const client = tapModels(["Thanks. What's the postcode for the job?"]);
+    const deps = worker(client);
+    const lead = await writesIn(phone, 'My kitchen tap is leaking.');
+    later(QUIET_MS);
+
+    const real = deskFor(t.db, business, deps);
+    const wait = (mend: (waits: TurnWait[]) => TurnWait[]) =>
+      withBusiness(t.db, business, async (scope) => {
+        const held = (await openCaseFileOf(scope, lead.partyId))!;
+        held.file.waits = mend(held.file.waits ?? []);
+        await saveCaseFile(scope, held, { by: DESK_INTAKE });
+      });
+    let attempt = 0;
+    const handed: string[][] = [];
+    const broken: DeskLike = {
+      clockPass: (file) => real.clockPass(file),
+      handleTurn: async (_file, turn) => {
+        handed.push(turn.burst ?? [turn.id]);
+        attempt++;
+        // A's last attempt leaves a wait nobody can read, so A's give-up cannot drop its burst; D's last mends it.
+        if (attempt === MAX_ATTEMPTS) await wait((waits) => [...waits, null as unknown as TurnWait]);
+        if (attempt === 2 * MAX_ATTEMPTS) await wait((waits) => waits.filter(Boolean));
+        throw new Error('the desk cannot read this turn');
+      },
+    };
+    const errors: string[] = [];
+    const passes = async () => {
+      for (let n = 1; n <= MAX_ATTEMPTS; n++) {
+        await runDeskQueue(t.db, business, {
+          desk: broken,
+          now,
+          onError: (error) => errors.push((error as Error).name),
+        });
+        later(RETRY_BASE_MS * 2 ** (n - 1));
+      }
+    };
+
+    await passes();
+    expect(await queueRow(lead.turnId)).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
+    expect(errors.at(-1)).toBe('TypeError');
+    expect((await storedFor(lead.partyId)).file.waits).toMatchObject([
+      { turnIds: [lead.turnId], handedAt: null },
+      null,
+    ]);
+
+    // D takes the stale burst over, is handed A's burst every time, and gives up too.
+    const stuck = await writesIn(phone, 'Hello?');
+    later(QUIET_MS);
+    await passes();
+    expect(await queueRow(stuck.turnId)).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
+    expect(handed.slice(MAX_ATTEMPTS)).toEqual(Array(MAX_ATTEMPTS).fill([lead.turnId]));
+    expect((await storedFor(lead.partyId)).file.waits).toEqual([]);
+
+    later(60_000);
+    const next = await writesIn(phone, 'Are you there?');
+    later(QUIET_MS);
+    const { outcome } = only((await workDeskQueue(t.db, business, deps)).turns);
+    expect(outcome).toMatchObject({ outcome: 'handled', turnIds: [next.turnId] });
+    expect(only(wiresTo(phone)).body).toMatch(/postcode/);
   });
 });
 

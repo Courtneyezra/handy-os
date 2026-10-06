@@ -23,6 +23,7 @@ import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { and, asc, eq, lte } from 'drizzle-orm';
 import {
+  BurstFailedError,
   DESK_PASS_LEASE_MS,
   dropBurstOf,
   handleInboundTurn,
@@ -98,7 +99,9 @@ export async function runDeskQueue(
               .where(mine),
       );
       pass.turns.push({ turnId: row.turnId, outcome });
-    } catch (error) {
+    } catch (thrown) {
+      const error = thrown instanceof BurstFailedError ? thrown.cause : thrown;
+      const holder = thrown instanceof BurstFailedError ? thrown.holder : null;
       const attempts = row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
       await withBusiness(db, context, ({ tx }) =>
@@ -115,8 +118,8 @@ export async function runDeskQueue(
       );
       deps.onError?.(error, { turnId: row.turnId, attempts, gaveUp });
       if (gaveUp)
-        await withBusiness(db, context, (scope) => dropBurstOf(scope, row.turnId)).catch((dropped: unknown) =>
-          deps.onError?.(dropped, { turnId: row.turnId, attempts, gaveUp }),
+        await withBusiness(db, context, (scope) => dropBurstOf(scope, row.turnId, holder)).catch(
+          (dropped: unknown) => deps.onError?.(dropped, { turnId: row.turnId, attempts, gaveUp }),
         );
       pass.turns.push({ turnId: row.turnId, outcome: { outcome: 'failed', gaveUp } });
     }

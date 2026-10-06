@@ -262,6 +262,7 @@ export async function hasQuotedOrInvoicedJob(scope: BusinessScope, partyId: stri
               .where(
                 and(
                   eq(events.businessId, jobs.businessId),
+                  eq(events.subjectTable, 'jobs'),
                   eq(events.subjectId, jobs.id),
                   eq(events.type, 'job.stage_changed'),
                   inArray(sql`${events.payload}->>'to'`, QUOTED_STAGES),

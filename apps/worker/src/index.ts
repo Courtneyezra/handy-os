@@ -29,6 +29,7 @@ export {
 } from './queue';
 export { createDeskGate } from './desk-gate';
 export {
+  BurstFailedError,
   DESK_INTAKE,
   DESK_PASS_LEASE_MS,
   handleInboundTurn,

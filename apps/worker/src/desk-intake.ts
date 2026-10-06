@@ -109,9 +109,21 @@ type Prepared =
   | { go: false; outcome: IntakeOutcome }
   | { go: true; held: StoredCaseFile; turnIds: string[]; holder: string };
 
+/** A pass that failed after it took a burst: `cause` is what failed, `holder` the burst it held. */
+export class BurstFailedError extends Error {
+  constructor(
+    readonly holder: string,
+    cause: unknown,
+  ) {
+    super('the desk could not handle the burst it held', { cause });
+    this.name = 'BurstFailedError';
+  }
+}
+
 /**
  * Hand one recorded inbound turn to the desk. Throws when the database or the desk does: nothing of
- * the failed pass is kept, the burst is let go, and the caller tries the turn again.
+ * the failed pass is kept, the burst is let go, and the caller tries the turn again. A failure after
+ * the burst was taken is thrown as a `BurstFailedError` naming the burst, with the failure as its cause.
  */
 export async function handleInboundTurn(
   db: Database,
@@ -142,7 +154,7 @@ export async function handleInboundTurn(
     });
   } catch (error) {
     await letGo(db, context, held.partyId, holder).catch(() => undefined);
-    throw error;
+    throw new BurstFailedError(holder, error);
   }
   // A burst taken over from a pass that died may not hold the turn that was handed over: that one is next.
   if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
@@ -161,10 +173,16 @@ async function letGo(db: Database, context: BusinessContext, partyId: string, ho
 }
 
 /**
- * A turn the queue has given up on takes its burst off the conversation, so the person's next turn
- * is answered on its own. The turn stays on the conversation, unanswered, for a person to pick up.
+ * A turn the queue has given up on takes off the conversation the burst its last pass held (`holder`,
+ * when it got that far) and every burst of the person's that a failed pass let go of, so no stale
+ * burst outlives a give-up and the person's next turn is answered on its own. The turn stays on the
+ * conversation, unanswered, for a person to pick up.
  */
-export async function dropBurstOf(scope: BusinessScope, turnId: string): Promise<void> {
+export async function dropBurstOf(
+  scope: BusinessScope,
+  turnId: string,
+  holder: string | null,
+): Promise<void> {
   const [from] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId })
     .from(turns)
@@ -176,10 +194,12 @@ export async function dropBurstOf(scope: BusinessScope, turnId: string): Promise
       ),
     )
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-  const held = from && (await openCaseFileOf(scope, from.partyId));
+  if (!from) return;
+  const held = await openCaseFileOf(scope, from.partyId);
+  const stale = (w: TurnWait) => w.partyId === from.partyId && (w.holder === holder || !w.handedAt);
   const waits = held?.file.waits ?? [];
-  if (!held || !waits.some((w) => w.turnIds.includes(turnId))) return;
-  held.file.waits = waits.filter((w) => !w.turnIds.includes(turnId));
+  if (!held || !waits.some(stale)) return;
+  held.file.waits = waits.filter((w) => !stale(w));
   await saveCaseFile(scope, held, { by: DESK_INTAKE });
 }
 
