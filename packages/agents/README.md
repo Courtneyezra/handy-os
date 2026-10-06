@@ -30,7 +30,7 @@ fixed lines and hands them back on a retry, so a turn handed over again records 
 
 Not built here: the Quoting, Scheduling and Service lanes (a subject for one is held for a person,
 named for the lane), the providers behind a photo description and a transcription (handed to the
-layer as routes), and the call bridge.
+layer as routes), and the call bridge, which is `packages/comms`'s.
 
 ## No model is called by a check
 
