@@ -8,7 +8,7 @@
  *
  *   1. The sender is registered and the approver is who that sender allows (./sender-registry):
  *      a person holding the capability, a handyman assigned to this customer, or the one named
- *      agent or system. No row, no send.
+ *      agent or system. No row, no send. An agent's send names the run that produced it.
  *   2. The sender is switched on, if it is one that can be switched off.
  *   3. No person is in control of the customer, unless the send is a person's own.
  *   4. The person has an address on the channel, in its one stored form.
@@ -20,9 +20,9 @@
  *      same free text by SMS (ruling 34). An approved template may go at any time.
  *
  * Then the channel. An explicit channel is obeyed. A UK landline never attempts WhatsApp: it goes
- * by SMS. A WhatsApp send the provider refuses because the recipient is not on WhatsApp, or because
- * our own sender is misconfigured, is retried as SMS with the same words; any other refusal,
- * a shut window among them, is not.
+ * by SMS. A WhatsApp send the provider refuses because the recipient is not on WhatsApp is retried
+ * as SMS with the same words; any other refusal, a shut window or our own misconfigured sender
+ * among them, is not.
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, the provider is asked outside the transaction, and the outcome is written with its own
@@ -78,7 +78,7 @@ export const NOT_A_WHATSAPP_RECIPIENT_CODES: ReadonlySet<number> = new Set([6300
 /**
  * Codes meaning our own sender is wrong, not their number: 63007 (no WhatsApp channel for the From
  * address), 63015 (sandbox sender against a real recipient), 21910 (From and To channel mismatch).
- * The customer should not pay for our mistake, so these fall back too, and the record says why.
+ * The turn fails and the record says why; it is never retried as SMS.
  */
 export const SENDER_MISCONFIGURED_CODES: ReadonlySet<number> = new Set([63007, 63015, 21910]);
 /** The provider's own word that the window is shut. Never retried as SMS. */
@@ -94,9 +94,12 @@ export function whatsappFailureOf(code: number | null): WhatsAppFailure {
   return 'provider_error';
 }
 
-/** Whether a failed WhatsApp may be carried by SMS instead. Never a shut window, never an unknown failure. */
-const fallsBackToSms = (failure: WhatsAppFailure): boolean =>
-  failure === 'not_on_whatsapp' || failure === 'sender_misconfigured';
+/** Whether a failed WhatsApp may be carried by SMS instead: only when the recipient is not on WhatsApp. */
+const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_on_whatsapp';
+
+/** An agent run's id as a send names it: a letter or digit, then up to 127 of those or `._:-`. */
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const isRunId = (value: unknown): value is string => typeof value === 'string' && RUN_ID.test(value);
 
 /**
  * WhatsApp copy is written as short bursts split on a lone `---` line. On SMS each burst would be
@@ -126,7 +129,7 @@ export interface OutboundMessage {
   template?: TemplateRef;
   /** The same for the same send however often it is retried: it is sent once. */
   idempotencyKey: string;
-  /** The agent run that produced it, when one did. */
+  /** The agent run that produced it. Required of an agent sender, which is refused without one. */
   runId?: string;
   jobId?: string;
 }
@@ -256,7 +259,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       partyId: message.toPartyId,
       ...(about.channel ? { channel: about.channel } : {}),
       ...(message.jobId ? { jobId: message.jobId } : {}),
-      ...(message.runId ? { runId: message.runId } : {}),
+      ...(isRunId(message.runId) ? { runId: message.runId } : {}),
     });
     return { go: false, result: { outcome: 'refused', reason, detail } };
   };
@@ -266,6 +269,14 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   const purpose = entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
+  if (entry.kind === 'agent' && !isRunId(message.runId))
+    return refuse(
+      'no_run_id',
+      `an agent's send names the run that produced it; ${message.sender} gave none`,
+      {
+        purpose,
+      },
+    );
   if (isSwitchable(entry) && !(await switchedOn(scope, message.sender)))
     return refuse('switched_off', `${message.sender} is switched off (${senderSwitchKey(message.sender)})`, {
       purpose,

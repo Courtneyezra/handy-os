@@ -144,6 +144,7 @@ export type OutboundPurpose = (typeof OUTBOUND_PURPOSES)[number];
 export const SEND_REFUSALS = [
   'not_registered',
   'not_permitted',
+  'no_run_id',
   'switched_off',
   'person_in_control',
   'opted_out',

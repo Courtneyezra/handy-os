@@ -230,7 +230,33 @@ describe('the sender registry: who may send what', () => {
       ['system.notification', systemActor('notification')],
       ['system.lead_followup', systemActor('lead_followup')],
     ] as const)
-      expect((await send(reply(customer.partyId, { sender, approver }))).outcome, sender).toBe('sent');
+      expect(
+        (await send(reply(customer.partyId, { sender, approver, runId: 'run-1' }))).outcome,
+        sender,
+      ).toBe('sent');
+  });
+
+  it('refuses an agent that names no run, or a malformed one, and on the record', async () => {
+    const customer = await whatsappCustomer();
+    for (const runId of [undefined, '', ' run-1', 'run 1', 'x'.repeat(129)])
+      expectRefused(
+        await send(reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId })),
+        'no_run_id',
+      );
+    expect(wires(customer.phone)).toEqual([]);
+    const refusals = (await eventsOf(customer.partyId)).filter((e) => e.type === 'send.refused');
+    expect(refusals.map((e) => e.payload)).toEqual(
+      Array(5).fill({ sender: 'agent.desk', reason: 'no_run_id', purpose: 'service_reply' }),
+    );
+    // A person's own words, and the system's, name no run.
+    expect((await send(reply(customer.partyId))).outcome).toBe('sent');
+    expect(
+      (
+        await send(
+          reply(customer.partyId, { sender: 'system.notification', approver: systemActor('notification') }),
+        )
+      ).outcome,
+    ).toBe('sent');
   });
 
   it('a handyman messages the customer of his own job through the business number, and nobody else’s customer', async () => {
@@ -305,7 +331,9 @@ describe('the sender registry: who may send what', () => {
       await off(sender);
 
     expectRefused(
-      await send(reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk') })),
+      await send(
+        reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
+      ),
       'switched_off',
     );
     expect(
@@ -321,7 +349,7 @@ describe('the sender registry: who may send what', () => {
     expect(
       (
         await send(
-          reply(elsewhere.partyId, { sender: 'agent.desk', approver: agentActor('desk') }),
+          reply(elsewhere.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
           seeded.second,
         )
       ).outcome,
@@ -346,7 +374,7 @@ describe('the sender registry: who may send what', () => {
       ['system.notification', systemActor('notification')],
     ] as const)
       expectRefused(
-        await send(reply(customer.partyId, { sender, approver }), seeded.second),
+        await send(reply(customer.partyId, { sender, approver, runId: 'run-1' }), seeded.second),
         'person_in_control',
       );
     expect((await send(reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe('sent');
@@ -361,7 +389,7 @@ describe('the sender registry: who may send what', () => {
     expect(
       (
         await send(
-          reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk') }),
+          reply(customer.partyId, { sender: 'agent.desk', approver: agentActor('desk'), runId: 'run-1' }),
           seeded.second,
         )
       ).outcome,
@@ -556,15 +584,16 @@ describe('which channel a message leaves by', () => {
     }
   });
 
-  it('our own misconfigured sender falls back too, and the record says it was ours', async () => {
-    const customer = await whatsappCustomer();
-    providers.messaging.failNext('whatsapp', customer.phone, 63007);
-    expect(await send(reply(customer.partyId))).toMatchObject({
-      outcome: 'sent',
-      channel: 'sms',
-      fellBack: true,
-      whatsappFailure: 'sender_misconfigured',
-    });
+  it('our own misconfigured sender is never retried as SMS, and the record says it was ours', async () => {
+    for (const code of [63007, 63015, 21910]) {
+      const customer = await whatsappCustomer();
+      providers.messaging.failNext('whatsapp', customer.phone, code);
+      expect(await send(reply(customer.partyId)), String(code)).toMatchObject({
+        outcome: 'failed',
+        whatsappFailure: 'sender_misconfigured',
+      });
+      expect(wires(customer.phone)).toEqual([]);
+    }
   });
 
   it('a window the provider says is shut, and a failure it does not explain, are never retried as SMS', async () => {
@@ -691,15 +720,20 @@ describe('what the provider reports afterwards', () => {
   });
 
   it('any other failure is recorded and nothing more is sent', async () => {
-    const sent = await sentTo();
-    expect(await report(sent.deliveryId, 'failed', 63016)).toEqual({
-      outcome: 'failed',
-      turnId: sent.turnId,
-      whatsappFailure: 'window_shut',
-    });
-    expect(wires(sent.phone)).toEqual(['whatsapp']);
-    const [turn] = await t.admin(`select channel, status from turns where id = $1`, [sent.turnId]);
-    expect(turn).toEqual({ channel: 'whatsapp', status: 'failed' });
+    for (const [code, whatsappFailure] of [
+      [63016, 'window_shut'],
+      [63007, 'sender_misconfigured'],
+    ] as const) {
+      const sent = await sentTo();
+      expect(await report(sent.deliveryId, 'failed', code)).toEqual({
+        outcome: 'failed',
+        turnId: sent.turnId,
+        whatsappFailure,
+      });
+      expect(wires(sent.phone)).toEqual(['whatsapp']);
+      const [turn] = await t.admin(`select channel, status from turns where id = $1`, [sent.turnId]);
+      expect(turn).toEqual({ channel: 'whatsapp', status: 'failed' });
+    }
   });
 
   it('an opt-out recorded since the send bars the SMS that would have replaced it', async () => {
