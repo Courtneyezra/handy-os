@@ -1,0 +1,2898 @@
+/**
+ * The desk: one pipeline per customer turn, with one exit.
+ *
+ *   route        the router names the intent and at most two lanes, with its deterministic belts
+ *                under the reading (./router.ts).
+ *   stop         an opt-out, a person in control, a turn that is not a customer's, or a reading
+ *                that failed and named something only a person should read: nothing is composed.
+ *   fixed lines  a complaint, a refund, a trust doubt, gas or asbestos get the business's own line,
+ *                in its signed words, and the item waits for a person. Nothing stops the
+ *                conversation whole (rulings 247, 254).
+ *   gather       Scoping reads the turn and returns facts and a proposal, never prose
+ *                (./scoping-specialist.ts).
+ *   call offer   once the customer has described the job, to a lead who has not spoken to a person
+ *                (rulings 250, 258, 259; @handy-os/desk call-offer.ts).
+ *   compose      one composer call, with at most one retry (./composer.ts).
+ *   guard        the eleven guards over every sentence (@handy-os/desk guards.ts). A reply that
+ *                fails twice is held for a person and never sent.
+ *   send         through the outbound gate and nowhere else (./gate.ts).
+ *   record       the route, the run, its model calls and cost, the send and the ask ledger, on the
+ *                conversation.
+ *
+ * Lifted from handyservices-app `server/comms-v2/desk/desk.ts`, whose `runTurn` this is with the
+ * lanes that are not built here taken out. What that leaves different, on purpose:
+ *
+ *   - Quoting, Scheduling and Service are not lanes yet. A subject the router gives to one of them
+ *     is held for a person as its own item, named for the lane that would have answered it, and the
+ *     rest of the turn is still answered. No subject is dropped in silence.
+ *   - There is no live quote, so no figure may be read from one: the router's money hook is the
+ *     Quoting lane's to hand in (`quotingRoute`), and until it does money is a person's.
+ *   - The send is the gate's. A shut WhatsApp window is the gate's refusal; the template that may
+ *     go in its place belongs to the channel layer, so here the turn is held with the reason.
+ *   - A change of details, a quote reissue, the diary and the chase of an approver who has not
+ *     acted are their lanes' and came across with none of them.
+ *
+ * Nothing here opens a table or names a provider. The store hands the conversation in; the model
+ * client, the gate, the knowledge base, the fixed lines and the call's times are all handed in.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  ANSWER_THE_REST,
+  ANSWERED_BESIDE_BENS_LINE,
+  BUBBLE_CEILING,
+  BUBBLE_MAX_CHARS,
+  CALL_NOW_LINE,
+  CALL_OFFER_NUDGE_LINE,
+  FIXED_LINE_FOR,
+  FIXED_LINE_ONLY,
+  NOT_A_CUSTOMER_CARD,
+  OPT_OUT_HOLD,
+  RAISED_AGAIN,
+  RE_THANKS_MEDIA,
+  SAME_ADDRESS_LINE,
+  SENTIMENT_HOLDS,
+  SIGN_OFF_LINES,
+  THANKS_SUBJECTS,
+  appendTurn,
+  approverFor,
+  ask as ledgerAsk,
+  answered as ledgerAnswered,
+  askedAgain,
+  askedPart,
+  asksForCall,
+  asksProposed,
+  bookedLineText,
+  callOfferLine,
+  carriedAddressGuardOn,
+  chooseChannel,
+  complaintWithNewWorkReason,
+  conversationItems,
+  customerItems,
+  dateChangeMatch,
+  deferralOf,
+  everAsked,
+  fixedLine,
+  flagRefusedReply,
+  holdItem,
+  isCallOfferLine,
+  isReady,
+  isTurnOf,
+  jobConfirmedOnConversation,
+  lanesFor,
+  lateMediaAckLine,
+  LATE_MEDIA_MS,
+  measureSend,
+  messagesOf,
+  missingFor,
+  moneyPart,
+  noFixedLineSource,
+  noReplyToCheck,
+  noteOnItem,
+  notTheMoment,
+  nudgeNeverDue,
+  nudgeNotDue,
+  offerLineText,
+  offerTimes,
+  offersCall,
+  opensWithWaitAck,
+  optOutItem,
+  partFor,
+  partHeldBy,
+  partyOf,
+  photosWaitForOffer,
+  pickLineText,
+  readOfferAnswer,
+  recordAskedAfterDecline,
+  recordDeclined,
+  recordFact,
+  recordNudge,
+  recordOffer,
+  recordRun,
+  recordRungNow,
+  recordSend,
+  recordSlotBooked,
+  recordTimesAgain,
+  regulatedLineFor,
+  regulatedMatch,
+  regulatedWithoutLine,
+  render,
+  repeatedSentences,
+  replyAsksWhere,
+  runGuards,
+  saidSinceLastQuestion,
+  scopingQuestionCount,
+  setStage,
+  shortenBriefFor,
+  span,
+  splitTrailingSignOff,
+  textAsks,
+  textThanks,
+  thanked as ledgerThanked,
+  trimToBudget,
+  windowOf,
+  withTrace,
+  withoutSentences,
+  writtenWords,
+  type CallOfferDeps,
+  type CallSlot,
+  type CaseFile,
+  type CaseFileDeps,
+  type DeskLike,
+  type DeskResult,
+  type FixedLine,
+  type FixedLineSource,
+  type GuardOutcome,
+  type HeldItem,
+  type HeldKind,
+  type HoldException,
+  type KbRow,
+  type ModelCallRecord,
+  type OfferAnswer,
+  type Party,
+  type Proposal,
+  type RenderedBubble,
+  type ReplyChannel,
+  type ReplyShape,
+  type RunFailure,
+  type SentenceSource,
+  type ShortenBrief,
+  type SpecialistReturn,
+  type TraceCollector,
+  type Turn,
+  type TurnMedia,
+  type TurnOptions,
+  type WindowState,
+} from '@handy-os/desk';
+import { MOVE_TO_WHATSAPP_SUBJECT, channelFixedLines } from './channel-lines';
+import {
+  WAIT_ACK_LINE,
+  WAIT_UNACKNOWLEDGED,
+  appendedBubbles,
+  appendedChars,
+  appendedLines,
+  compose,
+  emptyOverFixedLine,
+  emptyOverOwed,
+  emptySentBack,
+  lateReplyOf,
+  mediaThanksOwedOnTurn,
+  openQuestions,
+  owedWords,
+  owesANote,
+  signedWordsOf,
+  withLeadLine,
+  type ComposeInput,
+  type LateReply,
+} from './composer';
+import {
+  BUBBLE_BREAK,
+  DESK_APPROVER,
+  DESK_SENDER,
+  gateRefusal,
+  type GateLine,
+  type OutboundGate,
+} from './gate';
+import { modelLayer, type ModelClient } from './models/clients';
+import {
+  COMPLAINT_FAMILY,
+  keepRoute,
+  matchFor,
+  noteNet,
+  onlySalesMessages,
+  route as routeTurn,
+  type Exception,
+  type QuotingRouteHook,
+  type Route,
+} from './router';
+import { describeOnTurn, scope, type ScopingDeps } from './scoping-specialist';
+import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated } from './scoping-tools';
+import { toolCallsLine } from './tools/connection';
+import { emptyKb, type KbReader } from './tools/knowledge';
+import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
+
+/** What a page to a person carries: the conversation and what failed, never the customer's words. */
+export interface DeskPage {
+  caseId: string;
+  itemId: string | null;
+  title: string;
+  message: string;
+}
+
+/** A notification beside a reply, never a hold: the customer is answered and a person is told. */
+export interface DeskNotice {
+  kind: 'regulated_work';
+  caseId: string;
+  /** The regulated words that matched, which is what a person needs to decide whether to refer someone. */
+  match: string;
+  /** Whether the business's own line on it went to the customer on this turn. */
+  lineSent: boolean;
+  at: string;
+}
+
+/** What one customer turn said about the desk's models, for whoever keeps that verdict. */
+export interface TurnHealthReport {
+  outcome: TurnModelOutcome;
+  at: Date;
+  runId: string;
+  caseId: string;
+  decision: DeskResult['decision'];
+  /** The turn ended as a card on top of a person's desk. */
+  onTop: boolean;
+}
+
+/**
+ * What the call offer needs done once a customer answers it. Booking a slot is the availability
+ * resolver's (@handy-os/scheduling) and ringing is the call bridge's; neither is built here, so
+ * both are handed in. Absent, an answer that would book or ring is asked which time suits instead.
+ */
+export interface CallOfferActs {
+  /** Books the slot the customer picked for a call. */
+  bookSlot(
+    file: CaseFile,
+    slot: CallSlot,
+  ): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'conflict'; message: string }>;
+  /** Rings the customer now, through the call bridge. `key` is the same for the same ring however often the turn is retried. */
+  ringNow(
+    file: CaseFile,
+    key: string,
+  ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
+}
+
+export interface DeskDeps extends CaseFileDeps {
+  /** THE ONE EXIT. Every word the desk sends goes through this and nowhere else. */
+  gate: OutboundGate;
+  /** The model client. Unset, the model layer's own (./models/layer.ts), which reads no key until a call is made. */
+  client?: ModelClient;
+  log?: (line: string) => void;
+  /** The reviewed knowledge base. Unset, a reader with no rows. */
+  kb?: KbReader;
+  scoping?: ScopingDeps;
+  /** The business's own fixed lines as reviewed. Unset, the default wording of each. */
+  fixedLines?: FixedLineSource;
+  /** The call offer (rulings 250, 258, 259). Absent, no call is ever offered. */
+  callOffer?: CallOfferDeps & { acts?: CallOfferActs };
+  /** Pages a person when a turn could not be read (ruling 170). */
+  page?: (page: DeskPage) => Promise<void>;
+  /** Tells a person beside a reply (ruling 254: gas is answered, and a person is told). */
+  notify?: (notice: DeskNotice) => Promise<void>;
+  /** The Quoting lane's part in a route, once that lane exists. */
+  quotingRoute?: QuotingRouteHook;
+  /** The channel layer's reading of an opt-out keyword in a turn's own words; null when there is none. */
+  detectOptOut?: (body: string) => { keyword: string } | null;
+  /** Handed every customer turn's verdict on the models. */
+  modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
+  /** A trace collector for a journey being played; unset in production. */
+  trace?: TraceCollector | null;
+}
+
+/** The fact that records a person was told of regulated work on this conversation. */
+export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
+
+const OPT_OUT_HELD =
+  'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
+
+/** The lanes this desk runs. A subject routed to any other is held for a person, named for that lane. */
+const BUILT_LANES: ReadonlySet<string> = new Set(['scoping']);
+
+/** Turn kinds that ask the desk nothing: a thanks, a pause, a promise of more, not ready yet. */
+const ASKS_NOTHING: ReadonlySet<string> = new Set([
+  'acknowledgement',
+  'short_pause',
+  'promise_of_more',
+  'not_ready',
+]);
+
+interface RunContext {
+  runId: string;
+  /** The turn the run answers: every send's key at the gate is made from it, so a retried turn sends nothing twice. */
+  turnId: string;
+  specialists: SpecialistReturn[];
+  lateArrivals: (() => Turn[]) | null;
+  /** The call offer's answer this turn (which time suits, the slot booked, the ring now) until it has gone: it goes alone wherever the turn ends without it. */
+  offerAnswerLine: FixedLine | null;
+}
+
+/** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
+interface HoldOptions {
+  /** The exception it is filed under; by default the kind itself where it is one, else none. */
+  exception?: HoldException | null;
+  /** What was asked, in the customer's words where the raise site has them. */
+  asked?: string;
+  /** The row, tool or lane that would have answered it, more exactly than the kind says. */
+  detail?: string | null;
+  /** The opening of an item the desk raises on its own step, restated rather than raised twice. */
+  ownCard?: string;
+  failures?: string[];
+  flag?: 'held' | 'refused_reply';
+  /** The card goes on top of a person's desk (ruling 170). */
+  onTop?: boolean;
+}
+
+type Composed = Awaited<ReturnType<typeof compose>>;
+
+export class Desk implements DeskLike {
+  private readonly client: ModelClient;
+  private readonly deps: DeskDeps;
+  private readonly now: () => Date;
+  /** Turns whose reading failed and took the fallback route, with why. */
+  private readonly fallbackTurns = new Map<string, string>();
+
+  constructor(deps: DeskDeps) {
+    this.deps = deps;
+    this.client = deps.client ?? modelLayer();
+    this.now = deps.now ?? (() => new Date());
+  }
+
+  private fileDeps(): CaseFileDeps {
+    return { now: this.now, newId: this.deps.newId };
+  }
+
+  private log(line: string): void {
+    (this.deps.log ?? (() => undefined))(line);
+  }
+
+  private line(kind: Parameters<typeof fixedLine>[0]): Promise<FixedLine> {
+    return fixedLine(kind, this.deps.fixedLines ?? noFixedLineSource);
+  }
+
+  // ---------------------------------------------------------------- the call offer
+
+  /** The call offer's dependencies while call-first is on, else whether its own switch reads off. */
+  private async callOfferSwitch(): Promise<{
+    deps: (CallOfferDeps & { acts?: CallOfferActs }) | null;
+    switchedOff: boolean;
+  }> {
+    const deps = this.deps.callOffer;
+    if (!deps) return { deps: null, switchedOff: false };
+    try {
+      return (await deps.enabled()) === null
+        ? { deps, switchedOff: false }
+        : { deps: null, switchedOff: deps.switchedOff?.() === true };
+    } catch (error) {
+      this.log(`call offer: the switch could not be read, so no call is offered (${messageOf(error)})`);
+      return { deps: null, switchedOff: false };
+    }
+  }
+
+  /**
+   * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
+   * acted on: a time among the slots shown is booked; "now", or a yes to an offer that included
+   * now, rings where a call can ring; anything that cannot ring or book is asked which time suits,
+   * from the slots free now. With no offer yet, the offer is made where the moment is right
+   * (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
+   */
+  private async callOfferTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    deps: CallOfferDeps & { acts?: CallOfferActs },
+    opts: {
+      answer: OfferAnswer | null;
+      scoping: SpecialistReturn | null;
+      turnKind: string;
+      stillListing: boolean;
+      busy: boolean;
+    },
+  ): Promise<{
+    line: FixedLine | null;
+    pending: { nowOffered: boolean; slots: CallSlot[] } | null;
+    note: string | null;
+  }> {
+    const at = this.now();
+    const offer = file.callOffer;
+    const a = opts.answer;
+    if (offer?.state === 'offered' && a && a.kind !== 'declined') {
+      const timesAgain = async (why: string, gone = false) => {
+        const t = await offerTimes(at, deps);
+        if (!t.slots.length)
+          return {
+            line: null,
+            pending: null,
+            note: `${why}; no free slot could be offered (${t.slotsUnread ?? 'none is free'}), so nothing about the call was said`,
+          };
+        recordTimesAgain(offer, at, t.slots, why, turn.id);
+        return {
+          line: callOfferLine('call_offer_pick', pickLineText(t.slots, gone)),
+          pending: null,
+          note: `${why}: which time suits, from the slots free now`,
+        };
+      };
+      if (a.kind === 'slot') {
+        if (!deps.acts) return timesAgain('nothing to book the slot with');
+        const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => ({
+          ok: false as const,
+          reason: 'conflict' as const,
+          message: `the booking could not be written (${messageOf(error)})`,
+        }));
+        if (booked.ok) {
+          recordSlotBooked(offer, at, a.slot, turn.id);
+          return {
+            line: callOfferLine('call_offer_booked', bookedLineText(a.slot)),
+            pending: null,
+            note: `slot booked for ${a.slot.label}`,
+          };
+        }
+        return timesAgain(
+          `the slot they picked could not be booked (${booked.message})`,
+          booked.reason === 'taken',
+        );
+      }
+      const canRing = await deps.times.nowCanRing(at);
+      if ((a.kind === 'now' || (a.kind === 'yes' && offer.nowOffered)) && canRing) {
+        if (!deps.acts) return timesAgain('nothing to ring now with');
+        const rung = await deps.acts
+          .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
+          .catch((error: unknown) => ({ ok: false as const, detail: messageOf(error) }));
+        if (rung.ok) {
+          recordRungNow(offer, at, rung.bridgeId, turn.id);
+          return {
+            line: callOfferLine('call_offer_now', CALL_NOW_LINE),
+            pending: null,
+            note: `rung now: bridge ${rung.bridgeId}`,
+          };
+        }
+        return timesAgain(`a call now could not ring (${rung.detail})`);
+      }
+      return timesAgain(
+        a.kind === 'later'
+          ? 'now does not suit them'
+          : a.kind === 'another_time'
+            ? 'they named a time not among the slots offered'
+            : !canRing
+              ? 'a yes to the call when no call can ring now'
+              : 'a yes to the call with no call now offered',
+      );
+    }
+    if (offer) return { line: null, pending: null, note: null };
+    const why = notTheMoment(file, party, turn, {
+      jobDescribed: !!file.job.type && jobConfirmedOnConversation(file),
+      scoped: !!opts.scoping,
+      stillListing: opts.stillListing,
+      turnKind: opts.turnKind,
+      busy: opts.busy,
+    });
+    if (why) return { line: null, pending: null, note: null };
+    const t = await offerTimes(at, deps);
+    if (!t.nowOk && !t.slots.length)
+      return {
+        line: null,
+        pending: null,
+        note: `the offer waits: neither now nor a free slot can be offered (${t.slotsUnread ?? 'no slot is free'})`,
+      };
+    return {
+      line: callOfferLine('call_offer', offerLineText(t.nowOk, t.slots)),
+      pending: { nowOffered: t.nowOk, slots: t.slots },
+      note: `offered: ${t.nowOk ? 'now, ' : ''}${t.slots.length} slots, or photos`,
+    };
+  }
+
+  /**
+   * The one gentle nudge on a call offer nobody answered (ruling 250: "call or photos, then nothing
+   * more"), from the clock: the one message a clock pass sends a customer. A fixed line, guarded
+   * like any reply and sent through the gate. Whatever stops it is recorded, and it is never tried
+   * again.
+   */
+  private async nudgeCallOffer(file: CaseFile): Promise<{
+    note: string;
+    sent: {
+      runId: string;
+      channel: ReplyChannel;
+      window: WindowState;
+      bubbles: RenderedBubble[];
+      turnId: string | null;
+      partyId: string;
+    } | null;
+  } | null> {
+    const offer = file.callOffer;
+    if (!offer || offer.state !== 'offered') return null;
+    const at = this.now();
+    const notSent = (why: string) => {
+      recordNudge(offer, at, { notSent: why });
+      return { note: `call offer: the one nudge did not go (${why}) and is not tried again`, sent: null };
+    };
+    const { deps, switchedOff } = await this.callOfferSwitch();
+    if (!deps) return switchedOff && !nudgeNeverDue(file, at) ? notSent('call-first is off') : null;
+    if (nudgeNotDue(file, at)) return null;
+    const offerTurn = file.turns.find((t) => t.id === offer.offeredTurnId) ?? null;
+    const party = partyOf(file, offerTurn?.partyId ?? file.parties[0]?.personId ?? '');
+    const last = party
+      ? (file.turns.findLast((t) => t.direction === 'inbound' && t.partyId === party.personId) ?? null)
+      : null;
+    if (!party || !last) return notSent('no customer turn on the conversation');
+    const control = controlOn(file);
+    if (control) return notSent(controlRefusal(control));
+    if (optOutItem(file)) return notSent('the conversation is held because they asked us to stop');
+    const choice = chooseChannel(party, last, at);
+    if (!choice.ok) return notSent(choice.reason);
+    const window = windowOf(party, choice.channel, at);
+    if (window.state === 'shut') return notSent(`the ${choice.channel} window is shut`);
+    const line = callOfferLine('call_offer_nudge', CALL_OFFER_NUDGE_LINE);
+    const rendered = render(choice.channel, line.text, { name: party.name, verbatim: [line.text] });
+    if (!rendered.ok) return notSent('the nudge rendered to nothing');
+    const guards = runGuards({
+      file,
+      party,
+      turn: last,
+      reply: line.text,
+      factIds: [],
+      kbIds: [],
+      kbRows: [],
+      fixedLines: [line],
+      proposedSubject: null,
+      liveQuoteRefs: new Set<string>(),
+      composed: null,
+      shape: null,
+      prompted: 'call_offer_nudge',
+    });
+    if (!guards.ok) return notSent(`the nudge failed the guards: ${guards.failures.join('; ')}`);
+    const runId = `run_${randomUUID()}`;
+    const sent = await this.send(file, party, {
+      channel: choice.channel,
+      window,
+      bubbles: rendered.bubbles,
+      runId,
+      key: `${offer.offeredTurnId}:call_offer_nudge`,
+      lines: [line],
+      factIds: [],
+      kbIds: [],
+      calls: [],
+    });
+    if (!sent.ok) return notSent(`the gate refused it: ${sent.reason}`);
+    recordNudge(offer, at, { turnId: sent.turnId });
+    return {
+      note: 'call offer: the one nudge went, call or photos',
+      sent: {
+        runId,
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        turnId: sent.turnId,
+        partyId: party.personId,
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- the clock
+
+  /** A clock pass with no new message: the desk never chases the customer, so nothing goes to them. The one exception is a call offer's one nudge (ruling 250). */
+  clockPass(file: CaseFile): Promise<DeskResult> {
+    return withTrace(this.deps.trace, () =>
+      span(
+        'clock',
+        'clock pass',
+        async (s) => {
+          const r = await this.clockPassOnce(file);
+          s.set({
+            output: {
+              decision: r.decision,
+              delivered: r.delivered,
+              bubbles: r.bubbles.map((b) => b.text),
+              note: r.note,
+            },
+          });
+          return r;
+        },
+        { metadata: { caseId: file.id, stage: file.stage } },
+      ),
+    );
+  }
+
+  private async clockPassOnce(file: CaseFile): Promise<DeskResult> {
+    const party = file.parties[0];
+    if (!party) throw new Error(`conversation ${file.id} has no party`);
+    const waitingNote = (file.waits ?? []).some((w) => w.partyId === party.personId)
+      ? 'a customer turn is waiting out its quiet window; the desk never chases, so it answers once quiet'
+      : 'no customer turn, nothing to reply to; the desk never chases the customer';
+    const nudge = await this.nudgeCallOffer(file).catch((error: unknown) => ({
+      note: `call offer: the nudge failed (${messageOf(error)})`,
+      sent: null,
+    }));
+    const quietNote = nudge?.sent
+      ? "the call offer's one nudge is the only message a clock pass sends a customer"
+      : waitingNote;
+    const nothingSent = this.nothing(
+      file,
+      party.personId,
+      nudge?.sent?.runId ?? `run_${randomUUID()}`,
+      [],
+      `clock pass: ${quietNote}${nudge ? `; ${nudge.note}` : ''}`,
+    );
+    return nudge?.sent
+      ? {
+          ...nothingSent,
+          decision: 'send',
+          partyId: nudge.sent.partyId,
+          channel: nudge.sent.channel,
+          windowState: nudge.sent.window.state,
+          bubbles: nudge.sent.bubbles,
+          approver: DESK_APPROVER,
+          delivered: true,
+          landedTurnId: nudge.sent.turnId,
+        }
+      : nothingSent;
+  }
+
+  // ---------------------------------------------------------------- one turn
+
+  private nothing(
+    file: CaseFile,
+    partyId: string,
+    runId: string,
+    calls: ModelCallRecord[],
+    note: string,
+    decision: 'none' | 'hold' = 'none',
+  ): DeskResult {
+    const party = partyOf(file, partyId);
+    const window = party ? windowOf(party, 'whatsapp', this.now()) : null;
+    return {
+      runId,
+      decision,
+      partyId,
+      channel: null,
+      windowState: window?.state ?? 'shut',
+      templateId: null,
+      bubbles: [],
+      factIds: [],
+      kbIds: [],
+      guards: noReplyToCheck(),
+      approver: null,
+      held: heldNow(file),
+      delivered: false,
+      stageAfter: file.stage,
+      calls,
+      note,
+      summary: null,
+      error: null,
+      landedTurnId: null,
+      composerCalls: 0,
+    };
+  }
+
+  async handleTurn(file: CaseFile, turn: Turn, opts: TurnOptions = {}): Promise<DeskResult> {
+    const runId = `run_${randomUUID()}`;
+    // The turn's client: every model call on the turn is stamped with this conversation, turn and run (ruling 30), and watched.
+    const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: turn.id, runId });
+    const ctx: RunContext = {
+      runId,
+      turnId: turn.id,
+      specialists: [],
+      lateArrivals: opts.lateArrivals ?? null,
+      offerAnswerLine: null,
+    };
+    let result: DeskResult;
+    try {
+      result = await this.tracedTurn(file, turn, watch, ctx);
+    } finally {
+      this.fallbackTurns.delete(turn.id);
+    }
+    // The run is kept on the conversation whether or not anything went, so a held turn's cost is
+    // counted, with the desk's own line about the run and every model call on it that came back
+    // unusable: where a specialist's answer fails and the reply is still right, its hold is
+    // correctly dropped with no card (ruling 215), so this is the only place a person can ever see
+    // that part of the turn went unanswered.
+    if (turn.direction === 'inbound') {
+      const kept = recordRun(
+        file,
+        {
+          runId: result.runId,
+          turnId: turn.id,
+          kind: 'turn',
+          decision: result.decision,
+          calls: result.calls,
+          tools: toolsOf(ctx.specialists),
+          summary: result.summary,
+          failures: failuresWithLanes(watch, ctx.specialists),
+        },
+        this.fileDeps(),
+      );
+      if (!kept.ok) this.log(`run: not kept on the file (${kept.reason})`);
+    }
+    const report = this.deps.modelHealth;
+    if (report && turn.direction === 'inbound') {
+      try {
+        await report({
+          outcome: watch.outcome(),
+          at: this.now(),
+          runId: result.runId,
+          caseId: file.id,
+          decision: result.decision,
+          onTop: result.held.some((i) => i.onTop && i.turnId === turn.id),
+        });
+      } catch (error) {
+        this.log(`model health: could not record the turn (${messageOf(error)})`);
+      }
+    }
+    return result;
+  }
+
+  /** The turn as one span of the desk's trace where one is being taken: what came in, and what the desk decided. Untraced, this is `runTurn`. */
+  private tracedTurn(file: CaseFile, turn: Turn, client: ModelClient, ctx: RunContext): Promise<DeskResult> {
+    return withTrace(this.deps.trace, () =>
+      span(
+        'turn',
+        `turn: ${turn.kind} on ${turn.channel}`,
+        async (s) => {
+          const r = await this.withOfferAnswer(file, turn, ctx, await this.runTurn(file, turn, client, ctx));
+          s.set({
+            output: {
+              decision: r.decision,
+              delivered: r.delivered,
+              channel: r.channel,
+              windowState: r.windowState,
+              bubbles: r.bubbles.map((b) => b.text),
+              held: r.held.map((i) => i.reason),
+              stageAfter: r.stageAfter,
+              summary: r.summary,
+              note: r.note,
+            },
+            error: r.error,
+            flag: r.delivered ? null : `nothing was sent: ${r.note ?? r.decision}`,
+          });
+          return r;
+        },
+        {
+          input: {
+            body: turn.body,
+            media: turn.media.map((m) => ({ id: m.id, kind: m.kind })),
+            stage: file.stage,
+          },
+          metadata: { caseId: file.id, turnId: turn.id, runId: ctx.runId },
+        },
+      ),
+    );
+  }
+
+  /**
+   * Once a slot is booked or a call rung, the customer is told on every road out of the turn: where
+   * the reply did not carry it, the call offer's answer goes alone (ruling 247: a fixed line never
+   * freezes), and where it cannot go, it is held for a person to tell them.
+   */
+  private async withOfferAnswer(
+    file: CaseFile,
+    turn: Turn,
+    ctx: RunContext,
+    r: DeskResult,
+  ): Promise<DeskResult> {
+    const party = partyOf(file, turn.partyId);
+    if (!ctx.offerAnswerLine || !party) return r;
+    return this.offerLineAlone(file, party, turn, ctx, ctx.offerAnswerLine, r);
+  }
+
+  private async runTurn(
+    file: CaseFile,
+    turn: Turn,
+    client: ModelClient,
+    ctx: RunContext,
+  ): Promise<DeskResult> {
+    const runId = ctx.runId;
+    const calls: ModelCallRecord[] = [];
+    const party = partyOf(file, turn.partyId);
+    if (!party)
+      return this.nothing(
+        file,
+        file.parties[0]?.personId ?? turn.partyId,
+        runId,
+        calls,
+        "the turn's party is not on the file",
+      );
+    if (turn.direction !== 'inbound')
+      return this.nothing(file, party.personId, runId, calls, 'not a customer turn');
+    // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
+    const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
+    if (optOut) {
+      const asked = `the customer asked us to stop ("${optOut.keyword}")`;
+      const where = optOutPlace(turn.channel);
+      this.holdFor(
+        file,
+        'opt_out',
+        `${OPT_OUT_HOLD} ${where}; check the opt-out is recorded on the address it arrived on: ${asked}`,
+        { turn },
+      );
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        `${asked} ${where}: no reply, no model call, and nothing more on any channel or address they are known by until a person releases it`,
+        'hold',
+      );
+    }
+    // A person in control of this customer: nothing automated reaches them, so no specialist runs
+    // and no reply is composed. The turn is on the file and its photos are still described, because
+    // the person reading the thread needs them. Nothing is held: the switch is not an item, and only
+    // a person moves it back.
+    const controlled = controlOn(file);
+    if (controlled) {
+      if (turn.media.length)
+        calls.push(
+          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
+        );
+      return this.nothing(file, party.personId, runId, calls, controlRefusal(controlled));
+    }
+
+    // 0. Nothing stops a conversation whole (rulings 247, 254). A conversation held because the
+    // customer asked us to stop is silent, exactly as on the turn they asked.
+    const optedOut = optOutItem(file);
+    if (optedOut) {
+      noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
+      return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
+    }
+
+    // 1. Route. No quote is live until the Quoting lane exists, so no figure may be read from one.
+    const liveQuoteRefs: ReadonlySet<string> = new Set<string>();
+    const route: Route = await routeTurn(file, turn, client, liveQuoteRefs, new Set<string>(), {
+      quoting: this.deps.quotingRoute,
+    });
+    calls.push(route.call);
+    // The route and the intent are kept on the conversation, the intent changed only here.
+    keepRoute(file, turn, route, this.fileDeps());
+    if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
+      party.companyName = route.companyName.trim();
+    // "Stop messaging me" the keyword detector is too conservative to take, read by the router
+    // instead. Tier one either way (rulings 131 to 133, 179): no lane, nothing composed, nothing
+    // more, and the flag on a person's desk.
+    const stopAsk =
+      route.intent === 'stop_messaging' || route.asks.some((a) => a.intent === 'stop_messaging')
+        ? route.asks.find((a) => a.intent === 'stop_messaging')?.asked?.trim() ||
+          turn.body.trim().slice(0, 200)
+        : null;
+    if (stopAsk !== null) {
+      const where = optOutPlace(turn.channel);
+      this.holdFor(
+        file,
+        'opt_out',
+        `${OPT_OUT_HOLD} ${where}; the router read the turn as asking us to stop; check and record the opt-out: ${stopAsk}`,
+        { turn, asked: stopAsk },
+      );
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        `the router read the turn as asking us to stop ${where}: no lane, no reply, and nothing more on any channel or address they are known by until a person releases it`,
+        'hold',
+      );
+    }
+    // Not a customer: nothing sent, no specialist, no composer (rulings 147, 149).
+    if (route.sendNothing) {
+      if (route.intent === 'sales' && onlySalesMessages(file)) {
+        return this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'a sales pitch: no lane, no composer, nothing sent; the conversation is on the sales list for one-tap close (ruling 149)',
+        );
+      }
+      this.holdFor(file, 'not_a_customer', `${NOT_A_CUSTOMER_CARD} ${turn.body.slice(0, 200)}`, {
+        turn,
+        ownCard: NOT_A_CUSTOMER_CARD,
+      });
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        route.intent === 'sales'
+          ? 'a sales pitch the sales list would not take on its own: nothing sent, listed for a person'
+          : 'not a customer (a supplier or a wrong number): nothing sent, listed for a person',
+        'hold',
+      );
+    }
+    if (file.stage === 'first_contact')
+      setStage(file, 'scoping', 'first customer turn routed', this.fileDeps());
+    if (route.fallback) {
+      this.log(`router: ${route.error} (the fallback route runs)`);
+      this.fallbackTurns.set(turn.id, route.error ?? 'no reading');
+    }
+    // The one failed reading the fallback route does not answer: its own output named an exception
+    // nothing in code re-read (ruling 212). The name is read as a hint that a person should look
+    // and for nothing else: no fixed line is chosen from it and none is sent.
+    if (route.fallback && route.fallbackNamed.length) {
+      const named = route.fallbackNamed.join(', ');
+      this.log(`router: the failed reading named ${named}: nothing sent, held for a person with a page`);
+      const item = this.holdFor(
+        file,
+        'router_failed',
+        `router_failed: the desk could not read this message and its reading named ${named}, so nothing was sent and it is yours to read`,
+        { turn, onTop: true },
+      );
+      await this.pageRouterFailed(
+        file,
+        turn,
+        item,
+        `its own output named ${named} where the reading should have been`,
+        `output named ${named}`,
+      );
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        `the router's reading failed and named ${named}: nothing sent, the turn is on top of a person's desk with a page`,
+        'hold',
+      );
+    }
+
+    // The call offer (rulings 250, 258, 259), only while call-first is switched on: an offer
+    // standing on the conversation is read against this turn in code. A decline is recorded before
+    // any lane runs, so Scoping scopes from photos on this very turn.
+    const offerDeps = (await this.callOfferSwitch()).deps;
+    const offerChannel = turn.channel === 'whatsapp' || turn.channel === 'sms';
+    const standingOffer =
+      offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
+    const offerAnswer: OfferAnswer | null = standingOffer
+      ? readOfferAnswer(turn.body, standingOffer, {
+          callRead: route.exceptions.includes('callback'),
+          media: turn.media.length > 0,
+          now: this.now(),
+        })
+      : null;
+    if (standingOffer && offerAnswer?.kind === 'declined')
+      recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id);
+    const offerTakesCall = !!offerAnswer && offerAnswer.kind !== 'declined';
+    if (
+      file.callOffer?.state === 'declined' &&
+      (route.exceptions.includes('callback') || asksForCall(turn.body))
+    )
+      recordAskedAfterDecline(file.callOffer, this.now(), turn.id);
+
+    // An offer this turn makes, recorded once the reply carrying it has gone.
+    let pendingOffer: { nowOffered: boolean; slots: CallSlot[] } | null = null;
+    // Whether this turn held an item, so a question the reply puts off is held only where the turn put nothing on a person's card.
+    let heldThisTurn = false;
+    const holdFor = (kind: HeldKind, reason: string, opts: HoldOptions = {}) => {
+      heldThisTurn = true;
+      return this.holdFor(file, kind, reason, { turn, ...opts });
+    };
+    // A subject no lane answers this turn is its own held item: a third subject, one the registry
+    // has no lane for, or a supplier's, a wrong number's or a sales pitch's part beside a customer subject.
+    const holdRouted = (h: (typeof route.held)[number]) => {
+      if (h.why === 'not_a_customer' || h.why === 'sales')
+        this.holdFor(file, 'not_a_customer', `${NOT_A_CUSTOMER_CARD} ${h.asked}`, {
+          turn,
+          asked: h.asked,
+          ownCard: NOT_A_CUSTOMER_CARD,
+        });
+      else holdFor(h.why, `${h.why}: ${h.intent}: ${h.asked}`, { asked: h.asked, detail: h.intent });
+    };
+    // R12 reads an answer to the call offer as the job dropped for a call. It waits on the offer.
+    const offerHeldR12 = route.held.filter((h) => h.why === 'not_routed' && offerTakesCall);
+    for (const h of route.held) if (!offerHeldR12.includes(h)) holdRouted(h);
+    const offerNotReached = () => {
+      for (const h of offerHeldR12.splice(0)) holdRouted(h);
+    };
+    // A call asked for on a turn the offer may answer: kept here, and put on a person's list unless the offer's line answers it.
+    let offerCallback: { match: string; speak: boolean } | null = null;
+
+    // 2. Exceptions that Scoping does not scope: one fixed line, a hold, no composer.
+    const fixedLines: FixedLine[] = [];
+    const fixedLineKbIds: string[] = [];
+    const exceptions: Exception[] = route.exceptions;
+    let composerCalls = 0;
+    let reply: string | null = null;
+    let factIds: string[] = [];
+    // Each sentence's own source, from the attempt that stands.
+    let sources: SentenceSource[] = [];
+    let citedKbIds: string[] = [];
+    const specialists = ctx.specialists;
+    let scoping: SpecialistReturn | null = null;
+    // Thanks owed for media that came in well before this turn: a line after the composed reply, never the composer's own words.
+    let lateAck: ((apologised: boolean) => FixedLine) | null = null;
+    // A question added after everything else as its own bubble: the same-address question in the line
+    // the captain chose (rulings 224, 225), or the call offer.
+    // Assigned inside `runScoping`, which the compiler's narrowing does not follow.
+    let askLine = null as FixedLine | null;
+    // The business's own line after the composed reply, in its reviewed words: the gas line when the same
+    // message also asked for work we do, or the complaint, refund or trust line when it also asked for new work.
+    let afterLine: FixedLine | null = null;
+    let fixedLineOnly = false;
+    const withLateAck = (text: string) => {
+      const { body, signedOff } = splitTrailingSignOff(text);
+      const joined = [
+        body,
+        ...appendedLines({
+          after: afterLine,
+          lateAck: lateAck?.(opensWithWaitAck(body)) ?? null,
+          ask: askLine,
+        }).map((l) => l.text),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      return signedOff && !afterLine && !askLine ? `${joined}\n${SIGN_OFF_LINES}` : joined;
+    };
+    const sentLines = (own: string | null) => [
+      ...fixedLines,
+      ...(afterLine ? [afterLine] : []),
+      ...(lateAck ? [lateAck(own !== null && opensWithWaitAck(own))] : []),
+      ...(askLine && !fixedLineOnly ? [askLine] : []),
+    ];
+    // The business's signed words in what goes out, which the renderer leaves as written (ruling 205).
+    const signedWords = (own: string | null): string[] => [
+      ...sentLines(own).map((l) => l.text),
+      ...signedWordsOf({ specialists }),
+    ];
+    let composed: string | null = null;
+    // Whether the reply is late for this turn, so it opens by acknowledging the wait (ruling 241).
+    let late: LateReply | null = null;
+    // Whether the composer may answer with nothing: some of the thread is held for a person.
+    let held = false;
+    // The composer's first reply came back empty over something still its to say and was sent back once: the turn's one retry is spent.
+    let sentBackEmpty = false;
+    // The brief named a lane's note as still the composer's to say, so the said-again check does not take it out.
+    let noteOwed = false;
+    const words = (text: string): string => withLeadLine(null, text, late);
+
+    // A person told, once a conversation, that the customer asked about gas or other regulated
+    // work (rulings 240, 254): a notification beside the answer, never a hold.
+    const tellRegulated = (match: string, lineSent: boolean) =>
+      this.tellOfRegulatedWork(file, turn, match, lineSent);
+    // A fixed-line reply, whoever raised it: one line in the business's words as signed and no
+    // composer on this turn. A complaint, a refund or a trust doubt holds its item. Gas holds
+    // nothing (ruling 254): the gas line goes and the conversation carries on. Asbestos holds its
+    // item, which stops nothing. A regulated turn that is neither, or names both, has no line: its
+    // item is held with why, a person is told, and the turn sends nothing.
+    const fixedLineHold = async (reason: HoldException, match: string): Promise<string | null> => {
+      const noLine = regulatedWithoutLine(reason, turn.body);
+      const kind = reason === 'regulated' ? regulatedLineFor(turn.body) : FIXED_LINE_FOR[reason];
+      if (reason === 'regulated')
+        noteNet(
+          file,
+          turn,
+          route,
+          'R1',
+          noLine || !kind
+            ? `regulated work that is neither gas alone nor asbestos alone ("${match}"): nothing sent, the item held for a person, a person told; the conversation carries on`
+            : kind === 'gas'
+              ? `gas alone ("${match}"): the gas line, a person told, nothing held; the desk keeps answering`
+              : `${kind} alone ("${match}"): the ${kind} line, the item held for a person, a person told; the conversation carries on`,
+        );
+      if (noLine || !kind) {
+        holdFor(reason, `${reason}: ${match}; ${noLine ?? 'no line is approved for it'}`, { asked: match });
+        if (reason === 'regulated') await tellRegulated(match, false);
+        return noLine ?? 'nothing sent: no line is approved for it';
+      }
+      const line = await this.line(kind);
+      fixedLines.push(line);
+      if (line.kbId) fixedLineKbIds.push(line.kbId);
+      reply = line.text;
+      if (kind === 'gas') {
+        await tellRegulated(match, true);
+        return null;
+      }
+      holdFor(reason, `${reason}: ${match}`, { asked: match });
+      if (reason === 'regulated') {
+        await tellRegulated(match, true);
+        return null;
+      }
+      // Gas beside a graver reason: that reason's line and item stand, and the gas is still
+      // answered with its own line after it and a person told (ruling 254).
+      if (exceptions.includes('regulated')) {
+        const gasMatch = matchFor(route, 'regulated', turn.body);
+        if (regulatedWithoutLine('regulated', turn.body, true)) {
+          await tellRegulated(gasMatch, false);
+          return null;
+        }
+        const gas = await this.line('gas');
+        fixedLines.push(gas);
+        if (gas.kbId) fixedLineKbIds.push(gas.kbId);
+        // One sign-off, the gas line's: the first line's own is left to it.
+        const first = { ...line, text: writtenWords(line.text) };
+        fixedLines[fixedLines.indexOf(line)] = first;
+        reply = `${first.text}\n\n${gas.text}`;
+        await tellRegulated(gasMatch, true);
+      }
+      return null;
+    };
+    // The complaint, refund or trust line goes once for its item (ruling 247). Raised again while
+    // that item is open, the item stands for the new words too, no second line goes and no second
+    // item is raised.
+    const standingLine = (e: HoldException): HeldItem | undefined =>
+      (COMPLAINT_FAMILY as ReadonlySet<HoldException>).has(e)
+        ? file.held.find((i) => i.exception === e)
+        : undefined;
+    const againThisTurn = new Set<string>();
+    const raisedAgain = (item: HeldItem, said: string | null) => {
+      if (againThisTurn.has(item.id)) return;
+      againThisTurn.add(item.id);
+      heldThisTurn = true;
+      if (said) askedAgain(file, item.id, askedPart(turn.body, said, said));
+      noteOnItem(file, item.id, {
+        note: `${RAISED_AGAIN} on ${turn.at}: the line has already gone, so it was not sent again`,
+      });
+    };
+    const fixedRaised = exceptions.filter((e) => FIXED_LINE_ONLY.has(e));
+    const standingRaised = fixedRaised.flatMap((e) => standingLine(e) ?? []);
+    // Gravest first: a fixed-line-only exception on the turn with no item open takes the turn off
+    // the composer, unless the rest is answered beside the line.
+    const fixedOnlyException = gravestFixedLine(fixedRaised.filter((e) => !standingLine(e)));
+    for (const standing of standingRaised) {
+      const otherAsks = route.asks.filter((a) => a.intent !== 'complaint_refund_trust');
+      raisedAgain(
+        standing,
+        route.asks.find((a) => a.intent === 'complaint_refund_trust')?.asked ??
+          (otherAsks.length || fixedOnlyException ? null : turn.body),
+      );
+    }
+    // Scoping runs where the route names it (the lane registry: a quote request before ready, or the lane of a turn nobody could classify).
+    const scopingRan = route.subjects.includes('scoping');
+    const runScoping = async (): Promise<SpecialistReturn> => {
+      const s = await scope(
+        file,
+        turn,
+        party,
+        client,
+        { kb: this.deps.kb, ...this.deps.scoping, now: this.now },
+        // No Service lane answers a question about the business yet, so Scoping reads the reviewed rows.
+        { knowledgeBase: true },
+      );
+      calls.push(...s.calls);
+      specialists.push(s);
+      if (s.error) this.log(`scoping: ${s.error}`);
+      // The same-address confirmation goes in the line the captain chose, after the reply, never the composer's (rulings 224, 225).
+      if (s.proposal.nextQuestion?.subject === 'same_address') {
+        s.proposal.nextQuestion = null;
+        // The line never shares a reply with a photo ask, so a yes to it can only mean the address.
+        s.proposal.mentionPhotos = false;
+        askLine = { kind: 'same_address', text: SAME_ADDRESS_LINE, kbId: null };
+      }
+      // No photo is asked for ahead of a call offer still to come or standing unanswered: the
+      // offer's own "or photos" is that ask (ruling 250). Declined, they are scoped from photos.
+      if (offerDeps && photosWaitForOffer(file, party, turn)) {
+        s.proposal.mentionPhotos = false;
+        if (s.proposal.nextQuestion?.subject === 'media') s.proposal.nextQuestion = null;
+      } else if (
+        offerAnswer?.kind === 'declined' &&
+        !mediaReceived(file) &&
+        !mediaDeclined(file) &&
+        !everAsked(file, 'media')
+      ) {
+        s.proposal.mentionPhotos = true;
+        if (s.proposal.nextQuestion?.subject === 'media') s.proposal.nextQuestion = null;
+      }
+      return s;
+    };
+    // describe_media is called on the turn at any stage, including when Scoping itself does not
+    // run: the composer writes its one light detail from the description, so it has to exist first.
+    if (turn.media.length && !scopingRan)
+      calls.push(...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls);
+    // Gas beside work we do does not stop that work (ruling 254, "Fixed line, carry on"): Scoping
+    // reads the turn first, and the work it finds is scoped with the gas line after the reply.
+    const gasNothingGraver =
+      fixedOnlyException === 'regulated' &&
+      !regulatedWithoutLine('regulated', turn.body, true) &&
+      exceptions.every((e) => e === 'regulated' || !FIXED_LINE_ONLY.has(e));
+    if (gasNothingGraver && scopingRan) scoping = await runScoping();
+    const standingBeside =
+      gasNothingGraver &&
+      !scopingRan &&
+      !!workBesideRegulated(matchFor(route, 'regulated', turn.body), file.job.type);
+    const askedForCall = asksForCall(turn.body);
+    const otherRaised = [
+      ...exceptions.filter((e) => e !== 'regulated'),
+      ...(askedForCall && !exceptions.includes('callback') ? ['a call asked for'] : []),
+    ];
+    const workBeside =
+      gasBesideWork(scoping, turn.body) ??
+      (standingBeside
+        ? {
+            match: matchFor(route, 'regulated', turn.body),
+            rest: file.job.type ?? 'the work already on this thread',
+          }
+        : null);
+    const regulatedRest =
+      workBeside ??
+      (gasNothingGraver && otherRaised.length
+        ? { match: matchFor(route, 'regulated', turn.body), rest: otherRaised.join(', ') }
+        : null);
+    // A complaint, a refund request or a trust doubt beside new work in the same message (ruling
+    // 139, "Carry on quoting"): only where the router read a quote request as its own subject
+    // beside the complaint does Scoping read the turn first, and only a job it records from this
+    // very turn is new work.
+    const complaintBeside =
+      fixedOnlyException !== null &&
+      COMPLAINT_FAMILY.has(fixedOnlyException) &&
+      !exceptions.includes('regulated') &&
+      scopingRan &&
+      (fixedOnlyException === 'trust_doubt' ||
+        route.asks.some((a) => a.intent === 'complaint_refund_trust')) &&
+      route.asks.some((a) => a.intent === 'quote_request');
+    if (complaintBeside && !scoping) scoping = await runScoping();
+    const newWork = complaintBeside ? newWorkOnTurn(file, turn) : null;
+    fixedLineOnly = !!fixedOnlyException && !regulatedRest && !newWork;
+    if (fixedLineOnly) offerNotReached();
+    if (fixedOnlyException && fixedLineOnly) {
+      const noLine = await fixedLineHold(fixedOnlyException, matchFor(route, fixedOnlyException, turn.body));
+      if (noLine) return this.nothing(file, party.personId, runId, calls, noLine, 'hold');
+      // A question in the same message that another lane would have answered is not lost to the line: it is held on its own.
+      this.holdUnbuiltLanes(file, turn, route, holdFor, (a) => ANSWERED_BESIDE_BENS_LINE.has(a.intent));
+    } else {
+      // 3. Gather: Scoping, where routed.
+      if (scopingRan && !scoping) scoping = await runScoping();
+      // Scoping's holds, in the one vocabulary a fixed line answers. One a lane raises again while
+      // its item is open is that item's, and carries no second line (ruling 247).
+      const raisedHolds = specialists.flatMap((s) => s.proposal.holds);
+      const laneHolds = raisedHolds.flatMap((h) =>
+        isHoldException(h.reason) &&
+        !(regulatedRest && h.reason === 'regulated') &&
+        !(newWork && h.reason === fixedOnlyException)
+          ? [{ reason: h.reason, match: h.match }]
+          : [],
+      );
+      const holds = laneHolds.filter((h) => {
+        const item = standingLine(h.reason);
+        if (item) raisedAgain(item, null);
+        return !item;
+      });
+      const gravest = holds.find((h) => h.reason === gravestFixedLine(holds.map((x) => x.reason)));
+      // A specialist's gas hold beside anything else raised or held answers the rest too, the gas line after the reply.
+      const otherHeld = [
+        ...otherRaised,
+        ...holds.filter((h) => h.reason !== 'regulated').map((h) => h.reason),
+      ];
+      const gasRest =
+        regulatedRest ??
+        (gravest?.reason === 'regulated' &&
+        !regulatedWithoutLine('regulated', turn.body, true) &&
+        otherHeld.length
+          ? { match: gravest.match, rest: otherHeld.join(', ') }
+          : null);
+      const fixedOnly = gasRest && gravest?.reason === 'regulated' ? undefined : gravest;
+      if (fixedOnly) {
+        offerNotReached();
+        fixedLineOnly = true;
+        const noLine = await fixedLineHold(fixedOnly.reason, fixedOnly.match);
+        if (noLine) return this.nothing(file, party.personId, runId, calls, noLine, 'hold');
+      } else {
+        // Gas beside work we do: the gas line goes after the reply and a person is told, nothing held (rulings 240, 254).
+        if (gasRest) {
+          noteNet(
+            file,
+            turn,
+            route,
+            'R1',
+            `gas beside the rest of the turn (${gasRest.rest}): the gas line after the reply, the rest answered as ever, a person told, nothing held`,
+          );
+          afterLine = await this.line('gas');
+          if (afterLine.kbId) fixedLineKbIds.push(afterLine.kbId);
+          await tellRegulated(gasRest.match, true);
+        }
+        // A complaint, a refund request or a trust doubt beside new work: the business's own line
+        // goes after the reply to the rest, and only that item waits (rulings 21, 89, 139, 247).
+        if (newWork && fixedOnlyException) {
+          afterLine = await this.line(FIXED_LINE_FOR[fixedOnlyException]!);
+          if (afterLine.kbId) fixedLineKbIds.push(afterLine.kbId);
+          const otherAsks = route.asks
+            .filter((a) => a.intent !== 'complaint_refund_trust')
+            .map((a) => a.asked)
+            .filter((a): a is string => !!a);
+          const said =
+            route.asks.find((a) => a.intent === 'complaint_refund_trust')?.asked ??
+            (otherAsks.length ? partFor(turn.body, (p) => !otherAsks.some((q) => partHeldBy(p, q))) : null) ??
+            matchFor(route, fixedOnlyException, turn.body);
+          holdFor(fixedOnlyException, complaintWithNewWorkReason(fixedOnlyException, said, newWork), {
+            asked: askedPart(turn.body, said, said),
+          });
+        }
+        // Every exception the turn raised is its own held item; one whose reason has a fixed line carries it, the rest are left unsaid.
+        const lineFor = async (reason: HoldException) => {
+          const kind = FIXED_LINE_FOR[reason];
+          if (kind) fixedLines.push(await this.line(kind));
+        };
+        // A hold names the part of the turn it stands for, never the whole turn: on a two-part turn
+        // the composer and the held-part guard can then tell the held part from the part still answered.
+        const askedOf = (e: HoldException, m: string): string =>
+          e === 'money'
+            ? (moneyPart(turn.body) ?? askedPart(turn.body, m))
+            : e === 'date_change'
+              ? askedPart(turn.body, dateChangeMatch(turn.body), m)
+              : e === 'callback'
+                ? askedPart(turn.body, (part) => asksForCall(part), m)
+                : askedPart(turn.body, m);
+        let callbackDone = false;
+        const callbackAsked = async (match: string, speak = true) => {
+          if (callbackDone) return;
+          callbackDone = true;
+          const open = file.held.find((i) => i.exception === 'callback');
+          if (open) {
+            heldThisTurn = true;
+            noteOnItem(file, open.id, { note: `they asked for a call again on ${turn.at}` });
+            return;
+          }
+          if (speak) await lineFor('callback');
+          holdFor('callback', `callback: ${match}`, { asked: match });
+        };
+        for (const e of exceptions.filter((x) => ANSWER_THE_REST.has(x) || x === 'date_change')) {
+          const m = matchFor(route, e, turn.body);
+          // A yes to the call offer is the offer's to act on below, and a call back on a person's list only if the offer says nothing.
+          if (e === 'callback' && offerTakesCall) {
+            offerCallback ??= { match: askedOf(e, m), speak: true };
+            continue;
+          }
+          if (e === 'callback') {
+            await callbackAsked(askedOf(e, m));
+            continue;
+          }
+          // R2 before any quote: price words about the job hold nothing (ruling 164); the price comes with the quote.
+          if (e === 'money' && route.moneyBeforeQuote) continue;
+          // Anger or stress already open on this file (ruling 238; R13): the open item stands for
+          // the new words too, and no second item is raised for one temper.
+          const openSentiment = SENTIMENT_HOLDS.has(e) ? file.held.find((i) => i.exception === e) : undefined;
+          if (openSentiment) {
+            heldThisTurn = true;
+            askedAgain(file, openSentiment.id, askedOf(e, m));
+            noteOnItem(file, openSentiment.id, { note: `${e} again on ${turn.at}` });
+            continue;
+          }
+          await lineFor(e);
+          holdFor(e, `${e}: ${m}`, { asked: askedOf(e, m) });
+        }
+        for (const h of holds.filter((x) => ANSWER_THE_REST.has(x.reason))) {
+          await lineFor(h.reason);
+          holdFor(h.reason, `${h.reason}: ${h.match}`, {
+            asked: h.match,
+            detail: h.reason === 'no_source' ? h.match : null,
+          });
+        }
+        // The belt under the router's callback exception: words that ask us to ring them put the
+        // reminder on a person's list at once even where the reading missed it. The belt raises the
+        // reminder only and never the callback line: one thing, one place.
+        if (!callbackDone && askedForCall && offerTakesCall)
+          offerCallback ??= { match: turn.body.trim().slice(0, 200), speak: false };
+        else if (!callbackDone && askedForCall) {
+          noteNet(
+            file,
+            turn,
+            route,
+            'belt',
+            `a call asked for that the router did not read as a callback ("${turn.body.trim().slice(0, 60)}"): the reminder on a person's list, no line`,
+          );
+          await callbackAsked(turn.body.trim().slice(0, 200), false);
+        }
+        // A subject routed to a lane that is not built is held for a person, unless an item this turn already stands for the same words.
+        // A quote request waiting on the Quoting lane is held the same, and is no reason to withhold the call offer (ruling 258).
+        const waitsForQuoting = (a: Route['asks'][number]) =>
+          a.intent === 'quote_request' && lanesFor(a.intent, file.stage).includes('quoting');
+        if (this.holdUnbuiltLanes(file, turn, route, holdFor, (a) => !waitsForQuoting(a)))
+          heldThisTurn = true;
+        const heldBesideQuoting = heldThisTurn;
+        if (this.holdUnbuiltLanes(file, turn, route, holdFor, waitsForQuoting)) heldThisTurn = true;
+        fixedLines.push(
+          ...(await channelFixedLines(
+            file,
+            party,
+            turn,
+            this.deps.fixedLines ?? noFixedLineSource,
+            this.now(),
+          )),
+        );
+        // Pauses, promises and a not-ready customer get an acknowledgement and no question.
+        if (
+          scoping &&
+          (route.turnKind === 'short_pause' ||
+            route.turnKind === 'promise_of_more' ||
+            route.turnKind === 'not_ready')
+        ) {
+          scoping.proposal.nextQuestion = null;
+          scoping.proposal.mentionPhotos = false;
+          if (askLine?.kind === 'same_address') askLine = null;
+        }
+        // Media that came in well before this turn is thanked for as late, after the reply to what
+        // the customer has just said. Media a message has already followed is not thanked for at all.
+        const owed = scoping?.proposal.thankForMedia ? mediaThanksOf(file, turn, this.now()) : 'on_time';
+        late = lateReplyOf(turn, this.now());
+        if (scoping && owed !== 'on_time') {
+          scoping.proposal.thankForMedia = false;
+          if (owed !== 'followed' && !afterLine) {
+            const at = this.now();
+            lateAck = (apologised) => lateMediaAckLine(owed.media, owed.at, at, apologised);
+          }
+        }
+        // The call offer: its answer acted on, or the offer made once the job is described (ruling 258).
+        if (offerDeps) {
+          const offered = await this.callOfferTurn(file, turn, party, offerDeps, {
+            answer: offerTakesCall ? offerAnswer : null,
+            scoping,
+            turnKind: route.turnKind,
+            stillListing: route.continuity === 'further_job',
+            // The same-address question waits for the offer; everything else the reply already carries leaves the offer to a later turn.
+            busy:
+              heldBesideQuoting ||
+              fixedLines.length > 0 ||
+              !!afterLine ||
+              !!lateAck ||
+              (!!askLine && askLine.kind !== 'same_address') ||
+              exceptions.length > 0,
+          });
+          if (offered.line) {
+            // The offer's line is this turn's one question or news: the same-address question is asked on a later turn, and the reply around the offer only acknowledges.
+            askLine = offered.line;
+            pendingOffer = offered.pending;
+            if (offered.line.kind !== 'call_offer') ctx.offerAnswerLine = offered.line;
+            if (scoping) {
+              scoping.proposal.nextQuestion = null;
+              scoping.proposal.mentionPhotos = false;
+              scoping.proposal.ready = false;
+            }
+          }
+          if (offered.note) this.log(`call offer: ${offered.note}`);
+          if (offered.line && offerTakesCall) {
+            if (offerHeldR12.length)
+              noteNet(
+                file,
+                turn,
+                route,
+                'belt',
+                `the job half R12 held is the call offer's answer (${offerAnswer!.kind}): nothing left for a person`,
+              );
+            if (offerCallback)
+              noteNet(
+                file,
+                turn,
+                route,
+                'belt',
+                `the callback is an answer to the call offer (${offerAnswer!.kind}): the offer acts on it, nothing left for a person`,
+              );
+            offerHeldR12.length = 0;
+            offerCallback = null;
+          }
+        }
+        offerNotReached();
+        if (offerCallback) {
+          const cb: { match: string; speak: boolean } = offerCallback;
+          await callbackAsked(cb.match, cb.speak);
+        }
+        // 4. Compose, once; the guards, a repeat and the ceiling send it back once between them (step 5).
+        // Where part of the thread is held for a person the composer says nothing of it, and a turn
+        // with nothing else to answer gets no reply at all.
+        held = heldThisTurn || conversationItems(file).length > 0;
+        const input: ComposeInput = {
+          file,
+          party,
+          turn,
+          route,
+          specialists,
+          fixedLines,
+          lateAck: lateAck?.(!!late) ?? null,
+          after: afterLine,
+          ask: askLine,
+          held,
+          now: this.now(),
+          late,
+        };
+        noteOwed = held && owesANote(input);
+        // Beside gas, a turn whose every other part is held with no line leaves the composer nothing to say: the gas line goes alone (ruling 254).
+        if (
+          gasRest &&
+          !workBeside &&
+          afterLine &&
+          !route.moneyBeforeQuote &&
+          !owedWords({ ...input, after: null })
+        ) {
+          noteNet(
+            file,
+            turn,
+            route,
+            'R1',
+            `gas beside only what is held (${gasRest.rest}): the gas line alone, the rest held, a person told`,
+          );
+          fixedLineOnly = true;
+          reply = (afterLine as FixedLine).text;
+        } else {
+          const attempt = async (given: ComposeInput): Promise<Composed> => {
+            const res = await compose(given, client);
+            calls.push(res.record);
+            composerCalls++;
+            // Where R2 left the price words to the quote the turn is answered, so an empty reply is a failure for a person, never a meant silence.
+            if (res.output?.reply === '' && route.moneyBeforeQuote)
+              Object.assign(res, {
+                output: null,
+                error:
+                  'the composer wrote an empty reply on a turn whose price words R2 left to the quote (ruling 164)',
+              });
+            return res;
+          };
+          // The business's line beside the rest still goes when every other part is held and the
+          // composer has nothing to say: the line alone is the reply, never lost to that silence (ruling 247).
+          const lineAloneOn = (res: Composed) =>
+            !!newWork && !!afterLine && !askLine && emptyOverFixedLine(res);
+          let first = await attempt(input);
+          // An empty reply the desk did not foresee goes back once with what is still the composer's
+          // to say named. It is the turn's one retry, so the guards below do not send the reply back again.
+          const back = lineAloneOn(first) ? null : emptySentBack(first, input);
+          if (back) {
+            this.log(
+              `composer: an empty reply sent back once (${
+                first.error ??
+                `nothing holds ${openQuestions(input)
+                  .map((q) => `"${q.slice(0, 60)}"`)
+                  .join(', ')}`
+              })`,
+            );
+            sentBackEmpty = true;
+            first = await attempt({ ...input, failures: [back] });
+          }
+          const lineAlone = lineAloneOn(first);
+          if (!lineAlone && first.output?.reply === '') {
+            // Empty twice over a question nothing holds: the composer had nothing it may say to it, so
+            // the question is a person's, held under its own words. The silence is then the hold's,
+            // with a card naming what was asked, never a turn that vanished with nobody told.
+            const unanswered = sentBackEmpty ? openQuestions(input) : [];
+            for (const q of unanswered) {
+              noteNet(
+                file,
+                turn,
+                route,
+                'belt',
+                `a question nothing held that the composer answered with nothing, twice ("${q.slice(0, 60)}"): held as no_source, nothing sent`,
+              );
+              holdFor(
+                'no_source',
+                `no_source: no lane held it and the composer had nothing it may say to it: ${q.slice(0, 80)}`,
+                { asked: q, detail: q },
+              );
+            }
+            if (unanswered.length) held = true;
+            return this.silentOnHold(
+              file,
+              party.personId,
+              runId,
+              calls,
+              composerCalls,
+              summarise(route, specialists),
+              held,
+            );
+          }
+          if (lineAlone) {
+            fixedLines.push(afterLine!);
+            afterLine = null;
+            fixedLineOnly = true;
+            reply = fixedLines.map((l) => l.text).join('\n\n');
+          } else if (first.output) {
+            composed = first.output.reply;
+            reply = withLateAck(composed);
+            factIds = first.output.factIds;
+            citedKbIds = first.output.kbIds;
+            sources = first.output.sources;
+            // A question the draft puts off ("I'll check and come back to you on that") reaches a
+            // person: the draft's words are the only record of the question, so it holds here, unless
+            // this turn already raised or noted a hold. The words themselves never go.
+            const deferred = !heldThisTurn ? deferralOf(composed, turn.body) : null;
+            if (deferred) {
+              noteNet(
+                file,
+                turn,
+                route,
+                'R6',
+                `the composer wrote "${deferred.words}": refused, the part held as no_source (${deferred.part.slice(0, 60)})`,
+              );
+              holdFor(
+                'no_source',
+                `no_source: the draft said "${deferred.words}" and no lane read the question: ${deferred.part.slice(0, 80)}`,
+                { asked: deferred.part, detail: deferred.words },
+              );
+              held = true;
+            }
+          } else {
+            this.log(`composer: ${first.refused ? 'refused' : first.error}`);
+            return this.heldSilently(
+              file,
+              party.personId,
+              turn,
+              ctx,
+              calls,
+              `composer ${first.refused ? 'declined' : 'failed'}: ${first.error}${sentBackEmpty && emptyOverOwed(first) ? ', again after it was sent back once' : ''}`,
+              'composer_failed',
+              composerCalls,
+              undefined,
+              summarise(route, specialists),
+            );
+          }
+        }
+      }
+    }
+
+    const summary = summarise(route, specialists);
+    // 5. Guards, the repeat check and the length, with one retry to the composer.
+    const proposal = scopingProposal(specialists);
+    const proposedSubject = proposal?.nextQuestion?.subject ?? null;
+    const proposedUnknowns = proposal?.nextQuestion?.subject === 'job' ? proposal.nextQuestion.unknowns : [];
+    const lookedUp = specialists.flatMap((s) => s.factIds);
+    const choice = chooseChannel(party, turn, this.now());
+    const windowShut = choice.ok && windowOf(party, choice.channel, this.now()).state === 'shut';
+    const quietKinds = ['acknowledgement', 'short_pause', 'promise_of_more', 'not_ready'];
+    const answeredLanes = specialists.filter(
+      (sp) =>
+        route.subjects.includes(sp.specialist) && ((sp.notes?.length ?? 0) > 0 || !!sp.proposal.nextQuestion),
+    ).length;
+    // Which of ruling 160's budgets the reply is held to: an acknowledgement where the turn asked
+    // nothing and nothing is to be asked back; three bubbles only where two lanes both answered;
+    // otherwise one answer or one question. A fixed-line-only reply has no budget.
+    const shape: ReplyShape | null =
+      fixedLineOnly || windowShut
+        ? null
+        : quietKinds.includes(route.turnKind) && answeredLanes === 0 && !fixedLines.length
+          ? 'acknowledgement'
+          : answeredLanes >= 2
+            ? 'two_things'
+            : 'one_thing';
+    const guardAttempt = async (
+      text: string,
+      ids: string[],
+      cited: string[],
+      own: string | null,
+      perSentence: readonly SentenceSource[] = [],
+    ): Promise<{ guards: GuardOutcome; kbIds: string[] }> => {
+      const merged = Array.from(new Set([...fixedLineKbIds, ...cited]));
+      const kbRows = await this.kbRows(merged, fixedLines);
+      return {
+        guards: runGuards({
+          file,
+          party,
+          turn,
+          reply: words(text),
+          factIds: Array.from(new Set(ids)),
+          kbIds: merged,
+          kbRows,
+          fixedLines: sentLines(own),
+          lookedUp,
+          proposedSubject,
+          proposedUnknowns,
+          liveQuoteRefs,
+          composed: own,
+          shape: own === null ? null : shape,
+          sources: own === null ? null : [...perSentence],
+        }),
+        kbIds: merged,
+      };
+    };
+    // One thing at a time is checked with the guards, so the one retry covers it too; so is a
+    // composed reply that thanks for media the late line already thanks for, and one that offers a
+    // call: the offer is the desk's own fixed line, made once and at its moment (rulings 250, 258),
+    // never the composer's words. A call the customer asks for in this turn may be answered.
+    const quietTurn =
+      route.turnKind === 'promise_of_more' ||
+      route.turnKind === 'not_ready' ||
+      route.turnKind === 'short_pause';
+    const quietWhy =
+      route.turnKind === 'not_ready'
+        ? 'said they are not ready yet'
+        : route.turnKind === 'short_pause'
+          ? 'asked for a moment and will be straight back'
+          : 'promised to send more';
+    const noCallOffer =
+      exceptions.includes('callback') || asksForCall(turn.body)
+        ? null
+        : party.prefersText
+          ? 'they prefer text'
+          : party.alreadyRung
+            ? 'they have already rung us'
+            : 'a call is offered only by the desk’s own line, once the job is described';
+    const withOneThing = (g: GuardOutcome, text: string): GuardOutcome => {
+      const n = scopingQuestionCount(text);
+      const failures = [...g.failures];
+      const own = fixedLines.reduce((t, f) => t.split(f.text).join(' '), text);
+      if (quietTurn && scopingQuestionCount(own) > 0)
+        failures.push(
+          `an acknowledgement only, no question: they have ${quietWhy}, so ask them nothing and use no question mark`,
+        );
+      else if (n > 1)
+        failures.push(
+          `one thing at a time: ${n} questions about the job in one reply; ask one, with one question mark`,
+        );
+      const offer = noCallOffer ? offersCall(own) : null;
+      if (offer) failures.push(`do not offer or mention a call ("${offer}"): ${noCallOffer}`);
+      if (lateAck && RE_THANKS_MEDIA.test(text))
+        failures.push(
+          'the photo or video came in earlier and a line after your reply thanks for it: do not thank for it yourself',
+        );
+      return failures.length > g.failures.length ? { ok: false, guards: g.guards, failures } : g;
+    };
+    // A customer who asks a question is answered, even when the answer is the one they had, and so is one owed a lane's note.
+    const previous =
+      fixedLineOnly || route.turnKind === 'question' || noteOwed
+        ? []
+        : saidSinceLastQuestion(file, party.personId).map((t) => t.body);
+    const repeatsOf = (text: string): string[] =>
+      repeatedSentences(text, previous).filter((r) => !sentLines(composed).some((f) => f.text.includes(r)));
+    // Measured on the composer's own words: the lines after them are not its to shorten, only the room they leave.
+    const overLength = (own: string): ShortenBrief | null => {
+      if (!choice.ok || fixedLineOnly || windowShut) return null;
+      const whole = render(choice.channel, words(withLateAck(own)), {
+        name: party.name,
+        verbatim: signedWords(own),
+      });
+      if (whole.ok || whole.reason !== 'ceiling') return null;
+      const brief = shortenBriefFor(
+        choice.channel,
+        own,
+        render(choice.channel, own, { name: party.name, verbatim: signedWords(own) }).bubbles,
+      );
+      const appended = appendedLines({
+        after: afterLine,
+        lateAck: lateAck?.(opensWithWaitAck(own)) ?? null,
+        ask: askLine,
+      });
+      if (!appended.length) return brief;
+      if (brief.channel === 'sms')
+        return { ...brief, charBudget: Math.max(0, brief.charBudget - appendedChars(appended)) };
+      const room = appendedBubbles(appended);
+      return { ...brief, measured: brief.measured + room, ceiling: Math.max(1, BUBBLE_CEILING - room) };
+    };
+    // Whether a reply fits the channel within the ceiling at the one bubble width. A reply still over the ceiling is held, not stretched.
+    const rendersOk = (text: string): boolean =>
+      !choice.ok ||
+      render(choice.channel, words(text), { name: party.name, verbatim: signedWords(composed) }).ok;
+    // A late reply opens by acknowledging the wait (ruling 241). A first reply that does not is
+    // sent back with the one retry, but never held for it.
+    const waitUnacknowledged = (own: string | null): string | null =>
+      late && own && !windowShut && !opensWithWaitAck(own) ? WAIT_UNACKNOWLEDGED : null;
+    // A reply the guards refused for its length alone, cut back to its budget; null where anything else refused it or nothing fits.
+    const trimmedForLength = async (
+      own: string,
+      ids: string[],
+      cited: string[],
+      perSentence: readonly SentenceSource[],
+      was: GuardOutcome,
+    ): Promise<{
+      own: string;
+      factIds: string[];
+      kbIds: string[];
+      sources: SentenceSource[];
+      guards: GuardOutcome;
+      was: GuardOutcome;
+    } | null> => {
+      if (!shape || was.ok || !was.failures.every((f) => f.startsWith('length:'))) return null;
+      const kept = trimToBudget(own, shape);
+      if (!kept) return null;
+      const t = await guardAttempt(withLateAck(kept), ids, cited, kept, perSentence);
+      const g = withOneThing(t.guards, kept);
+      if (!g.ok || !rendersOk(withLateAck(kept))) return null;
+      return { own: kept, factIds: ids, kbIds: t.kbIds, sources: [...perSentence], guards: g, was };
+    };
+    if (fixedLineOnly && !windowShut && lateReplyOf(turn, this.now()))
+      reply = `${WAIT_ACK_LINE}\n\n${reply!}`;
+    const attempt = await guardAttempt(reply!, factIds, citedKbIds, fixedLineOnly ? null : composed, sources);
+    let kbIds: string[] = attempt.kbIds;
+    let guards: GuardOutcome = withOneThing(attempt.guards, composed ?? reply!);
+    let repeated = repeatsOf(reply!);
+    const shorten = overLength(composed ?? reply!);
+    const unacknowledged = fixedLineOnly ? null : waitUnacknowledged(composed);
+    let retryNote: string | null = null;
+    // A reply sent back for being empty has had the turn's one retry: refused by the guards, it holds for a person as a second refusal would.
+    if (sentBackEmpty && !fixedLineOnly && !guards.ok)
+      return this.heldSilently(
+        file,
+        party.personId,
+        turn,
+        ctx,
+        calls,
+        `guards failed on the reply sent back for being empty: ${guards.failures.join('; ')}`,
+        'guards_refused',
+        composerCalls,
+        guards,
+        summary,
+      );
+    if (!fixedLineOnly && !sentBackEmpty && (!guards.ok || repeated.length || shorten || unacknowledged)) {
+      const said = repeated.length
+        ? [
+            `said again: you have already said ${repeated.map((r) => `"${r}"`).join(' and ')}. Do not say that again in any words. ${held ? 'If nothing new needs saying, reply with nothing' : 'If nothing new needs saying, write one short, warm acknowledgement of a few words and nothing else'}`,
+          ]
+        : [];
+      const failures = [
+        ...(guards.ok ? [] : guards.failures),
+        ...said,
+        ...(unacknowledged ? [unacknowledged] : []),
+      ];
+      // Sent back for the acknowledgement alone: the first reply is sendable, so an empty retry never silences it.
+      const onlyForTheWait = guards.ok && !repeated.length && !shorten;
+      const again = await compose(
+        {
+          file,
+          party,
+          turn,
+          route,
+          specialists,
+          fixedLines,
+          lateAck: lateAck?.(!!late) ?? null,
+          after: afterLine,
+          ask: askLine,
+          held,
+          failures: failures.length ? failures : undefined,
+          saidAgain: repeated.length > 0,
+          shorten,
+          now: this.now(),
+          late,
+        },
+        client,
+      );
+      calls.push(again.record);
+      composerCalls++;
+      if (again.output?.reply === '' && route.moneyBeforeQuote)
+        Object.assign(again, {
+          output: null,
+          error:
+            'the composer wrote an empty reply on a turn whose price words R2 left to the quote (ruling 164)',
+        });
+      const emptyRetry = again.output?.reply === '';
+      if (emptyRetry && !onlyForTheWait) {
+        // A reply the guards refused whose retry came back with nothing, on a thread holding nothing: the refused reply is a person's card.
+        if (!held && !guards.ok)
+          return this.heldSilently(
+            file,
+            party.personId,
+            turn,
+            ctx,
+            calls,
+            `guards failed and the composer's retry came back empty: ${guards.failures.join('; ')}`,
+            'guards_refused',
+            composerCalls,
+            guards,
+            summary,
+          );
+        return this.silentOnHold(file, party.personId, runId, calls, composerCalls, summary, held);
+      }
+      if (again.output && !emptyRetry) {
+        const retryReply = withLateAck(again.output.reply);
+        const retry = await guardAttempt(
+          retryReply,
+          again.output.factIds,
+          again.output.kbIds,
+          again.output.reply,
+          again.output.sources,
+        );
+        const g2 = withOneThing(retry.guards, again.output.reply);
+        // The retry stands where it passes the guards and fits the channel. Where it does not fit,
+        // the first reply stands if that one passed the guards and fits.
+        if (g2.ok && (rendersOk(retryReply) || !guards.ok || !rendersOk(reply!))) {
+          composed = again.output.reply;
+          reply = retryReply;
+          factIds = again.output.factIds;
+          kbIds = retry.kbIds;
+          sources = again.output.sources;
+          guards = g2;
+          repeated = repeatsOf(reply);
+        } else if (!guards.ok) {
+          // Refused twice for its length and nothing else: the reply is cut back to its budget at a
+          // sentence break and goes, rather than the customer hearing nothing about their own
+          // question (ruling 4; the journey catalogue of 4 Oct 2026, ranked fix 9). The words kept
+          // are the composer's own, in order, and pass every guard again; what was cut is on the
+          // flag record. A reply refused for anything else is held as ever (ruling 185).
+          const cut =
+            (await trimmedForLength(
+              again.output.reply,
+              again.output.factIds,
+              again.output.kbIds,
+              again.output.sources,
+              g2,
+            )) ?? (await trimmedForLength(composed!, factIds, citedKbIds, sources, guards));
+          if (!cut)
+            return this.heldSilently(
+              file,
+              party.personId,
+              turn,
+              ctx,
+              calls,
+              `guards failed twice: ${g2.failures.join('; ')}`,
+              'guards_refused',
+              composerCalls,
+              g2,
+              summary,
+            );
+          flagRefusedReply(
+            file,
+            {
+              asked: turn.body.trim().slice(0, 200) || 'the turn',
+              reason: `length: the reply ran over its budget twice and was cut back to it at a sentence break before it went (${cut.was.failures.join('; ')})`,
+              missing: missingFor('guards_refused'),
+              turnId: turn.id,
+            },
+            this.fileDeps(),
+          );
+          this.log('length: the reply ran over its budget twice and was cut back to it before it went');
+          composed = cut.own;
+          reply = withLateAck(cut.own);
+          factIds = cut.factIds;
+          kbIds = cut.kbIds;
+          sources = cut.sources;
+          guards = cut.guards;
+          repeated = repeatsOf(reply);
+        } else
+          retryNote = g2.ok
+            ? 'the retry ran over the ceiling'
+            : `the retry failed the guards (${g2.failures.join('; ')})`;
+      } else if (emptyRetry) retryNote = "the retry for the late reply's acknowledgement came back empty";
+      else if (!guards.ok)
+        return this.heldSilently(
+          file,
+          party.personId,
+          turn,
+          ctx,
+          calls,
+          `guards failed and the composer ${again.refused ? 'declined' : 'failed'} the retry`,
+          'guards_refused',
+          composerCalls,
+          guards,
+          summary,
+        );
+      else retryNote = `the composer ${again.refused ? 'declined' : 'failed'} the retry`;
+    }
+    if (!guards.ok) {
+      // A fixed line that fails a guard is a contract failure in the line itself: hold with it named, send nothing.
+      return this.heldSilently(
+        file,
+        party.personId,
+        turn,
+        ctx,
+        calls,
+        `the fixed line failed the guards: ${guards.failures.join('; ')}`,
+        'guards_refused',
+        composerCalls,
+        guards,
+        summary,
+      );
+    }
+
+    // 5b. What the reply still repeats after its one retry is taken out, and a reply left with nothing sends nothing.
+    if (repeated.length) {
+      const trimmed = withoutSentences(composed ?? reply!, repeated);
+      const kept = trimmed.trim()
+        ? withOneThing(
+            (await guardAttempt(withLateAck(trimmed), factIds, kbIds, trimmed, sources)).guards,
+            trimmed,
+          )
+        : null;
+      const note = `the reply only wrapped up again, as already said (${repeated.join(' | ')}); nothing sent`;
+      if ((!kept || !kept.ok) && sentBackEmpty)
+        return this.heldSilently(
+          file,
+          party.personId,
+          turn,
+          ctx,
+          calls,
+          `composer failed: the reply sent back for being empty only said again what was already said (${repeated.join(' | ')})${kept ? `, and what was left failed the guards: ${kept.failures.join('; ')}` : ''}`,
+          'composer_failed',
+          composerCalls,
+          guards,
+          summary,
+        );
+      if (!kept || !kept.ok)
+        return {
+          ...this.nothing(
+            file,
+            party.personId,
+            runId,
+            calls,
+            kept ? `${note}; what was left failed the guards: ${kept.failures.join('; ')}` : note,
+          ),
+          factIds: [],
+          kbIds: [],
+          guards: guards.guards,
+          composerCalls,
+          summary,
+        };
+      this.log(`repeat: dropped ${repeated.length} sentence(s) the last message already said`);
+      composed = trimmed;
+      reply = withLateAck(trimmed);
+      guards = kept;
+    }
+
+    if (waitUnacknowledged(composed))
+      this.log('late reply: it goes without acknowledging the wait after its one retry');
+
+    // 6. Channel, window, render.
+    if (!choice.ok) {
+      // Nobody can be answered on a channel that carries no reply: the turn is a person's, with why.
+      this.holdFor(file, 'no_channel', `no_channel: ${choice.reason}`, { turn });
+      return { ...this.nothing(file, party.personId, runId, calls, choice.reason, 'hold'), summary };
+    }
+    const rendered = render(choice.channel, words(reply!), {
+      name: party.name,
+      verbatim: signedWords(composed),
+    });
+    if (retryNote) this.log(`render: ${retryNote}`);
+    const window = windowOf(party, choice.channel, this.now());
+    // A shut WhatsApp window carries no free text (ruling 34): the template that may go in its
+    // place is the channel layer's, so the turn is held with the reason and nothing is sent.
+    if (window.state === 'shut') {
+      const why = `the ${choice.channel} window is shut, so the reply cannot go as written: ${window.reason}`;
+      this.holdFor(file, 'window_shut', why, { turn });
+      return {
+        ...this.nothing(file, party.personId, runId, calls, why, 'hold'),
+        factIds,
+        kbIds,
+        guards: guards.guards,
+        composerCalls,
+        windowState: 'shut',
+        channel: choice.channel,
+        summary,
+      };
+    }
+    // A reply still over the ceiling after its one retry is held, never re-split wider (ruling 160).
+    if (!rendered.ok)
+      return this.heldSilently(
+        file,
+        party.personId,
+        turn,
+        ctx,
+        calls,
+        rendered.reason === 'ceiling'
+          ? choice.channel === 'sms'
+            ? 'the reply stayed over two SMS segments after its one retry'
+            : `the reply stayed over the ceiling of ${BUBBLE_CEILING} bubbles at ${BUBBLE_MAX_CHARS} characters after its one retry`
+          : 'the reply rendered to nothing',
+        'reply_not_rendered',
+        composerCalls,
+        guards,
+        summary,
+      );
+
+    // 7. The one exit, unless the customer has written again while this reply was being written:
+    // their message joins this turn and one reply answers both (rulings 2, 27, 91).
+    const joined = this.joinedLate(file, party.personId, ctx, calls);
+    if (joined)
+      return {
+        ...joined,
+        factIds,
+        kbIds: Array.from(new Set(kbIds)),
+        guards: guards.guards,
+        composerCalls,
+        summary,
+      };
+    const sent = await this.send(file, party, {
+      channel: choice.channel,
+      window,
+      bubbles: rendered.bubbles,
+      runId,
+      key: `${ctx.turnId}:reply`,
+      lines: sentLines(composed).map((l) =>
+        l.kind === 'call_offer' && pendingOffer ? { ...l, offer: pendingOffer } : l,
+      ),
+      factIds,
+      kbIds: Array.from(new Set(kbIds)),
+      calls,
+      answers: messagesOf(turn),
+    });
+    if (!sent.ok)
+      return this.heldSilently(
+        file,
+        party.personId,
+        turn,
+        ctx,
+        calls,
+        `send refused: ${sent.reason}`,
+        'send_refused',
+        composerCalls,
+        undefined,
+        summary,
+      );
+    // What went: on a redelivered turn, the words and lines an earlier attempt sent, as the gate recorded them.
+    const went = sent.lines;
+    const answerLine = ctx.offerAnswerLine;
+    if (answerLine && went.some((l) => l.kind === answerLine.kind)) ctx.offerAnswerLine = null;
+
+    // 8. The ledger and the stage, from what the business itself said.
+    this.afterSend(
+      file,
+      party.personId,
+      sent.duplicate ? sent.bubbles.map((b) => b.text).join('\n') : words(reply!),
+      proposal,
+      went,
+      !proposal && mediaThanksOwedOnTurn(file, turn),
+    );
+    // The offer is on the conversation only once the reply carrying it has gone, with the times it put to them.
+    const offered = went.find((l) => l.kind === 'call_offer')?.offer;
+    if (offered) recordOffer(file, { at: this.now(), turnId: sent.turnId, ...offered });
+    return {
+      runId,
+      decision: 'send',
+      partyId: party.personId,
+      channel: sent.channel,
+      windowState: window.state,
+      templateId: null,
+      bubbles: sent.bubbles,
+      factIds,
+      kbIds: Array.from(new Set(kbIds)),
+      guards: guards.guards,
+      approver: DESK_APPROVER,
+      held: heldNow(file),
+      delivered: true,
+      stageAfter: file.stage,
+      calls,
+      note: null,
+      summary,
+      error: null,
+      landedTurnId: sent.turnId,
+      composerCalls,
+    };
+  }
+
+  // ---------------------------------------------------------------- the one exit
+
+  /**
+   * Hands the rendered reply to the gate and, once the gate says it went, lands it on the
+   * conversation as an outbound turn with the send's record, so later turns see it. One run sends
+   * once: the conversation refuses a second send under its run id. The send's key at the gate is
+   * the turn it answers and the kind of words, so the same send retried on a redelivered turn is
+   * never sent twice: such a retry comes back `duplicate` with the words that went, and those are
+   * what is recorded as said. A send the gate refused goes under a fresh key the next time. Never
+   * throws for a refusal: the reason comes back.
+   */
+  private async send(
+    file: CaseFile,
+    party: Party,
+    input: {
+      channel: ReplyChannel;
+      window: WindowState;
+      bubbles: RenderedBubble[];
+      runId: string;
+      /** What the send is, for its key at the gate: the turn or offer it answers and the kind of words, the same however often it is retried. */
+      key: string;
+      /** The business's fixed lines the words carry. */
+      lines: GateLine[];
+      factIds: string[];
+      kbIds: string[];
+      calls: ModelCallRecord[];
+      answers?: string[];
+    },
+  ): Promise<
+    | {
+        ok: true;
+        turnId: string;
+        channel: ReplyChannel;
+        /** What went and was recorded: on a retry of a send that already went, the earlier attempt's words. */
+        bubbles: RenderedBubble[];
+        lines: GateLine[];
+        duplicate?: true;
+      }
+    | { ok: false; reason: string }
+  > {
+    return span(
+      'sender',
+      'gate',
+      async (s) => {
+        const out = await this.sendOnce(file, party, input);
+        s.set({
+          output: out.ok ? { delivered: true, turnId: out.turnId } : { delivered: false },
+          error: out.ok ? null : `send refused: ${out.reason}`,
+        });
+        return out;
+      },
+      { input: { channel: input.channel, bubbles: input.bubbles.map((b) => b.text) } },
+    );
+  }
+
+  private async sendOnce(
+    file: CaseFile,
+    party: Party,
+    input: {
+      channel: ReplyChannel;
+      window: WindowState;
+      bubbles: RenderedBubble[];
+      runId: string;
+      /** What the send is, for its key at the gate: the turn or offer it answers and the kind of words, the same however often it is retried. */
+      key: string;
+      /** The business's fixed lines the words carry. */
+      lines: GateLine[];
+      factIds: string[];
+      kbIds: string[];
+      calls: ModelCallRecord[];
+      answers?: string[];
+    },
+  ): Promise<
+    | {
+        ok: true;
+        turnId: string;
+        channel: ReplyChannel;
+        /** What went and was recorded: on a retry of a send that already went, the earlier attempt's words. */
+        bubbles: RenderedBubble[];
+        lines: GateLine[];
+        duplicate?: true;
+      }
+    | { ok: false; reason: string }
+  > {
+    if (!input.bubbles.length) return { ok: false, reason: 'nothing to send' };
+    if (file.sentRunIds.includes(input.runId))
+      return { ok: false, reason: `run ${input.runId} has already sent` };
+    const control = controlOn(file);
+    if (control) return { ok: false, reason: controlRefusal(control) };
+    const key = `desk:${file.id}:${input.key}`;
+    const refusals = (file.refusedSends ?? []).filter((k) => k === key).length;
+    let result;
+    try {
+      result = await this.deps.gate.send({
+        sender: DESK_SENDER,
+        approver: DESK_APPROVER,
+        toPartyId: party.personId,
+        channel: input.channel,
+        body: input.bubbles.map((b) => b.text).join(BUBBLE_BREAK),
+        lines: input.lines,
+        idempotencyKey: refusals ? `${key}:after-refusal-${refusals}` : key,
+        runId: input.runId,
+      });
+    } catch (error) {
+      return { ok: false, reason: `the gate could not be reached (${messageOf(error)})` };
+    }
+    const refused = gateRefusal(result);
+    if (refused !== null || result.outcome !== 'sent') {
+      // A send the gate turned down goes under a fresh key next time, whether or not the gate remembers the refusal.
+      if (result.outcome !== 'pending') (file.refusedSends ??= []).push(key);
+      return { ok: false, reason: refused ?? 'not sent' };
+    }
+    // An earlier attempt of this send went: what is recorded as said is what went, never the words written this time.
+    // A gate that keeps no words or lines leaves the reply recorded as gone with none, and the offer as made where this send carries it.
+    const bubbles: RenderedBubble[] = !result.duplicate
+      ? input.bubbles
+      : result.body
+        ? result.body.split(BUBBLE_BREAK).map((text) => ({ text, gapMs: 0 }))
+        : [];
+    const lines = !result.duplicate
+      ? input.lines
+      : (result.lines ?? input.lines.filter((l) => l.kind === 'call_offer'));
+    // A reply is never dated before the turn it answers: a provider's own timestamp can run ahead of this clock.
+    const last = file.turns[file.turns.length - 1];
+    const at = new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
+    const landed = appendTurn(
+      file,
+      {
+        id: result.turnId,
+        at,
+        channel: result.channel,
+        direction: 'outbound',
+        partyId: party.personId,
+        kind: 'text',
+        body: bubbles.map((b) => b.text).join('\n'),
+        media: [],
+        runId: input.runId,
+        approver: DESK_APPROVER,
+        ...(input.answers ? { answers: input.answers } : {}),
+      },
+      this.fileDeps(),
+    );
+    if (!landed.ok)
+      return {
+        ok: false,
+        reason: `the send went and could not be kept on the conversation: ${landed.reason}`,
+      };
+    const kept = recordSend(file, {
+      runId: input.runId,
+      approver: DESK_APPROVER,
+      partyId: party.personId,
+      channel: result.channel,
+      windowState: input.window.state,
+      templateId: null,
+      bubbles,
+      factIds: input.factIds,
+      kbIds: input.kbIds,
+      calls: input.calls,
+      at: landed.value.at,
+      mode: 'live',
+      partial: false,
+      turnId: landed.value.id,
+      measure: measureSend(bubbles),
+    });
+    if (!kept.ok) return { ok: false, reason: `the send went and its record was refused: ${kept.reason}` };
+    return {
+      ok: true,
+      turnId: landed.value.id,
+      channel: result.channel,
+      bubbles,
+      lines,
+      ...(result.duplicate ? { duplicate: true as const } : {}),
+    };
+  }
+
+  // ---------------------------------------------------------------- holds
+
+  /**
+   * Holds one item for a person: the approver for its exception, what was asked (the raise site's
+   * match, else the turn's words), and what would have answered it. The same part raised again
+   * while open is that item. `ownCard` names the opening of an item the desk raises on its own
+   * step: where one is open it is restated with what is true now rather than a second one raised.
+   */
+  private holdFor(
+    file: CaseFile,
+    kind: HeldKind,
+    why: string,
+    opts: HoldOptions & { turn?: Turn } = {},
+  ): HeldItem | null {
+    if (opts.ownCard) {
+      const own = file.held.find((i) => i.reason.startsWith(opts.ownCard!));
+      if (own) {
+        noteOnItem(file, own.id, { replace: why });
+        if (opts.flag === 'refused_reply')
+          flagRefusedReply(
+            file,
+            {
+              asked: own.asked,
+              reason: why,
+              missing: missingFor(kind, opts.detail),
+              turnId: opts.turn?.id ?? null,
+              itemId: own.id,
+            },
+            this.fileDeps(),
+          );
+        return own;
+      }
+    }
+    const exception = opts.exception !== undefined ? opts.exception : isHoldException(kind) ? kind : null;
+    const asked = opts.asked?.trim() || opts.turn?.body.trim().slice(0, 200) || why;
+    const r = holdItem(
+      file,
+      {
+        approver: approverFor(file, exception),
+        asked,
+        reason: why,
+        missing: missingFor(kind, opts.detail),
+        exception,
+        turnId: opts.turn?.id ?? null,
+        failures: opts.failures,
+        flag: opts.flag,
+        onTop: opts.onTop,
+      },
+      this.fileDeps(),
+    );
+    return r.ok ? r.value : null;
+  }
+
+  /**
+   * A subject the router gave to a lane this desk does not run yet (Quoting, Scheduling, Service):
+   * it is held for a person, named for the lane that would have answered it, so the reply answers
+   * the rest and says nothing of that part. Each part of one message is its own item (ruling 155);
+   * a later message for the same lane is noted onto the card that stands and its words join what
+   * the card stands for, so a conversation waiting on a lane is never one more item a message. A turn that asked nothing (a thanks, a
+   * pause) raises none. Returns whether anything was held or noted. `only` narrows it to some subjects.
+   */
+  private holdUnbuiltLanes(
+    file: CaseFile,
+    turn: Turn,
+    route: Route,
+    holdFor: (kind: HeldKind, reason: string, opts?: HoldOptions) => HeldItem | null,
+    only: (ask: Route['asks'][number]) => boolean = () => true,
+  ): boolean {
+    if (ASKS_NOTHING.has(route.turnKind)) return false;
+    let held = false;
+    for (const ask of route.asks.filter(only)) {
+      const lanes = lanesFor(ask.intent, file.stage);
+      if (!lanes.length || lanes.some((l) => BUILT_LANES.has(l))) continue;
+      // A lane the route did not carry is already a held ask of its own (`route.held`).
+      if (!lanes.some((l) => route.subjects.includes(l))) continue;
+      const lane = lanes.find((l) => route.subjects.includes(l)) ?? lanes[0]!;
+      const asked = askedPart(turn.body, ask.asked, ask.asked || turn.body.trim().slice(0, 200));
+      // The money, the date change or the callback behind such a subject is already held under its own exception.
+      if (
+        file.held.some(
+          (i) => i.turnId === turn.id && (partHeldBy(asked, i.asked) || partHeldBy(i.asked, asked)),
+        )
+      )
+        continue;
+      held = true;
+      const card = `no_lane: the ${lane} lane is not built yet`;
+      // Two parts of one message are two items (ruling 155); a later message for the same lane joins the card that stands.
+      const standing = file.held.find((i) => i.reason.startsWith(card) && i.turnId !== turn.id);
+      if (standing) {
+        askedAgain(file, standing.id, asked);
+        noteOnItem(file, standing.id, { note: `${ask.intent} again on ${turn.at}` });
+        continue;
+      }
+      holdFor('no_lane', `${card}: ${ask.intent}: ${asked.slice(0, 120)}`, {
+        asked,
+        detail: `the ${lane} lane`,
+      });
+    }
+    return held;
+  }
+
+  /** Ruling 170's page: recorded on the turn's route and sent to a person. It names the conversation and what failed, never the customer's words. */
+  private async pageRouterFailed(
+    file: CaseFile,
+    turn: Turn,
+    item: HeldItem | null,
+    what: string,
+    failed: string,
+  ): Promise<void> {
+    const at = this.now().toISOString();
+    const kept = (file.routes ?? []).find((r) => r.turnId === turn.id);
+    if (kept?.fallback) {
+      kept.fallback.failed = failed;
+      kept.fallback.pagedAt = at;
+    }
+    const page: DeskPage = {
+      caseId: file.id,
+      itemId: item?.id ?? null,
+      title: 'Desk: a turn could not be routed',
+      message: `Conversation ${file.id}: the router failed on a customer turn and ${what}. Nothing was sent; the card is on top of the desk.`,
+    };
+    if (!this.deps.page) {
+      this.log(`page: nobody is wired to be paged for conversation ${file.id}; the card is on top`);
+      return;
+    }
+    try {
+      await this.deps.page(page);
+    } catch (error) {
+      this.log(`page: could not page for conversation ${file.id} (${messageOf(error)})`);
+    }
+  }
+
+  /** Tell a person once per conversation that the customer asked about regulated work. Never throws, and never touches the reply. */
+  private async tellOfRegulatedWork(
+    file: CaseFile,
+    turn: Turn,
+    match: string,
+    lineSent: boolean,
+  ): Promise<void> {
+    if (file.facts.some((f) => f.key === REGULATED_NOTICE_FACT && !f.value.endsWith('not told'))) return;
+    let note = 'no notifier wired: not told';
+    if (this.deps.notify) {
+      try {
+        await this.deps.notify({
+          kind: 'regulated_work',
+          caseId: file.id,
+          match,
+          lineSent,
+          at: this.now().toISOString(),
+        });
+        note = 'told';
+      } catch (error) {
+        note = `the notification failed (${messageOf(error)}): not told`;
+        this.log(`regulated work: nobody could be told about conversation ${file.id} (${messageOf(error)})`);
+      }
+    }
+    recordFact(
+      file,
+      {
+        key: REGULATED_NOTICE_FACT,
+        value: `${match} | ${lineSent ? 'the line went' : 'no line went'} | ${note}`,
+        source: { kind: 'thread', turnId: turn.id },
+        by: DESK_APPROVER,
+      },
+      this.fileDeps(),
+    );
+  }
+
+  /**
+   * The composer found nothing on the turn to answer beside what is held: nothing goes, and the
+   * newest item notes that the customer wrote again, so the silence is a person's to break rather
+   * than nobody's. With nothing held and nothing owed, the silence was meant.
+   */
+  private silentOnHold(
+    file: CaseFile,
+    partyId: string,
+    runId: string,
+    calls: ModelCallRecord[],
+    composerCalls: number,
+    summary: string,
+    held: boolean,
+  ): DeskResult {
+    if (!held)
+      return {
+        ...this.nothing(
+          file,
+          partyId,
+          runId,
+          calls,
+          'the turn was answered with silence: the composer found nothing on it the desk may answer; nothing sent',
+        ),
+        composerCalls,
+        summary,
+      };
+    const why =
+      "the customer wrote again and nothing on the turn is the desk's to answer beside what is held for a person; nothing sent";
+    const item = customerItems(file).at(-1);
+    if (item) noteOnItem(file, item.id, { note: why });
+    else this.holdFor(file, 'composer_failed', why);
+    return { ...this.nothing(file, partyId, runId, calls, why, 'hold'), composerCalls, summary };
+  }
+
+  /**
+   * Contract 4's second failure and the composer's fallback route: send nothing, and hold an item
+   * of `kind` saying why; a reply the guards refused is flagged as refused (ruling 185) and never
+   * kept as a draft. A turn that is positively gas, or positively asbestos, still gets the
+   * business's line for it, which answers it rather than promising anything.
+   */
+  private async heldSilently(
+    file: CaseFile,
+    partyId: string,
+    turn: Turn,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    why: string,
+    kind: HeldKind,
+    composerCalls: number,
+    failed?: GuardOutcome,
+    summary: string | null = null,
+  ): Promise<DeskResult> {
+    const party = partyOf(file, partyId)!;
+    const runId = ctx.runId;
+    // A regulated turn that is neither gas alone nor asbestos alone: neither line would be true, so nothing goes.
+    const regulatedTurn = !!regulatedMatch(turn.body);
+    const noLine = regulatedTurn ? regulatedWithoutLine('regulated', turn.body) : null;
+    const joined = regulatedTurn && !noLine ? this.joinedLate(file, partyId, ctx, calls) : null;
+    if (joined) return { ...joined, summary, composerCalls };
+    const reason = noLine ? `${why}; ${noLine}` : why;
+    const routerFailed = this.fallbackTurns.get(turn.id);
+    const refused = kind === 'guards_refused' ? { flag: 'refused_reply' as const } : {};
+    if (routerFailed !== undefined) {
+      // Ruling 170: the router failed and the fallback route failed too. Held silently, on top, with a page.
+      const item = this.holdFor(
+        file,
+        'router_failed',
+        `router_failed: the router could not read this turn (${routerFailed}) and the fallback route failed too (${kind}): ${reason}`,
+        { turn, failures: failed?.failures, onTop: true, ...refused },
+      );
+      await this.pageRouterFailed(file, turn, item, `the fallback route failed too (${kind})`, kind);
+    } else this.holdFor(file, kind, reason, { turn, failures: failed?.failures, ...refused });
+    // The failed attempt's verdicts stay on the result, so the run shows why nothing went.
+    const base = {
+      ...this.nothing(file, partyId, runId, calls, reason, 'hold' as const),
+      summary,
+      composerCalls,
+      ...(failed ? { guards: failed.guards } : {}),
+    };
+    if (!regulatedTurn || noLine) return base;
+    const line = await this.line(regulatedLineFor(turn.body) ?? 'gas');
+    const kbIds = line.kbId ? [line.kbId] : [];
+    const guards = runGuards({
+      file,
+      party,
+      turn,
+      reply: line.text,
+      factIds: [],
+      kbIds,
+      kbRows: await this.kbRows(kbIds, [line]),
+      fixedLines: [line],
+      proposedSubject: null,
+      liveQuoteRefs: new Set(),
+    });
+    const sentLine = await this.sendLine(file, party, turn, line, guards, ctx, calls, kbIds);
+    if (!sentLine.ok)
+      return { ...base, guards: guards.guards, note: `${why}; gas line not sent: ${sentLine.reason}` };
+    this.afterSend(file, partyId, line.text, null, [line]);
+    return {
+      ...base,
+      decision: 'hold',
+      channel: sentLine.channel,
+      windowState: 'open',
+      bubbles: sentLine.bubbles,
+      kbIds,
+      guards: guards.guards,
+      approver: DESK_APPROVER,
+      held: heldNow(file),
+      delivered: true,
+      stageAfter: file.stage,
+      landedTurnId: sentLine.turnId,
+      note: why,
+    };
+  }
+
+  /** One fixed line on its own, guarded already, through the gate; the reason when it cannot go. */
+  private async sendLine(
+    file: CaseFile,
+    party: Party,
+    turn: Turn,
+    line: FixedLine,
+    guards: GuardOutcome,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    kbIds: string[] = [],
+  ): Promise<
+    | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
+    | { ok: false; reason: string }
+  > {
+    const choice = chooseChannel(party, turn, this.now());
+    if (!choice.ok) return { ok: false, reason: choice.reason };
+    const window = windowOf(party, choice.channel, this.now());
+    if (window.state === 'shut') return { ok: false, reason: 'window shut' };
+    const rendered = render(choice.channel, line.text, { name: party.name, verbatim: [line.text] });
+    if (!rendered.ok) return { ok: false, reason: `no render for ${choice.channel}` };
+    if (!guards.ok) return { ok: false, reason: guards.failures.join('; ') };
+    const sent = await this.send(file, party, {
+      channel: choice.channel,
+      window,
+      bubbles: rendered.bubbles,
+      runId: ctx.runId,
+      key: `${ctx.turnId}:${line.kind}`,
+      lines: [line],
+      factIds: [],
+      kbIds,
+      calls,
+      answers: messagesOf(turn),
+    });
+    if (!sent.ok) return { ok: false, reason: `refused: ${sent.reason}` };
+    return { ok: true, turnId: sent.turnId, channel: sent.channel, bubbles: sent.bubbles };
+  }
+
+  /**
+   * The call offer's answer (which time suits, the slot booked, the ring now) goes alone after the
+   * words composed around it failed and were held: a fixed line never freezes the conversation
+   * (ruling 247), and the slot or the ring it reports has already happened.
+   */
+  private async offerLineAlone(
+    file: CaseFile,
+    party: Party,
+    turn: Turn,
+    ctx: RunContext,
+    line: FixedLine,
+    held: DeskResult,
+  ): Promise<DeskResult> {
+    const guards = runGuards({
+      file,
+      party,
+      turn,
+      reply: line.text,
+      factIds: [],
+      kbIds: [],
+      kbRows: [],
+      fixedLines: [line],
+      proposedSubject: null,
+      liveQuoteRefs: new Set<string>(),
+      composed: null,
+      shape: null,
+    });
+    const sent = await this.sendLine(file, party, turn, line, guards, ctx, held.calls);
+    if (!sent.ok) {
+      const why = `the call offer's line did not go alone (${sent.reason})`;
+      this.holdFor(file, 'send_refused', `send_refused: ${why}; tell them: ${line.text}`, { turn });
+      return {
+        ...held,
+        decision: 'hold',
+        held: heldNow(file),
+        note: `${held.note ? `${held.note}; ` : ''}${why}`,
+      };
+    }
+    this.afterSend(file, party.personId, line.text, null, [line]);
+    return {
+      ...held,
+      channel: sent.channel,
+      windowState: 'open',
+      bubbles: sent.bubbles,
+      guards: guards.guards,
+      approver: DESK_APPROVER,
+      held: heldNow(file),
+      delivered: true,
+      stageAfter: file.stage,
+      landedTurnId: sent.turnId,
+    };
+  }
+
+  /**
+   * The customer's messages that landed while this turn's reply was being written, as the result
+   * that sends nothing and hands them back as `joined`; null where there are none.
+   */
+  private joinedLate(
+    file: CaseFile,
+    partyId: string,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+  ): DeskResult | null {
+    const joined = ctx.lateArrivals?.() ?? [];
+    if (!joined.length) return null;
+    const note = `${joined.length === 1 ? 'a message' : `${joined.length} messages`} from them landed while this reply was being written, so nothing went: the turn goes to the desk again with ${joined.length === 1 ? 'it' : 'them'} joined, for one reply`;
+    return { ...this.nothing(file, partyId, ctx.runId, calls, note), joined: joined.map((t) => t.id) };
+  }
+
+  /**
+   * The ledger records what the reply asked and thanked for, written from what the business itself
+   * said: the composed reply, not the greeting and sign-off the renderer wraps it in. A fixed line
+   * that went is recorded by its kind, not by its wording.
+   */
+  private afterSend(
+    file: CaseFile,
+    partyId: string,
+    said: string,
+    proposal: Proposal | null,
+    lines: FixedLine[],
+    thanksOwed = false,
+  ): void {
+    const deps = this.fileDeps();
+    const party = partyOf(file, partyId)!;
+    // The ledger records the question the desk chose to ask (the proposal's subject), never a
+    // subject whose word list the sent words happened to match. The call offer's "or photos" is the
+    // other road it offers, not a photo asked for: Scoping asks once if they take it (ruling 250).
+    const offerLines = lines.filter(isCallOfferLine);
+    if (offerLines.length) said = offerLines.reduce((t, l) => t.split(l.text).join('\n'), said);
+    if (textAsks(said, 'media')) ledgerAsk(file, 'media', deps);
+    const chosen = proposal?.nextQuestion?.subject ?? null;
+    // While the carried-address guard stands, a postcode ask is read as the guard reads it.
+    const asks = (subject: 'postcode') =>
+      carriedAddressGuardOn(file, chosen) ? replyAsksWhere(said) : textAsks(said, subject);
+    if (chosen && asksProposed(said, chosen)) ledgerAsk(file, chosen, deps);
+    else if (asks('postcode')) ledgerAsk(file, 'postcode', deps);
+    if (
+      proposal?.mentionPhotos &&
+      /\b(?:photo|photos|picture|pictures|pic|pics|video|snap|image)s?\b/i.test(said)
+    )
+      ledgerAsk(file, 'media', deps);
+    // The thanks is spent only where the words that went carried one.
+    if (
+      ((proposal?.thankForMedia || thanksOwed) && /\b(?:thanks?|thank you|cheers|ta)\b/i.test(said)) ||
+      lines.some((l) => RE_THANKS_MEDIA.test(l.text))
+    ) {
+      ledgerAnswered(file, 'media', deps);
+      ledgerThanked(file, 'media', deps);
+    }
+    for (const subject of THANKS_SUBJECTS)
+      if (subject !== 'media' && textThanks(said, subject)) ledgerThanked(file, subject, deps);
+    if (offerLines.length || offersCall(said)) party.callOffered = true;
+    if (lines.some((l) => l.kind === 'move_to_whatsapp')) ledgerAsk(file, MOVE_TO_WHATSAPP_SUBJECT, deps);
+    if (lines.some((l) => l.kind === 'same_address')) {
+      ledgerAsk(file, 'postcode', deps);
+      ledgerAsk(file, SAME_ADDRESS_ASKED, deps);
+    }
+    if (isReady(file) && file.stage === 'scoping')
+      setStage(file, 'ready', 'job type and location both on the file', deps);
+  }
+
+  /**
+   * The reviewed rows behind the cited ids. A fixed line resolves from itself: its words came from
+   * the reviewed row `fixedLine` read, and the guards' verbatim rail must see the same words either way.
+   */
+  private async kbRows(ids: string[], fixedLines: FixedLine[] = []): Promise<KbRow[]> {
+    if (!ids.length) return [];
+    const own = fixedLines
+      .filter((f) => f.kbId && ids.includes(f.kbId))
+      .map((f) => ({ id: f.kbId!, approvedWords: f.text, reviewed: true }));
+    const rest = ids.filter((id) => !own.some((r) => r.id === id));
+    if (!rest.length) return own;
+    const rows = await (this.deps.kb ?? emptyKb).list();
+    return [
+      ...own,
+      ...rows
+        .filter((r) => rest.includes(r.id))
+        .map((r) => ({ id: r.id, approvedWords: r.approvedWords, reviewed: true })),
+    ];
+  }
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The party a person is in control of, when one is: the conversation's copy of who the customer is with. */
+function controlOn(file: CaseFile): NonNullable<Party['control']> | null {
+  for (const party of file.parties) if (party.control) return party.control;
+  return null;
+}
+
+function controlRefusal(control: NonNullable<Party['control']>): string {
+  return `${control.approver} is in control of this customer since ${control.since} (${control.reason}); nothing automated goes to them until a person switches it back`;
+}
+
+/** Where a stop arrived, as the hold says it. */
+function optOutPlace(channel: Turn['channel']): string {
+  return channel === 'call' ? 'on a call' : channel === 'form' ? 'on the web form' : `by ${channel}`;
+}
+
+/** The Scoping proposal, the one a reply's ledger and summary are written from; null when Scoping did not run on this turn. */
+function scopingProposal(specialists: SpecialistReturn[]): Proposal | null {
+  return specialists.find((s) => s.specialist === 'scoping')?.proposal ?? null;
+}
+
+/**
+ * How a thanks owed now stands against the newest photo or video from this party. `on_time` when
+ * the turn itself brought media or the media came in within LATE_MEDIA_MS. `followed` when any
+ * message has already gone to the party since it came in. Otherwise the media and when it came, for
+ * a thanks that says it is late.
+ */
+function mediaThanksOf(
+  file: CaseFile,
+  turn: Turn,
+  now: Date,
+): 'on_time' | 'followed' | { media: TurnMedia[]; at: Date } {
+  if (turn.media.length) return 'on_time';
+  const i = file.turns.findLastIndex(
+    (t) => t.direction === 'inbound' && t.partyId === turn.partyId && t.media.length > 0,
+  );
+  const last = file.turns[i];
+  if (!last || isTurnOf(last, turn)) return 'on_time';
+  if (file.turns.slice(i + 1).some((t) => t.direction === 'outbound' && t.partyId === turn.partyId))
+    return 'followed';
+  const at = new Date(last.at);
+  return now.getTime() - at.getTime() > LATE_MEDIA_MS ? { media: last.media, at } : 'on_time';
+}
+
+/** The new work a complaint, refund or trust-doubt message also asked for (ruling 139): a job type Scoping recorded from this very turn. */
+function newWorkOnTurn(file: CaseFile, turn: Turn): string | null {
+  const job = file.facts.find(
+    (f) => f.key === 'job_type' && f.source.kind === 'thread' && f.source.turnId === turn.id,
+  );
+  return job?.value ?? null;
+}
+
+/**
+ * The fixed-line-only reason a turn's line is taken from, gravest first: a complaint, a refund or a
+ * trust doubt before regulated work, which never stops the conversation (ruling 254).
+ */
+function gravestFixedLine<T extends HoldException>(raised: readonly T[]): T | null {
+  return (
+    raised.find((e) => FIXED_LINE_ONLY.has(e) && e !== 'regulated') ??
+    raised.find((e) => e === 'regulated') ??
+    null
+  );
+}
+
+/** The work we do that a gas turn also asked for, as Scoping read it, or null. Only where the gas line may go. */
+function gasBesideWork(
+  scoping: SpecialistReturn | null,
+  body: string,
+): { match: string; rest: string } | null {
+  const h = scoping?.proposal.holds.find((x) => x.reason === 'regulated');
+  if (!h?.rest || regulatedWithoutLine('regulated', body, true)) return null;
+  return { match: h.match, rest: h.rest };
+}
+
+/** The open held items as a result carries them: a copy, so a later change to the file does not rewrite a result already returned. */
+function heldNow(file: CaseFile): HeldItem[] {
+  return file.held.map((i) => ({
+    ...i,
+    approver: { ...i.approver },
+    missing: { ...i.missing },
+    notes: [...i.notes],
+    failures: [...i.failures],
+  }));
+}
+
+/** A hold reason a fixed line answers. */
+function isHoldException(reason: string): reason is HoldException {
+  return Object.prototype.hasOwnProperty.call(FIXED_LINE_FOR, reason);
+}
+
+/** The turn's failed calls, each carrying the lane whose `calls` hold that very record. */
+function failuresWithLanes(watch: TurnModelWatch, specialists: readonly SpecialistReturn[]): RunFailure[] {
+  return watch.failedCalls().map(({ failure, record }) => {
+    const owner = specialists.find((s) => s.calls.includes(record));
+    return owner ? { ...failure, lane: owner.specialist } : failure;
+  });
+}
+
+/** Every tool call the lanes made on a run, `server.tool` in order, a refused one marked `refused`; empty when none ran. */
+function toolsOf(specialists: readonly SpecialistReturn[]): string[] {
+  return specialists.flatMap((s) =>
+    (s.toolCalls ?? []).map(
+      (c) => `${c.server ?? 'none'}.${c.tool}${c.outcome === 'refused' ? ' refused' : ''}`,
+    ),
+  );
+}
+
+/** One line of evidence: the route and the proposal behind a reply. */
+function summarise(route: Route, specialists: SpecialistReturn[]): string {
+  const p = scopingProposal(specialists);
+  const bits = [
+    `turn ${route.turnKind}`,
+    `intent ${route.intent ?? 'none'} (${route.continuity})`,
+    `subjects ${route.subjects.join('+') || 'none'}`,
+    `exception ${route.exceptions.join('+') || 'none'}`,
+  ];
+  if (route.held.length) bits.push(`held ${route.held.map((h) => `${h.intent} (${h.why})`).join('+')}`);
+  if (p)
+    bits.push(
+      `ask ${p.nextQuestion ? `${p.nextQuestion.subject}${p.nextQuestion.unknowns.length ? ' (' + p.nextQuestion.unknowns.join(', ') + ')' : ''}` : 'none'}`,
+      `photos ${p.mentionPhotos ? 'mention' : p.thankForMedia ? 'thank' : 'no'}`,
+      `ready ${p.ready ? 'yes' : 'no'}`,
+    );
+  for (const s of specialists) {
+    if (s.toolCalls?.length) bits.push(`${s.specialist} tools ${toolCallsLine(s.toolCalls)}`);
+    if (s.note) bits.push(s.note);
+    if (s.error) bits.push(`${s.specialist} error: ${s.error}`);
+  }
+  if (route.error) bits.push(`router error: ${route.error}${route.fallback ? ', fallback route' : ''}`);
+  return bits.join('; ');
+}

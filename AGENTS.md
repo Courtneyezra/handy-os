@@ -28,9 +28,9 @@ allow.
 | `packages/scheduling`    | Holds, bookings, reschedule. Owns the one availability resolver                                                                       | empty                                                              |
 | `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                 | built; no live provider                                            |
 | `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                 | gate and inbound built                                             |
-| `packages/desk`          | Conversations, held items, the inbox, human and handyman replies                                                                      | empty                                                              |
+| `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies                        | record and guards; no store yet                                    |
 | `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                           | empty                                                              |
-| `packages/agents`        | Model layer, router, specialists, tool servers                                                                                        | empty                                                              |
+| `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                        | Scoping lane; nothing starts it                                    |
 | `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                                            | empty                                                              |
 | `apps/api`               | Typed routes, auth middleware, webhooks                                                                                               | auth middleware, Clerk webhook, signed channel webhooks; no server |
 | `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                   | empty                                                              |
@@ -132,9 +132,10 @@ no baseline of known failures, no counted errors.
 pnpm evals:list     # check every journey and the rulings record, and list them
 ```
 
-That plays nothing and spends nothing. There is no live run yet, and nothing in this repository calls
-a model. When a runner is built it starts through `beginGuard` (`packages/evals`): £5 a run, £20 in
-any 24 hours across the machine, one run at a time. See `packages/evals/README.md`.
+That plays nothing and spends nothing. There is no live run yet: the model layer is built
+(`packages/agents`), nothing starts it, and no check calls a model. When a runner is built it starts
+through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
+a time. See `packages/evals/README.md`.
 
 A phase is done when the journeys named for it are green. A rule a module claims to implement cites
 the journey that proves it.
