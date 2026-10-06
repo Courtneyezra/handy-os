@@ -57,19 +57,6 @@ describe('a Clerk session token', () => {
     expect(await later.authenticate(token)).toBeNull();
   });
 
-  it('is verified the same against the key as a JWKS', async () => {
-    const withJwks = createClerkAuthProvider(
-      { verificationKey: { jwks: clerk.jwks }, authorizedParties: [TEST_ORIGIN] },
-      { now: () => NOW },
-    );
-    expect(
-      (await withJwks.authenticate(await clerk.sessionToken({ subject: 'user_abc', now: NOW })))?.subject,
-    ).toBe('user_abc');
-    expect(
-      await withJwks.authenticate(await other.sessionToken({ subject: 'user_abc', now: NOW })),
-    ).toBeNull();
-  });
-
   it('is refused when another key signed it, when it is unsigned or signed with a shared secret, and when it is not a token', async () => {
     const claims = { sub: 'user_abc', sid: 'sess_1', exp: Math.floor(at(60).getTime() / 1000) };
     const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
@@ -79,6 +66,7 @@ describe('a Clerk session token', () => {
       await new SignJWT(claims)
         .setProtectedHeader({ alg: 'HS256' })
         .sign(new TextEncoder().encode('x'.repeat(32))),
+      `${encode({ alg: 'RS256', crit: ['x'], x: 1 })}.${encode(claims)}.c2ln`,
       'not-a-token',
       'a.b.c',
       '',
@@ -108,7 +96,7 @@ describe('a Clerk session token', () => {
   });
 
   it('throws rather than refuses when the configured key is not a key: it could not check', async () => {
-    const broken = createClerkAuthProvider({ verificationKey: { pem: 'not a key' }, authorizedParties: [] });
+    const broken = createClerkAuthProvider({ publicKey: 'not a key', authorizedParties: [] });
     await expect(broken.authenticate(await clerk.sessionToken({ subject: 'user_abc' }))).rejects.toThrow();
   });
 });
@@ -122,7 +110,7 @@ describe('the Clerk configuration', () => {
   it('stops production at startup, naming every variable that is missing', () => {
     expect(() => loadClerkConfig({ NODE_ENV: 'production' })).toThrow(ClerkConfigError);
     expect(() => loadClerkConfig({ NODE_ENV: 'production' })).toThrow(
-      /CLERK_JWT_KEY \(or CLERK_JWKS\), CLERK_AUTHORIZED_PARTIES, CLERK_WEBHOOK_SIGNING_SECRET.*will not start/,
+      /CLERK_JWT_KEY, CLERK_AUTHORIZED_PARTIES, CLERK_WEBHOOK_SIGNING_SECRET.*will not start/,
     );
     const noSecret = { ...clerk.env, CLERK_WEBHOOK_SIGNING_SECRET: '' };
     expect(() => loadClerkConfig({ NODE_ENV: 'production', ...noSecret })).toThrow(
@@ -130,25 +118,19 @@ describe('the Clerk configuration', () => {
     );
   });
 
-  it('refuses a half-set configuration anywhere, and a key given twice', () => {
+  it('refuses a half-set configuration anywhere', () => {
     expect(() => loadClerkConfig({ CLERK_JWT_KEY: clerk.env.CLERK_JWT_KEY })).toThrow(
       /CLERK_AUTHORIZED_PARTIES, CLERK_WEBHOOK_SIGNING_SECRET/,
     );
-    expect(() => loadClerkConfig({ ...clerk.env, CLERK_JWKS: JSON.stringify(clerk.jwks) })).toThrow(
-      /not both/,
-    );
-    const noKey = { ...clerk.env, CLERK_JWT_KEY: '' };
-    expect(() => loadClerkConfig({ ...noKey, CLERK_JWKS: '{' })).toThrow(/not JSON/);
-    expect(() => loadClerkConfig({ ...noKey, CLERK_JWKS: '{}' })).toThrow(/not a JWKS/);
+    expect(() => loadClerkConfig({ ...clerk.env, CLERK_JWT_KEY: '' })).toThrow(/set CLERK_JWT_KEY\./);
   });
 
-  it('reads a full configuration, with the key as PEM (line breaks escaped or not) or as a JWKS', async () => {
+  it('reads a full configuration, with the PEM key’s line breaks escaped or not', async () => {
     const token = await clerk.sessionToken({ subject: 'user_abc' });
     const { CLERK_JWT_KEY: pem, ...rest } = clerk.env;
     const environments = [
       { NODE_ENV: 'production', ...clerk.env },
       { ...rest, CLERK_JWT_KEY: pem!.replaceAll('\n', '\\n') },
-      { ...rest, CLERK_JWKS: JSON.stringify(clerk.jwks) },
       { ...clerk.env, CLERK_AUTHORIZED_PARTIES: ` https://other.example.invalid , ${TEST_ORIGIN} ` },
     ];
     for (const env of environments) {
@@ -278,18 +260,15 @@ describe('signing up at Clerk', () => {
     );
     const metadata = clerkInvitationMetadata({ businessId: seeded.first.businessId, loginId });
     expect(await signIn('user_handyman', seeded.first.businessId)).toBeNull();
+    // Only a new user claims: a later change to a user's metadata does not.
+    const updated = event('user.updated', { id: 'user_handyman', public_metadata: metadata });
+    expect(await applyClerkWebhook(t.db, updated, NOW)).toBe('ignored');
+    expect(await signIn('user_handyman', seeded.first.businessId)).toBeNull();
 
     const created = event('user.created', { id: 'user_handyman', public_metadata: metadata });
     expect(await applyClerkWebhook(t.db, created, NOW)).toBe('linked');
-    // Clerk retries a delivery, and sends user.updated with the same metadata: nothing changes.
+    // Clerk retries a delivery: nothing changes.
     expect(await applyClerkWebhook(t.db, created, NOW)).toBe('already_linked');
-    expect(
-      await applyClerkWebhook(
-        t.db,
-        event('user.updated', { id: 'user_handyman', public_metadata: metadata }),
-        NOW,
-      ),
-    ).toBe('already_linked');
 
     expect(await signIn('user_handyman', seeded.first.businessId)).toEqual({
       businessId: seeded.first.businessId,

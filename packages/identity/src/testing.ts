@@ -3,7 +3,7 @@
  * the two things Clerk would sign with them. No account, no keys from anywhere, no network.
  */
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { exportJWK, exportSPKI, generateKeyPair, SignJWT, type JWK } from 'jose';
+import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import type { ClerkConfig } from './clerk';
 
 export interface TestSessionToken {
@@ -28,8 +28,6 @@ export interface TestClerk {
   config: ClerkConfig;
   /** The same configuration as the environment variables `loadClerkConfig` reads. */
   env: Record<string, string>;
-  /** The public key as a JWKS, for the configuration that takes one. */
-  jwks: { keys: JWK[] };
   /** A session token as Clerk would mint one for a signed-in user. */
   sessionToken(token: TestSessionToken): Promise<string>;
   /** A webhook delivery as Clerk would send it: the raw body and its Svix headers. */
@@ -42,10 +40,9 @@ export async function createTestClerk(): Promise<TestClerk> {
   const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
   const pem = await exportSPKI(publicKey);
   const kid = `ins_${randomBytes(6).toString('hex')}`;
-  const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid, alg: 'RS256', use: 'sig' }] };
   const webhookSigningSecret = `whsec_${randomBytes(24).toString('base64')}`;
   const config: ClerkConfig = {
-    verificationKey: { pem },
+    publicKey: pem,
     authorizedParties: [TEST_ORIGIN],
     webhookSigningSecret,
   };
@@ -57,7 +54,6 @@ export async function createTestClerk(): Promise<TestClerk> {
       CLERK_AUTHORIZED_PARTIES: TEST_ORIGIN,
       CLERK_WEBHOOK_SIGNING_SECRET: webhookSigningSecret,
     },
-    jwks,
     async sessionToken({ subject, now = new Date(), lifetimeSeconds = 60, claims = {} }) {
       const issuedAt = Math.floor(now.getTime() / 1000);
       const payload: Record<string, unknown> = {

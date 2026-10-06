@@ -24,7 +24,6 @@ export {
   verifyClerkWebhook,
   type ClerkAuthOptions,
   type ClerkConfig,
-  type ClerkVerificationKey,
   type ClerkWebhookDelivery,
   type ClerkWebhookEvent,
   type ClerkWebhookOutcome,
