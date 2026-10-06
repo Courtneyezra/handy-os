@@ -174,6 +174,108 @@ describe('the exceptions queue', () => {
     expect(part(card!, 'Why it stopped')).toHaveTextContent('It goes no further until someone decides.');
   });
 
+  it('shows a message held for which job with her words and both jobs, and offers routing only to a live one', async () => {
+    const turnId = '22222222-2222-4222-8222-222222222222';
+    const jobA = job(9, { title: 'Fix the upstairs tap' });
+    const jobB = job(10, { title: 'Hang the back door' });
+    const whichJob = (n: number, on: typeof jobA): ExceptionItem => ({
+      id: `held:which_job:${turnId}:${n}`,
+      kind: 'held',
+      job: on,
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      reason: 'which_job',
+      urgency: 30,
+      assignee: 'desk',
+      turnId,
+    });
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [whichJob(1, jobA), whichJob(2, jobB)] }),
+        ...answer(
+          'deskHeldTurn',
+          {
+            turnId,
+            customerName: 'Test Customer',
+            messages: [
+              {
+                id: turnId,
+                at: minutesAgo(5),
+                channel: 'whatsapp',
+                body: 'Are you coming today?',
+                photos: 1,
+              },
+            ],
+            jobs: [jobA, jobB],
+            routableJobIds: [jobA.jobId],
+          },
+          { turnId },
+        ),
+        ...answer('deskRouteHeldTurn', { outcome: 'routed', jobId: jobA.jobId }, { turnId }),
+      },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    const message = await within(card!).findByRole('list', { name: 'Her message' });
+    expect(message).toHaveTextContent('Are you coming today?');
+    expect(message).toHaveTextContent('1 photo');
+    const jobs = within(card!).getByRole('list', { name: 'Her jobs' });
+    const [live, ended] = within(jobs).getAllByRole('listitem');
+    expect(live).toHaveTextContent('Fix the upstairs tap');
+    expect(within(live!).getByRole('button', { name: 'Put it on this job' })).toBeInTheDocument();
+    expect(ended).toHaveTextContent('Hang the back door');
+    expect(within(ended!).queryByRole('button')).toBeNull();
+    expect(within(card!).getByRole('button', { name: 'Done, I have answered her' })).toBeInTheDocument();
+    await userEvent.click(within(live!).getByRole('button', { name: 'Put it on this job' }));
+    const posted = calls.find((call) => call.method === 'POST');
+    expect(posted).toMatchObject({
+      path: `/v1/desk/held-turns/${turnId}/route`,
+      body: { jobId: jobA.jobId },
+    });
+  });
+
+  it('offers only Done when every job has ended, and Done clears the card', async () => {
+    const turnId = '33333333-3333-4333-8333-333333333333';
+    const ended = job(11, { title: 'Paint the hallway', stage: 'done' });
+    const item: ExceptionItem = {
+      id: `held:which_job:${turnId}:1`,
+      kind: 'held',
+      job: ended,
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      reason: 'which_job',
+      urgency: 30,
+      assignee: 'desk',
+      turnId,
+    };
+    const answers = {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer(
+        'deskHeldTurn',
+        {
+          turnId,
+          customerName: 'Test Customer',
+          messages: [{ id: turnId, at: minutesAgo(5), channel: 'sms', body: 'Thanks for today.', photos: 0 }],
+          jobs: [ended],
+          routableJobIds: [],
+        },
+        { turnId },
+      ),
+      ...answer('deskCloseHeldTurn', { outcome: 'done' }, { turnId }),
+    };
+    const { calls } = renderApp({ answers });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    await within(card!).findByRole('list', { name: 'Her message' });
+    expect(within(card!).queryByRole('button', { name: 'Put it on this job' })).toBeNull();
+    Object.assign(answers, answer('deskExceptions', { items: [] }));
+    await userEvent.click(within(card!).getByRole('button', { name: 'Done, I have answered her' }));
+    expect(await screen.findByText('Nothing needs you')).toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+      path: `/v1/desk/held-turns/${turnId}/done`,
+    });
+  });
+
   it('shows nothing when nothing needs him, and says that is what it means', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [] }) } });
     expect(await screen.findByText('Nothing needs you')).toBeInTheDocument();

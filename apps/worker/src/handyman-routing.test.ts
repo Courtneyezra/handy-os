@@ -1,0 +1,667 @@
+/**
+ * A customer's reply on a job a handyman holds goes to his thread. The desk does not answer it,
+ * and it does not open a new enquiry. A customer nobody holds is still answered by the desk. A
+ * message from a customer with more than one live job is held for Ben, who puts it on a job.
+ *
+ * Fakes only: the embedded database and invented people on Ofcom drama numbers. No model is called.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  closeHeldTurn,
+  readHandymanThread,
+  readHeldTurn,
+  receiveMessage,
+  routeHeldTurn,
+  sendMessage,
+  whichJobHolds,
+} from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { agentActor, partyActor, systemActor, type JobStage } from '@handy-os/contracts';
+import { and, eq } from 'drizzle-orm';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { GUARD_NAMES, openCaseFileOf, type DeskLike, type DeskResult } from '@handy-os/desk';
+import { handleInboundTurn } from './desk-intake';
+
+const TEST = systemActor('test');
+/** One set of providers for the file, so two sends never share a delivery id. */
+const providers = createFakeProviders();
+const NOW = new Date('2026-10-06T12:00:00Z');
+
+let t: TestDatabase;
+let business: SeededBusiness;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+});
+afterAll(() => t.close());
+
+let serial = 800;
+const mobile = () => `+447700900${serial++}`;
+
+async function writesIn(from: string, body: string, media: { contentType: string; ref: string }[] = []) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${from}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      ...(media.length ? { media } : {}),
+    },
+    { now: () => NOW },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  return arrived;
+}
+
+const jobsOf = (partyId: string) =>
+  t.admin<{ id: string }>(`select id from jobs where business_id = $1 and customer_party_id = $2`, [
+    business.businessId,
+    partyId,
+  ]);
+
+const jobOfConversation = async (conversationId: string) =>
+  (
+    await t.admin<{ job_id: string | null }>(`select job_id from conversations where id = $1`, [
+      conversationId,
+    ])
+  )[0]!.job_id;
+
+function answered(partyId: string): DeskResult {
+  return {
+    runId: 'run-test-1',
+    decision: 'none',
+    partyId,
+    channel: 'whatsapp',
+    windowState: 'open',
+    templateId: null,
+    bubbles: [],
+    factIds: [],
+    kbIds: [],
+    guards: Object.fromEntries(
+      GUARD_NAMES.map((name) => [name, { result: 'pass', note: null }]),
+    ) as DeskResult['guards'],
+    approver: null,
+    held: [],
+    delivered: false,
+    stageAfter: 'first_contact',
+    calls: [],
+    note: null,
+    summary: null,
+    error: null,
+    landedTurnId: null,
+    composerCalls: 0,
+  };
+}
+
+const jobOfTurn = async (turnId: string) =>
+  (await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [turnId]))[0]!.job_id;
+
+/** Live jobs for her, one per handyman named, each accepted and held. */
+async function liveJobs(customerPartyId: string, contractors: string[]): Promise<string[]> {
+  return withBusiness(t.db, business, async (scope) => {
+    const ids: string[] = [];
+    for (const contractorPartyId of contractors) {
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId: business.objectiveId,
+        customerPartyId,
+        stage: 'accepted',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { objectiveId: business.objectiveId, stage: 'accepted' },
+        idempotencyKey: `test:job.created:${jobId}`,
+        jobId,
+        partyId: customerPartyId,
+      });
+      await assignInside(scope, jobId, contractorPartyId);
+      ids.push(jobId);
+    }
+    return ids;
+  });
+}
+
+async function setStage(jobId: string, from: JobStage, to: JobStage) {
+  await withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: to })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from, to },
+      idempotencyKey: `test:stage:${jobId}:${to}:${randomUUID()}`,
+      jobId,
+    });
+  });
+}
+
+async function assignLead(jobId: string, contractorPartyId: string) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: TEST,
+      subjectId: id,
+      payload: { jobId, contractorPartyId, role: 'lead' },
+      idempotencyKey: `test:assignment.made:${id}`,
+      jobId,
+    });
+  });
+}
+
+describe('a reply on a job a handyman holds', () => {
+  it('is routed to him and does not open a new enquiry when her desk file is closed', async () => {
+    await setStage(business.jobId, 'scoping', 'accepted');
+    const before = await jobsOf(business.parties.customer);
+    const lead = await writesIn(business.customerPhone, 'The tap is still dripping.');
+    let called = false;
+    const desk: DeskLike = {
+      handleTurn: async () => {
+        called = true;
+        throw new Error('the desk must not answer a job a handyman holds');
+      },
+      clockPass: async () => {
+        throw new Error('no clock pass');
+      },
+    };
+    const outcome = await handleInboundTurn(t.db, business, lead.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(called).toBe(false);
+    expect(outcome).toEqual({
+      outcome: 'routed',
+      caseFileId: null,
+      turnIds: [lead.turnId],
+      contractorPartyId: business.parties.contractor,
+    });
+    expect(await jobOfConversation(lead.conversationId)).toBe(business.jobId);
+    expect(await jobsOf(business.parties.customer)).toEqual(before);
+    const [turn] = await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [
+      lead.turnId,
+    ]);
+    expect(turn!.job_id).toBe(business.jobId);
+  });
+
+  it('is still answered by the desk until a handyman holds the job, and then routed', async () => {
+    const phone = mobile();
+    const calls: string[] = [];
+    const desk: DeskLike = {
+      handleTurn: async (file) => {
+        calls.push(file.parties[0]!.personId);
+        return answered(file.parties[0]!.personId);
+      },
+      clockPass: async () => {
+        throw new Error('no clock pass');
+      },
+    };
+    const lead = await writesIn(phone, 'Hi, my kitchen tap is leaking.');
+    const first = await handleInboundTurn(t.db, business, lead.turnId, { desk, now: () => NOW, quietMs: 0 });
+    expect(first.outcome).toBe('handled');
+    expect(calls).toEqual([lead.partyId]);
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, lead.partyId));
+    const jobId = stored?.jobId;
+    if (!jobId) throw new Error('the enquiry opened no job');
+    expect(await jobsOf(lead.partyId)).toHaveLength(1);
+
+    await assignLead(jobId, business.parties.contractor);
+    await setStage(jobId, 'enquiry', 'accepted');
+    const reply = await writesIn(phone, 'It is the hot tap.');
+    const second = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(calls).toEqual([lead.partyId]);
+    expect(second).toMatchObject({
+      outcome: 'routed',
+      caseFileId: stored?.file.id,
+      contractorPartyId: business.parties.contractor,
+    });
+    const after = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, lead.partyId));
+    expect(after?.file.turns.find((turn) => turn.id === reply.turnId)?.handledBy).toBe(
+      `routed:${business.parties.contractor}`,
+    );
+    expect(await jobOfConversation(reply.conversationId)).toBe(jobId);
+    expect(await jobsOf(lead.partyId)).toHaveLength(1);
+  });
+
+  it('goes back to the desk once the job is done, and is not held for the quiet window while it is live', async () => {
+    const phone = mobile();
+    const calls: string[] = [];
+    const desk: DeskLike = {
+      handleTurn: async (file) => {
+        calls.push(file.parties[0]!.personId);
+        return answered(file.parties[0]!.personId);
+      },
+      clockPass: async () => {
+        throw new Error('no clock pass');
+      },
+    };
+    const lead = await writesIn(phone, 'Can you look at a door?');
+    const first = await handleInboundTurn(t.db, business, lead.turnId, { desk, now: () => NOW, quietMs: 0 });
+    expect(first.outcome).toBe('handled');
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, lead.partyId));
+    const jobId = stored?.jobId;
+    if (!jobId) throw new Error('the enquiry opened no job');
+    await assignLead(jobId, business.parties.contractor);
+    await setStage(jobId, 'enquiry', 'accepted');
+
+    const live = await writesIn(phone, 'I am in.');
+    const routed = await handleInboundTurn(t.db, business, live.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 60 * 60 * 1000,
+    });
+    expect(routed).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+    expect(calls).toEqual([lead.partyId]);
+
+    await setStage(jobId, 'accepted', 'done');
+    const notice = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'run_after_done',
+        toPartyId: lead.partyId,
+        body: 'Thanks for choosing us.',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now: () => NOW },
+    );
+    if (notice.outcome !== 'sent') throw new Error(`the desk reply was ${notice.outcome}`);
+    expect(await jobOfTurn(notice.turnId)).toBeNull();
+
+    const after = await writesIn(phone, 'Something else has come up.');
+    const deskAgain = await handleInboundTurn(t.db, business, after.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(deskAgain.outcome).toBe('handled');
+    expect(calls).toEqual([lead.partyId, lead.partyId]);
+    const [finished] = await t.admin<{ is_open: boolean; stage: string }>(
+      `select is_open, stage from case_files where id = $1`,
+      [stored!.file.id],
+    );
+    expect(finished).toEqual({ is_open: false, stage: 'done' });
+    const fresh = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, lead.partyId));
+    expect(fresh?.file.id).not.toBe(stored!.file.id);
+    expect(fresh?.jobId).not.toBe(jobId);
+    expect(await jobsOf(lead.partyId)).toHaveLength(2);
+    expect(await jobOfTurn(after.turnId)).toBe(fresh?.jobId);
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, { jobId, partyId: business.parties.contractor, desk: false, now: NOW }),
+    );
+    expect(thread?.messages.map((m) => m.id)).not.toContain(after.turnId);
+    expect(thread?.messages.map((m) => m.id)).not.toContain(notice.turnId);
+  });
+
+  it('keeps her answers to the desk on the job the conversation is about', async () => {
+    const phone = mobile();
+    const desk: DeskLike = {
+      handleTurn: async (file) => answered(file.parties[0]!.personId),
+      clockPass: async () => {
+        throw new Error('no clock pass');
+      },
+    };
+    const lead = await writesIn(phone, 'My gutter is blocked.');
+    await handleInboundTurn(t.db, business, lead.turnId, { desk, now: () => NOW, quietMs: 0 });
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, lead.partyId));
+    if (!stored?.jobId) throw new Error('the enquiry opened no job');
+    const answer = await writesIn(phone, 'It is at the back of the house.');
+    const outcome = await handleInboundTurn(t.db, business, answer.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(outcome.outcome).toBe('handled');
+    expect(await jobOfTurn(answer.turnId)).toBe(stored.jobId);
+  });
+});
+
+describe('a message from a customer with more than one live job', () => {
+  const noDesk: DeskLike = {
+    handleTurn: async () => {
+      throw new Error('the desk must not read a message that names none of her live jobs');
+    },
+    clockPass: async () => {
+      throw new Error('no clock pass');
+    },
+  };
+
+  it('is held for Ben, listed once per job, and put on the job he picks', async () => {
+    const phone = mobile();
+    const desk: DeskLike = {
+      handleTurn: async (file) => answered(file.parties[0]!.personId),
+      clockPass: noDesk.clockPass,
+    };
+    const lead = await writesIn(phone, 'Hello.');
+    await handleInboundTurn(t.db, business, lead.turnId, { desk, now: () => NOW, quietMs: 0 });
+    const conversationJob = await jobOfConversation(lead.conversationId);
+    const [jobA, jobB] = await liveJobs(lead.partyId, [
+      business.parties.contractor,
+      business.parties.vatContractor,
+    ]);
+    const before = await jobsOf(lead.partyId);
+
+    const reply = await writesIn(phone, 'What time tomorrow?');
+    const waiting = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 60_000,
+    });
+    expect(waiting.outcome).toBe('waiting');
+
+    const outcome = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [reply.turnId] });
+    expect(new Set((outcome as { jobIds: string[] }).jobIds)).toEqual(new Set([jobA, jobB]));
+    expect(await jobOfTurn(reply.turnId)).toBeNull();
+    expect(await jobOfConversation(lead.conversationId)).toBe(conversationJob);
+    expect(await jobsOf(lead.partyId)).toEqual(before);
+
+    const again = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(again).toEqual({ outcome: 'skipped', reason: 'already_handled' });
+    const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
+    const mine = holds.filter((hold) => hold.turnId === reply.turnId);
+    expect(new Set(mine.map((hold) => hold.jobId))).toEqual(new Set([jobA, jobB]));
+    expect(mine).toHaveLength(2);
+
+    // A desk reply to her names neither job, so it is on neither handyman's thread.
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'run_which_job',
+        toPartyId: lead.partyId,
+        body: 'Thanks, someone will be in touch shortly.',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now: () => NOW },
+    );
+    if (sent.outcome !== 'sent') throw new Error(`the desk reply was ${sent.outcome}`);
+    expect(await jobOfTurn(sent.turnId)).toBeNull();
+    const sentBefore = providers.messaging.sent.length;
+
+    const BEN = partyActor(business.parties.operator);
+    const elsewhere = await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, { turnId: reply.turnId, jobId: business.jobId, by: BEN }),
+    );
+    expect(elsewhere).toBe('not_listed');
+    const routed = await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, { turnId: reply.turnId, jobId: jobA!, by: BEN }),
+    );
+    expect(routed).toBe('routed');
+    expect(await jobOfTurn(reply.turnId)).toBe(jobA);
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
+
+    const thread = (jobId: string, partyId: string) =>
+      withBusiness(t.db, business, (scope) =>
+        readHandymanThread(scope, { jobId, partyId, desk: false, now: NOW }),
+      );
+    expect((await thread(jobA!, business.parties.contractor))?.messages.map((m) => m.id)).toEqual([
+      reply.turnId,
+    ]);
+    expect((await thread(jobB!, business.parties.vatContractor))?.messages).toEqual([]);
+    const left = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
+    expect(left.filter((hold) => hold.turnId === reply.turnId)).toEqual([]);
+  });
+
+  it('is held the same way when one handyman holds both, and opens no enquiry when no desk file is open', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Hi there.');
+    const [jobA, jobB] = await liveJobs(first.partyId, [
+      business.parties.contractor,
+      business.parties.contractor,
+    ]);
+    const before = await jobsOf(first.partyId);
+    const reply = await writesIn(phone, 'Are you coming today?');
+    const outcome = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [first.turnId, reply.turnId] });
+    expect(new Set((outcome as { jobIds: string[] }).jobIds)).toEqual(new Set([jobA, jobB]));
+    expect(await jobsOf(first.partyId)).toEqual(before);
+    expect(await jobOfConversation(first.conversationId)).toBeNull();
+    expect(await jobOfTurn(reply.turnId)).toBeNull();
+    expect(await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, first.partyId))).toBeNull();
+
+    const routed = await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, {
+        turnId: first.turnId,
+        jobId: jobB!,
+        by: partyActor(business.parties.operator),
+      }),
+    );
+    expect(routed).toBe('routed');
+    expect(await jobOfTurn(first.turnId)).toBe(jobB);
+    expect(await jobOfTurn(reply.turnId)).toBe(jobB);
+  });
+
+  it('keeps her photo off every job until Ben routes it, and shows the desk her words', async () => {
+    const phone = mobile();
+    const desk: DeskLike = {
+      handleTurn: async (file) => answered(file.parties[0]!.personId),
+      clockPass: noDesk.clockPass,
+    };
+    const lead = await writesIn(phone, 'Hello.');
+    await handleInboundTurn(t.db, business, lead.turnId, { desk, now: () => NOW, quietMs: 0 });
+    expect(await jobOfConversation(lead.conversationId)).not.toBeNull();
+    const [jobA, jobB] = await liveJobs(lead.partyId, [
+      business.parties.contractor,
+      business.parties.vatContractor,
+    ]);
+    const photo = await writesIn(phone, 'This is the one upstairs.', [
+      { contentType: 'image/jpeg', ref: `twilio/messages/MM${serial}/media/ME1` },
+    ]);
+    const documentJobs = () =>
+      t.admin<{ job_id: string | null }>(
+        `select d.job_id from documents d join turns t on t.business_id = d.business_id and t.media ? d.id::text where t.id = $1`,
+        [photo.turnId],
+      );
+    expect(await documentJobs()).toEqual([{ job_id: null }]);
+
+    await handleInboundTurn(t.db, business, photo.turnId, { desk: noDesk, now: () => NOW, quietMs: 0 });
+    const read = await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId));
+    expect(read?.messages).toEqual([
+      expect.objectContaining({ id: photo.turnId, body: 'This is the one upstairs.', photos: 1 }),
+    ]);
+    expect(new Set(read?.jobIds)).toEqual(new Set([jobA, jobB]));
+    expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, lead.turnId))).toBeNull();
+
+    await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, {
+        turnId: photo.turnId,
+        jobId: jobB!,
+        by: partyActor(business.parties.operator),
+      }),
+    );
+    expect(await documentJobs()).toEqual([{ job_id: jobB }]);
+    expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId))).toBeNull();
+  });
+
+  it('offers routing only to a job still live, and lets Ben close the card once every job has ended', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Is it still on?');
+    const [jobA, jobB] = await liveJobs(first.partyId, [
+      business.parties.contractor,
+      business.parties.vatContractor,
+    ]);
+    const reply = await writesIn(phone, 'Just checking.');
+    await handleInboundTurn(t.db, business, reply.turnId, { desk: noDesk, now: () => NOW, quietMs: 0 });
+    await setStage(jobB!, 'accepted', 'done');
+    const read = () => withBusiness(t.db, business, (scope) => readHeldTurn(scope, first.turnId));
+    expect((await read())?.liveJobIds).toEqual([jobA]);
+    const BEN = partyActor(business.parties.operator);
+    const route = (jobId: string) =>
+      withBusiness(t.db, business, (scope) => routeHeldTurn(scope, { turnId: first.turnId, jobId, by: BEN }));
+    expect(await route(jobB!)).toBe('not_listed');
+
+    await setStage(jobA!, 'accepted', 'done');
+    expect((await read())?.liveJobIds).toEqual([]);
+    expect(await route(jobA!)).toBe('not_listed');
+    const closed = await withBusiness(t.db, business, (scope) =>
+      closeHeldTurn(scope, { turnId: first.turnId, by: BEN }),
+    );
+    expect(closed).toBe('done');
+    const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
+    expect(holds.filter((hold) => hold.turnId === first.turnId)).toEqual([]);
+    expect(await read()).toBeNull();
+    expect(await jobOfTurn(first.turnId)).toBeNull();
+    expect(await jobOfTurn(reply.turnId)).toBeNull();
+  });
+
+  it('does not hold a message already put on her one live job when a second job goes live before it is read', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Hello.');
+    const [jobA] = await liveJobs(first.partyId, [business.parties.contractor]);
+    const named = await writesIn(phone, 'See you at ten.');
+    expect(await jobOfTurn(named.turnId)).toBe(jobA);
+    await liveJobs(first.partyId, [business.parties.vatContractor]);
+    const outcome = await handleInboundTurn(t.db, business, named.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(outcome).toEqual({
+      outcome: 'routed',
+      caseFileId: null,
+      turnIds: [named.turnId],
+      contractorPartyId: business.parties.contractor,
+    });
+    const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
+    expect(holds.filter((hold) => hold.turnId === named.turnId)).toEqual([]);
+  });
+
+  it('puts a message on her one live job when the other ends before it is read', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Hello.');
+    const [jobA, jobB] = await liveJobs(first.partyId, [
+      business.parties.contractor,
+      business.parties.vatContractor,
+    ]);
+    const reply = await writesIn(phone, 'Can you bring the tiles?');
+    expect(await jobOfTurn(reply.turnId)).toBeNull();
+    const waiting = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 60_000,
+    });
+    expect(waiting.outcome).toBe('waiting');
+    await setStage(jobB!, 'accepted', 'done');
+
+    const outcome = await handleInboundTurn(t.db, business, reply.turnId, {
+      desk: noDesk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(outcome).toEqual({
+      outcome: 'routed',
+      caseFileId: null,
+      turnIds: [reply.turnId],
+      contractorPartyId: business.parties.contractor,
+    });
+    expect(await jobOfTurn(reply.turnId)).toBe(jobA);
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, {
+        jobId: jobA!,
+        partyId: business.parties.contractor,
+        desk: false,
+        now: NOW,
+      }),
+    );
+    expect(thread?.messages.map((m) => m.id)).toContain(reply.turnId);
+  });
+
+  it('does not move a message on an ended job onto her new live job', async () => {
+    const phone = mobile();
+    const first = await writesIn(phone, 'Hello.');
+    const [jobA] = await liveJobs(first.partyId, [business.parties.contractor]);
+    const named = await writesIn(phone, 'Thanks for today.');
+    expect(await jobOfTurn(named.turnId)).toBe(jobA);
+    await setStage(jobA!, 'accepted', 'done');
+    const [jobB] = await liveJobs(first.partyId, [business.parties.vatContractor]);
+    let read = false;
+    const desk: DeskLike = {
+      handleTurn: async (file) => {
+        read = true;
+        return answered(file.parties[0]!.personId);
+      },
+      clockPass: noDesk.clockPass,
+    };
+    const outcome = await handleInboundTurn(t.db, business, named.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(outcome.outcome).not.toBe('routed');
+    expect(read).toBe(true);
+    expect(await jobOfTurn(named.turnId)).toBe(jobA);
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, {
+        jobId: jobB!,
+        partyId: business.parties.vatContractor,
+        desk: false,
+        now: NOW,
+      }),
+    );
+    expect(thread?.messages.map((m) => m.id)).not.toContain(named.turnId);
+  });
+});
+
+async function assignInside(scope: BusinessScope, jobId: string, contractorPartyId: string) {
+  const id = randomUUID();
+  await scope.tx.insert(schema.assignments).values({
+    id,
+    businessId: scope.businessId,
+    jobId,
+    contractorPartyId,
+    role: 'lead',
+  });
+  await appendEvent(scope, {
+    type: 'assignment.made',
+    actor: TEST,
+    subjectId: id,
+    payload: { jobId, contractorPartyId, role: 'lead' },
+    idempotencyKey: `test:assignment.made:${id}`,
+    jobId,
+  });
+}

@@ -1,0 +1,660 @@
+/**
+ * The assigned handyman messaging the customer through the business number.
+ *
+ * Fakes only: the embedded database, invented people, Ofcom drama numbers, `.invalid` mail, and the
+ * in-memory providers. Nothing here reaches a network or a model.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { openEnquiryJob } from '@handy-os/desk';
+import { addIdentifier, assignRole, createParty } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
+import { conversationControl } from './conversations';
+import {
+  HANDYMAN_MESSAGE_TEMPLATES,
+  HANDYMAN_THREAD_BANNER,
+  readHandymanThread,
+  sendHandymanMessage,
+} from './handyman-thread';
+import { sendMessage } from './gate';
+import { receiveMessage } from './inbound';
+import { createFakeProviders, type FakeProviders } from './providers/fakes';
+
+const TEST = systemActor('test');
+const DAY = 24 * 60 * 60 * 1000;
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let providers: FakeProviders;
+/** Just after the seed, so the seeded customer's WhatsApp window is open. */
+let openedAt = new Date();
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  openedAt = new Date();
+  providers = createFakeProviders();
+});
+afterAll(() => t.close());
+
+const business = () => seeded.first;
+const contractor = () => business().parties.contractor;
+const approver = () => partyActor(contractor());
+const shutAt = () => new Date(openedAt.getTime() + DAY + 60 * 60 * 1000);
+
+let serial = 700;
+const mobile = () => `+447700900${serial++}`;
+const landline = () => `+441632960${serial++}`;
+
+const wiresTo = (to: string) => providers.messaging.sent.filter((message) => message.to === to);
+const emailTo = (to: string) => providers.email.sent.filter((message) => message.to === to);
+
+async function send(
+  input: {
+    jobId: string;
+    text?: string;
+    preset?: 'on_my_way' | 'running_late' | 'arrived' | 'need_access';
+    idempotencyKey?: string;
+    contractorPartyId?: string;
+  },
+  now = openedAt,
+  side: SeededBusiness = business(),
+) {
+  return sendHandymanMessage(
+    t.db,
+    side,
+    {
+      jobId: input.jobId,
+      contractorPartyId: input.contractorPartyId ?? contractor(),
+      ...(input.text !== undefined ? { text: input.text } : {}),
+      ...(input.preset !== undefined ? { preset: input.preset } : {}),
+      idempotencyKey: input.idempotencyKey ?? `test:${randomUUID()}`,
+    },
+    { providers, now: () => now },
+  );
+}
+
+/** A customer of a fresh job this handyman holds, with only the addresses given. No WhatsApp history. */
+async function assignedCustomer(addresses: Array<{ kind: 'phone_e164' | 'email'; value: string }>) {
+  return withBusiness(t.db, business(), async (scope) => {
+    const partyId = await createParty(scope, { displayName: 'Test Person', createdFrom: 'staff', by: TEST });
+    for (const address of addresses)
+      await addIdentifier(scope, { partyId, address, source: 'staff', by: TEST });
+    const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: TEST });
+    const assignmentId = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id: assignmentId,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: contractor(),
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: TEST,
+      subjectId: assignmentId,
+      payload: { jobId, contractorPartyId: contractor(), role: 'lead' },
+      idempotencyKey: `test:assignment:${assignmentId}`,
+      jobId,
+    });
+    return { partyId, jobId };
+  });
+}
+
+const turnCount = async (conversationId: string) =>
+  (
+    await t.admin<{ n: number }>(`select count(*)::int as n from turns where conversation_id = $1`, [
+      conversationId,
+    ])
+  )[0]!.n;
+
+describe("the assigned handyman's message", () => {
+  it('goes through the business number while WhatsApp is open, as himself, and is kept on the job', async () => {
+    const before = await turnCount(business().conversationId);
+    const result = await send({ jobId: business().jobId, text: 'Morning, the isolator is under the sink.' });
+    expect(result).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+      fellBackToSms: false,
+      body: 'Morning, the isolator is under the sink.',
+    });
+    if (result.outcome !== 'sent') return;
+    const wire = wiresTo(business().customerPhone).at(-1);
+    expect(wire).toMatchObject({
+      channel: 'whatsapp',
+      from: business().businessPhone,
+      to: business().customerPhone,
+      body: 'Morning, the isolator is under the sink.',
+    });
+    expect(wire && 'template' in wire ? wire.template : undefined).toBeUndefined();
+    expect(JSON.stringify(wire)).not.toContain(business().contractorPhone);
+    expect(JSON.stringify(result)).not.toContain(business().contractorPhone);
+    expect(JSON.stringify(result)).not.toContain(business().customerPhone);
+
+    const [turn] = await t.admin<{ approver: string; channel: string; status: string }>(
+      `select approver, channel, status from turns where id = $1`,
+      [result.turnId],
+    );
+    expect(turn).toEqual({ approver: approver(), channel: 'whatsapp', status: 'sent' });
+    const events = await t.admin<{ type: string; actor: string; job_id: string }>(
+      `select type, actor, job_id from events where subject_id = $1 order by seq`,
+      [result.turnId],
+    );
+    expect(events.map((event) => event.type)).toEqual(['turn.recorded', 'turn.sent']);
+    expect(events.every((event) => event.actor === approver() && event.job_id === business().jobId)).toBe(
+      true,
+    );
+    expect(await turnCount(business().conversationId)).toBe(before + 1);
+
+    const held = await withBusiness(t.db, business(), (scope) =>
+      conversationControl(scope, business().conversationId),
+    );
+    expect(held.control).not.toBe('human');
+    const desk = await sendMessage(
+      t.db,
+      business(),
+      {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'run_after_handyman',
+        toPartyId: business().parties.customer,
+        body: 'Thanks, we have that.',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now: () => openedAt },
+    );
+    expect(desk.outcome).toBe('sent');
+  });
+
+  it('does not move the conversation, and the other job does not show the message', async () => {
+    const side = business();
+    const [before] = await t.admin<{ job_id: string | null }>(
+      `select job_id from conversations where id = $1`,
+      [side.conversationId],
+    );
+    const otherJobId = await withBusiness(t.db, side, async (scope) => {
+      // The VAT joiner is a second contractor in the seed, with no role until a test gives him one.
+      await assignRole(scope, { partyId: side.parties.vatContractor, role: 'contractor', by: TEST });
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId: side.objectiveId,
+        propertyId: side.propertyId,
+        customerPartyId: side.parties.customer,
+        stage: 'accepted',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { objectiveId: side.objectiveId, stage: 'accepted' },
+        idempotencyKey: `test:job.created:${jobId}`,
+        jobId,
+      });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: side.parties.vatContractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: TEST,
+        subjectId: assignmentId,
+        payload: { jobId, contractorPartyId: side.parties.vatContractor, role: 'lead' },
+        idempotencyKey: `test:assignment.made:${assignmentId}`,
+        jobId,
+      });
+      return jobId;
+    });
+    const result = await send({
+      jobId: otherJobId,
+      contractorPartyId: side.parties.vatContractor,
+      text: 'The worktop is measured.',
+      idempotencyKey: 'shared-key',
+    });
+    expect(result).toMatchObject({ outcome: 'sent', body: 'The worktop is measured.' });
+    if (result.outcome !== 'sent') return;
+    const [after] = await t.admin<{ job_id: string | null }>(
+      `select job_id from conversations where id = $1`,
+      [side.conversationId],
+    );
+    expect(after!.job_id).toBe(before!.job_id);
+    const [turn] = await t.admin<{ job_id: string }>(`select job_id from turns where id = $1`, [
+      result.turnId,
+    ]);
+    expect(turn!.job_id).toBe(otherJobId);
+    const [recorded] = await t.admin<{ idempotency_key: string }>(
+      `select idempotency_key from events where subject_id = $1 and type = 'turn.recorded'`,
+      [result.turnId],
+    );
+    expect(recorded!.idempotency_key).toBe(
+      `turn.recorded:send:contractor.message:${otherJobId}:${side.parties.vatContractor}:shared-key`,
+    );
+    const his = await withBusiness(t.db, side, (scope) =>
+      readHandymanThread(scope, {
+        jobId: otherJobId,
+        partyId: side.parties.vatContractor,
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(his?.messages.map((message) => message.body)).toContain('The worktop is measured.');
+    const seededThread = await withBusiness(t.db, side, (scope) =>
+      readHandymanThread(scope, {
+        jobId: side.jobId,
+        partyId: contractor(),
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(seededThread?.messages.map((message) => message.body)).not.toContain('The worktop is measured.');
+  });
+
+  it('sends the same message once, and a blocked one never uses the key up', async () => {
+    const key = `test:${randomUUID()}`;
+    const blocked = await send({
+      jobId: business().jobId,
+      text: 'I can do it for £60 cash if that suits',
+      idempotencyKey: key,
+    });
+    expect(blocked.outcome).toBe('blocked');
+    if (blocked.outcome !== 'blocked') return;
+    expect(blocked.explanations[0]).toBe(
+      'We can\'t send "£60" because only the price on the quote can be sent.',
+    );
+    expect(blocked.explanations).toContain(
+      'We can\'t send "cash" because the customer pays Handy, not you directly.',
+    );
+    expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
+    expect(blocked.presets.map((preset) => preset.id)).toEqual(
+      HANDYMAN_MESSAGE_TEMPLATES.map((preset) => preset.id),
+    );
+    const sentBefore = providers.messaging.sent.length;
+    const again = await send({
+      jobId: business().jobId,
+      text: 'Morning, the isolator is under the sink.',
+      idempotencyKey: key,
+    });
+    expect(again).toMatchObject({ outcome: 'sent', body: 'Morning, the isolator is under the sink.' });
+    expect(providers.messaging.sent.length).toBe(sentBefore + 1);
+
+    const duplicate = await send({
+      jobId: business().jobId,
+      text: 'Morning, the isolator is under the sink.',
+      idempotencyKey: key,
+    });
+    expect(duplicate).toMatchObject({
+      outcome: 'sent',
+      turnId: again.outcome === 'sent' ? again.turnId : '',
+      body: 'Morning, the isolator is under the sink.',
+    });
+    expect(providers.messaging.sent.length).toBe(sentBefore + 1);
+  });
+
+  it('stops a contact detail, cash and an empty message in plain words, and sends nothing', async () => {
+    const sentBefore = providers.messaging.sent.length;
+    const turnsBefore = await turnCount(business().conversationId);
+    const refused = await t.admin<{ n: number }>(
+      `select count(*)::int as n from events where type = 'send.refused' and business_id = $1`,
+      [business().businessId],
+    );
+    for (const [text, explanation] of [
+      [
+        'Give me a ring on 07700 900123 when you are in',
+        'We can\'t send "07700 900123" because it shares your number, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Drop me a line at sam@example.invalid',
+        'We can\'t send "sam@example.invalid" because it shares your email address, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Chat to me on wa.me/447700900123',
+        'We can\'t send "wa.me/447700900123" because it shares your link, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Have a look at my instagram for photos',
+        'We can\'t send "my instagram" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Message me on my Instagram',
+        'We can\'t send "Message me on my Instagram" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Easier to message me on my whatsapp',
+        'We can\'t send "message me on my whatsapp" because it shares your social handle, and your personal details are never shown; every message goes through the business number.',
+      ],
+      [
+        'Just call me directly about it',
+        'We can\'t send "call me directly" because it asks them to contact you directly, and every message goes through the business number.',
+      ],
+      [
+        'Text me directly if anything changes',
+        'We can\'t send "Text me directly" because it asks them to contact you directly, and every message goes through the business number.',
+      ],
+      [
+        'Please pay cash when you see me',
+        'We can\'t send "cash" because the customer pays Handy, not you directly.',
+      ],
+      [
+        'You can do a bank transfer if easier',
+        'We can\'t send "bank transfer" because the customer pays Handy, not you directly.',
+      ],
+      [
+        'Morning, I will bring the worktop at 9.',
+        'We can\'t send "I will bring the worktop at 9" because it reads as a timing promise - say "I\'ll aim to be there around 9" or leave the time out.',
+      ],
+      [
+        'We always bring our own dust sheets.',
+        'We can\'t send "We always bring" because it reads as the business making a promise or a claim.',
+      ],
+      ['', 'Type a message, or pick a quick one.'],
+    ] as const) {
+      const result = await send({ jobId: business().jobId, text });
+      expect(result.outcome, text).toBe('blocked');
+      if (result.outcome === 'blocked') expect(result.explanations, text).toContain(explanation);
+    }
+    expect(providers.messaging.sent.length).toBe(sentBefore);
+    expect(await turnCount(business().conversationId)).toBe(turnsBefore);
+    const refusedAfter = await t.admin<{ n: number }>(
+      `select count(*)::int as n from events where type = 'send.refused' and business_id = $1`,
+      [business().businessId],
+    );
+    expect(refusedAfter[0]!.n).toBe(refused[0]!.n);
+  });
+
+  it('sends a quick message as ordinary words while WhatsApp is open, and the quick message wins over typed words', async () => {
+    const result = await send({
+      jobId: business().jobId,
+      preset: 'on_my_way',
+      text: 'I can do it for £60',
+    });
+    expect(result).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+      body: 'On my way.',
+      fellBackToSms: false,
+    });
+    const wire = wiresTo(business().customerPhone).at(-1);
+    expect(wire).toMatchObject({ channel: 'whatsapp', body: 'On my way.' });
+    expect(wire && 'template' in wire ? wire.template : undefined).toBeUndefined();
+  });
+
+  it('refuses typed words once WhatsApp is shut, and sends a quick message as that template', async () => {
+    const sentBefore = providers.messaging.sent.length;
+    const typed = await send(
+      { jobId: business().jobId, text: 'Morning, the isolator is under the sink.' },
+      shutAt(),
+    );
+    expect(typed).toMatchObject({
+      outcome: 'blocked',
+      explanations: [
+        'WhatsApp is closed until they message. Pick a quick message. A message you type does not go by text instead.',
+      ],
+    });
+    expect(providers.messaging.sent.length).toBe(sentBefore);
+
+    const preset = await send({ jobId: business().jobId, preset: 'arrived' }, shutAt());
+    expect(preset).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+      fellBackToSms: false,
+      body: "I've arrived.",
+    });
+    expect(wiresTo(business().customerPhone).at(-1)).toMatchObject({
+      channel: 'whatsapp',
+      from: business().businessPhone,
+      body: "I've arrived.",
+      template: { id: 'arrived' },
+    });
+  });
+
+  it('is absent when the job is not his', async () => {
+    const { jobId } = await assignedCustomer([]);
+    await withBusiness(t.db, business(), async (scope) => {
+      await scope.tx
+        .update(schema.assignments)
+        .set({ releasedAt: openedAt, releasedReason: 'test' })
+        .where(and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, jobId)));
+      const [row] = await scope.tx
+        .select({ id: schema.assignments.id })
+        .from(schema.assignments)
+        .where(and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, jobId)));
+      await appendEvent(scope, {
+        type: 'assignment.released',
+        actor: TEST,
+        subjectId: row!.id,
+        payload: {},
+        idempotencyKey: `test:released:${row!.id}`,
+        jobId,
+      });
+    });
+    expect(await send({ jobId, text: 'Morning' })).toEqual({ outcome: 'absent' });
+    expect(
+      await send({
+        jobId: business().jobId,
+        text: 'Morning',
+        contractorPartyId: business().parties.vatContractor,
+      }),
+    ).toEqual({ outcome: 'absent' });
+    expect(await send({ jobId: business().jobId, text: 'Morning' }, openedAt, seeded.second)).toEqual({
+      outcome: 'absent',
+    });
+  });
+
+  it('uses SMS when she has never been on WhatsApp, including a landline, and that is not a fallback', async () => {
+    const phone = mobile();
+    const sms = await assignedCustomer([{ kind: 'phone_e164', value: phone }]);
+    const text = await send({ jobId: sms.jobId, text: 'Morning, the isolator is under the sink.' });
+    expect(text).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: false });
+    expect(wiresTo(phone)).toEqual([
+      expect.objectContaining({ channel: 'sms', from: business().businessPhone, to: phone }),
+    ]);
+
+    const line = landline();
+    const fixed = await assignedCustomer([{ kind: 'phone_e164', value: line }]);
+    const bySms = await send({ jobId: fixed.jobId, preset: 'running_late' });
+    expect(bySms).toMatchObject({
+      outcome: 'sent',
+      channel: 'sms',
+      fellBackToSms: false,
+      body: 'Running late. On my way.',
+    });
+    expect(wiresTo(line)).toEqual([
+      expect.objectContaining({ channel: 'sms', body: 'Running late. On my way.' }),
+    ]);
+  });
+
+  it('uses email when that is the only address, and says so when there is no address at all', async () => {
+    const address = `sandbox-${serial++}@example.invalid`;
+    const mail = await assignedCustomer([{ kind: 'email', value: address }]);
+    const sent = await send({ jobId: mail.jobId, text: 'Morning, the isolator is under the sink.' });
+    expect(sent).toMatchObject({ outcome: 'sent', channel: 'email', fellBackToSms: false });
+    expect(emailTo(address)).toEqual([
+      expect.objectContaining({ to: address, text: 'Morning, the isolator is under the sink.' }),
+    ]);
+
+    const none = await assignedCustomer([]);
+    const blocked = await send({ jobId: none.jobId, text: 'Morning' });
+    expect(blocked).toMatchObject({
+      outcome: 'blocked',
+      explanations: ['There is no number for them, so nothing can be sent.'],
+    });
+    expect(providers.email.sent.filter((message) => message.to === address)).toHaveLength(1);
+  });
+
+  it('reads the thread on the job, with no number on it, and only for the handyman who holds it', async () => {
+    const view = await withBusiness(t.db, business(), (scope) =>
+      readHandymanThread(scope, {
+        jobId: business().jobId,
+        partyId: contractor(),
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(view).toMatchObject({
+      jobId: business().jobId,
+      customerName: 'Test Customer',
+      banner: HANDYMAN_THREAD_BANNER,
+      window: { state: 'open', channel: 'whatsapp', notice: null },
+      presets: [...HANDYMAN_MESSAGE_TEMPLATES],
+    });
+    const messages = view?.messages ?? [];
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          body: 'Hi, my kitchen tap is dripping. Can you take a look?',
+          from: 'customer',
+          direction: 'in',
+          status: 'received',
+        }),
+        expect.objectContaining({
+          body: 'Thanks for getting in touch. Is it dripping from the spout or the base?',
+          from: 'desk',
+          direction: 'out',
+        }),
+        expect.objectContaining({
+          body: 'Morning, the isolator is under the sink.',
+          from: 'handyman',
+          direction: 'out',
+          status: 'sent',
+        }),
+      ]),
+    );
+    const json = JSON.stringify(view);
+    for (const hidden of [
+      business().customerPhone,
+      business().contractorPhone,
+      business().businessPhone,
+      business().customerEmail,
+    ])
+      expect(json).not.toContain(hidden);
+    expect(json).not.toContain('jobTitle');
+
+    expect(
+      await withBusiness(t.db, business(), (scope) =>
+        readHandymanThread(scope, {
+          jobId: business().jobId,
+          partyId: business().parties.vatContractor,
+          desk: false,
+          now: openedAt,
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      await withBusiness(t.db, business(), (scope) =>
+        readHandymanThread(scope, {
+          jobId: business().jobId,
+          partyId: business().parties.operator,
+          desk: true,
+          now: openedAt,
+        }),
+      ),
+    ).toMatchObject({ jobId: business().jobId });
+    expect(
+      await withBusiness(t.db, seeded.second, (scope) =>
+        readHandymanThread(scope, {
+          jobId: business().jobId,
+          partyId: contractor(),
+          desk: true,
+          now: openedAt,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('falls back to SMS only when she is not on WhatsApp, and a failed send stays off the thread', async () => {
+    const unreachable = await wroteOnWhatsApp();
+    providers.messaging.failNext('whatsapp', unreachable.phone, 63003);
+    const fell = await send({
+      jobId: unreachable.jobId,
+      text: 'Morning, the isolator is under the sink.',
+    });
+    expect(fell).toMatchObject({ outcome: 'sent', channel: 'sms', fellBackToSms: true });
+    expect(wiresTo(unreachable.phone)).toEqual([
+      expect.objectContaining({
+        channel: 'sms',
+        from: business().businessPhone,
+        to: unreachable.phone,
+        body: 'Morning, the isolator is under the sink.',
+      }),
+    ]);
+
+    const dropped = await wroteOnWhatsApp();
+    const went = await send({ jobId: dropped.jobId, text: 'Morning, the isolator is under the sink.' });
+    expect(went.outcome).toBe('sent');
+    providers.messaging.failNext('whatsapp', dropped.phone, 11200);
+    const failed = await send({ jobId: dropped.jobId, text: 'This one did not go.' });
+    expect(failed).toEqual({
+      outcome: 'failed',
+      explanation: 'That did not go through. It was not sent. Try again.',
+    });
+    const view = await withBusiness(t.db, business(), (scope) =>
+      readHandymanThread(scope, {
+        jobId: dropped.jobId,
+        partyId: contractor(),
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(view?.messages.map((message) => message.body)).toContain(
+      'Morning, the isolator is under the sink.',
+    );
+    expect(view?.messages.map((message) => message.body)).not.toContain('This one did not go.');
+    const [row] = await t.admin<{ status: string }>(`select status from turns where body = $1`, [
+      'This one did not go.',
+    ]);
+    expect(row?.status).toBe('failed');
+  });
+});
+
+/** She has just written on WhatsApp, and this handyman holds the new job. */
+async function wroteOnWhatsApp(at: Date = openedAt) {
+  const phone = mobile();
+  const arrived = await receiveMessage(
+    t.db,
+    business(),
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business().businessPhone}`,
+      body: 'Hi, can you fix my tap?',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: () => at },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  const jobId = await withBusiness(t.db, business(), async (scope) => {
+    const { jobId: opened } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by: TEST });
+    const assignmentId = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id: assignmentId,
+      businessId: scope.businessId,
+      jobId: opened,
+      contractorPartyId: contractor(),
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: TEST,
+      subjectId: assignmentId,
+      payload: { jobId: opened, contractorPartyId: contractor(), role: 'lead' },
+      idempotencyKey: `test:assignment:${assignmentId}`,
+      jobId: opened,
+    });
+    return opened;
+  });
+  return { phone, partyId: arrived.partyId, jobId };
+}

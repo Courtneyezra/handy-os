@@ -36,6 +36,29 @@ export {
   type CallSettings,
 } from './call-settings';
 export {
+  HANDYMAN_MESSAGE_TEMPLATES,
+  HANDYMAN_THREAD_BANNER,
+  liveAssigneeOf,
+  readHandymanThread,
+  sendHandymanMessage,
+  type HandymanSendInput,
+  type HandymanSendResult,
+} from './handyman-thread';
+export {
+  ENDED_JOB_STAGES,
+  LIVE_JOB_STAGES,
+  attributeTurnToJob,
+  closeHeldTurn,
+  heldForJob,
+  holdForWhichJob,
+  liveJobsOf,
+  openFileOfUnendedJob,
+  readHeldTurn,
+  routeHeldTurn,
+  whichJobHolds,
+  type RouteHeldTurnResult,
+} from './live-jobs';
+export {
   conversationControl,
   conversationOf,
   ensureConversation,

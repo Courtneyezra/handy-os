@@ -10,8 +10,10 @@ suggested day, and the customer's quote page books and pays:
   pay against the aim. It shows; it does not book, and the customer price is not on it.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
-  handyman, offer it round again, take it to the founder or back), each sent to the API. Beside it,
-  every open job (`/desk/jobs`), to look at.
+  handyman, offer it round again, take it to the founder or back), each sent to the API. A message
+  held because she has more than one live job and it names none (`which_job`) shows her words and the
+  jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
+  her himself, which leaves it on no job. Beside it, every open job (`/desk/jobs`), to look at.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes one payment:
   the deposit, or the whole price. The founder's views, and every other action (answering an offer,

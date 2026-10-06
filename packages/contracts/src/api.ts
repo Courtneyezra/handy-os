@@ -278,6 +278,8 @@ export const HeldException = z.object({
   kind: z.literal('held'),
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
+  /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
+  turnId: id.optional(),
 });
 export type HeldException = z.infer<typeof HeldException>;
 
@@ -540,6 +542,121 @@ export const SuggestedDatesView = z.object({
 });
 export type SuggestedDatesView = z.infer<typeof SuggestedDatesView>;
 
+// ---------------------------------------------------------------- the handyman's messages
+
+/**
+ * The only templates a handyman may send, and the only words that may go when the customer's
+ * WhatsApp window is shut. The bodies live with the sender (`HANDYMAN_MESSAGE_TEMPLATES` in
+ * @handy-os/comms); these are the ids the request may name.
+ */
+export const HANDYMAN_PRESET_IDS = ['on_my_way', 'running_late', 'arrived', 'need_access'] as const;
+export type HandymanPresetId = (typeof HANDYMAN_PRESET_IDS)[number];
+
+export const HandymanPreset = z.object({
+  id: z.enum(HANDYMAN_PRESET_IDS),
+  label: z.string(),
+  body: z.string(),
+});
+export type HandymanPreset = z.infer<typeof HandymanPreset>;
+
+/** One message on the job's thread. No phone number and no address: she sees the business number. */
+export const ThreadMessage = z.object({
+  id,
+  at,
+  direction: z.enum(['in', 'out']),
+  /** Who it reads as. The desk's own replies are `desk`; his are `handyman`. */
+  from: z.enum(['customer', 'handyman', 'desk']),
+  body: z.string(),
+  status: z.enum(['received', 'pending', 'sent', 'delivered']),
+});
+export type ThreadMessage = z.infer<typeof ThreadMessage>;
+
+export const ThreadWindow = z.object({
+  state: z.enum(['open', 'shut']),
+  /** Where a message would go now. Null when there is no address to send to. */
+  channel: z.enum(['whatsapp', 'sms', 'email']).nullable(),
+  /** When an open WhatsApp window shuts. Null otherwise. */
+  opensUntil: at.nullable(),
+  /** Plain words when he cannot type freely, or when nothing can be sent. */
+  notice: z.string().nullable(),
+});
+export type ThreadWindow = z.infer<typeof ThreadWindow>;
+
+/** The Messages tab: the thread, the window, and the quick messages. No phone number and no address. */
+export const HandymanThreadView = z.object({
+  jobId: id,
+  customerName: z.string(),
+  banner: z.string(),
+  window: ThreadWindow,
+  presets: z.array(HandymanPreset),
+  messages: z.array(ThreadMessage),
+});
+export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
+
+/** What he sends. A preset wins when both are set: its signed words, not the text beside it. */
+export const HandymanMessageRequest = z.object({
+  text: z.string().optional(),
+  preset: z.enum(HANDYMAN_PRESET_IDS).optional(),
+  idempotencyKey: z.string().min(1).max(200),
+});
+export type HandymanMessageRequest = z.infer<typeof HandymanMessageRequest>;
+
+/**
+ * What the send did. `blocked` was stopped by a safety check: nothing was sent, and the words say
+ * what to change. `failed` did not reach them; he can try the same message again.
+ */
+export const HandymanMessageResult = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.literal('sent'),
+    turnId: id,
+    channel: z.enum(['whatsapp', 'sms', 'email']),
+    fellBackToSms: z.boolean(),
+    body: z.string(),
+  }),
+  z.object({
+    outcome: z.literal('blocked'),
+    explanations: z.array(z.string().min(1)).min(1),
+    presets: z.array(HandymanPreset),
+  }),
+  z.object({
+    outcome: z.literal('failed'),
+    explanation: z.string().min(1),
+  }),
+]);
+export type HandymanMessageResult = z.infer<typeof HandymanMessageResult>;
+
+/**
+ * A message held because it named none of her live jobs, as the desk reads it to decide: her
+ * words, oldest first, how many photos each brought, and the jobs it was held between.
+ */
+export const HeldTurnView = z.object({
+  turnId: id,
+  customerName: z.string(),
+  messages: z.array(
+    z.object({
+      id,
+      at,
+      channel: z.string(),
+      body: z.string(),
+      photos: z.number().int().nonnegative(),
+    }),
+  ),
+  jobs: z.array(JobCard),
+  /** The jobs that are still live: only these can take the message. With none, he can only close the card. */
+  routableJobIds: z.array(id),
+});
+export type HeldTurnView = z.infer<typeof HeldTurnView>;
+
+/** Ben's answer to a message held because it named none of her live jobs: the job it is about. */
+export const RouteHeldTurnRequest = z.object({ jobId: id });
+export type RouteHeldTurnRequest = z.infer<typeof RouteHeldTurnRequest>;
+
+export const RouteHeldTurnResult = z.object({ outcome: z.literal('routed'), jobId: id });
+export type RouteHeldTurnResult = z.infer<typeof RouteHeldTurnResult>;
+
+export const CloseHeldTurnResult = z.object({ outcome: z.literal('done') });
+export type CloseHeldTurnResult = z.infer<typeof CloseHeldTurnResult>;
+
 // ---------------------------------------------------------------- the routes
 
 export interface ApiRoute {
@@ -561,7 +678,10 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
-/** The routes. A route is a GET unless it says POST. */
+/**
+ * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
+ * message leaves through the one outbound gate. Ben's routing of a held message sends nothing.
+ */
 export const API_ROUTES = {
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
@@ -620,6 +740,42 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['customers.contact_assigned', 'desk.reply'],
     response: PlaceCallView,
+  },
+  /** The thread on one job. The assigned handyman, and the desk. An offered handyman sees nothing. */
+  handymanThread: {
+    path: '/v1/jobs/:jobId/thread',
+    anyOf: ['jobs.view_assigned', 'desk.view_all'],
+    response: HandymanThreadView,
+  },
+  /** His message to the customer, through the business number. */
+  handymanMessage: {
+    path: '/v1/jobs/:jobId/messages',
+    method: 'POST',
+    anyOf: ['customers.contact_assigned'],
+    response: HandymanMessageResult,
+  },
+  /** A message held for `which_job`, for the desk to read. Never a handyman's. */
+  deskHeldTurn: {
+    path: '/v1/desk/held-turns/:turnId',
+    anyOf: ['approvals.decide'],
+    response: HeldTurnView,
+  },
+  /**
+   * Put a message held for `which_job` on the job it is about. `:turnId` is the exception's
+   * `turnId`. Nothing is sent to the customer.
+   */
+  /** Close a held message's card after answering her himself. Its turns stay on no job; nothing is sent. */
+  deskCloseHeldTurn: {
+    path: '/v1/desk/held-turns/:turnId/done',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    response: CloseHeldTurnResult,
+  },
+  deskRouteHeldTurn: {
+    path: '/v1/desk/held-turns/:turnId/route',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    response: RouteHeldTurnResult,
   },
 } as const satisfies Record<string, ApiRoute>;
 

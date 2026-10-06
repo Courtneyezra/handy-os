@@ -201,9 +201,18 @@ export function isCallOfferLine(line: { kind: string }): boolean {
   return (CALL_OFFER_LINE_KINDS as readonly string[]).includes(line.kind);
 }
 
-/** A line of Ben's: a fixed line, the same-address question, the read-back of a change of details, the answer about details, or one of the call offer's lines (desk/call-offer.ts). */
+/**
+ * A line of Ben's: a fixed line, the same-address question, the read-back of a change of details,
+ * the answer about details, or one of the call offer's lines (desk/call-offer.ts).
+ *
+ * `handyman_preset` is one of the four signed taps on the handyman's Messages tab (On my way,
+ * Running late, Arrived, Need access). It is his to send, not the desk's, so it is not a
+ * `FixedLineKind` and the knowledge base is not read for it. The wording guards skip it, as they
+ * skip Ben's lines; a figure or a date in it is still read, and it is not in `KB_BACKED`.
+ */
 export interface FixedLine {
-  kind: FixedLineKind | 'same_address' | 'read_back' | 'details_answer' | CallOfferLineKind;
+  kind:
+    FixedLineKind | 'same_address' | 'read_back' | 'details_answer' | CallOfferLineKind | 'handyman_preset';
   text: string;
   kbId: string | null;
 }

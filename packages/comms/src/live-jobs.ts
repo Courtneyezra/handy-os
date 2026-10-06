@@ -1,0 +1,317 @@
+/**
+ * Which job a customer's message is about.
+ *
+ * A job is live while a handyman holds it and its stage is one of {@link LIVE_JOB_STAGES}. With one
+ * live job her message is about that job. With more than one it is not guessed, even when the same
+ * handyman holds both: the message is held for Ben with no job (`turn.held_for_job`), listed once per
+ * live job, and his route action puts it on the job he picks. No desk file is opened for it, nothing
+ * is sent to her and no model is asked.
+ */
+import { type Actor, type JobStage } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+
+const { assignments, documents, events, jobs, turns } = schema;
+
+/** Stages in which her reply belongs to the assigned handyman. Enquiry, scoping and quoted stay with the desk. */
+export const LIVE_JOB_STAGES = [
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'verifying',
+] as const satisfies readonly JobStage[];
+
+/** Stages a job has ended in. A turn is never put on such a job, and its desk file is closed. */
+export const ENDED_JOB_STAGES = ['done', 'closed', 'cancelled'] as const satisfies readonly JobStage[];
+
+/** The job, while it has not ended; null when there is none or it is done, closed or cancelled. */
+export async function unendedJob(scope: BusinessScope, jobId: string | null): Promise<string | null> {
+  if (!jobId) return null;
+  const [job] = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        notInArray(jobs.stage, [...ENDED_JOB_STAGES]),
+      ),
+    );
+  return job?.id ?? null;
+}
+
+/**
+ * The person's open desk file, while its job has not ended. A file whose job has ended is closed as
+ * done, so her next message opens a new one, and none is returned.
+ */
+export async function openFileOfUnendedJob(
+  scope: BusinessScope,
+  partyId: string,
+  about: { by: Actor; now: Date },
+): Promise<StoredCaseFile | null> {
+  const stored = await openCaseFileOf(scope, partyId);
+  if (!stored?.jobId || (await unendedJob(scope, stored.jobId))) return stored;
+  const closed = closeFile(stored.file, 'done', { why: 'the job ended' }, { now: () => about.now });
+  if (!closed.ok) throw new Error(`the desk file of an ended job could not be closed: ${closed.reason}`);
+  await saveCaseFile(scope, stored, about);
+  return null;
+}
+
+/**
+ * Her live jobs, one row each: a live lead, and a stage in {@link LIVE_JOB_STAGES}.
+ * Two of them are not a guess about which message is which.
+ */
+export async function liveJobsOf(
+  scope: BusinessScope,
+  customerPartyId: string,
+): Promise<{ jobId: string; contractorPartyId: string }[]> {
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, contractorPartyId: assignments.contractorPartyId })
+    .from(jobs)
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.businessId, jobs.businessId),
+        eq(assignments.jobId, jobs.id),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.customerPartyId, customerPartyId),
+        inArray(jobs.stage, [...LIVE_JOB_STAGES]),
+      ),
+    );
+  const byJob = new Map<string, { jobId: string; contractorPartyId: string }>();
+  for (const row of rows) if (!byJob.has(row.jobId)) byJob.set(row.jobId, row);
+  return [...byJob.values()];
+}
+
+/**
+ * Attribute a turn to a job, once, with the documents it brought that name no job. A turn that
+ * already names a job is left there, and a job that has ended takes no turn. The event is the same
+ * key on a retry, so the row change is not recorded twice.
+ */
+export async function attributeTurnToJob(
+  scope: BusinessScope,
+  input: { turnId: string; jobId: string; by: Actor },
+): Promise<void> {
+  const [row] = await scope.tx
+    .select({ jobId: turns.jobId, media: turns.media })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  if (!row || row.jobId || !(await unendedJob(scope, input.jobId))) return;
+  const documentIds = (Array.isArray(row.media) ? (row.media as unknown[]) : []).map(String);
+  const moved = documentIds.length
+    ? await scope.tx
+        .update(documents)
+        .set({ jobId: input.jobId })
+        .where(
+          and(
+            eq(documents.businessId, scope.businessId),
+            inArray(documents.id, documentIds),
+            isNull(documents.jobId),
+          ),
+        )
+        .returning({ id: documents.id })
+    : [];
+  for (const document of moved)
+    await appendEvent(scope, {
+      type: 'document.job_attributed',
+      actor: input.by,
+      subjectId: document.id,
+      payload: { jobId: input.jobId },
+      idempotencyKey: `document.job_attributed:${document.id}`,
+      jobId: input.jobId,
+    });
+  await scope.tx
+    .update(turns)
+    .set({ jobId: input.jobId })
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  await appendEvent(scope, {
+    type: 'turn.job_attributed',
+    actor: input.by,
+    subjectId: input.turnId,
+    payload: { jobId: input.jobId },
+    idempotencyKey: `turn.job_attributed:${input.turnId}`,
+    jobId: input.jobId,
+  });
+}
+
+/** The hold of the turns a message held for Ben is made of, if any of them is held: its first turn names it. */
+async function holdOf(
+  scope: BusinessScope,
+  turnId: string,
+): Promise<{ turnId: string; jobIds: string[]; turnIds: string[]; since: Date } | null> {
+  const [row] = await scope.tx
+    .select({ subjectId: events.subjectId, payload: events.payload, occurredAt: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.held_for_job'),
+        sql`${events.payload}->'turnIds' ? ${turnId}`,
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  const payload = row.payload as { jobIds: string[]; turnIds: string[] };
+  return { turnId: row.subjectId, jobIds: payload.jobIds, turnIds: payload.turnIds, since: row.occurredAt };
+}
+
+/** Whether a turn is held for Ben, or was and has been put on a job: either way the desk does not read it. */
+export async function heldForJob(scope: BusinessScope, turnId: string): Promise<boolean> {
+  return !!(await holdOf(scope, turnId));
+}
+
+/**
+ * Hold turns that name no job, for Ben, between her live jobs. Nothing is kept but the turns, with
+ * no job, and the event that says so: no desk file is opened. The first turn names the hold.
+ */
+export async function holdForWhichJob(
+  scope: BusinessScope,
+  input: { turnIds: readonly string[]; jobIds: readonly string[]; by: Actor },
+): Promise<void> {
+  const [first] = input.turnIds;
+  if (!first) return;
+  await appendEvent(scope, {
+    type: 'turn.held_for_job',
+    actor: input.by,
+    subjectId: first,
+    payload: { jobIds: [...input.jobIds], turnIds: [...input.turnIds] },
+    idempotencyKey: `turn.held_for_job:${first}`,
+  });
+}
+
+/** Whether Ben has closed the card of the hold its first turn names, without putting it on a job. */
+async function holdDone(scope: BusinessScope, turnId: string): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.hold_done'),
+        eq(events.subjectId, turnId),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** Every message held for Ben, not yet put on a job nor closed by him: one row per live job it was held between. */
+export async function whichJobHolds(
+  scope: BusinessScope,
+): Promise<{ jobId: string; turnId: string; since: string }[]> {
+  const rows = await scope.tx
+    .select({ turnId: events.subjectId, payload: events.payload, occurredAt: events.occurredAt })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(eq(events.businessId, scope.businessId), eq(events.type, 'turn.held_for_job'), isNull(turns.jobId)),
+    );
+  const open = [];
+  for (const row of rows) if (!(await holdDone(scope, row.turnId))) open.push(row);
+  return open.flatMap(({ turnId, payload, occurredAt }) =>
+    (payload as { jobIds: string[] }).jobIds.map((jobId) => ({
+      jobId,
+      turnId,
+      since: occurredAt.toISOString(),
+    })),
+  );
+}
+
+/**
+ * A message held for Ben, as the desk reads it to decide: her words, oldest first, with how many
+ * photos each brought, the jobs it was held between, and which of them are still live and so can
+ * take it. Null when the turn names no hold still waiting. For the desk only: a handyman is never
+ * shown it until it is put on his job.
+ */
+export async function readHeldTurn(
+  scope: BusinessScope,
+  turnId: string,
+): Promise<{
+  turnId: string;
+  jobIds: string[];
+  liveJobIds: string[];
+  messages: { id: string; at: Date; channel: string; body: string; photos: number }[];
+} | null> {
+  const hold = await holdOf(scope, turnId);
+  if (!hold || hold.turnId !== turnId || (await holdDone(scope, turnId))) return null;
+  const rows = await scope.tx
+    .select({
+      id: turns.id,
+      at: turns.occurredAt,
+      channel: turns.channel,
+      body: turns.body,
+      media: turns.media,
+      jobId: turns.jobId,
+    })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, hold.turnIds)))
+    .orderBy(asc(turns.occurredAt), asc(turns.id));
+  if (rows.find((row) => row.id === turnId)?.jobId !== null) return null;
+  const live = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.id, hold.jobIds),
+        inArray(jobs.stage, [...LIVE_JOB_STAGES]),
+      ),
+    );
+  return {
+    turnId,
+    jobIds: hold.jobIds,
+    liveJobIds: hold.jobIds.filter((jobId) => live.some((job) => job.id === jobId)),
+    messages: rows.map((row) => ({
+      id: row.id,
+      at: row.at,
+      channel: row.channel,
+      body: row.body,
+      photos: Array.isArray(row.media) ? row.media.length : 0,
+    })),
+  };
+}
+
+export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';
+
+/**
+ * Ben's answer to a held message: its turns, and their documents, go on the job he picked, and the
+ * hold no longer waits. A job the hold did not list, or one no longer live, is refused. Nothing is
+ * sent to the customer.
+ */
+export async function routeHeldTurn(
+  scope: BusinessScope,
+  input: { turnId: string; jobId: string; by: Actor },
+): Promise<RouteHeldTurnResult> {
+  const held = await readHeldTurn(scope, input.turnId);
+  if (!held) return 'absent';
+  if (!held.liveJobIds.includes(input.jobId)) return 'not_listed';
+  for (const message of held.messages)
+    await attributeTurnToJob(scope, { turnId: message.id, jobId: input.jobId, by: input.by });
+  return 'routed';
+}
+
+/**
+ * Ben closes a held message's card after answering her himself: the card leaves his queue, and its
+ * turns stay on no job. Nothing is sent to the customer.
+ */
+export async function closeHeldTurn(
+  scope: BusinessScope,
+  input: { turnId: string; by: Actor },
+): Promise<'done' | 'absent'> {
+  if (!(await readHeldTurn(scope, input.turnId))) return 'absent';
+  await appendEvent(scope, {
+    type: 'turn.hold_done',
+    actor: input.by,
+    subjectId: input.turnId,
+    payload: {},
+    idempotencyKey: `turn.hold_done:${input.turnId}`,
+  });
+  return 'done';
+}

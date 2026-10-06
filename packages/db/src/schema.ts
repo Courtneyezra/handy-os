@@ -748,6 +748,11 @@ export const turns = pgTable(
     /** The provider's id for the message: what it arrived as, or what it was sent as. */
     deliveryId: text('delivery_id'),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull(),
+    /**
+     * The job this turn is about. Null until that is known. A handyman's thread is these rows,
+     * not whichever job the conversation was last linked to.
+     */
+    jobId: uuid('job_id'),
     occurredAt: at('occurred_at').notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -758,12 +763,14 @@ export const turns = pgTable(
       [t.businessId, t.conversationId],
       [conversations.businessId, conversations.id],
     ),
+    within('turns_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     within(
       'turns_party_identifier_fk',
       [t.businessId, t.partyIdentifierId],
       [partyIdentifiers.businessId, partyIdentifiers.id],
     ),
     index('turns_conversation_idx').on(t.businessId, t.conversationId, t.occurredAt),
+    index('turns_job_idx').on(t.businessId, t.jobId),
     index('turns_party_identifier_idx').on(t.businessId, t.partyIdentifierId, t.occurredAt),
     // A provider's message is one turn: the same delivery handed over twice is refused.
     uniqueIndex('turns_delivery_key')

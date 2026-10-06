@@ -15,8 +15,14 @@
  *                         date the diary did not give, no promise or admission of fault, no claim
  *                         about the business a reviewed row does not carry, nothing regulated,
  *                         nothing about a part held for a person. Beside them, one check that is
- *                         his alone: his message carries no phone number or email address, because
- *                         every contact goes through the business number and his own is never shown.
+ *                         his alone: his message carries no phone number, no email address and no
+ *                         offer to pay him directly (cash, a transfer, his bank details), because
+ *                         every contact goes through the business number, the customer pays Handy,
+ *                         and his own number is never shown.
+ *                         A price is allowed only when it is a figure of the live quote, cited for
+ *                         that check and not written onto the conversation. An approved template
+ *                         (one of his signed quick messages) may go when WhatsApp is shut; free
+ *                         text may not, and it does not go by SMS instead (ruling 34).
  *
  * Nothing here sends. A message leaves only through the outbound gate (@handy-os/comms), under the
  * sender-registry row for who typed it (`desk.human_reply`, `contractor.message`), and the gate
@@ -33,6 +39,7 @@ import type { Actor } from '@handy-os/contracts';
 import {
   appendTurn,
   partyOf,
+  recordFact,
   recordSend,
   measureSend,
   type CaseFile,
@@ -43,6 +50,7 @@ import {
   type Turn,
 } from './case-file';
 import type { GuardName, GuardVerdict } from './desk-types';
+import type { FixedLine } from './fixed-lines';
 import { runGuards, type KbRow } from './guards';
 import { chooseChannel, render, windowOf, type WindowState } from './render';
 
@@ -65,6 +73,21 @@ export interface PersonMessageInput {
   kbRows?: KbRow[];
   /** The quotes a figure may be read from right now. */
   liveQuoteRefs?: ReadonlySet<string>;
+  /**
+   * Figures of the live quote, cited for this check only. A price in his words is allowed when it
+   * is one of these. They are not written onto the conversation: the check works on a copy.
+   */
+  quoteFigures?: readonly { quoteRef: string; line: string; amount: string }[];
+  /**
+   * Signed lines the words include, such as a quick preset. The guards that police the desk's own
+   * wording skip them. A figure or a date in one is still read.
+   */
+  fixedLines?: readonly FixedLine[];
+  /**
+   * The words are an approved template, so a shut WhatsApp window does not refuse them. Every
+   * content check still runs. Free text stays refused while the window is shut (ruling 34).
+   */
+  approvedTemplate?: boolean;
   now?: Date;
 }
 
@@ -91,7 +114,10 @@ const RE_PHONE =
 const RE_EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 /** A handle on another service, offered as a way to reach him. */
 const RE_OFF_PLATFORM =
-  /\b(?:my (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook)|(?:text|call|ring|message|email|whats ?app) me (?:direct(?:ly)?|on my|at my))\b/i;
+  /\b(?:my (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook)|(?:text|call|ring|message|email|whats ?app) me (?:direct(?:ly)?|(?:on|at) my(?: (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook))?))\b/i;
+/** Paying him directly, in cash or any other way: a transfer, his bank details, a payment app. The customer pays Handy. */
+const RE_CASH =
+  /\b(?:cash|bank transfer|(?:pay|paying|transfer|send)(?: (?:it|the money|that))?(?: to)? me (?:direct(?:ly)?|in person|personally)|(?:my|the) (?:bank|account) details|sort code|account number|pay ?pal|revolut|monzo)\b/i;
 
 /**
  * A way to reach somebody that is not the business number, in a handyman's message: a phone number,
@@ -103,9 +129,9 @@ export function contactDetailIn(words: string): string | null {
 
 /**
  * Whether a person's words may be handed to the gate, and how they are laid out. Refuses no words,
- * a party not on the conversation, a channel that cannot carry them, and a shut WhatsApp window (a
- * template is the only thing that goes then, and choosing one is the channel layer's). A handyman's
- * message is refused on any guard it fails and on a contact detail (ruling 262).
+ * a party not on the conversation, a channel that cannot carry them, and a shut WhatsApp window
+ * unless the words are an approved template (ruling 34: free text does not go by SMS instead). A
+ * handyman's message is refused on any guard it fails, on a contact detail, and on cash (ruling 262).
  */
 export function checkPersonMessage(input: PersonMessageInput): PersonMessageCheck {
   const now = input.now ?? new Date();
@@ -134,7 +160,7 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
     : chooseChannel(party, lastInbound ?? null, now);
   if (!choice.ok) return refuse([choice.reason]);
   const window = windowOf(party, choice.channel, now);
-  if (window.state === 'shut')
+  if (window.state === 'shut' && !input.approvedTemplate)
     return refuse([
       `the ${choice.channel} window is shut, so only an approved template may go: ${window.reason}`,
     ]);
@@ -151,6 +177,26 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
     return { ok: true, channel: choice.channel, window, bubbles: rendered.bubbles, guards: null };
 
   // The handyman's: the desk's full safety checks (ruling 262), over his words as typed.
+  // The quote's figures are cited on a copy, so a passing price is not written onto the conversation.
+  const file = structuredClone(input.file);
+  const checked = partyOf(file, input.partyId) ?? party;
+  const liveQuoteRefs = new Set(input.liveQuoteRefs ?? []);
+  const factIds: string[] = [];
+  for (const figure of input.quoteFigures ?? []) {
+    liveQuoteRefs.add(figure.quoteRef);
+    const kept = recordFact(
+      file,
+      {
+        key: `quote_line:${figure.line}`,
+        value: figure.amount,
+        source: { kind: 'quote_line', quoteRef: figure.quoteRef, line: figure.line },
+        by: input.approver,
+        liveQuoteRefs,
+      },
+      { now: () => now },
+    );
+    if (kept.ok) factIds.push(kept.value.id);
+  }
   const turn: Turn =
     lastInbound ??
     ({
@@ -166,18 +212,18 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
       approver: null,
     } satisfies Turn);
   const outcome = runGuards({
-    file: input.file,
-    party,
+    file,
+    party: checked,
     turn,
     reply: words,
-    factIds: [],
+    factIds,
     kbIds: (input.kbRows ?? []).map((r) => r.id),
     kbRows: input.kbRows ?? [],
-    fixedLines: [],
+    fixedLines: [...(input.fixedLines ?? [])],
     proposedSubject: null,
     // A person acting on the thread is a fresh licence to speak, so the one-reply guard counts nothing against him.
     prompted: 'human_action',
-    liveQuoteRefs: input.liveQuoteRefs ?? new Set<string>(),
+    liveQuoteRefs,
     composed: words,
     // The length budget is the desk's own voice (ruling 160): his message has none, and every other guard still runs.
     shape: null,
@@ -187,6 +233,11 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
   if (contact)
     failures.push(
       `contact_detail: the message carries a way to reach you outside the business number ("${contact}"); every contact goes through the business number`,
+    );
+  const cash = RE_CASH.exec(words)?.[0];
+  if (cash)
+    failures.push(
+      `cash: the message asks to be paid directly ("${cash}"); the customer pays Handy, not you directly`,
     );
   if (failures.length) return refuse(failures, outcome.guards);
   return { ok: true, channel: choice.channel, window, bubbles: rendered.bubbles, guards: outcome.guards };

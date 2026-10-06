@@ -5,18 +5,34 @@
  * Every /v1 route is in `API_ROUTES` (@handy-os/contracts). A read is served the same way: the request
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * work runs in their business and no other (`withBusiness`), and the answer is held to the route's
- * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call.
+ * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call,
+ * the handyman's message leaves through the one outbound gate, and Ben's putting a held message on
+ * its job sends nothing.
  *
  * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
  * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
  */
 import {
+  closeHeldTurn,
   placeAssignedCall,
+  readHandymanThread,
+  routeHeldTurn,
+  sendHandymanMessage,
   type CallTranscriber,
   type PlaceCallRefusal,
+  type Providers,
   type VoiceProvider,
 } from '@handy-os/comms';
-import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  HandymanMessageRequest,
+  partyActor,
+  RouteHeldTurnRequest,
+  isUuid,
+  type ApiResponse,
+  type ApiRoute,
+  type ApiRouteKey,
+} from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
@@ -28,7 +44,7 @@ import {
   type ReassignBody,
 } from './actions/exceptions';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
-import { deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
+import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
@@ -59,6 +75,11 @@ export interface AppOptions {
    * given, the page's routes are not served at all.
    */
   quotePage?: Omit<QuotePageDeps, 'db' | 'now'>;
+  /**
+   * The channel providers a handyman's message is sent through. Without them the thread can still
+   * be read, and a send answers 503: nothing is sent.
+   */
+  providers?: Providers;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -96,6 +117,7 @@ export function createApp({
   draftQuotes = NO_DRAFT_QUOTES,
   calls,
   quotePage,
+  providers,
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -122,6 +144,7 @@ export function createApp({
   /** Serve one route of the contract. A read that answers null is a 404. */
   const serve = <K extends ApiRouteKey>(key: K, read: (ask: Ask) => Promise<ApiResponse<K> | null>) => {
     const route: ApiRoute = API_ROUTES[key];
+    if (route.method && route.method !== 'GET') throw new Error(`${key} is a ${route.method}; serve() reads`);
     app.get(route.path, async (c) => {
       const principal = c.get('principal');
       if (route.anyOf.length && !route.anyOf.some((capability) => can(principal, capability)))
@@ -146,9 +169,49 @@ export function createApp({
   });
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskHeldTurn', async ({ scope, params }) => {
+    const { turnId } = params;
+    return isUuid(turnId) ? heldTurn(scope, turnId) : null;
+  });
   serve('jobSheet', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobSheet(scope, principal, jobId, now) : null;
+  });
+  serve('handymanThread', async ({ scope, principal, params, now }) => {
+    const { jobId } = params;
+    if (!isUuid(jobId)) return null;
+    return readHandymanThread(scope, {
+      jobId,
+      partyId: principal.partyId,
+      desk: can(principal, 'desk.view_all'),
+      now,
+    });
+  });
+
+  const message = API_ROUTES.handymanMessage;
+  app.post(message.path, async (c) => {
+    const principal = c.get('principal');
+    if (!message.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    if (!providers) return refuse(503, 'unavailable');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const body = HandymanMessageRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const now = auth.now?.() ?? new Date();
+    const result = await sendHandymanMessage(
+      auth.db,
+      principal,
+      {
+        jobId,
+        contractorPartyId: principal.partyId,
+        ...(body.data.text !== undefined ? { text: body.data.text } : {}),
+        ...(body.data.preset !== undefined ? { preset: body.data.preset } : {}),
+        idempotencyKey: body.data.idempotencyKey,
+      },
+      { providers, now: () => now },
+    );
+    if (result.outcome === 'absent') return refuse(404, 'not_found');
+    return c.json(message.response.parse(result));
   });
 
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
@@ -214,6 +277,35 @@ export function createApp({
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(place.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const route = API_ROUTES.deskRouteHeldTurn;
+  app.post(route.path, async (c) => {
+    const principal = c.get('principal');
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { turnId } = c.req.param();
+    if (!isUuid(turnId)) return refuse(404, 'not_found');
+    const body = RouteHeldTurnRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      routeHeldTurn(scope, { turnId, jobId: body.data.jobId, by: partyActor(principal.partyId) }),
+    );
+    if (result === 'absent') return refuse(404, 'not_found');
+    if (result === 'not_listed') return refuse(400, 'not_listed');
+    return c.json(route.response.parse({ outcome: 'routed', jobId: body.data.jobId }));
+  });
+
+  const close = API_ROUTES.deskCloseHeldTurn;
+  app.post(close.path, async (c) => {
+    const principal = c.get('principal');
+    if (!close.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { turnId } = c.req.param();
+    if (!isUuid(turnId)) return refuse(404, 'not_found');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      closeHeldTurn(scope, { turnId, by: partyActor(principal.partyId) }),
+    );
+    if (result === 'absent') return refuse(404, 'not_found');
+    return c.json(close.response.parse({ outcome: 'done' }));
   });
 
   app.notFound(() => refuse(404, 'not_found'));
