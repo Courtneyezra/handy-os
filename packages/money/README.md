@@ -82,8 +82,10 @@ employer reference) are fixed on the day each payout is approved, so a document 
 what it said the first time:
 
 - the **per-job statement** at sign-off, or its **self-billed invoice** variant with the required wording;
-- the **monthly payment and deduction statement** for each tax month (the 6th to the 5th), refused
-  without Handy's employer reference, his UTR, or, where 30% was taken, his verification number;
+- the **monthly payment and deduction statement** for each tax month (the 6th to the 5th). It must
+  show Handy's employer reference, his UTR and, where 30% was taken, his verification number, so a
+  payout on a job within the scheme is not approved without them (nor a self-billed one without both
+  VAT numbers): what is fixed on a payout cannot be filled in later;
 - the **year summary** for each tax year (6 April to 5 April);
 - the **threshold watch**: his rolling twelve months of pay from Handy against the £90,000 VAT
   threshold and the Making Tax Digital thresholds. Handy sees only its own payments, so every

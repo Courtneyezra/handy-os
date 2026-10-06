@@ -4,6 +4,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { getContractorTaxProfile, latestAcceptedAgreement, selfBillingInForce } from './contractors';
 import { ukDate } from './dates';
+import { requireDocumentFacts } from './documents';
 import {
   AgreementRequiredError,
   MoneyRuleError,
@@ -49,7 +50,8 @@ export interface ApprovedPayout extends PayoutAmounts {
  * off his labour (never his materials) when the job is within the scheme, at the rate of his
  * standing with HMRC on the day; VAT is added if he is registered, unless the reverse charge applies.
  * The tax facts, the VAT rate and both sides' names and references are kept on the payout as a
- * snapshot, and every document he gets is built from it.
+ * snapshot, and every document he gets is built from it, so a payout whose documents would lack a
+ * fact they must show is refused rather than approved.
  */
 export async function approvePayout(scope: BusinessScope, input: ApprovePayout): Promise<ApprovedPayout> {
   const labourPence = pence(input.labourPence, 'labour');
@@ -145,6 +147,16 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
       throw new SelfBillingAgreementRequiredError(contractorPartyId, signedOffOn);
   }
 
+  const issuer = await loadIssuer(scope);
+  const subcontractor = await loadSubcontractor(scope, contractorPartyId);
+  requireDocumentFacts({
+    cisInScope: invoice.cisInScope,
+    cisStatus: profile.cisStatus,
+    selfBilled: amounts.selfBilled,
+    issuer,
+    subcontractor,
+  });
+
   const payoutId = randomUUID();
   const { entryId } = await postEntry(scope, {
     kind: 'contractor_payout_due',
@@ -179,8 +191,8 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
     cisInScope: invoice.cisInScope,
     cisStatus: profile.cisStatus,
     ...amounts,
-    issuer: await loadIssuer(scope),
-    subcontractor: await loadSubcontractor(scope, contractorPartyId),
+    issuer,
+    subcontractor,
     signedOffAt: input.signedOffAt,
     dueEntryId: entryId,
   });

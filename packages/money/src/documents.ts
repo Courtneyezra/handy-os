@@ -76,6 +76,41 @@ export interface JobStatement {
   wording: string[];
 }
 
+const SELF_BILLED_INVOICE = 'self-billed invoice';
+const CIS_STATEMENT = 'payment and deduction statement';
+const HIGHER_RATE: CisStatus = 'unverified';
+const VERIFICATION_NUMBER = 'the verification number the higher rate was taken under';
+
+function requireSelfBillingFacts(issuer: Issuer, subcontractor: Subcontractor): void {
+  if (!subcontractor.vatNumber) throw new MissingDocumentFactError(SELF_BILLED_INVOICE, 'his VAT number');
+  if (!issuer.vatNumber) throw new MissingDocumentFactError(SELF_BILLED_INVOICE, "the business's VAT number");
+}
+
+function requireCisStatementFacts(issuer: Issuer, subcontractor: Subcontractor): string {
+  if (!issuer.cisEmployerReference)
+    throw new MissingDocumentFactError(
+      CIS_STATEMENT,
+      "the business's employer reference (setting cis.employer_reference)",
+    );
+  if (!subcontractor.utr) throw new MissingDocumentFactError(CIS_STATEMENT, 'his Unique Taxpayer Reference');
+  return issuer.cisEmployerReference;
+}
+
+/**
+ * Refuses a payout whose documents could never be issued, before its facts are fixed on it: on a job
+ * within the scheme, the business's employer reference, his taxpayer reference and, at the higher
+ * rate, his verification number; on a self-billed invoice, both VAT numbers.
+ */
+export function requireDocumentFacts(
+  payout: Pick<PayoutRecord, 'cisInScope' | 'cisStatus' | 'selfBilled' | 'issuer' | 'subcontractor'>,
+): void {
+  if (payout.selfBilled) requireSelfBillingFacts(payout.issuer, payout.subcontractor);
+  if (!payout.cisInScope) return;
+  requireCisStatementFacts(payout.issuer, payout.subcontractor);
+  if (payout.cisStatus === HIGHER_RATE && !payout.subcontractor.cisVerificationReference)
+    throw new MissingDocumentFactError(CIS_STATEMENT, VERIFICATION_NUMBER);
+}
+
 /**
  * The statement for one job, issued at sign-off: his labour, any materials he paid for, what was
  * withheld under the scheme and what he is paid. For a VAT-registered handyman it is the self-billed
@@ -85,9 +120,7 @@ export function jobStatement(payout: PayoutRecord): JobStatement {
   const { issuer, subcontractor } = payout;
   const wording: string[] = [];
   if (payout.selfBilled) {
-    if (!subcontractor.vatNumber) throw new MissingDocumentFactError('self-billed invoice', 'his VAT number');
-    if (!issuer.vatNumber)
-      throw new MissingDocumentFactError('self-billed invoice', "the business's VAT number");
+    requireSelfBillingFacts(issuer, subcontractor);
     wording.push(SELF_BILLED_MARK);
     wording.push(payout.reverseCharge ? REVERSE_CHARGE_WORDING : SELF_BILLED_OUTPUT_TAX);
   } else if (payout.vatPence > 0) {
@@ -155,8 +188,6 @@ export interface MonthlyCisStatement {
   payments: CisStatementPayment[];
 }
 
-const HIGHER_RATE: CisStatus = 'unverified';
-
 /**
  * Who a statement over several payouts names: both sides as they stood at the last payment on it, or,
  * for a statement that covers no payment, as they stand now.
@@ -175,23 +206,16 @@ export function monthlyCisStatement(
   payouts: readonly PayoutRecord[],
   dateInMonth: string,
 ): MonthlyCisStatement {
-  const document = 'payment and deduction statement';
   const taxMonth = taxMonthOf(dateInMonth);
   const paid = payouts
     .filter((p) => p.cisInScope && p.paidOn !== null && withinSpan(taxMonth, p.paidOn))
     .sort((a, b) => a.statementNumber - b.statementNumber);
   const named = namedOn(paid, issuer, subcontractor);
-  const { cisEmployerReference } = named.issuer;
-  if (!cisEmployerReference)
-    throw new MissingDocumentFactError(
-      document,
-      "the business's employer reference (setting cis.employer_reference)",
-    );
-  if (!named.subcontractor.utr) throw new MissingDocumentFactError(document, 'his Unique Taxpayer Reference');
+  const cisEmployerReference = requireCisStatementFacts(named.issuer, named.subcontractor);
   const higherRate = paid.filter((p) => p.cisStatus === HIGHER_RATE);
   const verificationReference = higherRate.at(-1)?.subcontractor.cisVerificationReference ?? null;
   if (higherRate.length && !verificationReference)
-    throw new MissingDocumentFactError(document, 'the verification number the higher rate was taken under');
+    throw new MissingDocumentFactError(CIS_STATEMENT, VERIFICATION_NUMBER);
   const sum = (of: (p: PayoutRecord) => number) => paid.reduce((total, p) => total + of(p), 0);
   const grossPence = sum((p) => p.labourPence + p.materialsPence);
   const deductedPence = sum((p) => p.cisDeductionPence);

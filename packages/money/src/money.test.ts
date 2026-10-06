@@ -27,6 +27,7 @@ import {
 import {
   AgreementRequiredError,
   InvoiceExistsError,
+  MissingDocumentFactError,
   OverpaymentError,
   PaymentMismatchError,
   PayoutNotDueError,
@@ -492,6 +493,21 @@ describe('the payout: after sign-off, with the scheme deduction on labour only',
       by: TEST,
     });
 
+  it('will not pay within the scheme, nor issue its statement, until the business’s employer reference is set', async () => {
+    expect(await failure(first((scope) => monthlyCisStatementFor(scope, handyman(), '2026-10-31')))).toMatch(
+      /cis\.employer_reference/,
+    );
+    await first(async (scope) => {
+      const { jobId } = await signedOffJob(scope, seeded.first);
+      await expect(approve(scope, jobId)).rejects.toThrow(/cis\.employer_reference/);
+      // Outside the scheme no statement needs it.
+      const blinds = await signedOffJob(scope, seeded.first, { lines: BLINDS_LINES });
+      expect(await approve(scope, blinds.jobId)).toMatchObject({ approved: true, cisInScope: false });
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST);
+      expect(await approve(scope, jobId)).toMatchObject({ approved: true, cisInScope: true });
+    });
+  });
+
   it('is not due until there are completion photos and the balance is paid', async () => {
     await first(async (scope) => {
       const jobId = await newJob(scope, seeded.first);
@@ -603,7 +619,6 @@ describe('the payout: after sign-off, with the scheme deduction on labour only',
       by: TEST,
     };
     await first(async (scope) => {
-      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST);
       await setContractorTaxProfile(scope, {
         ...profile,
         cisStatus: 'unverified',
@@ -661,6 +676,26 @@ describe('the payout: after sign-off, with the scheme deduction on labour only',
       await expect(approve(scope, jobId, stranger)).rejects.toBeInstanceOf(AgreementRequiredError);
       // The seeded handyman has both, but was never on this job.
       await expect(approve(scope, jobId, handyman())).rejects.toThrow(/was never assigned/);
+      await acceptContractorAgreement(scope, {
+        partyId: stranger,
+        acceptedAt: new Date('2026-10-01T09:00:00Z'),
+        by: partyActor(stranger),
+      });
+      // His statements for a job within the scheme must show his taxpayer reference, and, at 30%,
+      // the verification number: neither can be added to a payout once it is approved.
+      await expect(approve(scope, jobId, stranger)).rejects.toThrow(/Unique Taxpayer Reference/);
+      const operator = {
+        partyId: stranger,
+        legalName: 'Test Operator',
+        address: { line1: '5 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+        cisStatus: 'unverified',
+        utr: '0000000005',
+        by: TEST,
+      } as const;
+      await setContractorTaxProfile(scope, operator);
+      await expect(approve(scope, jobId, stranger)).rejects.toBeInstanceOf(MissingDocumentFactError);
+      await setContractorTaxProfile(scope, { ...operator, cisVerificationReference: 'V0000000005/AA' });
+      expect(await approve(scope, jobId, stranger)).toMatchObject({ approved: true, cisDeductionBps: 3000 });
     });
   });
 
@@ -839,12 +874,6 @@ describe('his paperwork, produced for him from what was paid', () => {
       // The seeded payout is still due, not paid: it is on none of these.
       expect(await thresholdWatchFor(scope, partyId, '2026-10-11')).toMatchObject({ turnoverPence: 0 });
     });
-  });
-
-  it('will not issue the monthly statement until the business’s employer reference is set', async () => {
-    expect(await failure(first((scope) => monthlyCisStatementFor(scope, handyman(), '2026-10-31')))).toMatch(
-      /cis\.employer_reference/,
-    );
   });
 
   it('shows one business nothing of another’s handymen', async () => {

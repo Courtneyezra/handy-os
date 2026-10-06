@@ -11,6 +11,7 @@ import { addMonths, taxMonthOf, taxYearOf, ukDate } from './dates';
 import {
   jobStatement,
   monthlyCisStatement,
+  requireDocumentFacts,
   NOT_A_VAT_INVOICE,
   REVERSE_CHARGE_WORDING,
   SELF_BILLED_MARK,
@@ -532,6 +533,33 @@ describe('the handyman’s documents', () => {
         subcontractor: { ...handyman, vatNumber: 'GB000000001' },
       }),
     ).toThrow(/the business's VAT number/);
+  });
+
+  it('refuses, before approval, a payout whose documents would lack a fact they must show', () => {
+    expect(() => requireDocumentFacts(payout())).not.toThrow();
+    expect(() => requireDocumentFacts(payout({ selfBilled: true }))).toThrow(/his VAT number/);
+    expect(() =>
+      requireDocumentFacts(
+        payout({
+          cisInScope: false,
+          issuer: { ...issuer, cisEmployerReference: null },
+          subcontractor: { ...handyman, utr: null },
+        }),
+      ),
+    ).not.toThrow();
+    expect(() => requireDocumentFacts(payout({ issuer: { ...issuer, cisEmployerReference: null } }))).toThrow(
+      /cis\.employer_reference/,
+    );
+    expect(() => requireDocumentFacts(payout({ subcontractor: { ...handyman, utr: null } }))).toThrow(
+      /Unique Taxpayer Reference/,
+    );
+    const unverified = { cisStatus: 'unverified', cisDeductionBps: 3000 } as const;
+    expect(() => requireDocumentFacts(payout(unverified))).not.toThrow();
+    expect(() =>
+      requireDocumentFacts(
+        payout({ ...unverified, subcontractor: { ...handyman, cisVerificationReference: null } }),
+      ),
+    ).toThrow(/verification number/);
   });
 
   it('tells a VAT-registered handyman to invoice himself while the business cannot self-bill', () => {
