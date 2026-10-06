@@ -1,0 +1,107 @@
+/**
+ * The module map and the dependency rule, as data.
+ *
+ * One entry per workspace package: what it is for and which other workspace packages it may import.
+ * The lint rule (tools/eslint/boundaries.mjs) reads this file and fails an import the entry does not
+ * allow; tools/boundaries.test.ts fails a package directory that has no entry here, or a
+ * package.json that declares a workspace dependency the entry does not allow.
+ *
+ * The rule (plan section 3.8):
+ *   domain      imports nothing: no workspace package and no node builtin (pure rules, no IO)
+ *   contracts   imports no workspace package
+ *   db          imports contracts only
+ *   the service packages (identity, quoting, scheduling, money, comms, desk, compliance) import
+ *               domain, db, contracts, and each other through the package root only
+ *   agents      imports the service packages' services, never db (never their tables)
+ *   apps        import packages, never each other
+ * Every cross-package import goes through the target's declared exports, never a deep path.
+ */
+export const SCOPE = '@handy-os';
+
+const SERVICES = ['identity', 'quoting', 'scheduling', 'money', 'comms', 'desk', 'compliance'];
+const service = (name) => ['domain', 'db', 'contracts', ...SERVICES.filter((s) => s !== name)];
+
+/** @type {Record<string, { dir: string, about: string, mayImport: string[], noNodeBuiltins?: boolean }>} */
+export const PACKAGES = {
+  web: {
+    dir: 'apps/web',
+    about: 'Customer pages, the contractor app and the Handy Desk dashboards (React). Phase 1.',
+    mayImport: ['contracts', 'domain'],
+  },
+  api: {
+    dir: 'apps/api',
+    about: 'Typed routes, the auth middleware, webhooks mounted apart with raw bodies and signatures.',
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration'],
+  },
+  worker: {
+    dir: 'apps/worker',
+    about: 'The only process that consumes the queue and runs clocks, chases and agents.',
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration'],
+  },
+  domain: {
+    dir: 'packages/domain',
+    about: 'Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers.',
+    mayImport: [],
+    noNodeBuiltins: true,
+  },
+  contracts: {
+    dir: 'packages/contracts',
+    about: 'zod schemas and closed vocabularies shared by every package: events, roles, settings, ids.',
+    mayImport: [],
+  },
+  db: {
+    dir: 'packages/db',
+    about: 'Drizzle schema, migrations with a journal, business scoping, the one event path.',
+    mayImport: ['contracts'],
+  },
+  identity: {
+    dir: 'packages/identity',
+    about: 'Parties, identifiers, consent, roles and permissions, the auth seam.',
+    mayImport: service('identity'),
+  },
+  quoting: {
+    dir: 'packages/quoting',
+    about: 'Engine orchestration, estimator, quote versions; the one price writer. Phase 1.',
+    mayImport: service('quoting'),
+  },
+  scheduling: {
+    dir: 'packages/scheduling',
+    about: 'The one availability resolver, holds, bookings, reschedule. Phase 1.',
+    mayImport: service('scheduling'),
+  },
+  money: {
+    dir: 'packages/money',
+    about: 'The one ledger (double entry), invoices, payments, payouts. Not started: see AGENTS.md.',
+    mayImport: service('money'),
+  },
+  comms: {
+    dir: 'packages/comms',
+    about: 'Channel adapters, templates, window state; the one outbound gate.',
+    mayImport: service('comms'),
+  },
+  desk: {
+    dir: 'packages/desk',
+    about: 'Conversations, held items, the inbox service, human and handyman replies. Phase 1.',
+    mayImport: service('desk'),
+  },
+  compliance: {
+    dir: 'packages/compliance',
+    about: 'Processors registry, retention, erasure, task-type registry.',
+    mayImport: service('compliance'),
+  },
+  agents: {
+    dir: 'packages/agents',
+    about: 'Model layer, router, specialists, tool servers. Uses services, never tables. Phase 1.',
+    mayImport: ['contracts', 'domain', ...SERVICES],
+  },
+  orchestration: {
+    dir: 'packages/orchestration',
+    about: 'Objective to task graph, allocation, verification, re-planning. Phase 4.',
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents'],
+  },
+  evals: {
+    dir: 'packages/evals',
+    about: 'The journey catalogue (the signed spec), the journey schema, the spend guard and run lock.',
+    mayImport: ['contracts', 'domain'],
+  },
+};

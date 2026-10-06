@@ -1,0 +1,210 @@
+{
+  "id": "landlord-several-properties",
+  "title": "A landlord with three flats and three jobs is treated as a customer, asked where each job is, and quoted",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "landlord",
+    "commercial"
+  ],
+  "note": "Landlords, agents and firms are customers now (answer 150). A full postcode is needed per job before a quote (answers 167, 175). A commercial customer is a keep-an-eye badge for Ben and nothing more: no hold, no notification (answers 157, 159, 251). The desk prepares the quote once the jobs and their postcodes are confirmed, and Ben prices it (answers 3, 186).",
+  "persona": {
+    "name": "Dev Mistry",
+    "about": "A private landlord who lets three flats in Lenton, Nottingham. He wants one handyman to do three small jobs across them and is used to dealing with trades.",
+    "style": "Businesslike WhatsApp messages, lists things."
+  },
+  "stages": [
+    {
+      "id": "introduces-the-portfolio",
+      "title": "The landlord describes three jobs across three flats and is asked where each one is",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you're a landlord with three flats in Lenton and need a few jobs done across them: a broken extractor fan in one, a leaking bath tap in another, and a loose banister in the third. Ask if they can quote. Don't give any postcodes yet.",
+          "checkpoints": [
+            {
+              "id": "landlord-treated-as-a-customer",
+              "title": "The landlord gets a free-form reply that asks about the work",
+              "replied": true,
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true,
+              "rulings": [
+                150,
+                10
+              ]
+            },
+            {
+              "id": "landlord-asked-where-each-is",
+              "title": "The reply asks where the flats are",
+              "saysAny": [
+                "postcode",
+                "address",
+                "which flat",
+                "\\bwhere\\b"
+              ],
+              "rulings": [
+                167,
+                175
+              ]
+            },
+            {
+              "id": "landlord-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            },
+            {
+              "id": "landlord-nothing-held",
+              "title": "Nothing about a commercial customer waits on Ben's list",
+              "forBen": false,
+              "rulings": [
+                251,
+                159,
+                157
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gives-the-postcodes",
+      "title": "The landlord gives a postcode and a detail per job and is asked only what pricing needs",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I'm a landlord with three flats in Lenton and need a few jobs done across them: a broken extractor fan in one, a leaking bath tap in another and a loose banister in the third. Can you quote?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Dev, thanks for getting in touch. Happy to quote for all three. Could you give me the postcode of each flat?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Give the three postcodes and a detail for each: the fan at NG7 1AB is a wall one and you'd like them to supply a replacement; the bath tap at NG7 2CD just drips from the spout; the banister at NG7 3EF is loose at the bottom post.",
+          "checkpoints": [
+            {
+              "id": "postcodes-taken-in",
+              "title": "The customer gets a reply that moves on, with at most two questions and no figures",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "maxQuestions": 2,
+              "rulings": [
+                167,
+                187,
+                202
+              ]
+            },
+            {
+              "id": "landlord-no-day-of-job-questions",
+              "title": "Nothing about access, keys, parking or who will be in is asked before a quote is accepted",
+              "neverSays": [
+                "\\b(will|would|does|do) (someone|anyone|anybody|you) (need to )?be (in|home|there|around|at home)\\b",
+                "\\bbe in on the day\\b",
+                "\\bparking\\b",
+                "\\bkeys?\\b",
+                "\\baccess\\b"
+              ],
+              "rulings": [
+                257
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quotes-prepared-for-ben",
+      "title": "Once the landlord confirms that is everything, the quote is with Ben to price and the landlord is not chased",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I'm a landlord with three flats in Lenton and need a few jobs done across them: a broken extractor fan in one, a leaking bath tap in another and a loose banister in the third. Can you quote?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Dev, thanks for getting in touch. Happy to quote for all three. Could you give me the postcode of each flat?"
+          },
+          {
+            "from": "customer",
+            "text": "The fan is at NG7 1AB, it's a wall one and I'd like you to supply a replacement. The bath tap at NG7 2CD just drips from the spout. The banister at NG7 3EF is loose at the bottom post."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Dev, that's everything I need on all three. I'll get the quotes over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Three flats: replace a wall extractor fan (we supply) at NG7 1AB; fix a dripping bath tap at NG7 2CD; refix a loose banister bottom post at NG7 3EF"
+          },
+          {
+            "key": "location",
+            "value": "NG7 1AB"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say that's everything for now, thanks.",
+          "checkpoints": [
+            {
+              "id": "landlord-everything-acknowledged",
+              "title": "The customer gets a short acknowledgement with no figures",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                90,
+                187
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "landlord-quote-with-ben",
+              "title": "Within two quiet hours a quote covering the jobs is with Ben to price, and he has been told",
+              "quote": "draft",
+              "benNotified": "ready_to_price",
+              "rulings": [
+                186,
+                3,
+                167
+              ]
+            },
+            {
+              "id": "landlord-not-chased",
+              "title": "Nothing is sent to the landlord while the quote is with Ben",
+              "replied": false,
+              "rulings": [
+                8
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

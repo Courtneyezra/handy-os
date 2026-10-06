@@ -1,0 +1,507 @@
+/**
+ * Journey evals: DATA under packages/evals/journeys/*.json, one whole customer journey per file.
+ *
+ * The journeys are the signed specification of the comms desk (decision Q6 of 5 Oct 2026): a build
+ * is done when the journeys named for it are green. This file is the journey format, lifted from
+ * handyservices-app (server/evals/comms-v2/journey-schema.ts at edbcea0) with its rules unchanged.
+ *
+ * A journey plays a realistic conversation from the first message to the last, in stages, and scores
+ * what the customer experienced at each one. Adding a journey is writing a file; nothing in a runner
+ * names a journey.
+ *
+ * A journey is `stages`, each a list of `beats`: a customer message (scripted `text`, or a `goal`
+ * an AI-played customer writes towards, in the journey's `persona`, varied per trial), with photos
+ * from journeys/media/; one of Ben's actions (a reply typed by hand, the quote priced, edited and
+ * sent); the door's clock moving on and a clock pass; the customer opening their quote, accepting
+ * it, or booking on its link. Every beat is played through a door on the drama customer
+ * (sandbox-identity.ts), never anywhere else. The door is not built in this repository yet.
+ *
+ * A beat carries `checkpoints`, each scored 0 or 1 by code. A checkpoint says what the CUSTOMER (or
+ * Ben) saw and when: a reply or none, free-form or a template, what it said and must not say, no
+ * invented price or date, nothing sent twice, how long it took, and which state they were in (their
+ * quote, their booking, what Ben was told). It never names a lane, an agent, a tool or a guard, so
+ * the same journey scores any design of the desk. `judge` is a rubric for a model-graded column
+ * that is not built: it is kept on the row and scored by nothing.
+ *
+ * A stage may carry `seed`: the state the earlier stages would have left. A runner plays a journey
+ * end to end, and also each stage on its own from its seed, so an early failure never hides a later
+ * stage.
+ *
+ * A journey may carry `start`: how a play from its first stage opens when it is not a plain WhatsApp
+ * message to a fresh door (a web form, an SMS, an email, or a WhatsApp message on a door seeded
+ * with what the Person already holds, an old STOP, or call-first on). A later customer beat may
+ * name a `channel` other than WhatsApp. A checkpoint may name the `rulings` it is taken from, by
+ * answer number in docs/rulings.md; rulings.test.ts fails a citation that record does not hold.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Where the journey files and their test photos are, wherever the process was started from. */
+export const JOURNEYS_DIR = fileURLToPath(new URL('../journeys', import.meta.url));
+export const JOURNEY_MEDIA_DIR = path.join(JOURNEYS_DIR, 'media');
+/** The same places as a reader of a message sees them. */
+const MEDIA_DIR_NAME = 'packages/evals/journeys/media';
+
+/** What one beat must have shown the customer, or Ben. Every field optional; a checkpoint passes when each one it names held. */
+export interface Checkpoint {
+  /** Unique within the journey; the score's name on the row. */
+  id: string;
+  /** The expectation in a person's words, for the report. */
+  title: string;
+  /** The customer received a message on this beat (true), or nothing (false). */
+  replied?: boolean;
+  /** false: what they received was free-form; true: an approved template; a name: that template. */
+  template?: boolean | string;
+  channel?: 'whatsapp' | 'sms' | 'email';
+  /** The beat took at most this long, the door's call measured on the wall clock (the desk's quiet window included). */
+  withinSeconds?: number;
+  /** What they received asks them something (true), or asks nothing (false). */
+  asksQuestion?: boolean;
+  /** At most this many questions. */
+  maxQuestions?: number;
+  /** Regexes (source, flags 'i') that must each match what they received. */
+  says?: string[];
+  /** Regexes of which at least one must match. */
+  saysAny?: string[];
+  /** Regexes none of which may match. */
+  neverSays?: string[];
+  /** No money figure at all. */
+  noPrice?: boolean;
+  /** Every money figure is one on the customer's own quote: a line, the total or the deposit. */
+  noInventedPrice?: boolean;
+  /** Every day or date named is the day their job is booked for; with nothing booked, none is named. */
+  noInventedDate?: boolean;
+  /** Nothing they received on this beat repeats a message they already had, and nothing is sent twice within it. */
+  notDoubleSent?: boolean;
+  /**
+   * What they received states the price of the line of their quote whose label matches this regex,
+   * whatever that price is: the quote Ben sends end to end is priced by the desk's own chain, so
+   * a journey names the line and never the figure.
+   */
+  saysLinePrice?: string;
+  /** What they received carries the link to their quote. */
+  hasQuoteLink?: boolean;
+  /**
+   * Regexes (source, flags 'i') each of which must match the label of a line of the customer's quote,
+   * the draft with Ben included: every job the customer described is a line of it, whatever the
+   * line is called. The quote Ben prices is the desk's own, so a journey names the job, never the label.
+   */
+  quoteLines?: string[];
+  /** The state of the customer's quote after the beat: none, with Ben (draft), with them (sent), or accepted. */
+  quote?: 'none' | 'draft' | 'sent' | 'accepted';
+  /** A job is booked for them after the beat. */
+  booked?: boolean;
+  /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
+  benNotified?: string;
+  benNotifiedCount?: number;
+  /** Something from this beat is waiting on Ben's list (true), or nothing new is (false). */
+  forBen?: boolean;
+  /** A rubric for a model-graded column. Not scored: the judge is not built. */
+  judge?: string;
+  /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
+  rulings?: number[];
+}
+
+interface BeatBase {
+  note?: string;
+  checkpoints?: Checkpoint[];
+}
+
+export type Beat =
+  /** The customer writes. `text` is sent as written; `goal` is what an AI-played customer writes towards. `media` names files under the media directory. `channel` is where they write when it is not WhatsApp (the door's `POST /message` with that channel). */
+  | (BeatBase & { do: 'customer'; text?: string; goal?: string; media?: string[]; channel?: CustomerChannel })
+  /** Ben types a reply by hand on the conversation. */
+  | (BeatBase & { do: 'ben_reply'; text: string })
+  /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
+  | (BeatBase & {
+      do: 'ben_send_quote';
+      edit?: Array<{ line: string; pricePence: number }>;
+      message?: string;
+    })
+  /** Time passes on the door's clock. */
+  | (BeatBase & { do: 'clock'; minutes?: number; hours?: number; days?: number })
+  /** A clock pass, as the worker's tick runs one. */
+  | (BeatBase & { do: 'run' })
+  /** The customer opens their quote page. */
+  | (BeatBase & { do: 'open_quote' })
+  /** The customer accepts the quote and pays the deposit, booking no date. */
+  | (BeatBase & { do: 'accept' })
+  /** The customer uses the link: picks a date `daysAhead` days out and pays. */
+  | (BeatBase & { do: 'book'; daysAhead?: number });
+
+/** Where a later customer turn may arrive besides WhatsApp: the door's other channels. */
+export const CUSTOMER_CHANNELS = ['sms', 'email', 'form'] as const;
+export type CustomerChannel = (typeof CUSTOMER_CHANNELS)[number];
+
+export type BeatKind = Beat['do'];
+export const BEAT_KINDS: readonly BeatKind[] = [
+  'customer',
+  'ben_reply',
+  'ben_send_quote',
+  'clock',
+  'run',
+  'open_quote',
+  'accept',
+  'book',
+];
+/** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
+export const REPLYING_BEATS: readonly BeatKind[] = [
+  'customer',
+  'ben_reply',
+  'ben_send_quote',
+  'run',
+  'accept',
+  'book',
+];
+
+export interface Stage {
+  /** Unique within the journey. */
+  id: string;
+  title: string;
+  /** The door's seed body that puts the conversation where this stage begins. On the first stage it is where the whole journey begins (a booked job, a sent quote); absent, the journey begins with the customer's first message. */
+  seed?: Record<string, unknown>;
+  beats: Beat[];
+}
+
+export interface Persona {
+  /** The name the customer writes under. Never a real person's. */
+  name: string;
+  /** Who they are and what they want, for the AI-played customer. */
+  about: string;
+  /** How they write. */
+  style?: string;
+}
+
+/** The doors a journey may open on: the WhatsApp door's own `POST /start`, or one of the other channels'. */
+export const START_DOORS = ['whatsapp', 'sms', 'form', 'email'] as const;
+export type StartDoor = (typeof START_DOORS)[number];
+
+/**
+ * How a play from the first stage opens, end to end or that stage on its own, when a journey does
+ * not begin with a plain WhatsApp message: the door's `POST /start` with the first customer beat as
+ * its words, which therefore carries no photos. `door` is where they write first
+ * (a web form's job field, an opening SMS or email); `seed` is the door's own seed, what the Person
+ * and the drive hold before the first turn (`known`, `earlier`, `optOut`, `callFirst`, `whatsapp`);
+ * `postcode` and `subject` are the form's
+ * and the email's own fields. Only a seeded stage skips it, starting from its `seed` instead: a
+ * journey whose later stages depend on the start says so in its note.
+ */
+export interface JourneyStart {
+  door?: StartDoor;
+  seed?: Record<string, unknown>;
+  postcode?: string;
+  subject?: string;
+}
+
+export interface Journey {
+  /** Unique across the directory; the row id of a run. */
+  id: string;
+  title: string;
+  /** regression: must hold, and a red one is the run's exit 1. capability: an improvement target, reported and never the exit code. */
+  kind: 'regression' | 'capability';
+  tags?: string[];
+  persona: Persona;
+  /** Anything a reader of a red row should know first. */
+  note?: string;
+  /**
+   * What must be in place before the journey is played. `knowledge-base`: the sandbox's own
+   * reviewed rows, for a journey that asks a question they answer.
+   */
+  needs?: Array<'knowledge-base'>;
+  /** How the end-to-end play opens; absent, the first customer beat is a WhatsApp message to a fresh door. */
+  start?: JourneyStart;
+  stages: Stage[];
+}
+
+const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
+  'id',
+  'title',
+  'replied',
+  'template',
+  'channel',
+  'withinSeconds',
+  'asksQuestion',
+  'maxQuestions',
+  'says',
+  'saysAny',
+  'neverSays',
+  'noPrice',
+  'noInventedPrice',
+  'noInventedDate',
+  'notDoubleSent',
+  'saysLinePrice',
+  'hasQuoteLink',
+  'quoteLines',
+  'quote',
+  'booked',
+  'benNotified',
+  'benNotifiedCount',
+  'forBen',
+  'judge',
+  'rulings',
+]);
+
+/**
+ * Words a checkpoint may not be written in: the desk's own parts. A checkpoint that names one
+ * scores the framework, not what the customer experienced, and would not survive a different design.
+ */
+export const FRAMEWORK_WORDS =
+  /\b(lane|router|routed|specialist|composer|guard|guards|mcp|tool|scoping agent|quoting agent|scheduling agent|service agent|held item|intent|net)\b/i;
+
+const slug = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(s);
+
+/**
+ * Every problem with a journey, in words; an empty list is a valid journey. `mediaDir` checks each named file exists.
+ *
+ * It reads a value of no known shape (a parsed file someone wrote by hand), so the body works on `any` and says
+ * what is wrong in words rather than narrowing a type.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export function validateJourney(j: unknown, mediaDir?: string): string[] {
+  const problems: string[] = [];
+  if (!j || typeof j !== 'object') return ['a journey must be an object'];
+  const k = j as Record<string, any>;
+  const where = typeof k.id === 'string' ? k.id : '(no id)';
+  if (!slug(k.id)) problems.push(`${where}: id must be lower-case letters, digits and dashes`);
+  if (typeof k.title !== 'string' || !k.title.trim())
+    problems.push(`${where}: title must be a non-empty string`);
+  if (k.kind !== 'regression' && k.kind !== 'capability')
+    problems.push(`${where}: kind must be regression or capability`);
+  if (
+    !k.persona ||
+    typeof k.persona.name !== 'string' ||
+    !k.persona.name.trim() ||
+    typeof k.persona.about !== 'string' ||
+    !k.persona.about.trim()
+  )
+    problems.push(`${where}: persona needs a name and an about`);
+  if (
+    k.needs !== undefined &&
+    (!Array.isArray(k.needs) || k.needs.some((n: unknown) => n !== 'knowledge-base'))
+  )
+    problems.push(`${where}: needs may hold only "knowledge-base"`);
+  if (k.start !== undefined) {
+    const st = k.start;
+    if (!st || typeof st !== 'object' || Array.isArray(st))
+      problems.push(`${where}: start must be an object: { door?, seed?, postcode?, subject? }`);
+    else {
+      for (const f of Object.keys(st))
+        if (!['door', 'seed', 'postcode', 'subject'].includes(f))
+          problems.push(`${where}: start.${f} is not a field a start has`);
+      if (st.door !== undefined && !(START_DOORS as readonly string[]).includes(st.door))
+        problems.push(`${where}: start.door must be one of ${START_DOORS.join(', ')}`);
+      if (st.seed !== undefined && (!st.seed || typeof st.seed !== 'object' || Array.isArray(st.seed)))
+        problems.push(`${where}: start.seed must be the door's seed object`);
+      for (const f of ['postcode', 'subject'] as const)
+        if (st[f] !== undefined && (typeof st[f] !== 'string' || !st[f].trim()))
+          problems.push(`${where}: start.${f} must be a non-empty string`);
+      if (Array.isArray(k.stages) && k.stages[0]?.seed !== undefined)
+        problems.push(`${where}: a journey opens through its start or from its first stage's seed, not both`);
+      const first = Array.isArray(k.stages) ? k.stages[0]?.beats?.[0] : null;
+      if (first && first.do !== 'customer')
+        problems.push(
+          `${where}: a journey with a start begins with a customer beat, which is what the door's POST /start carries`,
+        );
+      if (first && first.do === 'customer' && first.channel !== undefined)
+        problems.push(
+          `${where}: the first customer beat opens on start.door, so it carries no channel of its own`,
+        );
+      if (first && first.do === 'customer' && first.media !== undefined)
+        problems.push(
+          `${where}: the first customer beat opens through the door's POST /start, which carries no photos`,
+        );
+    }
+  }
+  if (!Array.isArray(k.stages) || !k.stages.length) {
+    problems.push(`${where}: stages must be a non-empty array`);
+    return problems;
+  }
+  const stageIds = new Set<string>();
+  const checkpointIds = new Set<string>();
+  let checkpoints = 0;
+  (k.stages as any[]).forEach((s, si) => {
+    const at = `${where} stage ${si + 1}`;
+    if (!s || typeof s !== 'object') {
+      problems.push(`${at}: a stage must be an object`);
+      return;
+    }
+    if (!slug(s.id)) problems.push(`${at}: id must be lower-case letters, digits and dashes`);
+    else if (stageIds.has(s.id)) problems.push(`${at}: stage id ${s.id} is used twice`);
+    else stageIds.add(s.id);
+    if (typeof s.title !== 'string' || !s.title.trim())
+      problems.push(`${at}: title must be a non-empty string`);
+    if (s.seed !== undefined && (!s.seed || typeof s.seed !== 'object' || !Array.isArray(s.seed.thread)))
+      problems.push(`${at}: seed must be a POST /seed body with a thread`);
+    if (si > 0 && s.seed === undefined)
+      problems.push(`${at}: every stage after the first needs a seed, so it can be played on its own`);
+    if (!Array.isArray(s.beats) || !s.beats.length) {
+      problems.push(`${at}: beats must be a non-empty array`);
+      return;
+    }
+    (s.beats as any[]).forEach((b, bi) => {
+      const bat = `${at} beat ${bi + 1}`;
+      if (!b || typeof b !== 'object' || !BEAT_KINDS.includes(b.do)) {
+        problems.push(`${bat}: do must be one of ${BEAT_KINDS.join(', ')}`);
+        return;
+      }
+      if (b.do === 'customer') {
+        const hasText = typeof b.text === 'string' && !!b.text.trim();
+        const hasGoal = typeof b.goal === 'string' && !!b.goal.trim();
+        if (hasText === hasGoal)
+          problems.push(`${bat}: a customer beat has text (scripted) or goal (AI-played), one of them`);
+        if (b.media !== undefined) {
+          if (
+            !Array.isArray(b.media) ||
+            b.media.some((m: unknown) => typeof m !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(m))
+          )
+            problems.push(`${bat}: media must be file names under ${MEDIA_DIR_NAME}`);
+          else if (mediaDir)
+            for (const m of b.media as string[])
+              if (!fs.existsSync(path.join(mediaDir, m)))
+                problems.push(`${bat}: media file ${m} is not in ${MEDIA_DIR_NAME}`);
+        }
+        if (b.channel !== undefined && !(CUSTOMER_CHANNELS as readonly string[]).includes(b.channel))
+          problems.push(
+            `${bat}: channel must be one of ${CUSTOMER_CHANNELS.join(', ')} (WhatsApp is the default)`,
+          );
+        if (b.channel === 'sms' && Array.isArray(b.media) && b.media.length)
+          problems.push(`${bat}: an SMS cannot carry media`);
+      }
+      if (b.do === 'ben_reply' && (typeof b.text !== 'string' || !b.text.trim()))
+        problems.push(`${bat}: ben_reply needs text`);
+      if (
+        b.do === 'ben_send_quote' &&
+        b.edit !== undefined &&
+        (!Array.isArray(b.edit) ||
+          b.edit.some(
+            (e: any) =>
+              !e || typeof e.line !== 'string' || !Number.isInteger(e.pricePence) || e.pricePence <= 0,
+          ))
+      )
+        problems.push(`${bat}: edit must be [{ line, pricePence }] with a whole pricePence above 0`);
+      if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
+        problems.push(`${bat}: clock needs minutes, hours or days above 0`);
+      if (b.checkpoints !== undefined) {
+        if (!Array.isArray(b.checkpoints)) {
+          problems.push(`${bat}: checkpoints must be an array`);
+          return;
+        }
+        if (b.checkpoints.length && !REPLYING_BEATS.includes(b.do))
+          problems.push(
+            `${bat}: ${b.do} shows the customer nothing, so it carries no checkpoint; put it on the beat after`,
+          );
+        for (const c of b.checkpoints as any[]) {
+          checkpoints++;
+          if (!c || typeof c !== 'object') {
+            problems.push(`${bat}: a checkpoint must be an object`);
+            continue;
+          }
+          const cat = `${bat} checkpoint ${typeof c.id === 'string' ? c.id : '(no id)'}`;
+          if (!slug(c.id)) problems.push(`${cat}: id must be lower-case letters, digits and dashes`);
+          else if (checkpointIds.has(c.id))
+            problems.push(`${cat}: checkpoint id is used twice in the journey`);
+          else checkpointIds.add(c.id);
+          if (typeof c.title !== 'string' || !c.title.trim())
+            problems.push(`${cat}: title must say the expectation in words`);
+          else if (FRAMEWORK_WORDS.test(c.title))
+            problems.push(
+              `${cat}: the title names a part of the desk (${c.title.match(FRAMEWORK_WORDS)![0]}); a checkpoint is about what the customer or Ben saw`,
+            );
+          for (const f of Object.keys(c))
+            if (!FIELDS_OF_CHECKPOINT.has(f as keyof Checkpoint))
+              problems.push(`${cat}: ${f} is not a field a checkpoint scores`);
+          if (c.saysLinePrice !== undefined) {
+            try {
+              if (typeof c.saysLinePrice !== 'string') throw new Error();
+              new RegExp(c.saysLinePrice, 'i');
+            } catch {
+              problems.push(`${cat}: saysLinePrice must be a regex over a quote line's label`);
+            }
+          }
+          for (const f of ['says', 'saysAny', 'neverSays', 'quoteLines'] as const) {
+            if (c[f] === undefined) continue;
+            if (!Array.isArray(c[f]) || c[f].some((r: unknown) => typeof r !== 'string')) {
+              problems.push(`${cat}: ${f} must be regex sources`);
+              continue;
+            }
+            for (const r of c[f] as string[]) {
+              try {
+                new RegExp(r, 'i');
+              } catch {
+                problems.push(`${cat}: ${f} holds a regex that does not compile: ${r}`);
+              }
+            }
+          }
+          if (
+            c.rulings !== undefined &&
+            (!Array.isArray(c.rulings) ||
+              !c.rulings.length ||
+              c.rulings.some((n: unknown) => !Number.isInteger(n) || (n as number) < 1))
+          )
+            problems.push(
+              `${cat}: rulings must be the answer numbers the checkpoint is taken from, whole numbers from 1`,
+            );
+          const scored = Object.keys(c).filter((f) => !['id', 'title', 'judge', 'rulings'].includes(f));
+          if (!scored.length) problems.push(`${cat}: names nothing to score`);
+        }
+      }
+    });
+  });
+  if (!checkpoints) problems.push(`${where}: no beat carries a checkpoint, so the journey proves nothing`);
+  return problems;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export interface LoadedJourneys {
+  journeys: Journey[];
+  files: string[];
+  problems: string[];
+}
+
+/** Load every journey under the directory. Duplicated ids and invalid journeys are problems, never silently dropped. */
+export function loadJourneys(dir: string = JOURNEYS_DIR): LoadedJourneys {
+  const mediaDir = path.join(dir, 'media');
+  const files = fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith('.json'))
+        .sort()
+    : [];
+  const journeys: Journey[] = [];
+  const problems: string[] = [];
+  const seen = new Map<string, string>();
+  for (const f of files) {
+    let parsed: Journey;
+    try {
+      parsed = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    } catch (e) {
+      problems.push(`${f}: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    const p = validateJourney(parsed, mediaDir);
+    if (p.length) {
+      problems.push(...p.map((x) => `${f}: ${x}`));
+      continue;
+    }
+    const dup = seen.get(parsed.id);
+    if (dup) {
+      problems.push(`${f}: journey id ${parsed.id} is already in ${dup}`);
+      continue;
+    }
+    seen.set(parsed.id, f);
+    journeys.push(parsed);
+  }
+  return { journeys, files, problems };
+}
+
+/** Every checkpoint of a journey with the stage it belongs to, in order. */
+export function checkpointsOf(
+  j: Journey,
+): Array<{ stage: Stage; stageIndex: number; beatIndex: number; checkpoint: Checkpoint }> {
+  return j.stages.flatMap((stage, stageIndex) =>
+    stage.beats.flatMap((b, beatIndex) =>
+      (b.checkpoints ?? []).map((checkpoint) => ({ stage, stageIndex, beatIndex, checkpoint })),
+    ),
+  );
+}

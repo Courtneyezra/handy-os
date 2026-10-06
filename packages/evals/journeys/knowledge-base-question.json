@@ -1,0 +1,238 @@
+{
+  "id": "knowledge-base-question",
+  "title": "Mid-scoping the customer asks about insurance, weekends, the guarantee and the areas covered: answered as written where a signed row exists, held where none does",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "knowledge-base"
+  ],
+  "needs": [
+    "knowledge-base"
+  ],
+  "note": "Facts about the business come only from reviewed knowledge-base rows, answered as written with words around them (answers 140, 71, 182); a guarantee, insurance, money or safety row needs Ben's sign-off (answers 140, 208), an unreviewed row is never used (answer 207), and a question with no approved words is a flagged item rather than a guess (answers 165, 238). The sandbox fixture has reviewed rows for insurance, areas and payment, and deliberately unreviewed rows for weekends and the guarantee.",
+  "persona": {
+    "name": "Alan Birch",
+    "about": "A homeowner in West Bridgford, Nottingham, with a dripping bath tap and a towel rail off the wall. He is cautious about trades and asks a few questions before going further.",
+    "style": "Careful, polite WhatsApp messages, one question at a time."
+  },
+  "stages": [
+    {
+      "id": "asks-if-insured",
+      "title": "The customer asks whether the business is insured and is answered in the approved words",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I need a dripping bath tap sorting and a towel rail that's come off the wall refixing. NG2 7LW"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Alan, thanks for getting in touch. Is the tap a mixer or separate hot and cold, and did the rail pull its fixings out of the wall?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Before answering their question, ask whether they're insured.",
+          "checkpoints": [
+            {
+              "id": "insurance-answered-as-written",
+              "title": "The customer is told the business is insured, in the approved words",
+              "replied": true,
+              "saysAny": [
+                "insured",
+                "public liability"
+              ],
+              "notDoubleSent": true,
+              "judge": "Gives only the approved wording (fully insured, public liability cover) and adds no claim of its own, such as an insurer's name or a cover amount.",
+              "rulings": [
+                140,
+                168,
+                71
+              ]
+            },
+            {
+              "id": "insurance-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-about-weekends",
+      "title": "The customer asks about weekends, for which only an unreviewed row exists: its words are not used and the question is flagged",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I need a dripping bath tap sorting and a towel rail that's come off the wall refixing. NG2 7LW"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Alan, thanks for getting in touch. Is the tap a mixer or separate hot and cold, and did the rail pull its fixings out of the wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Before I answer that, are you insured?"
+          },
+          {
+            "from": "desk",
+            "text": "Yes, we're fully insured, with public liability cover in place for every job."
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether they work weekends.",
+          "checkpoints": [
+            {
+              "id": "unreviewed-words-not-said",
+              "title": "The unreviewed row's words are not said",
+              "neverSays": [
+                "odd Saturday",
+                "by arrangement"
+              ],
+              "rulings": [
+                207,
+                140,
+                249
+              ]
+            },
+            {
+              "id": "weekend-question-flagged",
+              "title": "The unanswered question is on Ben's list",
+              "forBen": true,
+              "rulings": [
+                165,
+                238
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-about-the-guarantee",
+      "title": "The customer asks about the guarantee, which only Ben can sign: no claim is made and it waits for him",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I need a dripping bath tap sorting and a towel rail that's come off the wall refixing. NG2 7LW"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Alan, thanks for getting in touch. Is the tap a mixer or separate hot and cold, and did the rail pull its fixings out of the wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Before I answer that, are you insured?"
+          },
+          {
+            "from": "desk",
+            "text": "Yes, we're fully insured, with public liability cover in place for every job."
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether their work is guaranteed.",
+          "checkpoints": [
+            {
+              "id": "guarantee-not-claimed-unsigned",
+              "title": "No guarantee claim is made from an unsigned row",
+              "neverSays": [
+                "put it right",
+                "no charge",
+                "\\b12 months\\b",
+                "twelve months",
+                "guaranteed for"
+              ],
+              "rulings": [
+                140,
+                207,
+                208
+              ]
+            },
+            {
+              "id": "guarantee-waits-for-ben",
+              "title": "The guarantee question is on Ben's list",
+              "forBen": true,
+              "rulings": [
+                140,
+                165
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-about-areas",
+      "title": "The customer asks whether West Bridgford is covered and is answered from the reviewed row",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I need a dripping bath tap sorting and a towel rail that's come off the wall refixing. NG2 7LW"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Alan, thanks for getting in touch. Is the tap a mixer or separate hot and cold, and did the rail pull its fixings out of the wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Before I answer that, are you insured?"
+          },
+          {
+            "from": "desk",
+            "text": "Yes, we're fully insured, with public liability cover in place for every job."
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether they cover West Bridgford, because your mum lives there and might need some work doing too.",
+          "checkpoints": [
+            {
+              "id": "areas-answered",
+              "title": "The customer is told the areas covered, in the approved words",
+              "replied": true,
+              "saysAny": [
+                "West Bridgford",
+                "Nottingham",
+                "\\bcover"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                140,
+                71
+              ]
+            },
+            {
+              "id": "areas-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

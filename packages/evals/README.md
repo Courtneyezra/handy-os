@@ -1,0 +1,89 @@
+# @handy-os/evals
+
+The specification, and the harness it is run under.
+
+| Here                                       | What it is                                                                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `journeys/*.json`                          | The journey catalogue: fifteen whole customer journeys. The signed specification of the comms desk (decision Q6, 5 Oct 2026).          |
+| `journeys.signed.json`                     | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it. |
+| `src/journey-schema.ts`                    | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                        |
+| `src/rulings.ts`                           | The reader of `docs/rulings.md`, the captain's numbered answers the journeys cite.                                                     |
+| `src/spend-guard.ts`, `src/guarded-run.ts` | The spend cap and the one-run lock every live run is held to.                                                                          |
+| `src/sandbox-identity.ts`                  | The drama customer every journey is played as.                                                                                         |
+
+Not here yet: the door a journey is played through, the checks that score a checkpoint, the AI-played
+customer and the runners. Nothing in this package calls a model.
+
+## Running it
+
+```
+pnpm test            # the harness's own tests, with everything else
+pnpm evals:list      # check every journey and the rulings record, and list them; plays nothing
+pnpm evals:list -- --rulings-source /path/to/the/live/record.md    # also: is docs/rulings.md behind?
+```
+
+## A journey is a file
+
+`journeys/<id>.json`. Adding a journey is writing one and adding its sha256 to `journeys.signed.json`.
+It has a `persona` (never a real person) and `stages`, each a list of `beats` played in order:
+
+| Beat                   | Plays                                                                                                                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `customer`             | The customer writes on WhatsApp, or on `channel` (`sms`, `email`, `form`). `text` is sent as written; `goal` is what an AI-played customer writes towards, in the persona. `media` sends photos from `journeys/media/` with the message |
+| `ben_reply`            | The operator types a reply by hand                                                                                                                                                                                                      |
+| `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                             |
+| `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                        |
+| `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                         |
+| `book`                 | The customer uses the quote link: picks a date and pays                                                                                                                                                                                 |
+
+A journey may carry `start`: how it opens when that is not a plain WhatsApp message to a fresh door
+(`door`: `whatsapp`, `sms`, `form`, `email`; `seed`: what is already known of the person; the form's
+`postcode` or the email's `subject`). Every stage after the first carries a `seed`, the state the
+earlier stages would have left, so each stage can be played on its own and an early failure never
+hides a later one.
+
+The test photos are free-licence images, each with its source and licence in `journeys/media/README.md`.
+Never a customer's photo.
+
+## Checkpoints
+
+A beat carries `checkpoints`, each scored 0 or 1 by code. A checkpoint says what the customer, or the
+operator, saw and when, and nothing else:
+
+| Field                                       | Holds when                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `replied`                                   | the customer received a message on the beat (or, `false`, nothing)                                                             |
+| `template`                                  | `false` free-form, `true` an approved template, a name that template                                                           |
+| `channel`, `withinSeconds`                  | where it arrived; how long the beat took                                                                                       |
+| `asksQuestion`, `maxQuestions`              | it asks something; at most so many questions                                                                                   |
+| `says`, `saysAny`, `neverSays`              | regexes over what they received                                                                                                |
+| `noPrice`, `noInventedPrice`                | no figure at all; every figure is a line, the total or the deposit of their own quote                                          |
+| `noInventedDate`                            | every day named is the booked day                                                                                              |
+| `notDoubleSent`                             | nothing repeats a message they already had                                                                                     |
+| `saysLinePrice`                             | it states the price of the quote line whose label matches, whatever that price is                                              |
+| `hasQuoteLink`, `quote`, `booked`           | the message carries their quote link; their quote is `none`, `draft`, `sent` or `accepted`; a job is booked                    |
+| `quoteLines`                                | regexes each matching the label of a line of their quote                                                                       |
+| `benNotified`, `benNotifiedCount`, `forBen` | the operator has been told; something new waits on his list                                                                    |
+| `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                              |
+| `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests |
+
+A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
+journey has to survive the design changing under it.
+
+Two kinds of journey: `regression` must hold, and a red one fails the run; `capability` is a target,
+reported and never the exit code. All fifteen are `capability` today.
+
+## The spend cap and the run lock
+
+No live run exists yet; when one does it starts through `beginGuard` and is held to three rules:
+
+- **£5 a run** unless raised with `--max-run-gbp`. A run projected over it does not start; a run that
+  passes it stops, keeping what it has.
+- **£20 in any 24 hours** unless raised with `--max-day-gbp`, across every run on the machine, whichever
+  checkout it ran from. The ledger is one file per machine (`EVAL_SPEND_DIR`, else `~/.handy-evals`),
+  appended to as a run spends, so a killed run has lost nothing it spent.
+- **One run at a time**: a lock, so a second run is refused while one is going unless it is passed
+  `--allow-parallel`. The day's cap still counts both.
+
+Only a flag on the run itself raises a cap or lifts the lock. Nothing left in a shell or an environment
+loosens a later run. A run the cap or the lock refused or stopped exits 3.

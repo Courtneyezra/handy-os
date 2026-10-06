@@ -1,0 +1,171 @@
+# Handy OS
+
+The operating system for home services: AI coordinates the work, skilled people do it.
+
+A customer's enquiry comes in on any channel, the desk scopes it, a handyman is matched and offered
+the job, he approves or edits the quote inside guardrails, the customer accepts and pays a deposit,
+the job is booked from his diary, tracked to completion, invoiced, and recorded on the property. The
+people who run the business see all of it and step in only on exceptions.
+
+This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
+foundations, first slice**. What exists is the scaffold, the core data model, the event record, roles
+and the specification. No channel, no price, no payment and no screen is built yet.
+
+## Module map
+
+A pnpm monorepo. The map is data in `boundaries.config.mjs`, and the lint fails an import it does not
+allow.
+
+| Package                  | What it is for                                                                                                     | State                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event vocabulary  | built                           |
+| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`) | built                           |
+| `packages/identity`      | Role assignments, the one permission check (`can`), the auth seam (`AuthProvider`)                                 | roles and auth seam built       |
+| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock        | spec and guard built; no runner |
+| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                          | empty                           |
+| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                         | empty                           |
+| `packages/scheduling`    | Holds, bookings, reschedule. Owns the one availability resolver                                                    | empty                           |
+| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                              | empty, see Open questions       |
+| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                              | empty                           |
+| `packages/desk`          | Conversations, held items, the inbox, human and handyman replies                                                   | empty                           |
+| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                        | empty                           |
+| `packages/agents`        | Model layer, router, specialists, tool servers                                                                     | empty                           |
+| `packages/orchestration` | Objective to task graph, allocation, re-planning (phase 4)                                                         | empty                           |
+| `apps/api`               | Typed routes, auth middleware, webhooks                                                                            | empty                           |
+| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                | empty                           |
+| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                 | empty                           |
+
+The dependency rule:
+
+- `domain` imports nothing: no workspace package and no node builtin.
+- `contracts` imports no workspace package. `db` imports `contracts` only.
+- `identity`, `quoting`, `scheduling`, `money`, `comms`, `desk` and `compliance` import `domain`, `db`,
+  `contracts`, and each other.
+- `agents` imports the other packages' services, never `db`: an agent can never reach a table.
+- `apps/*` import packages, never each other. `apps/web` imports only `contracts` and `domain`.
+- Every cross-package import is the package's name (`@handy-os/db`) or a subpath its `package.json`
+  exports (`@handy-os/db/testing`). Never a path into another package's `src`.
+
+## The one-path rules
+
+Each of these things happens in exactly one place. Do not add a second.
+
+| Rule                     | The one place                                                                                                                 | State                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| **One event path**       | `appendEvent` in `packages/db`. Every state change is a row change and its typed event in the same `withBusiness` transaction | built, and enforced by the database |
+| **One business scope**   | `withBusiness` in `packages/db`. The only way to query: one transaction, one business                                         | built, and enforced by the database |
+| **One permission check** | `can` in `packages/identity`, over the role table in `packages/contracts`                                                     | built                               |
+| **One gate**             | A message leaves the system only through `packages/comms`' outbound gate                                                      | not built                           |
+| **One price writer**     | A price is written only by `packages/quoting`'s price-screen service                                                          | not built                           |
+| **One resolver**         | A date or a contractor's capacity is read only through `packages/scheduling`'s availability resolver                          | not built                           |
+| **One ledger**           | Money moves only as postings written by `packages/money`                                                                      | not built                           |
+
+The four that are not built are still rules now: do not write a send, a price, a date lookup or a
+money movement anywhere else in the meantime.
+
+### How the event path is enforced
+
+- The event vocabulary is closed (`EVENT_REGISTRY` in `packages/contracts`). `appendEvent` refuses a
+  type that is not in it, a payload that is not that type's shape, and an actor that is not
+  `party:<uuid>`, `agent:<name>` or `system:<name>`.
+- `events` is append-only: the database refuses an UPDATE, a DELETE or a TRUNCATE.
+- The database refuses to commit a transaction that inserted, updated or deleted a row of any domain
+  table without an event, in the same transaction, whose subject is that row. A write that skips
+  `appendEvent` fails.
+- The lint refuses an insert into `events` or `event_outbox` anywhere but `appendEvent`'s own file.
+- Integrations are fed from `event_outbox`, written with the event. Nothing consumes it yet.
+- An event payload carries ids and state, never contact details or words a person wrote. The event
+  record cannot be erased, so personal data stays in the row the event points at.
+
+### How business separation is enforced
+
+There are two businesses in every test database, so a missing filter returns someone else's rows and
+a test sees it.
+
+- Every table but `businesses` has `business_id NOT NULL` and the primary key `(business_id, id)`.
+- A foreign key to another table is `(business_id, x_id)`, so a row cannot point across businesses.
+- Row-level security is enabled and forced on every table, keyed on a per-transaction setting that
+  only `withBusiness` sets. With no business named, a query sees nothing and writes nothing.
+- The application role (`handy_app`) can read, insert and update. It cannot delete anything, and it
+  cannot update the event record.
+
+## Doing common things
+
+**Add a table.** Add it to `packages/db/src/schema.ts` with `business_id`, the `(business_id, id)`
+primary key and business-scoped foreign keys. Add its name to `DOMAIN_TABLES` and at least one event
+type to `EVENT_REGISTRY` in `packages/contracts`. Run `pnpm db:generate`, then
+`pnpm --filter @handy-os/db exec drizzle-kit generate --custom --name guard_<table>` and put
+`SELECT handy_apply_guards();` in the file it creates. Add a row of it to the seed
+(`packages/db/src/seed.ts`). `pnpm test` fails until all of that is done.
+
+**Change state.** Inside `withBusiness`, change the row and call `appendEvent` with the row's id as
+`subjectId`. Give the event an idempotency key that is the same when the same change is retried.
+
+**Add a role or a capability.** Edit `ROLES`, `CAPABILITIES` and `ROLE_CAPABILITIES` in
+`packages/contracts/src/roles.ts`. Never compare a role's name to decide access; ask `can`.
+
+**Add a package.** Add its directory and its entry in `boundaries.config.mjs`, and a row in the module
+map above.
+
+## Running the checks
+
+Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: the
+database in tests is an embedded Postgres (PGlite), one per test file, in memory.
+
+```
+pnpm install
+pnpm check          # everything CI runs, in order
+pnpm lint           # ESLint, including the dependency-boundary rule
+pnpm format:check   # Prettier (pnpm format to fix)
+pnpm typecheck      # tsc, strict, the whole workspace
+pnpm test           # vitest
+pnpm db:check       # the migrations are what the schema generates
+```
+
+CI (`.github/workflows/ci.yml`) runs the same on every pull request, and every one is a gate at zero:
+no baseline of known failures, no counted errors.
+
+## Running the evals
+
+```
+pnpm evals:list     # check every journey and the rulings record, and list them
+```
+
+That plays nothing and spends nothing. There is no live run yet, and nothing in this repository calls
+a model. When a runner is built it starts through `beginGuard` (`packages/evals`): £5 a run, £20 in
+any 24 hours across the machine, one run at a time. See `packages/evals/README.md`.
+
+A phase is done when the journeys named for it are green. A rule a module claims to implement cites
+the journey that proves it.
+
+## Spec assets
+
+These are copies of the signed specification. They are not edited to fit the code.
+
+- `docs/rulings.md`: the captain's 263 numbered answers on what the desk should do. Where it came from,
+  how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
+- `packages/evals/journeys/`: the fifteen journeys. Each file's sha256 is in
+  `packages/evals/journeys.signed.json`; a changed journey fails the tests until the manifest changes
+  with it, so a change to the spec is always visible in review.
+
+## Data protection
+
+- **No real customer data in this repository, ever.** Not in a fixture, a test, a seed, a document, a
+  screenshot or a commit message. Test people are invented; test phone numbers are in Ofcom's drama
+  ranges (`+447700900xxx`, `+441632960xxx`); test email addresses are under `.invalid`.
+- **Nothing is copied from the old repository without a classification pass.** Before a file from
+  `handyservices-app`, its database or its documents lands here, read it for names, phone numbers,
+  email addresses, postcodes, thread and quote references, photos and credentials. Remove what
+  identifies a person and record what was removed and why next to the copy
+  (`docs/rulings-provenance.md` is the pattern). A file that cannot be classified is not copied.
+- Test photos are free-licence images with their source on record
+  (`packages/evals/journeys/media/README.md`). Never a customer's photo.
+- No non-production database ever holds a real person.
+
+## Open questions
+
+- **Merchant of record.** Whether Handy sells the work itself (the seller) or is the marketplace
+  between customer and handyman (an agent) is open pending tax advice. It decides who invoices, where
+  VAT falls and how payouts are shaped. **Do not build payments, invoices or the ledger until it is
+  answered.** `packages/money` is empty on purpose.
+- **Auth library.** `AuthProvider` in `packages/identity` is the seam; no library is adopted yet.

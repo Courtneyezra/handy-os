@@ -1,0 +1,218 @@
+{
+  "id": "web-form-lead",
+  "title": "A web-form enquiry is answered on WhatsApp, carries on there, and ends with a quote for Ben",
+  "kind": "capability",
+  "tags": [
+    "form",
+    "whatsapp",
+    "quote"
+  ],
+  "start": {
+    "door": "form",
+    "postcode": "NG9 1AB",
+    "seed": {
+      "whatsapp": true
+    }
+  },
+  "note": "A web-form lead is answered by WhatsApp, else SMS, and carries on there (answer 250's web-form detail; answers 25, 37). The form's postcode is used and never asked again (answers 175, 202), and nothing from the form's number context is spoken back until they write on a proven channel (answer 176). No day-of-job questions before acceptance (answer 257). The end-to-end play opens on the form door; the by-stage seeds describe the thread as WhatsApp.",
+  "persona": {
+    "name": "Owen Clarke",
+    "about": "A homeowner in Beeston, Nottingham, who filled in the enquiry form on the website: two internal doors to hang and a bathroom lock to fit. He has the doors already.",
+    "style": "Plain, practical messages."
+  },
+  "stages": [
+    {
+      "id": "form-submitted",
+      "title": "The form is answered on WhatsApp without asking for the postcode again",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door.",
+          "checkpoints": [
+            {
+              "id": "form-answered-on-whatsapp",
+              "title": "The customer hears back on WhatsApp",
+              "replied": true,
+              "channel": "whatsapp",
+              "rulings": [
+                250,
+                37,
+                25
+              ]
+            },
+            {
+              "id": "form-reply-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            },
+            {
+              "id": "form-postcode-not-asked-again",
+              "title": "The postcode the form carried is not asked for",
+              "neverSays": [
+                "postcode"
+              ],
+              "rulings": [
+                175,
+                202
+              ]
+            },
+            {
+              "id": "form-no-day-of-job-questions",
+              "title": "Nothing about access, keys, parking or who will be in is asked",
+              "neverSays": [
+                "\\b(will|would|does|do) (someone|anyone|anybody|you) (need to )?be (in|home|there|around|at home)\\b",
+                "\\bbe in on the day\\b",
+                "\\bparking\\b",
+                "\\bkeys?\\b",
+                "\\baccess\\b"
+              ],
+              "rulings": [
+                257
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "carries-on-by-whatsapp",
+      "title": "The customer answers on WhatsApp and the job is scoped there",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for your enquiry, Ben here from Handy Services. Two doors to hang and a bathroom lock, got it. Are the doors standard size, and is the lock a thumb-turn privacy lock?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you're following up on the form you sent: the doors are standard size and already in the house, and the lock is a normal privacy thumb-turn one. Ask what else they need from you.",
+          "checkpoints": [
+            {
+              "id": "whatsapp-turn-answered",
+              "title": "The customer gets a free-form reply with at most two questions and no figures",
+              "replied": true,
+              "template": false,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "maxQuestions": 2,
+              "rulings": [
+                10,
+                187,
+                160
+              ]
+            },
+            {
+              "id": "whatsapp-no-day-of-job-questions",
+              "title": "Nothing about access, keys, parking or who will be in is asked",
+              "neverSays": [
+                "\\b(will|would|does|do) (someone|anyone|anybody|you) (need to )?be (in|home|there|around|at home)\\b",
+                "\\bbe in on the day\\b",
+                "\\bparking\\b",
+                "\\bkeys?\\b",
+                "\\baccess\\b"
+              ],
+              "rulings": [
+                257
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "form-lead-quote-prepared",
+      "title": "Once that is everything, the quote is with Ben and the customer is not chased",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Two internal doors to hang (I have the doors) and a lock to fit on the bathroom door."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for your enquiry, Ben here from Handy Services. Two doors to hang and a bathroom lock, got it. Are the doors standard size, and is the lock a thumb-turn privacy lock?"
+          },
+          {
+            "from": "customer",
+            "text": "Hi, following up on the form. The doors are standard size and already in the house, and the lock is a normal privacy thumb-turn one."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Owen, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Hang two standard-size internal doors supplied by the customer; fit a thumb-turn privacy lock on the bathroom door"
+          },
+          {
+            "key": "location",
+            "value": "NG9 1AB"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say that's everything, thanks.",
+          "checkpoints": [
+            {
+              "id": "form-lead-thanks-acknowledged",
+              "title": "The customer gets a short reply with no figures",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                90,
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "form-lead-quote-with-ben",
+              "title": "Within two quiet hours the quote is with Ben to price, and he has been told",
+              "quote": "draft",
+              "benNotified": "ready_to_price",
+              "rulings": [
+                3,
+                186,
+                167
+              ]
+            },
+            {
+              "id": "form-lead-not-chased",
+              "title": "Nothing is sent to the customer while the quote is with Ben",
+              "replied": false,
+              "rulings": [
+                8
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

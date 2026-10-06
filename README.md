@@ -1,3 +1,11 @@
 # Handy OS
 
 The operating system for home services: AI coordinates the work, skilled people do it.
+
+```
+pnpm install
+pnpm check
+```
+
+`AGENTS.md` is the map: what the system is, the module map, the one-path rules, how to run the tests
+and the evals, and the data-protection rules. Start there.

@@ -1,0 +1,57 @@
+/**
+ * Test databases and the synthetic seed. Nothing here is for production: the database is an embedded
+ * Postgres (PGlite) that lives in memory, and every person in the seed is invented.
+ */
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import type { Database } from './client';
+import * as schema from './schema';
+
+export { seedTestBusinesses, type SeededBusiness, type SeededBusinesses } from './seed';
+
+export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../migrations', import.meta.url));
+
+export interface TestDatabase {
+  db: Database;
+  /** Run SQL as the database's superuser, past row-level security: for asserting what is really there. */
+  admin<T extends Record<string, unknown> = Record<string, unknown>>(
+    query: string,
+    params?: unknown[],
+  ): Promise<T[]>;
+  /** Apply any migration not yet in the journal. */
+  migrate(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** A fresh in-memory Postgres with every migration applied. One per test file; nothing is shared. */
+export async function createTestDatabase(): Promise<TestDatabase> {
+  const client = new PGlite();
+  const pglite = drizzle(client, { schema });
+  const run = () => migrate(pglite, { migrationsFolder: MIGRATIONS_FOLDER });
+  await run();
+  return {
+    db: pglite,
+    admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
+      (await client.query<T>(query, params)).rows,
+    migrate: run,
+    close: () => client.close(),
+  };
+}
+
+/**
+ * Why a promise was rejected, as one string: the error's message and every cause under it. Drizzle
+ * wraps the database's own error ("violates row-level security policy") as the cause of its
+ * "Failed query", so a test that reads only the top message never sees the reason.
+ */
+export async function failure(work: Promise<unknown>): Promise<string> {
+  try {
+    await work;
+  } catch (thrown) {
+    const messages: string[] = [];
+    for (let e: unknown = thrown; e instanceof Error; e = e.cause) messages.push(`${e.name}: ${e.message}`);
+    return messages.join('\n  caused by ');
+  }
+  throw new Error('expected the work to fail, and it succeeded');
+}

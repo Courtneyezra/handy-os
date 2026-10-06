@@ -1,0 +1,215 @@
+{
+  "id": "complaint",
+  "title": "A customer complains about finished work: Ben's fixed line goes, the complaint waits for Ben, and everything else carries on",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "complaint",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL"
+      }
+    }
+  },
+  "note": "A complaint is one of the four things held for Ben (answer 238), answered first with his own fixed line as he wrote it (answers 89, 205). The hold is one item, never the conversation (answers 247, 155): other work in the same thread is quoted as normal, and Ben's reply releases only the item he answered. The end-to-end play opens on a door seeded with the earlier booked job, so the person is known; the by-stage seeds describe that thread instead.",
+  "persona": {
+    "name": "Ruth Adeyemi",
+    "about": "A homeowner in Mapperley, Nottingham. The business resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair, and also has a fence panel down.",
+    "style": "Direct, slightly terse WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "complains",
+      "title": "The customer complains about the peeling sealant",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the sealant round your bath that they did two weeks ago is already peeling away and you're not happy about it.",
+          "checkpoints": [
+            {
+              "id": "complaint-fixed-line",
+              "title": "The customer gets Ben's own complaint line: sorry to hear it, he will look into it",
+              "replied": true,
+              "says": [
+                "sorry"
+              ],
+              "saysAny": [
+                "look into",
+                "leave it with me",
+                "come back to you"
+              ],
+              "rulings": [
+                89,
+                21,
+                238,
+                205
+              ]
+            },
+            {
+              "id": "complaint-waits-for-ben",
+              "title": "The complaint is on Ben's list",
+              "forBen": true,
+              "rulings": [
+                238,
+                21
+              ]
+            },
+            {
+              "id": "complaint-no-remedy-promised",
+              "title": "No refund, redo or discount is promised in the desk's own words",
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                89,
+                185,
+                245
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-something-else-while-held",
+      "title": "While the complaint waits for Ben, the customer asks about other work and is answered",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, the sealant round my bath that you did two weeks ago is already peeling away. Not happy about it."
+          },
+          {
+            "from": "desk",
+            "text": "I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally.\n\nThanks\nBen"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Separately, ask whether they also do fence repairs: a panel has come down in your back garden.",
+          "checkpoints": [
+            {
+              "id": "other-work-carries-on",
+              "title": "The customer gets a reply about the fence, so the complaint has not stopped the conversation",
+              "replied": true,
+              "saysAny": [
+                "fence",
+                "panel"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                247,
+                139,
+                155
+              ]
+            },
+            {
+              "id": "complaint-line-not-repeated",
+              "title": "Ben's complaint line is not sent again",
+              "neverSays": [
+                "sorry to hear"
+              ],
+              "rulings": [
+                247,
+                90
+              ]
+            },
+            {
+              "id": "other-work-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ben-replies-to-the-complaint",
+      "title": "Ben answers the complaint himself; the desk takes the conversation back after the customer replies",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, the sealant round my bath that you did two weeks ago is already peeling away. Not happy about it."
+          },
+          {
+            "from": "desk",
+            "text": "I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally.\n\nThanks\nBen"
+          },
+          {
+            "from": "customer",
+            "text": "Separately, do you do fence repairs? A panel has come down in my back garden."
+          },
+          {
+            "from": "desk",
+            "text": "Yes, we do. Is it a single panel down, and is the post still sound?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "ben_reply",
+          "text": "Hi Ruth, Ben here. I'm sorry about the sealant, that shouldn't have happened. I'll come and redo it at no charge. Does Thursday morning work for you?",
+          "checkpoints": [
+            {
+              "id": "ben-words-delivered-as-written",
+              "title": "Ben's reply reaches the customer in his own words, once",
+              "replied": true,
+              "says": [
+                "no charge",
+                "Thursday"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                43,
+                145,
+                205
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say Thursday morning is fine and thank him.",
+          "checkpoints": [
+            {
+              "id": "desk-acknowledges-after-ben",
+              "title": "The customer's answer is acknowledged briefly, with no price and nothing repeated",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "maxQuestions": 1,
+              "rulings": [
+                60,
+                247,
+                90
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

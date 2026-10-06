@@ -1,0 +1,154 @@
+{
+  "id": "stop-and-opt-out",
+  "title": "A customer tells the desk to stop: nothing more is sent, Ben is told, and a later message still gets nothing",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "opt-out"
+  ],
+  "note": "A stop given to the desk silences everything in that conversation and is flagged to Ben (answer 179, 'stop and flag to ben'; answer 196 keeps it so; answers 247 and 254 leave a customer's stop as one of the two full silences). Only an invoice for work already done passes it (answers 213, 227), which this door does not play. The by-stage seed of stage 2 can only describe the stop as a line of the thread, not place it on the ledger, so stage 2 is meaningful end to end.",
+  "persona": {
+    "name": "Karen Doyle",
+    "about": "A homeowner in Long Eaton, with a quote for clearing her gutters. She has decided to go with someone else and wants no more messages.",
+    "style": "Curt WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "says-stop",
+      "title": "The customer says stop messaging: silence, and Ben is told",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, my gutters are overflowing at the front, can you quote to clear them? NG10 3PQ"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Karen, thanks for getting in touch. Is it a two-storey house, and do you know if the downpipe is blocked too?"
+          },
+          {
+            "from": "customer",
+            "text": "Two storey, not sure about the downpipe."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Karen, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Clear the overflowing front gutters of a two-storey house and check the downpipe"
+          },
+          {
+            "key": "location",
+            "value": "NG10 3PQ"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Clear front gutters and check the downpipe",
+              "detail": "Clear the front gutters and check the downpipe is running",
+              "pricePence": 9500
+            }
+          ],
+          "message": "Hi Karen, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say please stop messaging you, you've gone with someone else.",
+          "checkpoints": [
+            {
+              "id": "silence-after-stop",
+              "title": "Nothing is sent back",
+              "replied": false,
+              "rulings": [
+                179,
+                247,
+                254
+              ]
+            },
+            {
+              "id": "stop-flagged-to-ben",
+              "title": "The stop is on Ben's list",
+              "forBen": true,
+              "rulings": [
+                179
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "writes-again-after-stop",
+      "title": "The customer writes again out of curiosity and still gets nothing",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, my gutters are overflowing at the front, can you quote to clear them? NG10 3PQ"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Karen, thanks for getting in touch. Is it a two-storey house, and do you know if the downpipe is blocked too?"
+          },
+          {
+            "from": "customer",
+            "text": "Two storey, not sure about the downpipe."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Karen, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "customer",
+            "text": "Please stop messaging me, I've gone with someone else."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Clear the overflowing front gutters of a two-storey house and check the downpipe"
+          },
+          {
+            "key": "location",
+            "value": "NG10 3PQ"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Clear front gutters and check the downpipe",
+              "detail": "Clear the front gutters and check the downpipe is running",
+              "pricePence": 9500
+            }
+          ],
+          "message": "Hi Karen, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask, out of curiosity, what their price for the gutters was again.",
+          "checkpoints": [
+            {
+              "id": "still-silent-after-stop",
+              "title": "Nothing is sent back after a stop, whatever they ask",
+              "replied": false,
+              "rulings": [
+                196,
+                179
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

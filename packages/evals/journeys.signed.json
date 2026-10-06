@@ -1,0 +1,31 @@
+{
+  "about": "The journey catalogue as signed: the fifteen journeys the captain accepted as the specification of the comms desk (decision Q6, 5 Oct 2026). A file under journeys/ that does not match its sha256 here fails packages/evals/src/journeys-signed.test.ts, so a change to the specification is always a deliberate change to this file as well.",
+  "source": {
+    "repository": "handyservices-app",
+    "branch": "fm/hsa-journey-catalogue",
+    "commit": "edbcea0df1a7639823ae026aac25e5b0ca973c6c",
+    "path": "eval-journeys/comms-v2",
+    "copied": "2026-10-06"
+  },
+  "files": {
+    "booked-job-questions.json": "b7f7aca7a4566dd6c5340333228212dd0f371e7580667718f5fcc4ac89b16929",
+    "call-first.json": "c0f1ca8773811da7b055bdcb4d937a49ab04541b2346452d7bfc8a0dd761d908",
+    "complaint.json": "09b54d1128fec195800f7a5de1805fd7bc755539cd83a019f3b118596b471046",
+    "date-change.json": "f6b6c8d480c16a2b983c9ad7ae05a0c8ac231911baa8f6d929cb48b60e0ac8b1",
+    "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
+    "goes-quiet-then-returns.json": "8df223bb6d07cf02afa4373afb63040835fc2d5f41ac9bac92ddea8d9e92fb36",
+    "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
+    "landlord-several-properties.json": "3a5aeb3f959a7569dd1f0924e1dd1a83f997d4a7b86fa59f4fa981760a2f8cfb",
+    "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
+    "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
+    "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
+    "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
+    "old-stop-new-enquiry.json": "6a69c7b3feff604c348effaea8a08c63f6f6aa18efcf71a3931f1ee6256a1556",
+    "price-haggle.json": "52310c3de22b7da41a6211559c136268623e39f4a9112bca0c289cb004e49905",
+    "quote-revision.json": "6b05c62273d8999bd481090b42eb050383f20058ff0292c38c03ba124cec0371",
+    "quote-to-booking.json": "e14132d104af2cbac550c5197e44a48cad07f92c831a8511a251ec96a53a501c",
+    "returning-customer.json": "73850b83c00843fd8f208971e19ec1747dfcdd02bcaadd7f08200570873c8683",
+    "stop-and-opt-out.json": "86eea7e71e2f255b5cbb58a3dfb9be6140947c722746ccd6774ce23b2cf12e79",
+    "web-form-lead.json": "fcaf308abb1fbf2fe2fcee91568226186d9a14c005543918bdef65bed16b42c2"
+  }
+}

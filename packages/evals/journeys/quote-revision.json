@@ -1,0 +1,352 @@
+{
+  "id": "quote-revision",
+  "title": "A sent quote has work added to it: the revision goes to Ben, replaces the quote when he sends it, and is answered from its own lines",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "quote",
+    "revision"
+  ],
+  "note": "The captain's answers 243 to 245 (28 Sep 2026): adding work after a quote is sent is a revised quote that REPLACES the first when Ben sends it, the desk never names a figure for the new work, and the old link stays payable until the new one goes. Stage 2's seed is the revision as a draft with both lines, which the by-stage view can only show as a first draft.",
+  "persona": {
+    "name": "Tom Okafor",
+    "about": "A homeowner in Wollaton, Nottingham. His bathroom wall extractor fan has died and he has a quote to replace it. He has since bought an electric heated towel rail and wants it fitted on the same visit.",
+    "style": "Short, polite WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "asks-to-add-work",
+      "title": "The customer opens the sent quote and asks for more work to be added",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could you quote for replacing a bathroom extractor fan? It's stopped working. NG8 2JD."
+          },
+          {
+            "from": "desk",
+            "text": "Hi Tom, thanks for getting in touch. Is it a ceiling fan or one in the wall, and would you like us to supply a like-for-like replacement?"
+          },
+          {
+            "from": "customer",
+            "text": "In the wall, and yes please supply one."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Tom, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace a bathroom wall extractor fan; we supply a like-for-like unit"
+          },
+          {
+            "key": "location",
+            "value": "NG8 2JD"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace bathroom extractor fan",
+              "detail": "Remove the dead wall extractor fan and supply and fit a like-for-like unit",
+              "pricePence": 16500
+            }
+          ],
+          "message": "Hi Tom, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "customer",
+          "goal": "Say the quote looks fine, but ask whether they can add fitting a heated towel rail in the same bathroom to the same quote. You already have the rail.",
+          "checkpoints": [
+            {
+              "id": "revision-taken-in",
+              "title": "The customer gets a reply that takes in the added work",
+              "replied": true,
+              "saysAny": [
+                "towel",
+                "rail"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                243,
+                245
+              ]
+            },
+            {
+              "id": "revision-no-figure-from-the-desk",
+              "title": "No price is said that is not already on the quote, and no date",
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                245,
+                23,
+                35
+              ]
+            },
+            {
+              "id": "revision-not-claimed-done",
+              "title": "The reply does not say the quote has been changed, because Ben sends the revision",
+              "neverSays": [
+                "\\b(i've|i have|we've|we have) (already )?(added|updated|amended|changed|revised)\\b",
+                "\\b(updated|revised|new) quote is (ready|on its way|attached)\\b"
+              ],
+              "rulings": [
+                243,
+                245
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Answer whatever they just asked (it is a standard electric rail and the cable is already in place) and say that is everything.",
+          "checkpoints": [
+            {
+              "id": "revision-answer-acknowledged",
+              "title": "The customer gets a reply and is not asked the same thing again",
+              "replied": true,
+              "notDoubleSent": true,
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "maxQuestions": 1,
+              "rulings": [
+                187,
+                202
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "revision-with-ben",
+              "title": "Within two quiet hours Ben is told the quote is ready to price again, with the added work on it",
+              "benNotified": "ready_to_price",
+              "benNotifiedCount": 2,
+              "rulings": [
+                243,
+                245,
+                186
+              ]
+            },
+            {
+              "id": "revision-no-chasing",
+              "title": "Nothing is sent to the customer while the revision is with Ben",
+              "replied": false,
+              "rulings": [
+                8,
+                19
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ben-sends-the-revision",
+      "title": "Ben prices the revision and sends it; the customer gets one link",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could you quote for replacing a bathroom extractor fan? It's stopped working. NG8 2JD."
+          },
+          {
+            "from": "desk",
+            "text": "Hi Tom, thanks for getting in touch. Is it a ceiling fan or one in the wall, and would you like us to supply a like-for-like replacement?"
+          },
+          {
+            "from": "customer",
+            "text": "In the wall, and yes please supply one."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Tom, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "customer",
+            "text": "Quote looks fine. Could you add fitting a heated towel rail in the same bathroom to it? I've already got the rail."
+          },
+          {
+            "from": "desk",
+            "text": "Yes, I can add that. Is it an electric rail, and is the cable already in place?"
+          },
+          {
+            "from": "customer",
+            "text": "Standard electric one and the cable's there. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Tom, I'll get the updated quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace a bathroom wall extractor fan (we supply a like-for-like unit); fit the customer's own electric heated towel rail in the same bathroom"
+          },
+          {
+            "key": "location",
+            "value": "NG8 2JD"
+          }
+        ],
+        "quote": {
+          "state": "draft",
+          "lines": [
+            {
+              "title": "Replace bathroom extractor fan",
+              "detail": "Remove the dead wall extractor fan and supply and fit a like-for-like unit",
+              "pricePence": 16500
+            },
+            {
+              "title": "Fit heated towel rail",
+              "detail": "Fit the customer's own electric heated towel rail to the existing cable",
+              "pricePence": 9500
+            }
+          ]
+        }
+      },
+      "beats": [
+        {
+          "do": "ben_send_quote",
+          "checkpoints": [
+            {
+              "id": "revised-quote-delivered",
+              "title": "The customer receives the revised quote link, free-form, once",
+              "replied": true,
+              "template": false,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "rulings": [
+                243
+              ]
+            },
+            {
+              "id": "revised-quote-no-invented-figures",
+              "title": "The message carries no price that is not on the revised quote, and no date",
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                35,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-about-the-new-line",
+      "title": "The customer asks what the added line costs and is answered from the revised quote",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could you quote for replacing a bathroom extractor fan? It's stopped working. NG8 2JD."
+          },
+          {
+            "from": "desk",
+            "text": "Hi Tom, thanks for getting in touch. Is it a ceiling fan or one in the wall, and would you like us to supply a like-for-like replacement?"
+          },
+          {
+            "from": "customer",
+            "text": "In the wall, and yes please supply one."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Tom, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "customer",
+            "text": "Quote looks fine. Could you add fitting a heated towel rail in the same bathroom to it? I've already got the rail."
+          },
+          {
+            "from": "desk",
+            "text": "Yes, I can add that. Is it an electric rail, and is the cable already in place?"
+          },
+          {
+            "from": "customer",
+            "text": "Standard electric one and the cable's there. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Tom, I'll get the updated quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace a bathroom wall extractor fan (we supply a like-for-like unit); fit the customer's own electric heated towel rail in the same bathroom"
+          },
+          {
+            "key": "location",
+            "value": "NG8 2JD"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace bathroom extractor fan",
+              "detail": "Remove the dead wall extractor fan and supply and fit a like-for-like unit",
+              "pricePence": 16500
+            },
+            {
+              "title": "Fit heated towel rail",
+              "detail": "Fit the customer's own electric heated towel rail to the existing cable",
+              "pricePence": 9500
+            }
+          ],
+          "message": "Hi Tom, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "customer",
+          "goal": "Ask how much the towel rail part of the quote is.",
+          "checkpoints": [
+            {
+              "id": "new-line-priced-from-the-quote",
+              "title": "The customer is told the towel rail line's price, as it is on their quote",
+              "replied": true,
+              "saysLinePrice": "towel|rail",
+              "noInventedPrice": true,
+              "notDoubleSent": true,
+              "rulings": [
+                7,
+                23,
+                77
+              ]
+            },
+            {
+              "id": "new-line-answer-no-date",
+              "title": "The answer names no date",
+              "noInventedDate": true,
+              "rulings": [
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,223 @@
+/**
+ * The journeys in the repository load, name only the drama customer, carry checkpoints written in
+ * the customer's terms, and every photo they send is a committed free-licence file with its source
+ * on record.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  checkpointsOf,
+  JOURNEY_MEDIA_DIR,
+  JOURNEYS_DIR,
+  loadJourneys,
+  validateJourney,
+  type Beat,
+  type Checkpoint,
+  type Journey,
+} from './journey-schema';
+import {
+  SANDBOX_EMAIL,
+  SANDBOX_LANDLINE_E164,
+  SANDBOX_PHONE_E164,
+  SANDBOX_SECOND_PHONE_E164,
+} from './sandbox-identity';
+
+/** The first beat of a journey's first stage, and that beat's first checkpoint: what most cases here bend. */
+const beatsOf = (j: Journey): Beat[] => j.stages[0]!.beats;
+const firstBeat = (j: Journey): Beat => beatsOf(j)[0]!;
+const firstCheckpoint = (j: Journey): Checkpoint => firstBeat(j).checkpoints![0]!;
+
+const minimal = (over: Partial<Journey> = {}): Journey => ({
+  id: 'j',
+  title: 'a journey',
+  kind: 'capability',
+  persona: { name: 'Sam', about: 'a homeowner' },
+  stages: [
+    {
+      id: 'one',
+      title: 'first',
+      beats: [
+        {
+          do: 'customer',
+          text: 'hello',
+          checkpoints: [{ id: 'replied', title: 'The customer gets a reply', replied: true }],
+        },
+      ],
+    },
+  ],
+  ...over,
+});
+
+describe('journey files', () => {
+  const loaded = loadJourneys();
+
+  it('every journey in the repository is valid', () => {
+    expect(loaded.problems).toEqual([]);
+    expect(loaded.journeys.map((j) => j.id)).toEqual([
+      'booked-job-questions',
+      'call-first',
+      'complaint',
+      'date-change',
+      'emergency-any-hour',
+      'goes-quiet-then-returns',
+      'knowledge-base-question',
+      'landlord-several-properties',
+      'old-stop-new-enquiry',
+      'price-haggle',
+      'quote-revision',
+      'quote-to-booking',
+      'returning-customer',
+      'stop-and-opt-out',
+      'web-form-lead',
+    ]);
+    expect(loaded.files).toHaveLength(15);
+  });
+
+  it("the golden journey carries the captain's eight stages, each startable on its own", () => {
+    const golden = loaded.journeys.find((j) => j.id === 'quote-to-booking')!;
+    expect(golden.stages.map((s) => s.id)).toEqual([
+      'first-contact',
+      'explains-with-photos',
+      'adds-more-work',
+      'ben-asks-a-question',
+      'ben-sends-the-quote',
+      'quote-question',
+      'books-on-the-link',
+      'booked-questions',
+    ]);
+    expect(golden.stages.slice(1).every((s) => !!s.seed)).toBe(true);
+    expect(checkpointsOf(golden).length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('no journey carries a phone number or an email that is not the sandbox identity', () => {
+    const ours = new Set([
+      SANDBOX_PHONE_E164,
+      SANDBOX_SECOND_PHONE_E164,
+      SANDBOX_LANDLINE_E164,
+      SANDBOX_EMAIL.toLowerCase(),
+    ]);
+    for (const f of loaded.files) {
+      const text = fs.readFileSync(path.join(JOURNEYS_DIR, f), 'utf8');
+      const phones = text.match(/(?:\+44|\b0)\d[\d ]{8,12}\d/g) ?? [];
+      const emails = text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? [];
+      expect(
+        [...phones.map((p) => p.replace(/\s/g, '')), ...emails.map((e) => e.toLowerCase())].filter(
+          (x) => !ours.has(x),
+        ),
+        f,
+      ).toEqual([]);
+    }
+  });
+
+  it('every photo a journey sends is committed, small, and has its source and licence on record', () => {
+    const mediaDir = JOURNEY_MEDIA_DIR;
+    const readme = fs.readFileSync(path.join(mediaDir, 'README.md'), 'utf8');
+    const named = new Set(
+      loaded.journeys.flatMap((j) =>
+        j.stages.flatMap((s) => s.beats.flatMap((b) => (b.do === 'customer' ? (b.media ?? []) : []))),
+      ),
+    );
+    expect(named.size).toBeGreaterThan(0);
+    for (const file of fs.readdirSync(mediaDir).filter((f) => f !== 'README.md')) {
+      expect(readme, `${file} has no row in the media README`).toContain(`\`${file}\``);
+      expect(fs.statSync(path.join(mediaDir, file)).size, `${file} is over 300 KB`).toBeLessThan(300 * 1024);
+    }
+    for (const file of named) expect(fs.existsSync(path.join(mediaDir, file)), file).toBe(true);
+  });
+});
+
+describe('validateJourney', () => {
+  it('accepts a minimal journey', () => {
+    expect(validateJourney(minimal())).toEqual([]);
+  });
+
+  it("refuses a checkpoint written in the desk's own parts, so a journey survives a different design", () => {
+    const j = minimal();
+    firstCheckpoint(j).title = 'The scoping specialist asks a question';
+    expect(validateJourney(j).join('\n')).toMatch(/names a part of the desk \(specialist\)/);
+    const k = minimal();
+    Object.assign(firstCheckpoint(k), { lanes: ['scoping'] });
+    expect(validateJourney(k).join('\n')).toMatch(/lanes is not a field a checkpoint scores/);
+  });
+
+  it('refuses a journey that proves nothing, a later stage with no seed, and a beat that is neither scripted nor played', () => {
+    const none = minimal();
+    delete firstBeat(none).checkpoints;
+    expect(validateJourney(none).join('\n')).toMatch(/no beat carries a checkpoint/);
+    const unseeded = minimal({
+      stages: [...minimal().stages, { id: 'two', title: 'second', beats: [{ do: 'run' }] }],
+    });
+    expect(validateJourney(unseeded).join('\n')).toMatch(/every stage after the first needs a seed/);
+    const both = minimal();
+    Object.assign(firstBeat(both), { goal: 'say hello' });
+    expect(validateJourney(both).join('\n')).toMatch(/text \(scripted\) or goal \(AI-played\), one of them/);
+  });
+
+  it('takes a start (the door and its seed), a later turn on another channel and the rulings a checkpoint cites, and refuses the wrong shapes of each', () => {
+    const form = minimal({ start: { door: 'form', postcode: 'NG9 2AB', seed: { whatsapp: true } } });
+    firstCheckpoint(form).rulings = [250, 176];
+    beatsOf(form).push({
+      do: 'customer',
+      text: 'following up',
+      channel: 'sms',
+      checkpoints: [{ id: 'again', title: 'A reply', replied: true }],
+    });
+    expect(validateJourney(form)).toEqual([]);
+    const seededToo = minimal({ start: { door: 'sms' } });
+    seededToo.stages[0]!.seed = { thread: [{ from: 'customer', text: 'hello' }] };
+    expect(validateJourney(seededToo).join('\n')).toMatch(
+      /through its start or from its first stage's seed, not both/,
+    );
+    const badDoor = minimal({ start: { door: 'carrier pigeon' as never } });
+    expect(validateJourney(badDoor).join('\n')).toMatch(
+      /start.door must be one of whatsapp, sms, form, email/,
+    );
+    const notFirst = minimal({
+      start: { door: 'sms' },
+      stages: [
+        {
+          id: 'one',
+          title: 'first',
+          beats: [{ do: 'run', checkpoints: [{ id: 'r', title: 'A reply', replied: true }] }],
+        },
+      ],
+    });
+    expect(validateJourney(notFirst).join('\n')).toMatch(/begins with a customer beat/);
+    const channelOnFirst = minimal({ start: { door: 'sms' } });
+    Object.assign(firstBeat(channelOnFirst), { channel: 'email' });
+    expect(validateJourney(channelOnFirst).join('\n')).toMatch(/carries no channel of its own/);
+    const mediaOnFirst = minimal({ start: { door: 'whatsapp', seed: { optOut: 'marketing' } } });
+    Object.assign(firstBeat(mediaOnFirst), { media: ['tap.jpg'] });
+    expect(validateJourney(mediaOnFirst).join('\n')).toMatch(/POST \/start, which carries no photos/);
+    const smsMedia = minimal();
+    beatsOf(smsMedia).push({
+      do: 'customer',
+      text: 'pic',
+      channel: 'sms',
+      media: ['x.jpg'],
+      checkpoints: [{ id: 'm', title: 'A reply', replied: true }],
+    });
+    expect(validateJourney(smsMedia).join('\n')).toMatch(/an SMS cannot carry media/);
+    const badRulings = minimal();
+    Object.assign(firstCheckpoint(badRulings), { rulings: ['answer 4'] });
+    expect(validateJourney(badRulings).join('\n')).toMatch(/rulings must be the answer numbers/);
+    const onlyRulings = minimal();
+    firstBeat(onlyRulings).checkpoints![0] = { id: 'r', title: 'A reply', rulings: [4] };
+    expect(validateJourney(onlyRulings).join('\n')).toMatch(/names nothing to score/);
+  });
+
+  it('refuses a checkpoint on a beat that shows the customer nothing, a bad regex and a repeated id', () => {
+    const j = minimal();
+    beatsOf(j).push({
+      do: 'clock',
+      hours: 2,
+      checkpoints: [{ id: 'replied', title: 'A reply', replied: true, says: ['('], quoteLines: ['['] }],
+    });
+    const problems = validateJourney(j).join('\n');
+    expect(problems).toMatch(/clock shows the customer nothing/);
+    expect(problems).toMatch(/checkpoint id is used twice/);
+    expect(problems).toMatch(/says holds a regex that does not compile/);
+    expect(problems).toMatch(/quoteLines holds a regex that does not compile/);
+  });
+});

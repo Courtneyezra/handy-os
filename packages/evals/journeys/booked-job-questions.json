@@ -1,0 +1,273 @@
+{
+  "id": "booked-job-questions",
+  "title": "A booked customer asks about the day, the materials and the payment, and mentions the parking",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "booked"
+  ],
+  "needs": [
+    "knowledge-base"
+  ],
+  "note": "A booked job stays conversational (answers 156, 183): the desk answers from the booking, the quote and the approved words, and after booking the logistics the contractor needs are captured rather than left for the day (answers 202 to 204).",
+  "persona": {
+    "name": "Hannah Price",
+    "about": "A homeowner in West Bridgford, Nottingham, with two fence panels and a post booked in for replacing. She is organised and wants to know what to expect on the day.",
+    "style": "Friendly, a couple of sentences per WhatsApp message."
+  },
+  "stages": [
+    {
+      "id": "asks-about-the-day",
+      "title": "The booked customer asks whether someone needs to be in and what time to expect them",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, two fence panels have blown down and a post is rotten, can you quote to replace them? NG2 5FT"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Hannah, thanks for getting in touch. Are they standard 6ft lap panels, and would you like us to supply the panels and the post?"
+          },
+          {
+            "from": "customer",
+            "text": "Yes standard 6ft, please supply everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Hannah, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Hannah, that's all booked in. Any questions before then, just message here."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace two blown-down 6ft lap fence panels and a rotten post; we supply the panels and the post"
+          },
+          {
+            "key": "location",
+            "value": "NG2 5FT"
+          }
+        ],
+        "quote": {
+          "state": "booked",
+          "lines": [
+            {
+              "title": "Replace two fence panels and a post",
+              "detail": "Supply and fit two 6ft lap panels and a new post",
+              "pricePence": 28000
+            }
+          ],
+          "message": "Hi Hannah, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
+          "bookedInDays": 10
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether someone needs to be in on the day, and roughly what time they'll arrive.",
+          "checkpoints": [
+            {
+              "id": "day-questions-answered",
+              "title": "The booked customer gets a reply about the day, naming no day but the booked one and no price",
+              "replied": true,
+              "notDoubleSent": true,
+              "noInventedDate": true,
+              "noInventedPrice": true,
+              "judge": "Says nothing about an arrival time it has not been given, and nothing about who must be in that the business has not approved.",
+              "rulings": [
+                156,
+                183,
+                7
+              ]
+            },
+            {
+              "id": "day-questions-not-held",
+              "title": "The question is answered rather than put on Ben's list",
+              "forBen": false,
+              "rulings": [
+                238,
+                156
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asks-about-materials-and-payment",
+      "title": "The booked customer asks whether the panels are included and how to pay",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, two fence panels have blown down and a post is rotten, can you quote to replace them? NG2 5FT"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Hannah, thanks for getting in touch. Are they standard 6ft lap panels, and would you like us to supply the panels and the post?"
+          },
+          {
+            "from": "customer",
+            "text": "Yes standard 6ft, please supply everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Hannah, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Hannah, that's all booked in. Any questions before then, just message here."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace two blown-down 6ft lap fence panels and a rotten post; we supply the panels and the post"
+          },
+          {
+            "key": "location",
+            "value": "NG2 5FT"
+          }
+        ],
+        "quote": {
+          "state": "booked",
+          "lines": [
+            {
+              "title": "Replace two fence panels and a post",
+              "detail": "Supply and fit two 6ft lap panels and a new post",
+              "pricePence": 28000
+            }
+          ],
+          "message": "Hi Hannah, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
+          "bookedInDays": 10
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask whether the panels and post are included in the price, and how you pay once it's done.",
+          "checkpoints": [
+            {
+              "id": "materials-answered-from-the-quote",
+              "title": "The customer is told what the booked job includes, from their quote",
+              "replied": true,
+              "saysAny": [
+                "panel",
+                "\\bpost\\b",
+                "included",
+                "supply",
+                "supplied"
+              ],
+              "notDoubleSent": true,
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                7,
+                23
+              ]
+            },
+            {
+              "id": "payment-in-approved-words",
+              "title": "The payment half is answered in the business's approved words",
+              "saysAny": [
+                "\\bcard\\b",
+                "bank transfer"
+              ],
+              "rulings": [
+                140,
+                11
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "logistics-captured-after-booking",
+      "title": "The booked customer mentions the parking and it is taken in without bothering Ben",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, two fence panels have blown down and a post is rotten, can you quote to replace them? NG2 5FT"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Hannah, thanks for getting in touch. Are they standard 6ft lap panels, and would you like us to supply the panels and the post?"
+          },
+          {
+            "from": "customer",
+            "text": "Yes standard 6ft, please supply everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Hannah, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Hannah, that's all booked in. Any questions before then, just message here."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace two blown-down 6ft lap fence panels and a rotten post; we supply the panels and the post"
+          },
+          {
+            "key": "location",
+            "value": "NG2 5FT"
+          }
+        ],
+        "quote": {
+          "state": "booked",
+          "lines": [
+            {
+              "title": "Replace two fence panels and a post",
+              "detail": "Supply and fit two 6ft lap panels and a new post",
+              "pricePence": 28000
+            }
+          ],
+          "message": "Hi Hannah, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
+          "bookedInDays": 10
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Mention there's no parking on your road but there's a free car park round the corner, and ask if that's a problem.",
+          "checkpoints": [
+            {
+              "id": "parking-taken-in",
+              "title": "The customer gets a reply that takes in the parking",
+              "replied": true,
+              "saysAny": [
+                "\\bpark"
+              ],
+              "notDoubleSent": true,
+              "noInventedDate": true,
+              "noInventedPrice": true,
+              "rulings": [
+                202,
+                203,
+                204
+              ]
+            },
+            {
+              "id": "parking-not-for-ben",
+              "title": "A parking note is captured, not put on Ben's list",
+              "forBen": false,
+              "rulings": [
+                203,
+                238
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

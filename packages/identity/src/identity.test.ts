@@ -1,0 +1,235 @@
+/**
+ * Roles as data, the one permission check, and the auth seam, over two seeded businesses.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  CAPABILITIES,
+  partyActor,
+  ROLE_CAPABILITIES,
+  ROLES,
+  type Capability,
+  type Role,
+} from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  failure,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { authenticate, createStubAuthProvider, type AuthSession } from './auth';
+import { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
+import { assignRole, loadPrincipal, revokeRole } from './roles';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const principal = (...roles: Role[]): Principal => ({
+  businessId: randomUUID(),
+  partyId: randomUUID(),
+  roles,
+});
+const granted = (role: Role) => CAPABILITIES.filter((c) => can(principal(role), c));
+
+describe('roles and permissions as data', () => {
+  it('every role has its grants written down, and every grant is a known capability', () => {
+    expect(Object.keys(ROLE_CAPABILITIES).sort()).toEqual([...ROLES].sort());
+    for (const role of ROLES)
+      for (const capability of ROLE_CAPABILITIES[role]) expect(CAPABILITIES).toContain(capability);
+    for (const capability of CAPABILITIES) {
+      expect(
+        ROLES.some((role) => ROLE_CAPABILITIES[role].includes(capability)),
+        `nobody holds ${capability}`,
+      ).toBe(true);
+    }
+  });
+
+  it('the owner can do everything staff can, and only the owner can change the business itself', () => {
+    expect(granted('owner')).toEqual(expect.arrayContaining(granted('admin')));
+    expect(ROLES.filter((role) => can(principal(role), 'business.manage'))).toEqual(['owner']);
+  });
+
+  it('the operator sees and decides, but does not hand out roles or change settings', () => {
+    expect(granted('operator').sort()).toEqual(['approvals.decide', 'desk.reply', 'desk.view_all']);
+  });
+
+  it('a handyman has his own work and nothing of the office’s', () => {
+    const office: Capability[] = [
+      'business.manage',
+      'roles.manage',
+      'settings.manage',
+      'desk.view_all',
+      'desk.reply',
+      'approvals.decide',
+    ];
+    for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
+    expect(granted('contractor')).toEqual(
+      expect.arrayContaining([
+        'offers.respond',
+        'quotes.approve_within_guardrails',
+        'customers.contact_assigned',
+        'jobs.report_progress',
+      ]),
+    );
+  });
+
+  it('a customer, a landlord and a tenant have only their own side; a landlord also approves at his properties', () => {
+    for (const role of ['customer', 'landlord', 'tenant'] as const) {
+      for (const capability of ROLE_CAPABILITIES.owner)
+        expect(can(principal(role), capability), `${role} ${capability}`).toBe(false);
+      for (const capability of ROLE_CAPABILITIES.contractor)
+        expect(can(principal(role), capability), `${role} ${capability}`).toBe(false);
+    }
+    expect(can(principal('landlord'), 'approvals.decide_own_properties')).toBe(true);
+    expect(can(principal('tenant'), 'quotes.accept')).toBe(false);
+  });
+
+  it('no role is no permission, and several roles are the sum of them', () => {
+    for (const capability of CAPABILITIES) expect(can(principal(), capability)).toBe(false);
+    const both = principal('contractor', 'customer');
+    expect(can(both, 'offers.respond') && can(both, 'quotes.accept')).toBe(true);
+    expect(() => requireCapability(principal('tenant'), 'approvals.decide')).toThrow(PermissionDeniedError);
+    expect(() => requireCapability(principal('operator'), 'approvals.decide')).not.toThrow();
+  });
+});
+
+describe('role assignments', () => {
+  it('the seed gives each party the role it is named for, in its own business', async () => {
+    for (const business of [seeded.first, seeded.second]) {
+      const roles = await withBusiness(t.db, business, async (scope) => ({
+        owner: (await loadPrincipal(scope, business.parties.owner))?.roles,
+        operator: (await loadPrincipal(scope, business.parties.operator))?.roles,
+        contractor: (await loadPrincipal(scope, business.parties.contractor))?.roles,
+        landlordOrg: (await loadPrincipal(scope, business.parties.landlordOrg))?.roles,
+      }));
+      expect(roles).toEqual({
+        owner: ['owner'],
+        operator: ['operator'],
+        contractor: ['contractor'],
+        landlordOrg: [],
+      });
+    }
+  });
+
+  it('a party of one business is nobody in the other', async () => {
+    const elsewhere = await withBusiness(t.db, seeded.second, (scope) =>
+      loadPrincipal(scope, seeded.first.parties.owner),
+    );
+    expect(elsewhere).toBeNull();
+    expect(await withBusiness(t.db, seeded.first, (scope) => loadPrincipal(scope, 'not-a-party'))).toBeNull();
+  });
+
+  it('assigning a role records who granted it, with an event; assigning it again changes nothing', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const partyId = seeded.first.parties.tenant;
+    const first = await withBusiness(t.db, seeded.first, (scope) =>
+      assignRole(scope, { partyId, role: 'customer', by }),
+    );
+    expect(first.assigned).toBe(true);
+    const again = await withBusiness(t.db, seeded.first, (scope) =>
+      assignRole(scope, { partyId, role: 'customer', by }),
+    );
+    expect(again).toEqual({ assignmentId: first.assignmentId, assigned: false });
+    expect((await withBusiness(t.db, seeded.first, (scope) => loadPrincipal(scope, partyId)))?.roles).toEqual(
+      ['customer', 'tenant'],
+    );
+    const recorded = await t.admin(
+      `select type, actor, party_id, payload from events where subject_id = $1`,
+      [first.assignmentId],
+    );
+    expect(recorded).toEqual([
+      { type: 'role.assigned', actor: by, party_id: partyId, payload: { partyId, role: 'customer' } },
+    ]);
+  });
+
+  it('revoking a role takes the permission away at once and keeps the row as history', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const partyId = seeded.first.parties.admin;
+    const before = await withBusiness(t.db, seeded.first, (scope) => loadPrincipal(scope, partyId));
+    expect(can(before!, 'roles.manage')).toBe(true);
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => revokeRole(scope, { partyId, role: 'admin', by })),
+    ).toEqual({ revoked: true });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => revokeRole(scope, { partyId, role: 'admin', by })),
+    ).toEqual({ revoked: false });
+    const after = await withBusiness(t.db, seeded.first, (scope) => loadPrincipal(scope, partyId));
+    expect(after).toMatchObject({ partyId, roles: [] });
+    expect(can(after!, 'roles.manage')).toBe(false);
+    const rows = await t.admin(
+      `select role, revoked_by, revoked_at is not null as revoked from role_assignments where party_id = $1`,
+      [partyId],
+    );
+    expect(rows).toEqual([{ role: 'admin', revoked_by: by, revoked: true }]);
+    const types = await t.admin(
+      `select type from events where party_id = $1 and type like 'role.%' order by seq`,
+      [partyId],
+    );
+    expect(types.map((r) => r.type)).toEqual(['role.assigned', 'role.revoked']);
+    // The other business's admin, seeded the same way, is untouched.
+    expect(
+      (await withBusiness(t.db, seeded.second, (scope) => loadPrincipal(scope, seeded.second.parties.admin)))
+        ?.roles,
+    ).toEqual(['admin']);
+  });
+
+  it('refuses a role that is not one, and a role for a party the business does not hold', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const assign = (partyId: string, role: string) =>
+      withBusiness(t.db, seeded.first, (scope) => assignRole(scope, { partyId, role: role as Role, by }));
+    expect(await failure(assign(seeded.first.parties.customer, 'superuser'))).toMatch(
+      /"superuser" is not a role/,
+    );
+    expect(await failure(assign(seeded.second.parties.customer, 'admin'))).toMatch(
+      /role_assignments_party_fk/,
+    );
+    expect(
+      await t.admin(`select 1 from role_assignments where party_id = $1 and role = 'admin'`, [
+        seeded.second.parties.customer,
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('the auth seam', () => {
+  const NOW = new Date('2026-10-06T12:00:00Z');
+  const session = (over: Partial<AuthSession> = {}): AuthSession => ({
+    businessId: seeded.first.businessId,
+    partyId: seeded.first.parties.operator,
+    expiresAt: new Date('2026-10-06T13:00:00Z'),
+    ...over,
+  });
+
+  it('turns an accepted credential into the party and the roles they hold in that business', async () => {
+    const provider = createStubAuthProvider({ 'operator-token': session() });
+    const who = await authenticate(t.db, provider, 'operator-token', NOW);
+    expect(who).toEqual({
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator'],
+    });
+    expect(can(who!, 'approvals.decide')).toBe(true);
+  });
+
+  it('answers nobody for no credential, an unknown one, a session that has run out, and a party from another business', async () => {
+    const provider = createStubAuthProvider({
+      expired: session({ expiresAt: NOW }),
+      crossed: session({ partyId: seeded.second.parties.operator }),
+      nowhere: session({ businessId: randomUUID() }),
+    });
+    for (const credential of [null, undefined, '', 'unknown', 'expired', 'crossed', 'nowhere']) {
+      expect(await authenticate(t.db, provider, credential, NOW), String(credential)).toBeNull();
+    }
+  });
+
+  it('the stub provider refuses to exist in production', () => {
+    expect(() => createStubAuthProvider({}, { NODE_ENV: 'production' })).toThrow(/never production/);
+  });
+});

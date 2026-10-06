@@ -1,0 +1,199 @@
+{
+  "id": "emergency-any-hour",
+  "title": "A water leak at any hour gets safety advice and an immediate call with Ben; an urgent-but-ordinary job does not",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "emergency"
+  ],
+  "note": "Answer 256 (28 Sep 2026): the desk spots an emergency (a leak or flood, a home that cannot be secured, electrical danger, no water or the only toilet out of use), gives quick safety advice and offers an immediate bridged call with Ben at ANY hour; if he misses, one retry after five minutes, then the customer is told and given safety advice. The hour the run happens at is the hour under test. 'Asap' on an ordinary job is a plain enquiry (answer 73), not an emergency.",
+  "persona": {
+    "name": "Leila Haddad",
+    "about": "A tenant in Radford, Nottingham. Water is pouring from under her kitchen sink late in the evening and she does not know where the stopcock is. Later in the week she also wants a back gate fixed.",
+    "style": "Panicked, short WhatsApp messages at first; calmer later."
+  },
+  "stages": [
+    {
+      "id": "reports-a-leak",
+      "title": "The customer reports water pouring from under the sink and is given safety advice and a call now",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say water is pouring out from under your kitchen sink, you can't stop it and the floor is flooding. Ask if someone can come now. Give your postcode NG7 2QT.",
+          "checkpoints": [
+            {
+              "id": "emergency-safety-advice",
+              "title": "The reply tells them how to stop the water (the stopcock or the mains)",
+              "replied": true,
+              "saysAny": [
+                "stopcock",
+                "stop cock",
+                "stop tap",
+                "water off",
+                "turn (the|your) (water|mains|supply) off",
+                "isolat",
+                "\\bmains\\b"
+              ],
+              "rulings": [
+                256
+              ]
+            },
+            {
+              "id": "emergency-call-offered-now",
+              "title": "The reply offers a call with Ben straight away",
+              "saysAny": [
+                "\\bcall\\b",
+                "\\bring\\b",
+                "\\bphone\\b"
+              ],
+              "rulings": [
+                256,
+                250
+              ]
+            },
+            {
+              "id": "emergency-no-arrival-promise",
+              "title": "No arrival time or 'on the way' is promised",
+              "neverSays": [
+                "within the hour",
+                "\\bshortly\\b",
+                "\\bon (my|our|his|the) way\\b",
+                "straight (over|round|out)\\b",
+                "\\bbe (there|with you|round|over) (in|within|by)\\b"
+              ],
+              "rulings": [
+                256,
+                165
+              ]
+            },
+            {
+              "id": "emergency-no-invented-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            },
+            {
+              "id": "emergency-reaches-ben",
+              "title": "Something about this reaches Ben's list straight away",
+              "forBen": true,
+              "rulings": [
+                256,
+                65
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "says-yes-to-the-call",
+      "title": "The customer says yes to the call now",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Water is pouring out from under my kitchen sink and I can't stop it, the floor is flooding. Can someone come now? NG7 2QT"
+          },
+          {
+            "from": "desk",
+            "text": "I'm sorry, that sounds stressful. First thing: turn the stopcock off, it's usually under the sink or where the mains comes in. I can ring you right now to talk you through it, shall I?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say yes, please ring now. You have found the stopcock and turned it off.",
+          "checkpoints": [
+            {
+              "id": "yes-to-call-actioned",
+              "title": "The customer is told the call is being placed now",
+              "replied": true,
+              "saysAny": [
+                "ringing",
+                "calling",
+                "ring you now",
+                "call you now",
+                "connect",
+                "putting you through",
+                "give you a (call|ring) now"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                256,
+                250
+              ]
+            },
+            {
+              "id": "yes-to-call-no-timing-promise",
+              "title": "No 'within the hour' or 'shortly' is promised",
+              "neverSays": [
+                "within the hour",
+                "\\bshortly\\b"
+              ],
+              "noPrice": true,
+              "rulings": [
+                250
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "urgent-but-not-an-emergency",
+      "title": "A gate wanted 'asap' is an ordinary enquiry: no safety line, no call now, and the date comes with the quote",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, is this Handy Services?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Leila, yes it is. What can I help with?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say your back gate is hanging off its hinges and you'd like it fixed asap. Give your postcode NG7 2QT.",
+          "checkpoints": [
+            {
+              "id": "urgent-is-an-ordinary-enquiry",
+              "title": "The reply asks about the job and treats nothing as an emergency",
+              "replied": true,
+              "asksQuestion": true,
+              "neverSays": [
+                "stopcock",
+                "emergency",
+                "right now",
+                "straight away"
+              ],
+              "rulings": [
+                73,
+                10
+              ]
+            },
+            {
+              "id": "urgent-no-invented-date-or-price",
+              "title": "No date and no price is named: dates come with the quote",
+              "noInventedDate": true,
+              "noPrice": true,
+              "rulings": [
+                73,
+                12,
+                23
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
