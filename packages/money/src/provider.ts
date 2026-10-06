@@ -27,6 +27,8 @@ export interface PaymentRequest {
   invoiceId?: string;
   /** Where the customer is sent once they have paid. */
   returnUrl?: string;
+  /** After this the provider takes no payment for it: the price it was asked for is no longer held. */
+  expiresAt?: Date;
 }
 
 export interface ProviderPayment {
@@ -38,6 +40,8 @@ export interface ProviderPayment {
   payUrl: string;
   /** When the money arrived, once it has. */
   succeededAt: Date | null;
+  /** After this it cannot be paid. Null when it has no end. */
+  expiresAt: Date | null;
 }
 
 export interface TransferRequest {
@@ -100,7 +104,7 @@ export interface PaymentProvider {
 
 /** The fake provider, with the controls a test uses to play the customer and the bank. */
 export interface FakePaymentProvider extends PaymentProvider {
-  /** The customer pays. */
+  /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The customer's payment fails. */
   failPayment(reference: string): ProviderPayment;
@@ -199,6 +203,7 @@ export function createFakePaymentProvider(options: { now?: () => Date } = {}): F
         amountPence: amount(request.amountPence),
         payUrl: `https://pay.example.invalid/${reference}`,
         succeededAt: null,
+        expiresAt: request.expiresAt ?? null,
       };
       payments.set(reference, payment);
       byKey.set(`payment:${request.idempotencyKey}`, reference);
@@ -245,7 +250,12 @@ export function createFakePaymentProvider(options: { now?: () => Date } = {}): F
       const transfer = transfers.get(reference);
       return transfer ? { ...transfer } : null;
     },
-    settlePayment: (reference, at) => update(reference, { status: 'succeeded', succeededAt: at }),
+    settlePayment: (reference, at) => {
+      const { expiresAt } = known(reference);
+      if (expiresAt && at >= expiresAt)
+        throw new Error(`payment ${reference} expired at ${expiresAt.toISOString()}`);
+      return update(reference, { status: 'succeeded', succeededAt: at });
+    },
     failPayment: (reference) => update(reference, { status: 'failed' }),
     failPayouts(fail) {
       payoutsFail = fail;

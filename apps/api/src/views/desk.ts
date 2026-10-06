@@ -1,8 +1,9 @@
 /**
  * The desk's reads: the exceptions queue and the list of open jobs.
  *
- * The queue is made of sources, one per reason a job can need a person. The core tables give one:
- * a job the offer chain ran out on. A quote outside its guardrails and a held item are the pricing
+ * The queue is made of sources, one per reason a job can need a person. The core tables give two:
+ * a job the offer chain ran out on, and a customer's payment that arrived for a checkout that no
+ * longer stood, held unallocated for a refund decision. A quote outside its guardrails and a held item are the pricing
  * and desk lanes'; each hands `createApp` a source when it exists, and the queue ranks whatever it
  * is given. Nothing here decides anything: it reads what already needs deciding.
  */
@@ -12,7 +13,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, notExists, sql } from 'drizz
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, jobs, parties } = schema;
+const { assignments, checkouts, jobs, parties } = schema;
 
 /** One reason a job can need a person, read for one business. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -70,8 +71,38 @@ export const unassignedJobs: ExceptionSource = async (scope) => {
   return items;
 };
 
+/**
+ * Money a customer paid that books nothing: the checkout it was for had been replaced, had outlived
+ * its price lock or its quote version, or the job was already paid for. Someone decides on a refund.
+ */
+export const unallocatedPayments: ExceptionSource = async (scope) => {
+  const received = await scope.tx
+    .select({ checkoutId: checkouts.id, jobId: checkouts.jobId, since: checkouts.unallocatedAt })
+    .from(checkouts)
+    .where(and(eq(checkouts.businessId, scope.businessId), isNotNull(checkouts.unallocatedAt)));
+  const records = await loadJobs(
+    scope,
+    received.map((row) => row.jobId),
+  );
+
+  const items: ExceptionItem[] = [];
+  for (const { checkoutId, jobId, since } of received) {
+    const record = records.get(jobId);
+    if (!record || !since) continue;
+    items.push({
+      id: `held:${checkoutId}`,
+      kind: 'held',
+      job: record.card,
+      customerName: record.customerName,
+      since: since.toISOString(),
+      reason: 'unallocated_payment',
+    });
+  }
+  return items;
+};
+
 /** What the core tables can say needs a person. The lanes add theirs through `createApp`. */
-export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [unassignedJobs];
+export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [unassignedJobs, unallocatedPayments];
 
 /**
  * The exceptions queue, ranked: whatever has waited longest is first, whichever kind it is. Two

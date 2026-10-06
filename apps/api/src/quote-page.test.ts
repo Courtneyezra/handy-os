@@ -1,7 +1,7 @@
 /**
  * The customer's quote page, driven as a customer and a payment provider drive it: the quote behind
- * a link, book-and-pay in one step, the signed webhook that settles it, the price lock, and the
- * link's preview. An embedded Postgres, a fake model and the fake payment provider: no keys, no
+ * a link, book-and-pay in one step, the signed webhook that settles it, the price lock and the one
+ * refresh of a lapsed quote, a payment for a checkout that no longer stands, and the link's preview. An embedded Postgres, a fake model and the fake payment provider: no keys, no
  * network.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -13,18 +13,20 @@ import {
   QuotePageView,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakePaymentProvider, type FakePaymentProvider } from '@handy-os/money';
-import { newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
+import { createFakePaymentProvider, signFakeWebhook, type FakePaymentProvider } from '@handy-os/money';
+import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
+import { exceptionsQueue } from './views/desk';
 
 const API = 'https://api.handy.example.invalid';
 const WEB = 'https://app.handy.example.invalid';
@@ -90,8 +92,8 @@ const post = (address: string, body?: unknown, headers: Record<string, string> =
   );
 
 /** The page, held to the contract as the web app holds it. */
-async function page(token: string, how: 'view' | 'open' = 'view'): Promise<QuotePageView> {
-  const response = await (how === 'view' ? get(path('view', token)) : post(path('open', token)));
+async function page(token: string, how: 'view' | 'open' | 'refresh' = 'view'): Promise<QuotePageView> {
+  const response = await (how === 'view' ? get(path('view', token)) : post(path(how, token)));
   expect(response.status).toBe(200);
   return QuotePageView.parse(await response.json());
 }
@@ -122,7 +124,40 @@ function webhook(
   );
 }
 
+/**
+ * A payment the provider says succeeded, delivered as it would deliver it: for a provider that took
+ * a payment the fake would refuse, such as one after the checkout's expiry.
+ */
+function delivered(reference: string, amountPence: number, occurredAt: Date) {
+  const rawBody = JSON.stringify({
+    id: `evt_${reference}`,
+    type: 'payment.succeeded',
+    reference,
+    amountPence,
+    occurredAt: occurredAt.toISOString(),
+  });
+  return routes(
+    new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+      method: 'POST',
+      body: rawBody,
+      headers: { [PAYMENT_SIGNATURE_HEADER]: signFakeWebhook(SECRET, rawBody, now) },
+    }),
+  );
+}
+
 const referenceOf = (payUrl: string) => payUrl.split('/').at(-1)!;
+/** The queue work waiting on a job's checkouts in a status, by type. */
+const queuedFor = (jobId: string, status: string) =>
+  t.admin(
+    `select j.type from queue.jobs j join checkouts c on c.id::text = j.payload->>'checkoutId'
+     where c.job_id = $1 and c.status = $2 order by j.type, j.dedupe_key`,
+    [jobId, status],
+  );
+/** The desk's exceptions about a job. */
+const exceptionsOf = async (jobId: string) =>
+  (await withBusiness(t.db, seeded.first, (scope) => exceptionsQueue(scope, now))).items.filter(
+    (item) => item.job.jobId === jobId,
+  );
 const one = async <T extends Record<string, unknown>>(query: string, params: unknown[]) =>
   (await t.admin<T>(query, params))[0];
 const ledger = (jobId: string, account: string) =>
@@ -259,6 +294,40 @@ describe('the price lock', () => {
     ).toEqual([]);
   });
 
+  it('lets the customer refresh a lapsed quote once: five per cent more, held again from then', async () => {
+    const { token, jobId } = await quoted();
+    // Not before it has lapsed.
+    await page(token, 'open');
+    const early = await post(path('refresh', token));
+    expect([early.status, await early.json()]).toEqual([409, { error: 'quote_changed' }]);
+
+    now = hoursOn(49);
+    expect(await page(token)).toMatchObject({ state: 'expired', canRefresh: true });
+    const refreshed = await page(token, 'refresh');
+    // The refreshed price is what the customer is looking at: its lock starts now.
+    expect(refreshed).toMatchObject({
+      state: 'open',
+      canRefresh: false,
+      priceLockedUntil: hoursOn(49 + 48).toISOString(),
+      quote: { totalPence: 21_500, deposit: { duePence: 7_200, balancePence: 14_300 } },
+    });
+    expect(refreshed.dates.length).toBeGreaterThan(0);
+    expect(
+      await one(
+        `select v.reissue_kind, e.actor from quote_versions v join quotes q on q.id = v.quote_id
+         join events e on e.subject_id = v.id and e.type = 'quote.version_reissued' where q.job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual({ reissue_kind: 'uplift', actor: `party:${seeded.first.parties.customer}` });
+
+    // Lapsed again, the page has no second refresh: the renewal is the desk's to give.
+    now = hoursOn(49 + 48);
+    expect(await page(token)).toMatchObject({ state: 'expired', canRefresh: false });
+    const again = await post(path('refresh', token));
+    expect([again.status, await again.json()]).toEqual([409, { error: 'quote_changed' }]);
+    expect((await page(token)).quote?.totalPence).toBe(21_500);
+  });
+
   it('shows the reissued price once the desk has been asked, held again from the next open', async () => {
     const { token, versionId } = await quoted();
     await page(token, 'open');
@@ -289,7 +358,8 @@ describe('book and pay in one step', () => {
       holdExpiresAt: minutesOn(20).toISOString(),
     });
     const asked = await payments.getPayment(referenceOf(started.payUrl));
-    expect(asked).toMatchObject({ status: 'pending', amountPence: 6_900 });
+    // The provider takes it only while the price is held.
+    expect(asked).toMatchObject({ status: 'pending', amountPence: 6_900, expiresAt: hoursOn(48) });
 
     expect(
       await one(
@@ -351,8 +421,11 @@ describe('book and pay in one step', () => {
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(23).toISOString() });
     expect(second.payUrl).not.toBe(first.payUrl);
-    // The first payment can no longer be paid, and its morning is free again.
-    expect(await payments.getPayment(referenceOf(first.payUrl))).toMatchObject({ status: 'cancelled' });
+    // The first payment can no longer be paid: the queue withdraws it at the provider. Its morning is free again.
+    expect(await queuedFor(jobId, 'abandoned')).toEqual([
+      { type: 'checkout.cancel_payment' },
+      { type: 'checkout.expire' },
+    ]);
     expect(
       await t.admin(
         `select status, first_day::text as first_day, released_reason from bookings where job_id = $1 order by held_at`,
@@ -591,6 +664,84 @@ describe('the payment provider’s webhook', () => {
     expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
     const retry = await checkout(token, DEPOSIT);
     expect(referenceOf(retry.payUrl)).not.toBe(reference);
+  });
+
+  it('books nothing for a payment that lands after the price lock lapsed: the money is held for the desk', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    // The provider refuses it after the lock, as it was told to.
+    expect(() => payments.settlePayment(reference, hoursOn(48))).toThrow(/expired/);
+
+    // One that got through all the same.
+    now = minutesOn(1, hoursOn(48));
+    const late = await delivered(reference, 6_900, now);
+    expect([late.status, await late.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
+    expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({
+      status: 'expired',
+    });
+    expect(await one(`select status from bookings where job_id = $1`, [jobId])).toEqual({ status: 'held' });
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'quoted' });
+    expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    expect(await ledger(jobId, 'sales')).toBe(0);
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'held', reason: 'unallocated_payment' }]);
+    expect(await page(token)).toMatchObject({ state: 'expired', booking: null });
+  });
+
+  it('books nothing for a payment on a quote the handyman changed meanwhile: the money is held for the desk', async () => {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman,
+      edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] },
+    });
+    // The old price cannot be paid any more: closed, and withdrawn at the provider by the queue.
+    expect(await queuedFor(jobId, 'superseded')).toContainEqual({ type: 'checkout.cancel_payment' });
+
+    // The customer paid it before the withdrawal reached the provider.
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    const paid = await webhook(reference);
+    expect([paid.status, await paid.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
+    expect(await one(`select status from bookings where job_id = $1`, [jobId])).toEqual({ status: 'held' });
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'quoted' });
+    expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    const [held] = await exceptionsOf(jobId);
+    expect(held).toMatchObject({
+      kind: 'held',
+      reason: 'unallocated_payment',
+      since: minutesOn(4).toISOString(),
+    });
+    // Told again, nothing more.
+    const again = await webhook(reference);
+    expect([again.status, await again.json()]).toEqual([200, { ok: true, outcome: 'already_settled' }]);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    // The page shows the changed quote, open to book at its own price.
+    expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
+  });
+
+  it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
+    const { token, jobId } = await quoted();
+    const deposit = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    now = minutesOn(1);
+    const full = referenceOf((await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' })).payUrl);
+    // Both are paid before the queue withdraws the first.
+    payments.settlePayment(full, minutesOn(2));
+    payments.settlePayment(deposit, minutesOn(2));
+    now = minutesOn(3);
+    expect(await (await webhook(full)).json()).toEqual({ ok: true, outcome: 'booked' });
+    const second = await webhook(deposit);
+    expect([second.status, await second.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
+    expect(errors).toEqual([]);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(19_788 + 6_900);
+    expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
+    expect(await one(`select status, total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
+      status: 'paid',
+      total_gross_pence: 19_788,
+    });
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'held', reason: 'unallocated_payment' }]);
   });
 
   it('says so about a payment that is no checkout of the business the address names', async () => {

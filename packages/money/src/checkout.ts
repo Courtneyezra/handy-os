@@ -9,18 +9,25 @@
  * No provider is called here. Whoever opens a checkout asks the provider for the payment between
  * transactions and records what it answered (`recordPaymentRequested`); the provider's webhook is
  * what settles it.
+ *
+ * A checkout stands only while the price lock it was opened under holds and its quote version is
+ * the one that stands. When either stops, it is closed (`expireCheckout` on the queue's clock,
+ * `closeCheckoutsOfVersion` from the price writer), and every close queues the withdrawal of its
+ * payment at the provider. Money that arrives all the same books nothing: it is held on the ledger,
+ * unallocated, for a person to decide on a refund.
  */
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
   PricedLine,
   isUuid,
+  systemActor,
   type Actor,
   type CheckoutStatus,
   type PaymentKind,
   type PaymentOption,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import {
   InvalidLinesError,
@@ -30,19 +37,15 @@ import {
   PaymentMismatchError,
 } from './errors';
 import { issueInvoice, recordCustomerPayment } from './invoices';
+import { credit, debit, postEntry } from './ledger';
 import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentPlan, type PaymentTerms } from './payment-terms';
 
 const { checkouts, invoices, jobs } = schema;
 
 export type CheckoutRow = typeof checkouts.$inferSelect;
 
-/** A checkout that another choice replaced: its hold and its payment at the provider are the caller's to withdraw. */
-export interface ReplacedCheckout {
-  checkoutId: string;
-  bookingId: string;
-  provider: string | null;
-  providerReference: string | null;
-}
+/** What closes a checkout on the queue's clock. */
+export const CHECKOUT_CLOCK = systemActor('checkout-clock');
 
 export interface OpenCheckout {
   jobId: string;
@@ -52,6 +55,8 @@ export interface OpenCheckout {
   /** The held place in the diary this payment books. */
   bookingId: string;
   paymentOption: PaymentOption;
+  /** When the version's price lock lapses: the checkout is closed then, and the provider takes nothing after it. */
+  expiresAt: Date;
   by: Actor;
   terms?: PaymentTerms;
 }
@@ -61,7 +66,6 @@ export interface OpenedCheckout {
   plan: PaymentPlan;
   /** False when the job already had exactly this checkout open, and nothing was written. */
   created: boolean;
-  replaced: ReplacedCheckout | null;
 }
 
 const liveInvoiceOf = async (scope: BusinessScope, jobId: string) => {
@@ -74,10 +78,14 @@ const liveInvoiceOf = async (scope: BusinessScope, jobId: string) => {
   return invoice ?? null;
 };
 
+const cancelPayment = (scope: BusinessScope, checkoutId: string, dedupeKey: string, now: Date) =>
+  enqueueJob(scope, { type: 'checkout.cancel_payment', payload: { checkoutId }, dedupeKey }, now);
+
+/** Close an open checkout. Unless the provider refused it already, its payment there is withdrawn. */
 async function close(
   scope: BusinessScope,
   checkout: Pick<CheckoutRow, 'id' | 'jobId'>,
-  status: Extract<CheckoutStatus, 'abandoned' | 'failed'>,
+  status: Extract<CheckoutStatus, 'abandoned' | 'failed' | 'expired' | 'superseded'>,
   by: Actor,
   now: Date,
 ): Promise<void> {
@@ -94,6 +102,8 @@ async function close(
     occurredAt: now,
     jobId: checkout.jobId,
   });
+  if (status !== 'failed')
+    await cancelPayment(scope, checkout.id, `checkout.cancel_payment:${checkout.id}`, now);
 }
 
 /**
@@ -111,6 +121,8 @@ export async function openCheckout(
   if (!(PAYMENT_OPTIONS as readonly string[]).includes(input.paymentOption))
     throw new InvalidLinesError(`${JSON.stringify(input.paymentOption)} is not a way to pay`);
   if (!isUuid(input.jobId)) throw new NotFoundError('job', String(input.jobId));
+  if (!(input.expiresAt instanceof Date) || !(input.expiresAt.getTime() > now.getTime()))
+    throw new MoneyRuleError('a checkout is opened only while its price is held');
 
   // One checkout is opened for a job at a time.
   const [job] = await scope.tx
@@ -135,21 +147,14 @@ export async function openCheckout(
         eq(checkouts.status, 'open'),
       ),
     );
-  let replaced: ReplacedCheckout | null = null;
   if (open) {
     const same =
       open.quoteVersionId === input.quoteVersionId &&
       open.bookingId === input.bookingId &&
       open.paymentOption === input.paymentOption &&
       open.amountPence === plan.dueOnAcceptancePence;
-    if (same) return { checkout: open, plan, created: false, replaced: null };
+    if (same) return { checkout: open, plan, created: false };
     await close(scope, open, 'abandoned', input.by, now);
-    replaced = {
-      checkoutId: open.id,
-      bookingId: open.bookingId,
-      provider: open.provider,
-      providerReference: open.providerReference,
-    };
   }
 
   const [checkout] = await scope.tx
@@ -164,6 +169,7 @@ export async function openCheckout(
       lines: parsed.data,
       terms: { ...terms },
       amountPence: plan.dueOnAcceptancePence,
+      expiresAt: input.expiresAt,
       createdAt: now,
     })
     .returning();
@@ -181,7 +187,63 @@ export async function openCheckout(
     occurredAt: now,
     jobId: input.jobId,
   });
-  return { checkout: checkout!, plan, created: true, replaced };
+  await enqueueJob(
+    scope,
+    {
+      type: 'checkout.expire',
+      payload: { checkoutId: checkout!.id },
+      dedupeKey: `checkout.expire:${checkout!.id}`,
+      runAt: input.expiresAt,
+    },
+    now,
+  );
+  return { checkout: checkout!, plan, created: true };
+}
+
+/** A checkout by its id, if this business has it. */
+export async function loadCheckout(scope: BusinessScope, checkoutId: string): Promise<CheckoutRow | null> {
+  if (!isUuid(checkoutId)) return null;
+  const [row] = await scope.tx
+    .select()
+    .from(checkouts)
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, checkoutId)));
+  return row ?? null;
+}
+
+/** The price lock a checkout was opened under has run out: closed, if it is still open. True when it was. */
+export async function expireCheckout(
+  scope: BusinessScope,
+  checkoutId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const [checkout] = await scope.tx
+    .select()
+    .from(checkouts)
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, checkoutId)))
+    .for('update');
+  if (!checkout || checkout.status !== 'open' || now < checkout.expiresAt) return false;
+  await close(scope, checkout, 'expired', CHECKOUT_CLOCK, now);
+  return true;
+}
+
+/** A quote version was superseded: a checkout open for it is closed, so its price cannot be paid. */
+export async function closeCheckoutsOfVersion(
+  scope: BusinessScope,
+  input: { quoteVersionId: string; by: Actor },
+  now: Date = new Date(),
+): Promise<void> {
+  const open = await scope.tx
+    .select()
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.quoteVersionId, input.quoteVersionId),
+        eq(checkouts.status, 'open'),
+      ),
+    )
+    .for('update');
+  for (const checkout of open) await close(scope, checkout, 'superseded', input.by, now);
 }
 
 /** The job's open checkout, if it has one. */
@@ -218,11 +280,13 @@ export async function loadPaidCheckout(scope: BusinessScope, jobId: string): Pro
 
 /**
  * Record that the provider was asked for a checkout's payment, with its reference and where the
- * customer pays. Said again with the same answer it changes nothing.
+ * customer pays. Said again with the same answer it changes nothing. A checkout closed while the
+ * provider was being asked is recorded all the same, and its payment there withdrawn.
  */
 export async function recordPaymentRequested(
   scope: BusinessScope,
   input: { checkoutId: string; provider: string; providerReference: string; payUrl: string; by: Actor },
+  now: Date = new Date(),
 ): Promise<CheckoutRow> {
   const [checkout] = await scope.tx
     .select()
@@ -248,6 +312,8 @@ export async function recordPaymentRequested(
     idempotencyKey: `checkout.payment_requested:${checkout.id}`,
     jobId: checkout.jobId,
   });
+  if (checkout.status !== 'open' && checkout.status !== 'failed')
+    await cancelPayment(scope, checkout.id, `checkout.cancel_payment:${checkout.id}:requested`, now);
   return updated!;
 }
 
@@ -274,26 +340,91 @@ export interface CheckoutPayment {
   by: Actor;
 }
 
-export interface SettledCheckout {
+interface SettledAbout {
   checkoutId: string;
   jobId: string;
   quoteVersionId: string;
   bookingId: string;
-  invoiceId: string;
-  paymentId: string;
-  kind: PaymentKind;
   /** False when this payment was already settled and nothing was written. */
   recorded: boolean;
 }
 
+/** The customer accepted: the invoice is issued and the payment recorded against it. */
+export interface PaidCheckout extends SettledAbout {
+  outcome: 'paid';
+  invoiceId: string;
+  paymentId: string;
+  kind: PaymentKind;
+}
+
+/** The checkout no longer stood: the money is held on the ledger, unallocated, and nothing is accepted. */
+export interface UnallocatedCheckout extends SettledAbout {
+  outcome: 'unallocated';
+  ledgerEntryId: string;
+}
+
+export type SettledCheckout = PaidCheckout | UnallocatedCheckout;
+
 /**
- * The money for a checkout has arrived. The customer has accepted: the invoice is issued from the
+ * Money that arrived for a checkout that no longer stood: replaced, expired, superseded, or for a
+ * job already paid for. It is money received, so it is on the ledger, but it pays for nothing: it
+ * is held as unallocated until a person decides on a refund. No tax point, no invoice, no booking.
+ */
+async function holdUnallocated(
+  scope: BusinessScope,
+  checkout: CheckoutRow,
+  input: CheckoutPayment,
+): Promise<UnallocatedCheckout> {
+  if (checkout.status === 'open')
+    await close(
+      scope,
+      checkout,
+      input.receivedAt < checkout.expiresAt ? 'abandoned' : 'expired',
+      input.by,
+      input.receivedAt,
+    );
+  const { entryId } = await postEntry(scope, {
+    kind: 'unallocated_receipt',
+    jobId: checkout.jobId,
+    occurredAt: input.receivedAt,
+    postings: [
+      debit('provider_clearing', input.amountPence),
+      credit('unallocated_receipts', input.amountPence),
+    ],
+    by: input.by,
+    idempotencyKey: `unallocated_receipt:${input.provider}:${input.providerReference}`,
+  });
+  await scope.tx
+    .update(checkouts)
+    .set({ unallocatedEntryId: entryId, unallocatedAt: input.receivedAt })
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, checkout.id)));
+  await appendEvent(scope, {
+    type: 'checkout.payment_unallocated',
+    actor: input.by,
+    subjectId: checkout.id,
+    payload: { ledgerEntryId: entryId, amountPence: input.amountPence },
+    idempotencyKey: `checkout.payment_unallocated:${checkout.id}`,
+    occurredAt: input.receivedAt,
+    jobId: checkout.jobId,
+  });
+  return {
+    outcome: 'unallocated',
+    checkoutId: checkout.id,
+    jobId: checkout.jobId,
+    quoteVersionId: checkout.quoteVersionId,
+    bookingId: checkout.bookingId,
+    ledgerEntryId: entryId,
+    recorded: true,
+  };
+}
+
+/**
+ * The money for a checkout has arrived. When the checkout still stands (open, inside its price
+ * lock, and the job not yet paid for), the customer has accepted: the invoice is issued from the
  * lines they saw, under the terms they saw, and the payment recorded against it, which is the tax
- * point and the posting to the one ledger. A provider tells of one payment more than once; the
+ * point and the posting to the one ledger. Otherwise the money is held unallocated
+ * (`holdUnallocated`) and nothing is accepted. A provider tells of one payment more than once; the
  * second telling changes nothing. Null when the payment is not one of this business's checkouts.
- *
- * A checkout that was replaced and then paid all the same is still money received: it is settled,
- * against the job's invoice if another checkout issued one first.
  */
 export async function settleCheckout(
   scope: BusinessScope,
@@ -309,6 +440,15 @@ export async function settleCheckout(
   };
   if (input.amountPence !== checkout.amountPence)
     throw new PaymentMismatchError(input.provider, input.providerReference);
+  if (checkout.unallocatedEntryId)
+    return { outcome: 'unallocated', ...about, ledgerEntryId: checkout.unallocatedEntryId, recorded: false };
+  if (checkout.status !== 'paid') {
+    const stands =
+      checkout.status === 'open' &&
+      input.receivedAt < checkout.expiresAt &&
+      !(await liveInvoiceOf(scope, checkout.jobId));
+    if (!stands) return holdUnallocated(scope, checkout, input);
+  }
 
   const standing = await liveInvoiceOf(scope, checkout.jobId);
   const issued = standing ?? {
@@ -331,7 +471,13 @@ export async function settleCheckout(
     receivedAt: input.receivedAt,
     by: input.by,
   });
-  const settled = { ...about, invoiceId: issued.id, paymentId: payment.paymentId, kind: payment.kind };
+  const settled = {
+    outcome: 'paid' as const,
+    ...about,
+    invoiceId: issued.id,
+    paymentId: payment.paymentId,
+    kind: payment.kind,
+  };
   if (checkout.status === 'paid') return { ...settled, recorded: false };
 
   await scope.tx

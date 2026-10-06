@@ -1585,6 +1585,8 @@ export const checkouts = pgTable(
     terms: jsonb('terms').$type<CheckoutTerms>().notNull(),
     /** What the one payment is for: the deposit, or the discounted total when paying in full. */
     amountPence: pence('amount_pence'),
+    /** When the price lock it was opened under lapses: the provider takes no payment for it after this. */
+    expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),
     /** The provider asked for the payment, its own reference for it, and where the customer pays. */
     provider: text('provider'),
@@ -1595,6 +1597,9 @@ export const checkouts = pgTable(
     paymentId: uuid('payment_id'),
     paidAt: at('paid_at'),
     closedAt: at('closed_at'),
+    /** Set when money arrived after the checkout stopped standing: held on the ledger, paying for nothing. */
+    unallocatedEntryId: uuid('unallocated_entry_id'),
+    unallocatedAt: at('unallocated_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1608,6 +1613,11 @@ export const checkouts = pgTable(
     within('checkouts_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
     within('checkouts_invoice_fk', [t.businessId, t.invoiceId], [invoices.businessId, invoices.id]),
     within('checkouts_payment_fk', [t.businessId, t.paymentId], [payments.businessId, payments.id]),
+    within(
+      'checkouts_unallocated_entry_fk',
+      [t.businessId, t.unallocatedEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
     // A job is being paid for one way at a time.
     uniqueIndex('checkouts_open_job_key')
       .on(t.businessId, t.jobId)
@@ -1629,7 +1639,11 @@ export const checkouts = pgTable(
     ),
     check(
       'checkouts_closed_check',
-      sql`(${t.status} in ('abandoned', 'failed')) = (${t.closedAt} is not null)`,
+      sql`(${t.status} in ('abandoned', 'failed', 'expired', 'superseded')) = (${t.closedAt} is not null)`,
+    ),
+    check(
+      'checkouts_unallocated_check',
+      sql`(${t.unallocatedAt} is null) = (${t.unallocatedEntryId} is null) and (${t.unallocatedAt} is null or ${t.closedAt} is not null)`,
     ),
   ],
 );

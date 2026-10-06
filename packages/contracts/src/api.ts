@@ -175,8 +175,9 @@ export type JobSheet = z.infer<typeof JobSheet>;
  *   held                the desk held something for a person: a complaint, a refund, and the rest of
  *                       the hold vocabulary
  *
- * Only `unassigned` can be read from the core tables. The other two are fed by the pricing and desk
- * lanes when they exist; their shape is agreed here so the screen is ready for them.
+ * The core tables give `unassigned`, and `held` for a customer's payment that arrived for a checkout
+ * that no longer stood (`unallocated_payment`): a refund decision. The rest are fed by the pricing and
+ * desk lanes when they exist; their shape is agreed here so the screen is ready for them.
  */
 export const EXCEPTION_KINDS = ['unassigned', 'outside_guardrails', 'held'] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
@@ -255,7 +256,7 @@ export type DeskJobsView = z.infer<typeof DeskJobsView>;
  *
  *   open         the quote stands and its price is held (or nobody has opened it yet)
  *   expired      the customer opened it and its price lock has lapsed; it is reissued only when
- *                they ask the business to
+ *                they ask: on the page, once (`canRefresh`), or of the business after that
  *   accepted     the deposit (or all of it) is paid
  *   unavailable  there is no approved quote to show: it is being priced, or revised
  */
@@ -311,6 +312,8 @@ export const QuotePageView = z.object({
     .nullable(),
   /** When the price stops being held. Null until the customer has opened the quote: the clock runs from then. */
   priceLockedUntil: at.nullable(),
+  /** Whether the customer may refresh the expired quote here: its one reissue, at five per cent more. */
+  canRefresh: z.boolean(),
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
   /** A payment the customer started and has not finished, with the date being kept for it. */
@@ -367,6 +370,8 @@ export const QUOTE_PAGE_ROUTES = {
   open: '/public/v1/quotes/:token/open',
   /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
   checkout: '/public/v1/quotes/:token/checkout',
+  /** POST: the customer asks for an expired quote again, its one reissue. Answers the view. */
+  refresh: '/public/v1/quotes/:token/refresh',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */

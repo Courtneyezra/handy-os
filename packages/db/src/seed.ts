@@ -1065,6 +1065,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       lines,
       terms: { depositMaterialsBps: 10_000, depositLabourBps: 3000, payInFullDiscountBps: 300 },
       amountPence: 4100,
+      expiresAt: lockedUntil,
       status: 'paid',
       provider: 'fake',
       providerReference: `seed-deposit-${jobId}`,

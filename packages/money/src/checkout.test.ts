@@ -1,11 +1,13 @@
 /**
  * Book-and-pay in the books: a checkout waits on one payment, and when the money arrives the invoice
  * is issued, the payment recorded once and the ledger posted, with the fake provider standing in.
+ * A checkout that no longer stands is closed, and money that reaches it all the same is held
+ * unallocated, never booked and never refused.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JOB_CATEGORIES, LINE_CATEGORIES, type PricedLine } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   failure,
@@ -13,8 +15,12 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { sql } from 'drizzle-orm';
 import {
+  closeCheckoutsOfVersion,
+  expireCheckout,
   failCheckout,
+  loadCheckout,
   loadOpenCheckout,
   openCheckout,
   recordPaymentRequested,
@@ -36,6 +42,8 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 const NOW = new Date('2026-10-12T10:00:00Z');
+/** The price lock the checkouts here are opened under: 48 hours from the open. */
+const LOCKED_UNTIL = new Date('2026-10-14T10:00:00Z');
 const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 
 /** A held place in the seeded handyman's diary, as scheduling would write it. */
@@ -77,7 +85,43 @@ async function heldBooking(scope: BusinessScope, jobId: string, day = '2026-10-1
 /** A job with a quote version to accept (the seeded one stands in) and a held date. */
 async function readyToPay(scope: BusinessScope) {
   const jobId = await newJob(scope, seeded.first);
-  return { jobId, bookingId: await heldBooking(scope, jobId), quoteVersionId: seeded.first.quoteVersionId };
+  return {
+    jobId,
+    bookingId: await heldBooking(scope, jobId),
+    quoteVersionId: seeded.first.quoteVersionId,
+    expiresAt: LOCKED_UNTIL,
+  };
+}
+
+/** The queue work waiting on a checkout: its type and when it runs. */
+async function queuedFor(scope: BusinessScope, checkoutId: string) {
+  const rows = await scope.tx
+    .select({ type: queueSchema.queueJobs.type, runAt: queueSchema.queueJobs.runAt })
+    .from(queueSchema.queueJobs)
+    .where(sql`${queueSchema.queueJobs.payload} ->> 'checkoutId' = ${checkoutId}`);
+  return rows.sort((a, b) => a.type.localeCompare(b.type));
+}
+
+/** Open a checkout and record its payment as asked for under `reference`. */
+async function openAndAsk(
+  scope: BusinessScope,
+  ready: Awaited<ReturnType<typeof readyToPay>>,
+  paymentOption: 'deposit_then_balance' | 'pay_in_full',
+  reference: string,
+) {
+  const { checkout } = await openCheckout(
+    scope,
+    { ...ready, lines: REPAIR_LINES, paymentOption, by: TEST },
+    NOW,
+  );
+  await recordPaymentRequested(scope, {
+    checkoutId: checkout.id,
+    provider: 'fake',
+    providerReference: reference,
+    payUrl: `https://pay.example.invalid/${reference}`,
+    by: TEST,
+  });
+  return checkout;
 }
 
 describe('a quote’s lines as money charges them', () => {
@@ -177,14 +221,19 @@ describe('a checkout', () => {
         { ...ready, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: TEST },
         NOW,
       );
-      expect(opened).toMatchObject({ created: true, replaced: null });
+      expect(opened).toMatchObject({ created: true });
       // All £15 of materials and 30% of £86 of labour, to the pound.
       expect(opened.checkout).toMatchObject({
         status: 'open',
         amountPence: 4_100,
         provider: null,
         payUrl: null,
+        expiresAt: LOCKED_UNTIL,
       });
+      // Its clock: when the price lock lapses, the queue closes it.
+      expect(await queuedFor(scope, opened.checkout.id)).toEqual([
+        { type: 'checkout.expire', runAt: LOCKED_UNTIL },
+      ]);
       expect(opened.plan).toMatchObject({
         totalGrossPence: 10_100,
         dueOnAcceptancePence: 4_100,
@@ -230,15 +279,13 @@ describe('a checkout', () => {
         amountPence: 9_797,
         paymentOption: 'pay_in_full',
       });
-      expect(second.replaced).toEqual({
-        checkoutId: first.checkout.id,
-        bookingId: ready.bookingId,
-        provider: 'fake',
-        providerReference: `fake_pay_${first.checkout.id}`,
-      });
       expect((await loadOpenCheckout(scope, ready.jobId))?.id).toBe(second.checkout.id);
-      const rows = await scope.tx.select().from(schema.checkouts);
-      expect(rows.find((r) => r.id === first.checkout.id)).toMatchObject({ status: 'abandoned' });
+      expect(await loadCheckout(scope, first.checkout.id)).toMatchObject({ status: 'abandoned' });
+      // The one it replaced can no longer be paid: the queue withdraws its payment at the provider.
+      expect((await queuedFor(scope, first.checkout.id)).map((job) => job.type)).toEqual([
+        'checkout.cancel_payment',
+        'checkout.expire',
+      ]);
     });
   });
 
@@ -289,13 +336,15 @@ describe('a checkout', () => {
       };
       const first = await settleCheckout(scope, payment);
       expect(first).toMatchObject({
+        outcome: 'paid',
         checkoutId: checkout.id,
         jobId: ready.jobId,
         bookingId: ready.bookingId,
         kind: 'deposit',
         recorded: true,
       });
-      expect(await invoiceBalance(scope, first!.invoiceId)).toEqual({
+      if (first?.outcome !== 'paid') throw new Error('the checkout was not paid');
+      expect(await invoiceBalance(scope, first.invoiceId)).toEqual({
         totalGrossPence: 10_100,
         paidPence: 4_100,
         outstandingPence: 6_000,
@@ -358,9 +407,10 @@ describe('a checkout', () => {
         receivedAt: NOW,
         by: TEST,
       });
-      expect(settled).toMatchObject({ kind: 'full', recorded: true });
+      expect(settled).toMatchObject({ outcome: 'paid', kind: 'full', recorded: true });
+      if (settled?.outcome !== 'paid') throw new Error('the checkout was not paid');
       const [invoice] = (await scope.tx.select().from(schema.invoices)).filter(
-        (i) => i.id === settled!.invoiceId,
+        (i) => i.id === settled.invoiceId,
       );
       expect(invoice).toMatchObject({ status: 'paid', totalGrossPence: 9_797, discountPence: 303 });
     });
@@ -443,6 +493,173 @@ describe('a checkout', () => {
           NOW,
         ),
       ).resolves.toMatchObject({ created: true });
+    });
+  });
+
+  it('is opened only while the price is held', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      expect(
+        await failure(
+          openCheckout(
+            scope,
+            {
+              ...ready,
+              expiresAt: NOW,
+              lines: REPAIR_LINES,
+              paymentOption: 'deposit_then_balance',
+              by: TEST,
+            },
+            NOW,
+          ),
+        ),
+      ).toMatch(/MoneyRuleError/);
+    });
+  });
+
+  it('closes when its price lock lapses, and has its payment withdrawn', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const checkout = await openAndAsk(scope, ready, 'deposit_then_balance', `lapse_${randomUUID()}`);
+      // Early, the clock does nothing.
+      expect(await expireCheckout(scope, checkout.id, new Date(LOCKED_UNTIL.getTime() - 1))).toBe(false);
+      expect(await loadCheckout(scope, checkout.id)).toMatchObject({ status: 'open' });
+
+      expect(await expireCheckout(scope, checkout.id, LOCKED_UNTIL)).toBe(true);
+      expect(await loadCheckout(scope, checkout.id)).toMatchObject({
+        status: 'expired',
+        closedAt: LOCKED_UNTIL,
+      });
+      expect(await loadOpenCheckout(scope, ready.jobId)).toBeNull();
+      expect((await queuedFor(scope, checkout.id)).map((job) => job.type)).toContain(
+        'checkout.cancel_payment',
+      );
+      // Run twice, it changes nothing.
+      expect(await expireCheckout(scope, checkout.id, LOCKED_UNTIL)).toBe(false);
+    });
+  });
+
+  it('closes when its quote version is superseded, and has its payment withdrawn', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const checkout = await openAndAsk(scope, ready, 'deposit_then_balance', `superseded_${randomUUID()}`);
+      await closeCheckoutsOfVersion(scope, { quoteVersionId: ready.quoteVersionId, by: TEST }, NOW);
+      expect(await loadCheckout(scope, checkout.id)).toMatchObject({ status: 'superseded' });
+      expect((await queuedFor(scope, checkout.id)).map((job) => job.type)).toContain(
+        'checkout.cancel_payment',
+      );
+    });
+  });
+
+  it('has its payment withdrawn when it closed while the provider was being asked', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const { checkout } = await openCheckout(
+        scope,
+        { ...ready, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: TEST },
+        NOW,
+      );
+      await closeCheckoutsOfVersion(scope, { quoteVersionId: ready.quoteVersionId, by: TEST }, NOW);
+      const recorded = await recordPaymentRequested(
+        scope,
+        {
+          checkoutId: checkout.id,
+          provider: 'fake',
+          providerReference: `late_ask_${checkout.id}`,
+          payUrl: 'https://pay.example.invalid/late',
+          by: TEST,
+        },
+        NOW,
+      );
+      expect(recorded).toMatchObject({ status: 'superseded', providerReference: `late_ask_${checkout.id}` });
+      const cancels = (await queuedFor(scope, checkout.id)).filter(
+        (job) => job.type === 'checkout.cancel_payment',
+      );
+      expect(cancels).toHaveLength(2);
+    });
+  });
+
+  it('holds a late payment unallocated: after the lock lapsed, or after the version was superseded', async () => {
+    await inFirst(async (scope) => {
+      // Paid after the lock lapsed, before the clock closed it.
+      const lapsedReady = await readyToPay(scope);
+      const lapsedRef = `late_${randomUUID()}`;
+      const lapsed = await openAndAsk(scope, lapsedReady, 'deposit_then_balance', lapsedRef);
+      const payment = { provider: 'fake', amountPence: 4_100, by: TEST };
+      const late = await settleCheckout(scope, {
+        ...payment,
+        providerReference: lapsedRef,
+        receivedAt: new Date(LOCKED_UNTIL.getTime() + 60_000),
+      });
+      expect(late).toMatchObject({ outcome: 'unallocated', checkoutId: lapsed.id, recorded: true });
+      expect(await loadCheckout(scope, lapsed.id)).toMatchObject({ status: 'expired', invoiceId: null });
+      // Money received, owed back or to be applied: no sale, no VAT, no invoice.
+      expect(await accountBalance(scope, 'provider_clearing', { jobId: lapsedReady.jobId })).toBe(4_100);
+      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: lapsedReady.jobId })).toBe(4_100);
+      expect(await accountBalance(scope, 'sales', { jobId: lapsedReady.jobId })).toBe(0);
+      expect(
+        (await scope.tx.select().from(schema.invoices)).filter((i) => i.jobId === lapsedReady.jobId),
+      ).toEqual([]);
+      // Told again, it changes nothing.
+      expect(
+        await settleCheckout(scope, {
+          ...payment,
+          providerReference: lapsedRef,
+          receivedAt: new Date(LOCKED_UNTIL.getTime() + 60_000),
+        }),
+      ).toMatchObject({ outcome: 'unallocated', recorded: false });
+      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: lapsedReady.jobId })).toBe(4_100);
+
+      // Paid on a version a later one replaced.
+      const supersededReady = await readyToPay(scope);
+      const supersededRef = `superseded_paid_${randomUUID()}`;
+      const superseded = await openAndAsk(scope, supersededReady, 'deposit_then_balance', supersededRef);
+      await closeCheckoutsOfVersion(scope, { quoteVersionId: supersededReady.quoteVersionId, by: TEST }, NOW);
+      expect(
+        await settleCheckout(scope, { ...payment, providerReference: supersededRef, receivedAt: NOW }),
+      ).toMatchObject({ outcome: 'unallocated', checkoutId: superseded.id, recorded: true });
+      expect(await loadCheckout(scope, superseded.id)).toMatchObject({
+        status: 'superseded',
+        invoiceId: null,
+      });
+      expect(await accountBalance(scope, 'unallocated_receipts', { jobId: supersededReady.jobId })).toBe(
+        4_100,
+      );
+    });
+  });
+
+  it('never refuses a second payment for a job: whichever lands second is held unallocated', async () => {
+    await inFirst(async (scope) => {
+      // The deposit checkout is replaced by paying in full; its withdrawal at the provider did not
+      // happen in time, and the customer pays both.
+      for (const firstPaid of ['replacement', 'replaced'] as const) {
+        const ready = await readyToPay(scope);
+        const depositRef = `deposit_${randomUUID()}`;
+        const fullRef = `full_${randomUUID()}`;
+        const deposit = await openAndAsk(scope, ready, 'deposit_then_balance', depositRef);
+        const full = await openAndAsk(scope, ready, 'pay_in_full', fullRef);
+        const pay = (providerReference: string, amountPence: number) =>
+          settleCheckout(scope, {
+            provider: 'fake',
+            providerReference,
+            amountPence,
+            receivedAt: NOW,
+            by: TEST,
+          });
+
+        const [first, second] =
+          firstPaid === 'replacement'
+            ? [await pay(fullRef, 9_797), await pay(depositRef, 4_100)]
+            : [await pay(depositRef, 4_100), await pay(fullRef, 9_797)];
+        // The replaced deposit never books, whichever came first; the open full payment books.
+        const booked = firstPaid === 'replacement' ? first : second;
+        const held = firstPaid === 'replacement' ? second : first;
+        expect(booked).toMatchObject({ outcome: 'paid', checkoutId: full.id, kind: 'full' });
+        expect(held).toMatchObject({ outcome: 'unallocated', checkoutId: deposit.id });
+        expect(await accountBalance(scope, 'provider_clearing', { jobId: ready.jobId })).toBe(9_797 + 4_100);
+        expect(await accountBalance(scope, 'unallocated_receipts', { jobId: ready.jobId })).toBe(4_100);
+        expect(await accountBalance(scope, 'sales', { jobId: ready.jobId })).toBeGreaterThan(0);
+      }
     });
   });
 

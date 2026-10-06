@@ -12,6 +12,7 @@ const VIEW = QuotePageView.parse({
   jobTitle: 'Fix the tap',
   quote: null,
   priceLockedUntil: null,
+  canRefresh: false,
   dates: [],
   checkout: null,
   booking: null,
@@ -93,6 +94,19 @@ describe('the quote page’s client', () => {
       body: JSON.stringify(request),
       headers: { accept: 'application/json', 'content-type': 'application/json' },
     });
+  });
+
+  it('asks for an expired quote again with a post, and answers the page as it then stands', async () => {
+    const api = answering(() => Response.json(VIEW));
+    expect(await clientFor(api.fetch).refresh()).toEqual(VIEW);
+    expect(api.calls).toEqual([
+      {
+        url: `https://api.example.invalid${QUOTE_PAGE_ROUTES.refresh.replace(':token', TOKEN)}`,
+        method: 'POST',
+        body: undefined,
+        headers: { accept: 'application/json' },
+      },
+    ]);
   });
 
   it('encodes the token, and turns a refusal into the API’s status and word', async () => {

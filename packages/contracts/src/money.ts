@@ -118,6 +118,11 @@ export const LEDGER_ACCOUNT_TYPE = {
   cis_control: 'liability',
   /** What the business owes each handyman; every posting names him. */
   contractor_payable: 'liability',
+  /**
+   * Money a customer paid that pays for nothing: it arrived for a checkout that no longer stood. Held
+   * until a person decides whether it is refunded.
+   */
+  unallocated_receipts: 'liability',
   owner_equity: 'equity',
   sales: 'income',
   subcontract_labour: 'expense',
@@ -135,6 +140,7 @@ export type PostingDirection = (typeof POSTING_DIRECTIONS)[number];
 /** Why money moved. */
 export const LEDGER_ENTRY_KINDS = [
   'customer_payment',
+  'unallocated_receipt',
   'contractor_payout_due',
   'contractor_payout_paid',
   'provider_fee',

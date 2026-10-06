@@ -27,6 +27,10 @@ export const QUEUE_REGISTRY = {
   'escalation.notify': {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),
   },
+  /** A checkout's price lock has run out: if it is still open, it is closed. */
+  'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
+  /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */
+  'checkout.cancel_payment': { payload: z.strictObject({ checkoutId: id }) },
 } as const satisfies Record<string, QueueJobDefinition>;
 
 export type QueueJobType = keyof typeof QUEUE_REGISTRY;

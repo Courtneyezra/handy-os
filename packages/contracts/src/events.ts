@@ -585,6 +585,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ invoiceId: id, paymentId: id }),
   },
+  /** Money arrived for a checkout that no longer stood: held on the ledger, unallocated, for a person to decide. */
+  'checkout.payment_unallocated': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({ ledgerEntryId: id, amountPence: Pence.min(1) }),
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_REGISTRY;

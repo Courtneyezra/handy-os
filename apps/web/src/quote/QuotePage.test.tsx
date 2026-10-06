@@ -49,6 +49,7 @@ const OPEN = QuotePageView.parse({
     estimatedMinutes: 180,
   },
   priceLockedUntil: '2026-10-08T10:00:00.000Z',
+  canRefresh: false,
   dates: [
     { day: '2026-10-07', slots: ['am', 'pm'] },
     { day: '2026-10-08', slots: ['full_day'] },
@@ -77,6 +78,7 @@ function answering(page: View): QuoteClient {
     checkout: async () => {
       throw new Error('this test does not pay');
     },
+    refresh: async () => page,
   };
 }
 
@@ -96,13 +98,14 @@ interface Harness {
   paid: string[];
   opens: number;
   views: number;
+  refreshes: number;
 }
 
 function renderQuote(
   sequence: View[],
   options: { fail?: QuoteFailure; returned?: boolean; app?: { search: string } } = {},
 ): Harness {
-  const harness: Harness = { checkouts: [], paid: [], opens: 0, views: 0 };
+  const harness: Harness = { checkouts: [], paid: [], opens: 0, views: 0, refreshes: 0 };
   let read = 0;
   const next = () => sequence[Math.min(read++, sequence.length - 1)]!;
   const client: QuoteClient = {
@@ -118,6 +121,10 @@ function renderQuote(
       harness.checkouts.push(request);
       if (options.fail) throw options.fail;
       return { payUrl: PAY_URL, amountPence: 6900, holdExpiresAt: '2026-10-06T10:20:00.000Z' };
+    },
+    refresh: async () => {
+      harness.refreshes += 1;
+      return next();
     },
   };
   const queries = new QueryClient({
@@ -308,6 +315,26 @@ describe('the customer’s quote', () => {
     );
     expect(screen.queryByRole('button', { name: /Pay £/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Its one refresh was used: the business issues it again.
+    expect(screen.queryByRole('button', { name: 'Refresh my quote' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Message us and we will issue your quote again/)).toBeInTheDocument();
+  });
+
+  it('refreshes an expired quote once, and shows the new price open to book', async () => {
+    const user = userEvent.setup();
+    const lapsed = view({ state: 'expired', dates: [], checkout: null, canRefresh: true });
+    const refreshed = view({
+      quote: { ...OPEN.quote!, totalPence: 21500 },
+      priceLockedUntil: '2026-10-08T10:00:00.000Z',
+    });
+    const harness = renderQuote([lapsed, refreshed]);
+    expect(await screen.findByRole('heading', { name: 'This quote has expired' })).toBeInTheDocument();
+    expect(screen.getByText(/five per cent more, rounded up to the pound/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Refresh my quote' }));
+    expect(await screen.findByRole('button', { name: 'Wed 7 Oct' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'This quote has expired' })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/£215/).length).toBeGreaterThan(0);
+    expect(harness.refreshes).toBe(1);
   });
 
   it('shows the booking once the payment has landed, and says when the date could not be kept', async () => {
@@ -380,6 +407,9 @@ describe('the customer’s quote', () => {
       checkout: async () => {
         throw new Error('not paying');
       },
+      refresh: async () => {
+        throw new Error('not refreshing');
+      },
     };
     render(
       <Holder>
@@ -400,6 +430,9 @@ describe('the customer’s quote', () => {
       },
       checkout: async () => {
         throw new Error('not paying');
+      },
+      refresh: async () => {
+        throw new Error('not refreshing');
       },
     };
     render(

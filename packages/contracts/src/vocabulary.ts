@@ -302,7 +302,8 @@ export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 /**
  * Where a customer's book-and-pay stands. `open` is waiting for the money; `paid` is the money
  * received and the invoice issued; `abandoned` was replaced by another choice of date or way to
- * pay; `failed` is a payment the provider refused.
+ * pay; `failed` is a payment the provider refused; `expired` outlived the price lock it was opened
+ * under; `superseded` was for a quote version that a later one replaced.
  */
-export const CHECKOUT_STATUSES = ['open', 'paid', 'abandoned', 'failed'] as const;
+export const CHECKOUT_STATUSES = ['open', 'paid', 'abandoned', 'failed', 'expired', 'superseded'] as const;
 export type CheckoutStatus = (typeof CHECKOUT_STATUSES)[number];

@@ -10,7 +10,7 @@
  *                         or changes its time, materials or lines; the engine recalculates; inside
  *                         the envelope the result is approved, outside it is held for the operator
  *   decideHeldQuote       the operator approves or declines a held version
- *   reissueQuote          a version whose price lock lapsed is issued again when the desk is asked:
+ *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
  *                         once at five per cent more, then once more at that price
  *
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
@@ -44,6 +44,7 @@ import {
   type EnvelopeResult,
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { closeCheckoutsOfVersion } from '@handy-os/money';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -331,6 +332,8 @@ async function supersede(
     idempotencyKey: `quote.version_superseded:${version.id}`,
     jobId: by.jobId,
   });
+  // A customer part way through paying the old price is stopped: that price no longer stands.
+  await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor });
 }
 
 /** The quote's live versions: the one that stands (draft or approved) and the one waiting for the operator. */
@@ -897,7 +900,7 @@ function copiedLine(line: QuoteLineView) {
 export interface ReissueInput {
   /** The lapsed version. It must still be the one that stands. */
   versionId: string;
-  /** Who asked for it: the desk's agent, or a person at the desk. Never the customer's own click. */
+  /** Who asked for it: the customer refreshing the expired quote on its page, the desk's agent, or a person at the desk. */
   by: Actor;
   /** Our own delay caused the lapse (answer 141): the price is held at what it was. */
   ourDelay?: boolean;
@@ -914,8 +917,8 @@ export interface ReissuedQuote {
 }
 
 /**
- * Issue a lapsed quote again, because the desk was asked to (answer 153): nothing is reissued by
- * itself. The first reissue is five per cent over the price that lapsed, rounded up to the pound,
+ * Issue a lapsed quote again, because someone asked (answer 153): nothing is reissued by itself.
+ * The customer's page asks for the first reissue only; the renewal after it is the desk's. The first reissue is five per cent over the price that lapsed, rounded up to the pound,
  * or the same price when the lapse was our own delay; the one after it renews at that price
  * (answer 180); after that there is nothing to give. The new version is approved as the one it
  * replaces was, and its own price lock starts when the customer next opens it.

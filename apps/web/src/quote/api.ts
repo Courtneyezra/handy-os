@@ -1,5 +1,5 @@
 /**
- * The quote page's reads and its one command, as the web app calls them.
+ * The quote page's reads and its commands, as the web app calls them.
  *
  * Nobody is signed in on this page: the token in its address is the whole credential, so a request
  * carries no session and names no business (the token does). Every answer is held to the contract
@@ -33,6 +33,8 @@ export interface QuoteClient {
   view(): Promise<QuotePageView>;
   /** Hold the date and start the one payment. */
   checkout(request: QuoteCheckoutRequest): Promise<QuoteCheckoutStarted>;
+  /** Ask for the expired quote again, at its refreshed price. */
+  refresh(): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -81,5 +83,6 @@ export function createQuoteClient({
     open: () => ask('open', QuotePageView, { method: 'POST' }),
     view: () => ask('view', QuotePageView),
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
+    refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),
   };
 }

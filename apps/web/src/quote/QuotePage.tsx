@@ -17,7 +17,7 @@ import type {
   QuoteCheckoutRequest,
   QuotePageView,
 } from '@handy-os/contracts';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, Check, Clock, LoaderCircle, Lock, MessageCircle, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
@@ -47,6 +47,7 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
 };
 const COULD_NOT_START = 'We could not start your payment. Please try again.';
+const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 
 export interface QuotePageProps {
   client: QuoteClient;
@@ -117,7 +118,7 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
         ) : view.state === 'accepted' ? (
           <Accepted view={view} quote={view.quote} />
         ) : view.state === 'expired' ? (
-          <Expired view={view} quote={view.quote} />
+          <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
         ) : (
           <BookAndPay
             view={view}
@@ -529,16 +530,44 @@ function Waiting({ checkout }: { checkout: NonNullable<QuotePageView['checkout']
 
 // ---------------------------------------------------------------- expired, accepted
 
-function Expired({ view, quote }: { view: QuotePageView; quote: Quote }) {
+function Expired({
+  view,
+  quote,
+  client,
+  onChanged,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const queries = useQueryClient();
+  const refresh = useMutation({
+    mutationFn: () => client.refresh(),
+    onSuccess: (next) => queries.setQueryData(['quote'], next),
+    onError: onChanged,
+  });
   return (
     <Panel>
       <section aria-label="This quote has expired" className="flex flex-col gap-3">
         <p className="text-xs font-bold tracking-[0.08em] text-red-700 uppercase">Price lock lapsed</p>
         <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">This quote has expired</h2>
         <p className="text-slate-600">
-          We held your price of {pounds(quote.totalPence)} for a few days after you first opened it. Message
-          us and we will issue your quote again.
+          We held your price of {pounds(quote.totalPence)} for a few days after you first opened it.{' '}
+          {view.canRefresh
+            ? 'You can refresh it here: the new price is five per cent more, rounded up to the pound, and is held again from when you see it.'
+            : 'Message us and we will issue your quote again.'}
         </p>
+        {view.canRefresh && (
+          <PrimaryButton disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+            {refresh.isPending ? 'Refreshing your quote' : 'Refresh my quote'}
+          </PrimaryButton>
+        )}
+        {refresh.isError && (
+          <p role="alert" className="text-sm text-red-700">
+            {COULD_NOT_REFRESH}
+          </p>
+        )}
         {view.business.whatsapp && (
           <a
             href={whatsappLink(view.business.whatsapp)}
