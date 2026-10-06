@@ -33,7 +33,7 @@ export interface WorkPeriod {
 
 /**
  * The shape of one of his days: the part of each half his working window opens (null when it opens
- * none of it), and whether that half has minutes still free. Work is only placed inside it.
+ * none of it), and whether that half has minutes still free. Unbooked work is only placed inside it.
  */
 export interface DayShape {
   am: WorkPeriod | null;
@@ -220,8 +220,8 @@ function placeWork(
 const HALVES = ['am', 'pm'] as const;
 
 /**
- * A booked stop sits in its own half. Any other stop sits only in a half that is open, has minutes
- * free, and holds no booking.
+ * A booked stop sits in the whole slot it was booked in, whatever the window says now. Any other
+ * stop sits only in a half that is open, has minutes free, and holds no booking.
  */
 function placeInHalf(
   ready: number,
@@ -233,7 +233,7 @@ function placeInHalf(
   const periods = HALVES.flatMap((name) => {
     if (half !== null) {
       if (half !== 'day' && half !== name) return [];
-      return [shape[name] ?? FULL_WORKING_DAY[name]!];
+      return [FULL_WORKING_DAY[name]!];
     }
     const period = shape[name];
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];

@@ -217,7 +217,7 @@ describe('who the job is offered to', () => {
     const skill = newSkill();
     const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
     const near = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
-    const held = await job({ skills: [skill], minutes: 360, location: milesNorth(0.2) });
+    const held = await job({ skills: [skill], minutes: 300, location: milesNorth(0.2) });
     await lead(held, far);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
@@ -291,6 +291,66 @@ describe('today after the morning has closed', () => {
     const day = await inFirst((scope) => suggestedDay(scope, partyId, afterNoon));
     expect(day.day).toBe('2026-10-06');
     expect(day.stops.map((stop) => stop.startAt)).toEqual(['2026-10-06T13:00:00.000Z']);
+  });
+
+  it('starts no earlier than now, in the morning or the afternoon', async () => {
+    for (const [now, start] of [
+      // 10:45 in the UK: the morning is open, but nine o'clock has gone.
+      ['2026-10-06T09:45:00Z', '2026-10-06T09:45:00.000Z'],
+      // 14:40 in the UK: the morning is shut and the afternoon is under way.
+      ['2026-10-06T13:40:00Z', '2026-10-06T13:40:00.000Z'],
+    ] as const) {
+      const skill = newSkill();
+      const partyId = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+      await lead(await job({ skills: [skill], minutes: 60, location: milesNorth(0.2) }), partyId);
+      const day = await inFirst((scope) => suggestedDay(scope, partyId, new Date(now)));
+      expect(day.day, now).toBe('2026-10-06');
+      expect(
+        day.stops.map((stop) => stop.startAt),
+        now,
+      ).toEqual([start]);
+    }
+  });
+});
+
+describe('a booked morning after he narrows the day', () => {
+  it('keeps the booking whole, and the day still takes work beside it', async () => {
+    const skill = newSkill();
+    const partyId = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    const booked = await job({ skills: [skill], minutes: 240, location: milesNorth(0.2) });
+    await lead(booked, partyId);
+    await inFirst(async (scope) => {
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: booked,
+          contractorPartyId: partyId,
+          day: '2026-10-07',
+          slot: 'am',
+          minutes: 240,
+          by: FIXTURE,
+        },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, NOW);
+      await setTypedDay(
+        scope,
+        { partyId, day: '2026-10-07', isAvailable: true, startTime: '10:00', endTime: '18:00', by: FIXTURE },
+        NOW,
+      );
+    });
+
+    const day = await inFirst((scope) => suggestedDay(scope, partyId, NOW));
+    expect(day.day).toBe('2026-10-07');
+    expect(day.withinDriveLimit).toBe(true);
+    expect(day.stops.map(({ jobId, startAt }) => ({ jobId, startAt }))).toEqual([
+      { jobId: booked, startAt: '2026-10-07T08:00:00.000Z' },
+    ]);
+
+    const jobId = await job({ skills: [skill], minutes: 120, location: milesNorth(0.3) });
+    await lead(jobId, partyId);
+    const dates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
+    expect(dates.find((date) => date.day === '2026-10-07')).toMatchObject({ grouped: true });
   });
 });
 

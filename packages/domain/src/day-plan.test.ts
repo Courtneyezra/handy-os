@@ -224,6 +224,16 @@ describe('the hours he works', () => {
     expect(plan.omitted).toEqual(['b']);
   });
 
+  it('keeps a booking in the whole slot it was booked in, after the window narrows', () => {
+    const plan = planDay([stop('a', { half: 'am', kept: true, durationMinutes: 240 })], near, settings, {
+      am: { start: 10 * 60, end: 13 * 60 },
+      pm: { start: 14 * 60, end: 18 * 60 },
+      free: { am: false, pm: true },
+    });
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(spans(plan)).toEqual([{ id: 'a', startMinute: 9 * 60, endMinute: 13 * 60 }]);
+  });
+
   it('starts after lunch once the morning has closed', () => {
     const plan = planDay([stop('a', { durationMinutes: 60 })], near, settings, {
       ...FULL_WORKING_DAY,

@@ -133,9 +133,14 @@ const minuteOf = (time: string): number => {
   return hour * 60 + minute;
 };
 
-/** The day as the resolver reads it: each half cut to his working window, and whether it is free. */
-function shapeOf(day: DayCapacity): DayShape {
-  const open = minuteOf(day.window?.startTime || SLOT_TIMES.full_day.start);
+/**
+ * The day as the resolver reads it: each half cut to his working window, and whether it is free.
+ * Today starts no earlier than now.
+ */
+function shapeOf(day: DayCapacity, now: Date): DayShape {
+  const clock = ukParts(now);
+  const earliest = day.day === ukDay(now) ? clock.hour * 60 + clock.minute : 0;
+  const open = Math.max(earliest, minuteOf(day.window?.startTime || SLOT_TIMES.full_day.start));
   const close = minuteOf(day.window?.endTime || SLOT_TIMES.full_day.end);
   const period = (half: HalfDay): WorkPeriod | null => {
     const start = Math.max(open, minuteOf(SLOT_TIMES[half].start));
@@ -164,10 +169,11 @@ function pack(
   diary: readonly DayCapacity[],
   drive: DriveTable,
   settings: RoutingSettings,
+  now: Date,
 ): PackedDay[] {
   const placed = new Map<string, { jobs: OpenJob[]; plan: DayPlan }>();
   const used = new Map<string, number>();
-  const shapes = new Map(diary.map((day) => [day.day, shapeOf(day)]));
+  const shapes = new Map(diary.map((day) => [day.day, shapeOf(day, now)]));
   for (const job of work) {
     const share = job.bookedDays.length;
     for (const day of job.bookedDays) {
@@ -192,7 +198,7 @@ function pack(
     for (const day of diary) {
       if (!canTake(day, job.durationMinutes, used.get(day.day) ?? 0)) continue;
       const existing = (placed.get(day.day)?.jobs ?? []).map(toStop);
-      const score = insertionScore(existing, toStop(job), drive, settings, shapeOf(day));
+      const score = insertionScore(existing, toStop(job), drive, settings, shapeOf(day, now));
       if (!score.fits) continue;
       scored.push({ day: day.day, grouped: score.grouped, aimGapPence: score.aimGapPence, plan: score.plan });
     }
@@ -445,13 +451,13 @@ async function bestFit(
     persist: options.persist ?? true,
     deadline: options.deadline,
   });
-  const packed = pack(others, diary, drive, settings);
+  const packed = pack(others, diary, drive, settings, now);
   const used = new Map(packed.map((day) => [day.day, day.used]));
   let best: { aimGapPence: number; addedDriveMinutes: number } | null = null;
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
-    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day));
+    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
     if (
       !best ||
@@ -569,13 +575,13 @@ export async function suggestedDates(
     persist: false,
     deadline,
   });
-  const packed = pack(others, diary, drive, settings);
+  const packed = pack(others, diary, drive, settings, now);
   const used = new Map(packed.map((day) => [day.day, day.used]));
   const dates: Required<SuggestedDate>[] = [];
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
-    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day));
+    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
     dates.push({
       day: day.day,
@@ -619,7 +625,7 @@ export async function suggestedDay(
     persist: options.persist ?? false,
     deadline: options.deadline,
   });
-  const [shown] = pack(work, diary, drive, settings);
+  const [shown] = pack(work, diary, drive, settings, now);
   if (!shown) return clearDay(today, settings);
   const byId = new Map(shown.jobs.map((job) => [job.jobId, job]));
   const stops = shown.plan.stops.flatMap((stop) => {
