@@ -122,7 +122,7 @@ describe('the exceptions queue', () => {
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
     expect(card).toHaveTextContent('Outside guardrails');
     expect(part(card!, 'What happened')).toHaveTextContent(
-      'Test Handyman asked for 5h 30m; the estimate was 4h (38% more).',
+      'Test Handyman asked for 5h 30m for one of the jobs; its estimate was 4h (38% more).',
     );
     expect(part(card!, 'Why it stopped')).toHaveTextContent(
       'He may change the time by up to 25% himself. Beyond that it is yours to approve.',

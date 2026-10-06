@@ -481,6 +481,31 @@ describe('the handyman approves or edits', () => {
     ]);
   });
 
+  it('puts on the card the job whose time is outside its band, not the times of the whole quote', async () => {
+    const { versionId } = await draftedJob();
+    const draft = await version(seeded.first, versionId);
+    const other = draft.lines.find((line) => line.lineKey === 'line_2')!;
+    // One job doubles while another gives the same time back: the quote's total time stands still.
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: {
+        lines: [
+          { lineKey: 'line_1', minutes: 120 },
+          { lineKey: 'line_2', minutes: other.minutes - 60 },
+        ],
+      },
+    });
+    expect(decision.status).toBe('held');
+    const raised = await withBusiness(t.db, seeded.first, (scope) =>
+      openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+    );
+    expect(raised).toMatchObject({
+      reason: 'time_outside_band',
+      context: { estimatedMinutes: 60, proposedMinutes: 120 },
+    });
+  });
+
   it('a time beyond 25% is outside the envelope: stored unsent as an exception for the operator, the draft still standing', async () => {
     const { jobId, versionId } = await draftedJob();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
@@ -528,6 +553,7 @@ describe('the handyman approves or edits', () => {
       reason: 'time_outside_band',
       jobId,
       assignee: 'desk',
+      context: { estimatedMinutes: 60, proposedMinutes: 76 },
     });
 
     // He thinks again and comes back inside the band: the held version is withdrawn, the new one approved.

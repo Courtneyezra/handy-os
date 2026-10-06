@@ -85,8 +85,8 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       return {
         happened: (
           <p>
-            {item.handymanName} asked for {minutesLabel(item.proposedMinutes)}; the estimate was{' '}
-            {minutesLabel(item.estimatedMinutes)}
+            {item.handymanName} asked for {minutesLabel(item.proposedMinutes)} for one of the jobs; its
+            estimate was {minutesLabel(item.estimatedMinutes)}
             {percent !== null && ` (${percent}% ${change >= 0 ? 'more' : 'less'})`}.
           </p>
         ),

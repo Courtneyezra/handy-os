@@ -215,7 +215,10 @@ export const OutsideGuardrailsException = z.object({
   /** Why it is outside: his time beyond the band, work with no estimate, or the price beyond the envelope. */
   reason: z.enum(ENVELOPE_BREACH_KINDS),
   handymanName: z.string(),
-  /** The time the estimate gave, and the time the handyman asked for, over the lines it estimated. */
+  /**
+   * The time the estimate gave, and the time the handyman asked for: for the one job on the quote
+   * outside its band when that is why, otherwise over the jobs it estimated.
+   */
   estimatedMinutes: minutes,
   proposedMinutes: minutes,
   /** The band he may move the time by without asking, as a percentage either way. */
