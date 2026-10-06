@@ -7,6 +7,14 @@
  */
 @theme {
   --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+
+  /*
+   * The customer's quote page keeps the look customers already know from the current app's quote
+   * page: a light page, navy blocks and the brand's green. Used only under src/quote.
+   */
+  --color-brand: #7db00e;
+  --color-brand-dark: #5a8209;
+  --color-navy: #1d2d3d;
 }
 
 @layer base {

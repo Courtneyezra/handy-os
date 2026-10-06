@@ -3,8 +3,8 @@
  *
  * Pure business rules with no IO: the pricing engine's arithmetic (guardrails, structural cost
  * buckets, materials, the deposit rule, VAT), the job's time allowances and the handyman's envelope.
- * Slot composition, the price lock, fees and pay tiers are later changes. Imports no workspace
- * package and no node builtin.
+ * The price lock and what a reissue does to a price are here too. Slot composition, fees and pay
+ * tiers are later changes. Imports no workspace package and no node builtin.
  */
 export {
   allocateBucketsToLines,
@@ -37,5 +37,15 @@ export {
 } from './guardrails';
 export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
 export { formatPence, roundToWholePounds } from './money';
+export {
+  nextReissue,
+  priceLockExpiry,
+  priceLockHours,
+  priceLockState,
+  REISSUE_UPLIFT_BPS,
+  reissuedTotalPence,
+  type PriceLockState,
+  type ReissueKind,
+} from './price-lock';
 export { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
 export { VAT_STANDARD_RATE_BPS, vatWithin } from './vat';

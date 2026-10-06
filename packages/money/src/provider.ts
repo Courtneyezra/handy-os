@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { pence } from './pence';
 
 /**
@@ -10,7 +11,7 @@ import { pence } from './pence';
  * which post to the one ledger.
  */
 
-export const PROVIDER_STATUSES = ['pending', 'succeeded', 'failed'] as const;
+export const PROVIDER_STATUSES = ['pending', 'succeeded', 'failed', 'cancelled'] as const;
 export type ProviderStatus = (typeof PROVIDER_STATUSES)[number];
 
 export interface PaymentRequest {
@@ -18,8 +19,14 @@ export interface PaymentRequest {
   idempotencyKey: string;
   amountPence: number;
   currency: 'GBP';
-  invoiceId: string;
   jobId: string;
+  /**
+   * The invoice it pays, when one is already issued. A deposit taken at acceptance has none yet:
+   * the invoice is issued when the money arrives.
+   */
+  invoiceId?: string;
+  /** Where the customer is sent once they have paid. */
+  returnUrl?: string;
 }
 
 export interface ProviderPayment {
@@ -49,12 +56,43 @@ export interface ProviderTransfer {
   succeededAt: Date | null;
 }
 
+/** What a provider's webhook says became of a payment. */
+export interface PaymentEvent {
+  /** The provider's id for this telling: the same event delivered twice has the same one. */
+  id: string;
+  type: 'payment.succeeded' | 'payment.failed';
+  /** The provider's reference for the payment. */
+  reference: string;
+  amountPence: number;
+  occurredAt: Date;
+}
+
+/** One delivery of a provider's webhook, as it arrived: the body untouched, and the header that signs it. */
+export interface WebhookDelivery {
+  rawBody: string;
+  signature: string | null;
+  /** The business's signing secret for this provider's webhook. */
+  secret: string;
+  now?: Date;
+}
+
 export interface PaymentProvider {
   /** The provider's name, recorded on every payment and payout it carries. */
   readonly name: string;
   /** Ask a customer for a payment. Nothing has been paid until its status is `succeeded`. */
   requestPayment(request: PaymentRequest): Promise<ProviderPayment>;
   getPayment(reference: string): Promise<ProviderPayment | null>;
+  /**
+   * Withdraw a payment nobody has paid: the customer chose again. One that has already been paid,
+   * or has failed, is left as it is and answered as it stands.
+   */
+  cancelPayment(reference: string): Promise<ProviderPayment | null>;
+  /**
+   * Read one delivery of the provider's webhook. Null unless its signature verifies over the body
+   * exactly as it arrived and it is recent: an unsigned, mis-signed or replayed-late delivery says
+   * nothing. A verified delivery about anything but a payment's outcome is `ignored`.
+   */
+  readWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | null;
   /** Send a handyman his payout. */
   sendPayout(request: TransferRequest): Promise<ProviderTransfer>;
   getPayout(reference: string): Promise<ProviderTransfer | null>;
@@ -68,6 +106,55 @@ export interface FakePaymentProvider extends PaymentProvider {
   failPayment(reference: string): ProviderPayment;
   /** Make the next payouts fail, as a provider with no balance would. */
   failPayouts(fail: boolean): void;
+  /** The webhook a real provider would post about a payment as it stands, signed with the business's secret. */
+  webhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
+}
+
+/** How far a webhook's timestamp may be from now. Older is a replay. */
+export const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
+
+/** The fake provider's webhook signature: `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`. */
+export function signFakeWebhook(secret: string, rawBody: string, at: Date): string {
+  const t = Math.floor(at.getTime() / 1000);
+  const v1 = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
+  return `t=${t},v1=${v1}`;
+}
+
+function verifyFakeWebhook({ rawBody, signature, secret, now = new Date() }: WebhookDelivery): boolean {
+  if (!secret || !signature) return false;
+  const parts = new Map(signature.split(',').map((part) => part.trim().split('=') as [string, string]));
+  const t = parts.get('t') ?? '';
+  const v1 = parts.get('v1') ?? '';
+  if (!/^\d{1,12}$/.test(t) || !/^[0-9a-f]{64}$/.test(v1)) return false;
+  if (Math.abs(Math.floor(now.getTime() / 1000) - Number(t)) > WEBHOOK_TOLERANCE_SECONDS) return false;
+  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest();
+  return timingSafeEqual(expected, Buffer.from(v1, 'hex'));
+}
+
+function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | null {
+  if (!verifyFakeWebhook(delivery)) return null;
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(delivery.rawBody) as Record<string, unknown>;
+  } catch {
+    return 'ignored';
+  }
+  const { id, type, reference, amountPence, occurredAt } = body ?? {};
+  const at = typeof occurredAt === 'string' ? new Date(occurredAt) : null;
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    (type !== 'payment.succeeded' && type !== 'payment.failed') ||
+    typeof reference !== 'string' ||
+    !reference ||
+    typeof amountPence !== 'number' ||
+    !Number.isSafeInteger(amountPence) ||
+    amountPence <= 0 ||
+    !at ||
+    !Number.isFinite(at.getTime())
+  )
+    return 'ignored';
+  return { id, type, reference, amountPence, occurredAt: at };
 }
 
 /**
@@ -120,6 +207,25 @@ export function createFakePaymentProvider(options: { now?: () => Date } = {}): F
     async getPayment(reference) {
       const payment = payments.get(reference);
       return payment ? { ...payment } : null;
+    },
+    async cancelPayment(reference) {
+      const payment = payments.get(reference);
+      if (!payment) return null;
+      return payment.status === 'pending' ? update(reference, { status: 'cancelled' }) : { ...payment };
+    },
+    readWebhook: readFakeWebhook,
+    webhookFor(reference, secret, at = now()) {
+      const payment = known(reference);
+      if (payment.status !== 'succeeded' && payment.status !== 'failed')
+        throw new Error(`payment ${reference} is ${payment.status}: a provider reports an outcome`);
+      const rawBody = JSON.stringify({
+        id: `fake_evt_${reference}_${payment.status}`,
+        type: `payment.${payment.status}`,
+        reference,
+        amountPence: payment.amountPence,
+        occurredAt: (payment.succeededAt ?? at).toISOString(),
+      });
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
     async sendPayout(request) {
       const seen = byKey.get(`payout:${request.idempotencyKey}`);

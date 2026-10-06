@@ -6,6 +6,7 @@ import './styles.css';
 import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
+import { QuoteApp, quoteTokenOf } from './quote/QuoteApp';
 import { chooseSession } from './session/choose';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
@@ -23,11 +24,23 @@ async function loadSession(): Promise<Adapter> {
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
-const Session = await loadSession();
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Session>
-      <App api={api} />
-    </Session>
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+
+// A customer's quote is read by whoever holds its link: that page loads no login provider at all.
+const quoteToken = quoteTokenOf(window.location.pathname);
+if (quoteToken) {
+  root.render(
+    <StrictMode>
+      <QuoteApp token={quoteToken} search={window.location.search} api={api} />
+    </StrictMode>,
+  );
+} else {
+  const Session = await loadSession();
+  root.render(
+    <StrictMode>
+      <Session>
+        <App api={api} />
+      </Session>
+    </StrictMode>,
+  );
+}

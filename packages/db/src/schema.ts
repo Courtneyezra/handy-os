@@ -35,13 +35,17 @@ import {
 import {
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
+  BOOKING_RELEASE_REASONS,
+  BOOKING_STATUSES,
   CALL_DIRECTIONS,
   CALL_STATUSES,
   CHANNELS,
+  CHECKOUT_STATUSES,
   CIS_STATUSES,
   CONSENT_KINDS,
   CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
+  DIARY_SLOTS,
   DOCUMENT_DURABILITIES,
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
@@ -68,6 +72,7 @@ import {
   PAYOUT_STATUSES,
   POSTING_DIRECTIONS,
   PRICE_BASES,
+  QUOTE_REISSUE_KINDS,
   QUOTE_VERSION_STATUSES,
   RETENTION_CLASSES,
   ROLES,
@@ -1008,6 +1013,11 @@ export const quoteVersions = pgTable(
     pricing: jsonb('pricing').notNull().default({}),
     /** The words the engine wrote for the customer alongside the price. Nothing here is sent by being stored. */
     messaging: jsonb('messaging'),
+    /**
+     * Set on a version that reissues one whose price lock lapsed: what the reissue did to the price.
+     * Null on every version the engine priced from its inputs.
+     */
+    reissueKind: text('reissue_kind', { enum: QUOTE_REISSUE_KINDS }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1024,6 +1034,12 @@ export const quoteVersions = pgTable(
       .where(sql`${t.status} = 'held'`),
     oneOf('quote_versions_status_check', t.status, QUOTE_VERSION_STATUSES),
     oneOf('quote_versions_envelope_check', t.envelopeCheck, ENVELOPE_CHECKS),
+    oneOf('quote_versions_reissue_kind_check', t.reissueKind, QUOTE_REISSUE_KINDS),
+    // A reissue stands in for the version that lapsed, and is approved as that one was.
+    check(
+      'quote_versions_reissue_check',
+      sql`${t.reissueKind} is null or (${t.supersedesVersionId} is not null and ${t.status} in ('approved', 'superseded'))`,
+    ),
     isActor('quote_versions_created_by_check', t.createdBy),
     isActor('quote_versions_approved_by_check', t.approvedBy),
     isActor('quote_versions_declined_by_check', t.declinedBy),
@@ -1182,6 +1198,120 @@ export const quoteLineMaterials = pgTable(
     unique('quote_line_materials_sku_key').on(t.businessId, t.quoteLineId, t.skuId),
     check('quote_line_materials_quantity_check', sql`${t.quantity} >= 1 and ${t.quantity} <= 500`),
     check('quote_line_materials_cost_check', sql`${t.unitCostPence} >= 0`),
+  ],
+);
+
+/**
+ * The address a customer opens their quote at. One per quote, for the life of the quote: the page
+ * behind it always shows the version that stands. The token is the whole credential, so it is long,
+ * random, and names nothing.
+ */
+export const quoteLinks = pgTable(
+  'quote_links',
+  {
+    id: id(),
+    businessId: businessId(),
+    quoteId: uuid('quote_id').notNull(),
+    token: text('token').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('quote_links_quote_fk', [t.businessId, t.quoteId], [quotes.businessId, quotes.id]),
+    unique('quote_links_quote_key').on(t.businessId, t.quoteId),
+    unique('quote_links_token_key').on(t.businessId, t.token),
+    isActor('quote_links_created_by_check', t.createdBy),
+    check('quote_links_token_check', sql`length(${t.token}) >= 32`),
+  ],
+);
+
+/**
+ * The price lock of one quote version: the customer first opened it at `opened_at`, and its price
+ * is held until `locked_until`. A version nobody has opened has no row and does not lapse.
+ */
+export const quotePriceLocks = pgTable(
+  'quote_price_locks',
+  {
+    id: id(),
+    businessId: businessId(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    openedAt: at('opened_at').notNull(),
+    lockedUntil: at('locked_until').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'quote_price_locks_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    // A version's lock starts once.
+    unique('quote_price_locks_version_key').on(t.businessId, t.quoteVersionId),
+    check('quote_price_locks_window_check', sql`${t.lockedUntil} > ${t.openedAt}`),
+  ],
+);
+
+// ---------------------------------------------------------------- the diary
+
+/**
+ * A place in a handyman's diary for a job: the days it takes and the part of each day. `held` keeps
+ * it for a customer while they pay, until `hold_expires_at`; `confirmed` is booked. The one resolver
+ * (packages/scheduling) takes both off what his days can offer.
+ */
+export const bookings = pgTable(
+  'bookings',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    status: text('status', { enum: BOOKING_STATUSES }).notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** The working days the job takes, in order. One for a job that fits a day. */
+    days: date('days').array().notNull(),
+    firstDay: date('first_day').notNull(),
+    lastDay: date('last_day').notNull(),
+    /** The minutes it takes of a half day; a full day takes both halves whole. */
+    minutes: integer('minutes').notNull(),
+    heldBy: text('held_by').notNull(),
+    heldAt: at('held_at').notNull(),
+    /** When an unpaid hold stops counting. */
+    holdExpiresAt: at('hold_expires_at').notNull(),
+    confirmedAt: at('confirmed_at'),
+    releasedAt: at('released_at'),
+    releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('bookings_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'bookings_contractor_party_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    // A job has one place in the diary at a time.
+    uniqueIndex('bookings_live_job_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} in ('held', 'confirmed')`),
+    index('bookings_contractor_idx').on(t.businessId, t.contractorPartyId, t.firstDay, t.lastDay),
+    oneOf('bookings_status_check', t.status, BOOKING_STATUSES),
+    oneOf('bookings_slot_check', t.slot, DIARY_SLOTS),
+    oneOf('bookings_released_reason_check', t.releasedReason, BOOKING_RELEASE_REASONS),
+    isActor('bookings_held_by_check', t.heldBy),
+    check(
+      'bookings_days_check',
+      sql`cardinality(${t.days}) >= 1 and ${t.firstDay} = ${t.days}[1] and ${t.lastDay} = ${t.days}[cardinality(${t.days})] and ${t.firstDay} <= ${t.lastDay}`,
+    ),
+    check('bookings_minutes_check', sql`${t.minutes} > 0`),
+    check('bookings_hold_check', sql`${t.holdExpiresAt} > ${t.heldAt}`),
+    check('bookings_confirmed_check', sql`(${t.status} = 'confirmed') = (${t.confirmedAt} is not null)`),
+    check(
+      'bookings_released_check',
+      sql`(${t.status} = 'released') = (${t.releasedAt} is not null) and (${t.releasedAt} is null) = (${t.releasedReason} is null)`,
+    ),
   ],
 );
 
@@ -1375,6 +1505,82 @@ export const payments = pgTable(
     oneOf('payments_vat_scheme_check', t.vatScheme, VAT_SCHEMES),
     check('payments_amount_check', sql`${t.amountPence} > 0`),
     notNegative('payments_vat_check', t.vatPence, t.vatDuePence),
+  ],
+);
+
+/** The deposit and pay-in-full rules a checkout was opened under, in basis points. */
+export interface CheckoutTerms {
+  depositMaterialsBps: number;
+  depositLabourBps: number;
+  payInFullDiscountBps: number;
+}
+
+/**
+ * A customer's book-and-pay: the quote version they accepted, the date they chose and how they chose
+ * to pay, waiting on one payment at the provider. The lines are kept as they stood when the customer
+ * pressed pay, so the invoice issued when the money arrives is for the price they saw.
+ */
+export const checkouts = pgTable(
+  'checkouts',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    bookingId: uuid('booking_id').notNull(),
+    paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
+    /** The quote's lines as money sees them, before any pay-in-full discount. */
+    lines: jsonb('lines').$type<PricedLine[]>().notNull(),
+    /** The deposit and pay-in-full rules in force when the customer pressed pay: the invoice is issued under the same ones. */
+    terms: jsonb('terms').$type<CheckoutTerms>().notNull(),
+    /** What the one payment is for: the deposit, or the discounted total when paying in full. */
+    amountPence: pence('amount_pence'),
+    status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),
+    /** The provider asked for the payment, its own reference for it, and where the customer pays. */
+    provider: text('provider'),
+    providerReference: text('provider_reference'),
+    payUrl: text('pay_url'),
+    /** Set when the money arrived. */
+    invoiceId: uuid('invoice_id'),
+    paymentId: uuid('payment_id'),
+    paidAt: at('paid_at'),
+    closedAt: at('closed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('checkouts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'checkouts_quote_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within('checkouts_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
+    within('checkouts_invoice_fk', [t.businessId, t.invoiceId], [invoices.businessId, invoices.id]),
+    within('checkouts_payment_fk', [t.businessId, t.paymentId], [payments.businessId, payments.id]),
+    // A job is being paid for one way at a time.
+    uniqueIndex('checkouts_open_job_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} = 'open'`),
+    // One payment at the provider is one checkout.
+    uniqueIndex('checkouts_provider_reference_key')
+      .on(t.businessId, t.provider, t.providerReference)
+      .where(sql`${t.providerReference} is not null`),
+    oneOf('checkouts_payment_option_check', t.paymentOption, PAYMENT_OPTIONS),
+    oneOf('checkouts_status_check', t.status, CHECKOUT_STATUSES),
+    check('checkouts_amount_check', sql`${t.amountPence} > 0`),
+    check(
+      'checkouts_provider_check',
+      sql`(${t.provider} is null) = (${t.providerReference} is null) and (${t.provider} is null) = (${t.payUrl} is null)`,
+    ),
+    check(
+      'checkouts_paid_check',
+      sql`(${t.status} = 'paid') = (${t.paidAt} is not null) and (${t.paidAt} is null) = (${t.invoiceId} is null) and (${t.paidAt} is null) = (${t.paymentId} is null)`,
+    ),
+    check(
+      'checkouts_closed_check',
+      sql`(${t.status} in ('abandoned', 'failed')) = (${t.closedAt} is not null)`,
+    ),
   ],
 );
 

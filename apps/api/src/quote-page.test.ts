@@ -1,0 +1,656 @@
+/**
+ * The customer's quote page, driven as a customer and a payment provider drive it: the quote behind
+ * a link, book-and-pay in one step, the signed webhook that settles it, the price lock, and the
+ * link's preview. An embedded Postgres, a fake model and the fake payment provider: no keys, no
+ * network.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  agentActor,
+  QUOTE_PAGE_ROUTES,
+  quoteLinkPath,
+  QuoteCheckoutStarted,
+  QuotePageView,
+  type QuoteCheckoutRequest,
+} from '@handy-os/contracts';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createFakePaymentProvider, type FakePaymentProvider } from '@handy-os/money';
+import { newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
+import { createApp } from './app';
+import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
+
+const API = 'https://api.handy.example.invalid';
+const WEB = 'https://app.handy.example.invalid';
+/** Tuesday 6 October 2026, 11:00 in the UK. */
+const NOW = new Date('2026-10-06T10:00:00Z');
+const SECRET = 'whsec_first_business_test_only';
+const WED = '2026-10-07';
+const THU = '2026-10-08';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let payments: FakePaymentProvider;
+let secrets: Map<string, string>;
+let errors: unknown[];
+let now: Date;
+let routes: (request: Request) => Promise<Response>;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  secrets = new Map([[seeded.first.businessId, SECRET]]);
+  errors = [];
+  payments = createFakePaymentProvider({ now: () => now });
+  routes = createQuotePageRoutes({
+    db: t.db,
+    payments,
+    paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+    publicBaseUrl: `${API}/`,
+    webBaseUrl: WEB,
+    now: () => now,
+    onError: (error) => errors.push(error),
+  });
+});
+afterAll(() => t.close());
+beforeEach(() => {
+  now = NOW;
+  errors.length = 0;
+});
+
+const minutesOn = (minutes: number, from: Date = NOW) => new Date(from.getTime() + minutes * 60_000);
+const hoursOn = (hours: number) => minutesOn(hours * 60);
+
+/** A fresh handyman with a clear diary, and a quoted job of his with its link. */
+async function quoted(options: { approve?: boolean } = {}): Promise<QuoteFixture & { handyman: string }> {
+  const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+  return { handyman, ...(await seedQuoteFixture(t.db, seeded.first, { handyman, ...options })) };
+}
+
+const path = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string) =>
+  QUOTE_PAGE_ROUTES[route].replace(':token', token);
+const get = (address: string) => routes(new Request(`${API}${address}`));
+const post = (address: string, body?: unknown, headers: Record<string, string> = {}) =>
+  routes(
+    new Request(`${API}${address}`, {
+      method: 'POST',
+      ...(body === undefined
+        ? {}
+        : {
+            body: typeof body === 'string' ? body : JSON.stringify(body),
+            headers: { 'content-type': 'application/json', ...headers },
+          }),
+    }),
+  );
+
+/** The page, held to the contract as the web app holds it. */
+async function page(token: string, how: 'view' | 'open' = 'view'): Promise<QuotePageView> {
+  const response = await (how === 'view' ? get(path('view', token)) : post(path('open', token)));
+  expect(response.status).toBe(200);
+  return QuotePageView.parse(await response.json());
+}
+
+async function checkout(token: string, request: QuoteCheckoutRequest): Promise<QuoteCheckoutStarted> {
+  const response = await post(path('checkout', token), request);
+  expect(response.status).toBe(200);
+  return QuoteCheckoutStarted.parse(await response.json());
+}
+
+const DEPOSIT: QuoteCheckoutRequest = { day: WED, slot: 'am', paymentOption: 'deposit_then_balance' };
+
+/** The provider's webhook about a payment as it stands, signed as the provider signs it. */
+function webhook(
+  reference: string,
+  options: { businessId?: string; secret?: string | null; tamper?: (body: string) => string } = {},
+) {
+  const delivery = payments.webhookFor(reference, options.secret ?? SECRET, now);
+  return routes(
+    new Request(`${API}/webhooks/payments/${options.businessId ?? seeded.first.businessId}`, {
+      method: 'POST',
+      body: options.tamper ? options.tamper(delivery.rawBody) : delivery.rawBody,
+      headers:
+        options.secret === null
+          ? { 'content-type': 'application/json' }
+          : { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    }),
+  );
+}
+
+const referenceOf = (payUrl: string) => payUrl.split('/').at(-1)!;
+const one = async <T extends Record<string, unknown>>(query: string, params: unknown[]) =>
+  (await t.admin<T>(query, params))[0];
+const ledger = (jobId: string, account: string) =>
+  one<{ pence: string }>(
+    `select coalesce(sum(case when direction = 'debit' then amount_pence else -amount_pence end), 0) as pence
+     from ledger_postings where job_id = $1 and account = $2`,
+    [jobId, account],
+  ).then((row) => Math.abs(Number(row?.pence ?? 0)));
+
+describe('the quote behind a link', () => {
+  it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {
+    const { token } = await quoted();
+    const view = await page(token);
+    expect(view).toMatchObject({
+      state: 'open',
+      business: { name: 'Handy Services', vatNumber: 'GB000000009', whatsapp: seeded.first.businessPhone },
+      customerFirstName: 'Test',
+      // The assigned handyman, by his first name.
+      handymanName: 'Sam',
+      jobTitle: 'Fix the tap and put up shelves',
+      priceLockedUntil: null,
+      checkout: null,
+      booking: null,
+    });
+    expect(view.quote).toMatchObject({
+      headline: 'Taps Fixed, Shelves Up',
+      bullets: ['Fixed price — no surprises', 'Photo report on completion', 'Full cleanup included'],
+      totalPence: 20_400,
+      // VAT on every line: a sixth of the price.
+      vatPence: 3_400,
+      // All £11 of materials and 30% of £193 of labour, to the pound.
+      deposit: { duePence: 6_900, balancePence: 13_500 },
+      // 3% off for paying it all now.
+      payInFull: { duePence: 19_788, discountPence: 612 },
+      estimatedMinutes: 180,
+    });
+    expect(view.quote?.lines).toEqual([
+      {
+        description: 'Fix the dripping kitchen tap',
+        pricePence: 9_300,
+        includesMaterials: true,
+        notIncluded: [],
+      },
+      { description: 'Put up three shelves', pricePence: 11_100, includesMaterials: false, notIncluded: [] },
+    ]);
+    // His working days from tomorrow for four weeks: a three-hour job takes a morning or an afternoon.
+    expect(view.dates).toHaveLength(20);
+    expect(view.dates[0]).toEqual({ day: WED, slots: ['am', 'pm'] });
+    expect(view.dates.map((d) => d.day)).not.toContain('2026-10-10');
+
+    expect((await page(token)).priceLockedUntil).toBeNull();
+    const response = await get(path('view', token));
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('access-control-allow-origin')).toBe(WEB);
+  });
+
+  it('opens nothing for a token that is not this quote’s: unknown, malformed, or another business’s', async () => {
+    await quoted();
+    for (const token of [
+      newQuoteLinkToken(seeded.first.businessId),
+      'not-a-token',
+      seeded.first.quoteLinkToken,
+    ]) {
+      for (const response of [
+        await get(path('view', token)),
+        await post(path('open', token)),
+        await post(path('checkout', token), DEPOSIT),
+        await get(quoteLinkPath(token)),
+        await get(`${quoteLinkPath(token)}/preview.png`),
+      ])
+        expect(response.status, token).toBe(404);
+    }
+    expect((await get('/public/v1/quotes')).status).toBe(404);
+    expect((await post(path('view', newQuoteLinkToken(seeded.first.businessId)))).status).toBe(405);
+  });
+
+  it('says so when there is no approved quote to show', async () => {
+    const { token } = await quoted({ approve: false });
+    expect(await page(token, 'open')).toMatchObject({
+      state: 'unavailable',
+      quote: null,
+      dates: [],
+      priceLockedUntil: null,
+    });
+    const refused = await post(path('checkout', token), DEPOSIT);
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'quote_changed' }]);
+    // The link still leads to the page, which says what there is to say.
+    const link = await get(quoteLinkPath(token));
+    expect([link.status, link.headers.get('location')]).toEqual([302, `${WEB}/quote/${token}`]);
+  });
+
+  it('is mounted on the app apart from the signed-in routes, and only when the app is given a provider', async () => {
+    const { token } = await quoted();
+    const auth = { db: t.db, provider: null, clerkWebhookSigningSecret: null, now: () => NOW };
+    const quotePage = {
+      payments,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+    };
+    const mounted = await createApp({ auth, quotePage }).request(`${API}${path('view', token)}`);
+    expect(mounted.status).toBe(200);
+    expect(QuotePageView.parse(await mounted.json()).state).toBe('open');
+    expect((await createApp({ auth, quotePage }).request(`${API}${quoteLinkPath(token)}`)).status).toBe(200);
+    expect((await createApp({ auth }).request(`${API}${path('view', token)}`)).status).toBe(404);
+    // The routes behind a login are still behind it.
+    expect((await createApp({ auth, quotePage }).request(`${API}/v1/me`)).status).toBe(401);
+  });
+});
+
+describe('the price lock', () => {
+  it('runs from the customer’s first open, and a lapsed quote shows as expired with nothing to book', async () => {
+    const { token } = await quoted();
+    // £204 is under £250: held for two days.
+    expect((await page(token, 'open')).priceLockedUntil).toBe(hoursOn(48).toISOString());
+    now = hoursOn(30);
+    expect(await page(token, 'open')).toMatchObject({
+      state: 'open',
+      priceLockedUntil: hoursOn(48).toISOString(),
+    });
+
+    now = hoursOn(48);
+    const lapsed = await page(token, 'open');
+    expect(lapsed).toMatchObject({ state: 'expired', dates: [], checkout: null });
+    // It still shows what the price was.
+    expect(lapsed.quote?.totalPence).toBe(20_400);
+    const refused = await post(path('checkout', token), { ...DEPOSIT, day: '2026-10-09' });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'quote_expired' }]);
+    expect(
+      await t.admin(
+        `select 1 from checkouts c join quote_links l on l.token = $1 join quotes q on q.id = l.quote_id where c.job_id = q.job_id`,
+        [token],
+      ),
+    ).toEqual([]);
+  });
+
+  it('shows the reissued price once the desk has been asked, held again from the next open', async () => {
+    const { token, versionId } = await quoted();
+    await page(token, 'open');
+    now = hoursOn(49);
+    expect((await page(token)).state).toBe('expired');
+    await reissueQuote(t.db, seeded.first, { versionId, by: agentActor('desk') }, now);
+
+    const reissued = await page(token);
+    expect(reissued).toMatchObject({ state: 'open', priceLockedUntil: null });
+    // Five per cent more, up to the pound: £215, and the deposit follows.
+    expect(reissued.quote).toMatchObject({
+      totalPence: 21_500,
+      deposit: { duePence: 7_200, balancePence: 14_300 },
+    });
+    expect(reissued.quote?.lines.map((l) => l.pricePence).reduce((a, b) => a + b, 0)).toBe(21_500);
+    expect((await page(token, 'open')).priceLockedUntil).toBe(hoursOn(49 + 48).toISOString());
+  });
+});
+
+describe('book and pay in one step', () => {
+  it('holds the date and starts one payment for the deposit', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    expect(started).toEqual({
+      payUrl: expect.stringMatching(/^https:\/\/pay\.example\.invalid\/fake_pay_\d+$/) as string,
+      amountPence: 6_900,
+      // Twenty minutes to pay.
+      holdExpiresAt: minutesOn(20).toISOString(),
+    });
+    const asked = await payments.getPayment(referenceOf(started.payUrl));
+    expect(asked).toMatchObject({ status: 'pending', amountPence: 6_900 });
+
+    expect(
+      await one(
+        `select status, slot, days::text[] as days, minutes, held_by from bookings where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual({
+      status: 'held',
+      slot: 'am',
+      days: [WED],
+      minutes: 180,
+      // The customer did it, through their link.
+      held_by: `party:${seeded.first.parties.customer}`,
+    });
+    expect(
+      await one(
+        `select status, payment_option, amount_pence, provider, provider_reference from checkouts where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual({
+      status: 'open',
+      payment_option: 'deposit_then_balance',
+      amount_pence: 6_900,
+      provider: 'fake',
+      provider_reference: referenceOf(started.payUrl),
+    });
+    // Nothing is owed, invoiced or posted until the money arrives, and the job has not moved.
+    expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'quoted' });
+    // Pressing pay opened the quote, if nothing else had.
+    expect((await page(token)).priceLockedUntil).toBe(hoursOn(48).toISOString());
+
+    // The page offers them their payment again, and still their own date.
+    const waiting = await page(token);
+    expect(waiting.checkout).toEqual({
+      ...started,
+      day: WED,
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(waiting.dates[0]).toEqual({ day: WED, slot: undefined, slots: ['am', 'pm'] });
+
+    // Another customer of the same handyman no longer sees that morning.
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    expect((await page(other.token)).dates[0]).toEqual({ day: WED, slots: ['pm'] });
+    const taken = await post(path('checkout', other.token), DEPOSIT);
+    expect([taken.status, await taken.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+  });
+
+  it('is the same payment when pressed twice, and a new one when the choice changes', async () => {
+    const { token, jobId } = await quoted();
+    const first = await checkout(token, DEPOSIT);
+    expect(await checkout(token, DEPOSIT)).toEqual(first);
+    expect(await t.admin(`select 1 from checkouts where job_id = $1`, [jobId])).toHaveLength(1);
+    expect(await t.admin(`select 1 from bookings where job_id = $1`, [jobId])).toHaveLength(1);
+
+    // They change their mind: Thursday afternoon, and all of it now.
+    now = minutesOn(3);
+    const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
+    expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(23).toISOString() });
+    expect(second.payUrl).not.toBe(first.payUrl);
+    // The first payment can no longer be paid, and its morning is free again.
+    expect(await payments.getPayment(referenceOf(first.payUrl))).toMatchObject({ status: 'cancelled' });
+    expect(
+      await t.admin(
+        `select status, first_day::text as first_day, released_reason from bookings where job_id = $1 order by held_at`,
+        [jobId],
+      ),
+    ).toEqual([
+      { status: 'released', first_day: WED, released_reason: 'replaced' },
+      { status: 'held', first_day: THU, released_reason: null },
+    ]);
+    expect(
+      await t.admin(`select status from checkouts where job_id = $1 order by created_at`, [jobId]),
+    ).toEqual([{ status: 'abandoned' }, { status: 'open' }]);
+  });
+
+  it('refuses a request that is not one: the wrong shape, the wrong type, too big, a day he does not work', async () => {
+    const { token } = await quoted();
+    const send = async (body: unknown, headers?: Record<string, string>) => {
+      const response = await post(path('checkout', token), body, headers);
+      return [response.status, await response.json()];
+    };
+    expect(await send({ ...DEPOSIT, pricePence: 100 })).toEqual([422, { error: 'invalid' }]);
+    expect(await send({ ...DEPOSIT, slot: 'evening' })).toEqual([422, { error: 'invalid' }]);
+    expect(await send({ ...DEPOSIT, day: '7 Oct' })).toEqual([422, { error: 'invalid' }]);
+    expect(await send('{not json')).toEqual([400, { error: 'invalid' }]);
+    expect(await send(DEPOSIT, { 'content-type': 'text/plain' })).toEqual([
+      415,
+      { error: 'unsupported_media_type' },
+    ]);
+    expect(await send({ ...DEPOSIT, padding: 'x'.repeat(2000) })).toEqual([413, { error: 'too_large' }]);
+    // A Saturday, a day already gone, and a whole day for a job that takes a morning.
+    for (const choice of [{ day: '2026-10-10' }, { day: '2026-10-05' }, { slot: 'full_day' as const }])
+      expect(await send({ ...DEPOSIT, ...choice })).toEqual([409, { error: 'slot_unavailable' }]);
+    expect((await page(token)).checkout).toBeNull();
+  });
+});
+
+describe('the payment provider’s webhook', () => {
+  it('proves itself before anything is read, and accepts nothing with no secret set', async () => {
+    const { token, jobId } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+
+    expect((await webhook(reference, { secret: null })).status).toBe(403);
+    expect((await webhook(reference, { secret: 'whsec_somebody_elses' })).status).toBe(403);
+    expect((await webhook(reference, { tamper: (body) => body.replace('6900', '1') })).status).toBe(403);
+    // The second business has no secret: its address accepts nothing, signed or not.
+    const unset = await webhook(reference, { businessId: seeded.second.businessId });
+    expect([unset.status, await unset.json()]).toEqual([503, { error: 'webhook_not_configured' }]);
+    // A delivery signed more than five minutes ago is a replay.
+    const stale = payments.webhookFor(reference, SECRET, minutesOn(-10));
+    const replayed = await routes(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: stale.rawBody,
+        headers: { [PAYMENT_SIGNATURE_HEADER]: stale.signature },
+      }),
+    );
+    expect(replayed.status).toBe(403);
+    expect((await get(`/webhooks/payments/${seeded.first.businessId}`)).status).toBe(405);
+
+    // None of that touched the books.
+    expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
+    expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({ status: 'open' });
+  });
+
+  it('settles the deposit: the invoice, the ledger postings, the booked date, the job moved on', async () => {
+    const { token, jobId } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    const paidAt = minutesOn(4);
+    payments.settlePayment(reference, paidAt);
+    now = minutesOn(5);
+
+    const response = await webhook(reference);
+    expect([response.status, await response.json()]).toEqual([200, { ok: true, outcome: 'booked' }]);
+
+    expect(
+      await one(
+        `select status, payment_option, total_gross_pence, vat_pence, due_on_acceptance_pence, issued_at from invoices where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual({
+      status: 'open',
+      payment_option: 'deposit_then_balance',
+      total_gross_pence: 20_400,
+      vat_pence: 3_400,
+      due_on_acceptance_pence: 6_900,
+      issued_at: paidAt,
+    });
+    expect(
+      await one(
+        `select kind, amount_pence, tax_point::text, vat_pence, provider, provider_reference from payments where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual({
+      kind: 'deposit',
+      amount_pence: 6_900,
+      // The receipt is the tax point.
+      tax_point: '2026-10-06',
+      vat_pence: 1_150,
+      provider: 'fake',
+      provider_reference: reference,
+    });
+    // The one ledger: the money at the provider, the VAT in it owed, the rest income.
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await ledger(jobId, 'vat_control')).toBe(1_150);
+    expect(await ledger(jobId, 'sales')).toBe(5_750);
+    expect(await one(`select status, days::text[] as days from bookings where job_id = $1`, [jobId])).toEqual(
+      {
+        status: 'confirmed',
+        days: [WED],
+      },
+    );
+    expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({ status: 'paid' });
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
+    const moved = await one(
+      `select actor, payload from events where type = 'job.stage_changed' and subject_id = $1`,
+      [jobId],
+    );
+    expect(moved).toEqual({ actor: 'system:payment-provider', payload: { from: 'quoted', to: 'scheduled' } });
+
+    // The customer's page: accepted, with the date and what is left to pay.
+    expect(await page(token)).toMatchObject({
+      state: 'accepted',
+      dates: [],
+      checkout: null,
+      booking: { days: [WED], slot: 'am', paidPence: 6_900, balancePence: 13_500 },
+      quote: { totalPence: 20_400 },
+    });
+    // Accepted, it takes no second payment.
+    const again = await post(path('checkout', token), { ...DEPOSIT, day: THU });
+    expect([again.status, await again.json()]).toEqual([409, { error: 'already_accepted' }]);
+  });
+
+  it('changes nothing when the provider delivers the same payment again', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(2));
+    now = minutesOn(3);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    const before = await t.admin(`select count(*)::int as n from events where job_id = $1`, [jobId]);
+
+    now = minutesOn(4);
+    const second = await webhook(reference);
+    expect([second.status, await second.json()]).toEqual([200, { ok: true, outcome: 'already_settled' }]);
+    expect(await t.admin(`select count(*)::int as n from events where job_id = $1`, [jobId])).toEqual(before);
+    expect(await t.admin(`select 1 from payments where job_id = $1`, [jobId])).toHaveLength(1);
+    expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toHaveLength(1);
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+  });
+
+  it('takes it all at once for the discount, and the invoice is paid', async () => {
+    const { token, jobId } = await quoted();
+    const started = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
+    expect(started.amountPence).toBe(19_788);
+    payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
+    now = minutesOn(2);
+    expect(await (await webhook(referenceOf(started.payUrl))).json()).toEqual({
+      ok: true,
+      outcome: 'booked',
+    });
+    expect(
+      await one(`select status, total_gross_pence, discount_pence from invoices where job_id = $1`, [jobId]),
+    ).toEqual({
+      status: 'paid',
+      total_gross_pence: 19_788,
+      discount_pence: 612,
+    });
+    expect(await ledger(jobId, 'provider_clearing')).toBe(19_788);
+    expect(await page(token)).toMatchObject({
+      state: 'accepted',
+      booking: { days: [THU], slot: 'pm', paidPence: 19_788, balancePence: 0 },
+    });
+  });
+
+  it('keeps the money and says the date was lost when a late payment finds the day taken', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    // The hold runs out, and another customer takes the morning and pays.
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    expect(await (await webhook(quick)).json()).toEqual({ ok: true, outcome: 'booked' });
+
+    // Then the first customer's payment lands after all.
+    payments.settlePayment(reference, minutesOn(24));
+    now = minutesOn(25);
+    const late = await webhook(reference);
+    expect([late.status, await late.json()]).toEqual([200, { ok: true, outcome: 'paid_without_date' }]);
+    // The money is in the books and the job is accepted, with no date: a person arranges one.
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'accepted' });
+    expect(await one(`select status, released_reason from bookings where job_id = $1`, [jobId])).toEqual({
+      status: 'released',
+      released_reason: 'slot_taken',
+    });
+    expect(await page(token)).toMatchObject({
+      state: 'accepted',
+      booking: { days: [], slot: null, paidPence: 6_900, balancePence: 13_500 },
+    });
+    expect(await one(`select status from bookings where job_id = $1`, [other.jobId])).toEqual({
+      status: 'confirmed',
+    });
+  });
+
+  it('books a late payment all the same when nobody took the day', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(40));
+    now = minutesOn(41);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
+  });
+
+  it('gives the date back when the payment fails, and the customer can try again', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.failPayment(reference);
+    now = minutesOn(2);
+    const failed = await webhook(reference);
+    expect([failed.status, await failed.json()]).toEqual([200, { ok: true, outcome: 'failed' }]);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'nothing_to_do' });
+    expect(await one(`select status, released_reason from bookings where job_id = $1`, [jobId])).toEqual({
+      status: 'released',
+      released_reason: 'payment_failed',
+    });
+    expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({
+      status: 'failed',
+    });
+    expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
+
+    expect(await page(token)).toMatchObject({ state: 'open', checkout: null });
+    const retry = await checkout(token, DEPOSIT);
+    expect(referenceOf(retry.payUrl)).not.toBe(reference);
+  });
+
+  it('says so about a payment that is no checkout of the business the address names', async () => {
+    const { token } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    now = minutesOn(2);
+    // The first business's payment, delivered to the second's address with the second's own secret.
+    secrets.set(seeded.second.businessId, 'whsec_second_business_test_only');
+    const elsewhere = await webhook(reference, {
+      businessId: seeded.second.businessId,
+      secret: 'whsec_second_business_test_only',
+    });
+    secrets.delete(seeded.second.businessId);
+    expect([elsewhere.status, await elsewhere.json()]).toEqual([404, { error: 'unknown_payment' }]);
+    expect(await t.admin(`select 1 from payments where provider_reference = $1`, [reference])).toEqual([]);
+  });
+});
+
+describe('the quote link and its preview', () => {
+  it('answers with the preview in its head and the way on to the page, naming nobody', async () => {
+    const { token } = await quoted();
+    const response = await get(quoteLinkPath(token));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<meta property="og:title" content="Your quote from Handy Services: £204">');
+    expect(html).toContain(
+      '<meta property="og:description" content="Fix the dripping kitchen tap, Put up three shelves. With Sam. Pick your date and book online.">',
+    );
+    expect(html).toContain(`<meta property="og:image" content="${API}/q/${token}/preview.png?v=1">`);
+    expect(html).toContain(`<meta property="og:image:width" content="${PREVIEW_WIDTH}">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain(`<meta http-equiv="refresh" content="0;url=${WEB}/quote/${token}">`);
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+    // A preview is cached by whoever unfurls it: it names the handyman, never the customer.
+    expect(html).not.toMatch(/Test Customer|Sample/);
+    // Fetching the link is not the customer opening the quote.
+    expect((await page(token)).priceLockedUntil).toBeNull();
+  });
+
+  it('renders the preview picture on the server: a PNG at the size previews are shown', async () => {
+    const { token } = await quoted();
+    const response = await get(`${quoteLinkPath(token)}/preview.png`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    const png = Buffer.from(await response.arrayBuffer());
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    // The header chunk: width, then height.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([PREVIEW_WIDTH, PREVIEW_HEIGHT]);
+    expect(png.length).toBeGreaterThan(5_000);
+  });
+
+  it('follows the price: a reissued quote is a new picture address', async () => {
+    const { token, versionId } = await quoted();
+    await page(token, 'open');
+    now = hoursOn(49);
+    await reissueQuote(t.db, seeded.first, { versionId, by: agentActor('desk') }, now);
+    const html = await (await get(quoteLinkPath(token))).text();
+    expect(html).toContain('Your quote from Handy Services: £215');
+    expect(html).toContain(`/q/${token}/preview.png?v=2`);
+  });
+});

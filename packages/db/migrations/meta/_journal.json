@@ -92,6 +92,20 @@
       "when": 1791288923287,
       "tag": "0012_guard_price_list_and_quotes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1791290932913,
+      "tag": "0013_quote_page_and_deposit",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1791290934867,
+      "tag": "0014_guard_quote_page_and_deposit",
+      "breakpoints": true
     }
   ]
 }
