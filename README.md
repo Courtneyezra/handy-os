@@ -1,4 +1,1075 @@
-# Handy OS
+# Handy OS V1 — product requirements for the front end
+
+This is the brief for designing the V1 screens. It says what each person does, what each screen is for,
+and which choices are already made. The annotated prototypes, with those choices applied, are
+[docs/design/v1-screens.html](docs/design/v1-screens.html). Screen numbers below (S1, S4, S10) are anchors
+in that file. Journey steps (H1, M3, B2, F1) are the maps at the top of the same file.
+
+Read with:
+
+- [docs/personas.md](docs/personas.md) — who each person is, what they need, and what V1 must never make them do.
+- [docs/rulings.md](docs/rulings.md) — the numbered rules. A ruling number in this document is the constraint
+  on that screen. The copy in this repo runs through ruling 263.
+- [packages/evals/journeys/](packages/evals/journeys/) — the signed journeys. A journey id is the
+  behaviour a milestone has to prove.
+
+The people, addresses, phone numbers and prices on the prototype board are invented. The photos are the
+free-licence fixtures in `packages/evals/journeys/media/`. Keep using invented people.
+
+The web app today has two read-only views and nothing a person can act on (`apps/web/README.md`): the
+handyman's list at `/work` and job sheet at `/jobs/:jobId`, and Ben's queue at `/desk` with every open
+job at `/desk/jobs`. This document is the target those views grow into. The customer's quote page, the
+founder's views, and every action are still to design.
+
+## 1. Product summary and V1 scope
+
+The captain's words for V1, 5 October 2026:
+
+> The v1 we had in mind is incoming leads, comms scoping, handyman notified, all visible in dash,
+> handyman approves, edits, calls, messages, progress tracked, quote accepted, handyman as assigned
+> handyman can message manually etc.
+
+End to end, in those terms: a lead comes in on any channel, the desk scopes it on its own, a handyman is
+matched and notified, he and Ben both see it, he approves or edits the draft quote inside the limits,
+he can call and message the customer through the business number, the customer accepts, pays a deposit
+and books a date from that handyman's diary, the job is tracked (on the way, arrived, a change of
+scope, complete, photos), the balance and the invoice are settled, and the finished job is recorded on
+the property.
+
+Also in V1, from the same definition and the 6 October additions:
+
+- The offer chain. The system suggests a handyman from skills, area and availability. He accepts or
+  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 minutes
+  in working hours. Outside those hours the clock waits until 8am. Declining is free.
+- A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
+  against a £200 aim. He accepts or declines the offers.
+- A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
+- Ben's tools, kept light: one ranked queue (unassigned jobs, quotes outside the limits, complaints,
+  refunds up to £250), a simple recruit and vet and onboard pipeline, and a quality check of
+  completed-work photos with a rework flag. Ben does not do jobs. A refund above £250 goes to the founder.
+- The founder's view: each week, demand and conversion (enquiries, quote-to-booking rate, response
+  times); each month, quality and growth (reviews, rework, repeat customers, the handyman roster).
+- Homeowners in Nottingham first. The current three handymen come onto the app and through V1 before
+  anyone new is recruited. Derby waits until there are enough handymen there.
+- All customer messages and calls go through the business number. The handyman's own number is never
+  shown. Everything is recorded on the job. His messages get the desk's full safety checks (ruling 262).
+- The customer sees the handyman's name on the quote. The handyman sees the area on an offer and the
+  full address only once the job is booked. He sees his own pay. The customer's price stays off his screens.
+- He buys materials and is paid them back with the job. Anything not on the price list is added with a
+  receipt photo. Ben checks the receipt afterwards. The receipt does not hold the job up.
+- A blocked message is stopped, the reason is explained, and he fixes it himself.
+- Each quote link carries a mini preview image of that quote.
+- Handy guarantees a job booked through Handy. If something is not right, the customer says so and the
+  handyman who did the work comes back to put it right.
+- Handy Services sells the job (the captain's decision of 6 October 2026). Quotes, the booking and
+  invoices name Handy Services. Customer prices are shown including VAT, and the invoice itemises the
+  VAT. The handyman is named as the person who is coming, not as the seller.
+- A handyman sees only his own assigned jobs and their messages, in every tab and every list.
+- Handy owns the customer, the property and the job history.
+
+### Screen decisions already made
+
+These are the choices from the prototype review. The variants that were not chosen are gone from the board.
+
+| Choice                          | What to design                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                                            |
+| Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                                          |
+| Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6).               |
+| Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                                            |
+| Ben's queue                     | One list, most urgent first.                                                                                                                                              |
+| Money on the handyman's screens | His pay only. The customer's price is off the offer, the job sheet, the day and the extra-work screen. Whether the quote-approval screen is included is open (section 6). |
+| Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                                    |
+| Address                         | Area on the offer. Full address once the job is booked.                                                                                                                   |
+| A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                                             |
+| Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                                        |
+| Who buys materials              | He pays and is repaid with the job.                                                                                                                                       |
+| Payout wording                  | "Paid after sign-off" for now. Sign-off here means the completion photos are in and the customer has paid the balance.                                                    |
+| Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                                     |
+| Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                                           |
+
+### Out of scope for this design
+
+- A landlord, tenant or letting-agent portal. Those people come in a later phase. No V1 screen is built
+  for them. A property's finished work still has to stay recorded on the property, and a screen must
+  not assume that the person who asks, the person who approves, the person who pays and the person who
+  lets the handyman in are always the same person.
+- Multi-trade planning, a task graph, and a materials-ordering loop.
+- The mature contractor build: accreditation gates, team jobs, staged payments, and payout machinery
+  past the words "paid after sign-off". The light recruit pipeline and the light photo check are in V1.
+- An investor screen. An investor sees a summary drawn from the founder's numbers, so every figure on
+  the founder view has to open the jobs behind it.
+- A marketing site, past the enquiry form that starts a lead.
+- Anything past the prices a person acts on. The customer sees a fixed price, what is included, a
+  deposit and a balance. The handyman sees his pay for that job and the words "paid after sign-off".
+
+## 2. The people and how they move through V1
+
+The roles, needs and "must never" lists are [docs/personas.md](docs/personas.md). This section is the path
+each of them walks in V1, one step at a time. The sample job on the board is one invented homeowner
+and one invented handyman, the same pair as the journey `quote-to-booking`.
+
+### Homeowner
+
+She wants a fixed price, who is coming and when, what is included, and to be kept posted. She stays in
+WhatsApp (or SMS) and opens one link. She decides to trust us, accept the quote, pick a date, pay, and
+later rebook or recommend us.
+
+1. **H1 Gets in touch** ([S1](docs/design/v1-screens.html#S1)). She messages on WhatsApp, texts, calls, or
+   fills in the web form. A reply that sounds like a person asks what the work is. The journey
+   `quote-to-booking` requires that first reply inside a minute and a half. It names no price and no date.
+2. **H2 Describes the job and sends photos** ([S1](docs/design/v1-screens.html#S1)). The reply mentions one
+   light detail of what a photo shows (ruling 92) and asks one question at a time. It does not ask
+   anything the photo already answered. Parking, keys, access and who will be in wait until she has
+   accepted (ruling 257).
+3. **H3 Waits for the quote** ([S1](docs/design/v1-screens.html#S1)). She sees one holding line: the quote
+   is being put together and will be sent in this thread. Behind that, a handyman is offered the job
+   and checks the draft. How long this may take is open (section 6). She is not chased while she waits.
+4. **H4 Opens the quote** ([S2](docs/design/v1-screens.html#S2B)). One page: one fixed price, what is
+   included on each line, and the handyman who will come. The link she tapped showed a mini preview of
+   that quote.
+5. **H5 Picks a date and pays the deposit** ([S2](docs/design/v1-screens.html#S2B)). Real free slots from
+   that handyman's diary sit on the quote. One button books the chosen slot and pays the deposit. The
+   slot is held while the payment goes through. The deposit amount is open (section 6).
+6. **H6 Gets a confirmation** ([S3](docs/design/v1-screens.html#S3)). Who is coming and when, on WhatsApp
+   and on the same link, now a tracker. The day-of questions appear here (ruling 257). Journey
+   `booked-job-questions`: questions about the day, what is included and how to pay are answered from
+   the booking and the quote, and a parking note is saved without involving Ben.
+7. **H7 The day** ([S3](docs/design/v1-screens.html#S3), [S8](docs/design/v1-screens.html#S8A),
+   [S9](docs/design/v1-screens.html#S9)). She is told when he is on the way, with a travel time, and when he
+   has arrived. If he messages or calls, it comes from the business number she already has.
+8. **H8 Extra work, if he finds any** ([S13-A](docs/design/v1-screens.html#S13A),
+   [S13-B](docs/design/v1-screens.html#S13B)). A revised quote replaces the first (ruling 243). It shows
+   what was added and why. She accepts or declines before any extra work starts. Who prices it is open
+   (section 6). Journey `quote-revision` is the earlier shape of this, when the customer herself adds work.
+9. **H9 Done** ([S14](docs/design/v1-screens.html#S14), [S8-C](docs/design/v1-screens.html#S8C)). Photos of the
+   finished work, the balance to pay by card, then the invoice. She can say it was great, ok, or not
+   happy. "Not happy" opens a complaint, which waits for Ben while the rest of the conversation carries
+   on (journey `complaint`, ruling 247).
+10. **H10 Afterwards.** The guarantee is on the job, and she can book again. Next time she can ask for
+    the same handyman. This step is not drawn.
+
+Along the way, other journeys shape the same thread:
+
+- `web-form-lead`: the form is answered on WhatsApp, otherwise SMS, and the postcode on the form is not asked again.
+- `call-first` and rulings 250, 258 and 259: once she has described the job, and only if she has not
+  already spoken to a person, she is offered a call or photos. "Now" is only in Monday to Friday 8am
+  to 6pm. Otherwise she picks one of the next three free slots. A yes to photos is not offered the call again.
+- `emergency-any-hour` and ruling 256: a real emergency (water leak or flooding, cannot secure the home,
+  electrical danger, no water or the only toilet out of use) gets safety advice and a call with Ben at
+  any hour. No arrival time and no price. An ordinary job wanted "as soon as possible" is an ordinary enquiry.
+- `goes-quiet-then-returns`: if she says she will come back later, one acknowledgement and no chase.
+  When she returns, nothing is asked twice.
+- `stop-and-opt-out`: if she says stop, nothing more is sent, Ben is told, and a later message still gets nothing.
+- `old-stop-new-enquiry`: someone who once texted stop to a campaign, and now writes for a quote, is answered.
+- `returning-customer`: she is recognised and asked whether it is the same address, without the address being said back.
+- `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. Free up
+  to 24 hours before. A £15 fee inside 24 hours, stated in the reply. The reply does not claim the date
+  has already moved. The handyman is told of the new date.
+- `price-haggle`: the desk neither agrees a lower price nor names one. Ben decides, and his offer is carried in his words.
+- `knowledge-base-question`: insurance, the guarantee, areas covered and similar are answered in the
+  approved words, or held for Ben where no signed answer exists. No claim is made from an unsigned row.
+
+### Handyman
+
+He takes or leaves each job, owns the quote inside the limits, and does not type a price. Everything
+is on his phone, often one-handed, in the van, in daylight. His needs and his "must never" list are in
+the persona playbook: photos, scope and the materials list before he arrives; a day routed by area
+towards £200; he never types a price, never arrives without the sheet, and never rings the office for
+the job's details or to report extra work.
+
+1. **M1 An offer lands** ([S4](docs/design/v1-screens.html#S4A)). A notification, then one card: the job,
+   the area, the photos, the time, what he earns, and the clock. The customer's price is not on it.
+2. **M2 Accepts or declines** ([S4](docs/design/v1-screens.html#S4A)). Two buttons. Declining costs him
+   nothing. Silence for 30 working minutes passes the job on.
+3. **M3 Checks the draft** ([S5](docs/design/v1-screens.html#S5B), [S5-C](docs/design/v1-screens.html#S5C)).
+   Plus and minus move each task's time in fixed steps. Materials come from the price list, or from a
+   receipt photo if the item is missing. The engine sets the price. He sees his pay.
+4. **M4 Talks to the customer if he needs to** ([S9](docs/design/v1-screens.html#S9)). A thread and a call
+   button. Both use the business number. Messages are checked before they send. A blocked message is
+   explained and he fixes it.
+5. **M5 The customer books into his diary** ([S7](docs/design/v1-screens.html#S7A)). He is told she accepted
+   and which slot, and the slot came from his diary.
+6. **M6 Sees a suggested day** ([S7](docs/design/v1-screens.html#S7A)). Nearby jobs in order, with driving
+   time, adding up against the £200 aim. He accepts the ones he wants.
+7. **M7 Opens the job sheet** ([S6](docs/design/v1-screens.html#S6)). Photos, the scope as a checklist, what
+   to pick up and what to bring, and how to get in. The full address is on this screen because the job is booked.
+8. **M8 Taps through the job** ([S8-A](docs/design/v1-screens.html#S8A), [S8-B](docs/design/v1-screens.html#S8B)).
+   On my way, Arrived, Complete. She is told at each one. "Found extra work" is always there.
+9. **M9 Finishes** ([S8-C](docs/design/v1-screens.html#S8C)). Photos and the scope ticked. Once the work is
+   signed off and she has paid, his money for the job shows as on its way. The words on screen are
+   "paid after sign-off".
+
+### Ben
+
+He runs operations and does not do jobs. He sees only what needs a decision, ranked, with the context
+on the same screen. The persona playbook is the list of what he must never do: watch jobs that are
+going fine, gather one decision from several screens, or do the scoping, matching and chasing himself.
+
+1. **B1 8am brief** ([S15](docs/design/v1-screens.html#S15)). A short message with the headline numbers and
+   a link to today's queue (ruling 260). The link opens the same items in the same order as the queue.
+2. **B2 The queue** ([S10](docs/design/v1-screens.html#S10A)). One ranked list: what happened, why it
+   stopped, how long it has waited. A count of the jobs that are running fine and are not shown.
+3. **B3 An unassigned job** ([S10](docs/design/v1-screens.html#S10A)). Who was offered it and what each said.
+   He assigns it, offers it again, or rings the customer.
+4. **B4 A quote outside the limits** ([S11](docs/design/v1-screens.html#S11)). The time the draft had, the
+   time the handyman wants, his reason, the photos. Ben approves a time and the materials. The engine
+   prices. He does not type a price.
+5. **B5 A complaint or a refund** ([S10](docs/design/v1-screens.html#S10A)). The complaint, the job, the
+   photos and the options. Up to £250 he decides. Above that the card says it is with the founder.
+   Ruling 248: a held item chases Ben after 2 hours and the founder after 4, counted from when the item
+   arrived, in Monday to Friday 8am to 6pm.
+6. **B6 Checks completed work.** Completion photos next to the scope. Pass, or flag rework and the same
+   handyman goes back under the guarantee. Receipts for materials added by photo sit here too, and they
+   do not hold the job up. This is a tab on [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
+7. **B7 Recruits.** Each candidate and their stage: applied, vetted (identity, and insurance on file
+   with an expiry), onboarded. The three current handymen come first. This is a tab on
+   [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
+
+A qualifying job (a large quote, a complex job, a business customer) gets a badge on the desk and no
+notification (ruling 251). It is not a queue item.
+
+### Founder
+
+Sets the rules: rulings, pricing policy, recruitment, expansion. Does not work the daily queue.
+
+1. **F1 Monday, the weekly view** ([S12](docs/design/v1-screens.html#S12)). Enquiries, quote-to-booking rate
+   and response times for last week, each against the week before.
+2. **F2 Where people drop out** ([S12](docs/design/v1-screens.html#S12)). The funnel from enquiry to booking,
+   and by channel. Every number opens the jobs behind it.
+3. **F3 What only the founder can answer** ([S12](docs/design/v1-screens.html#S12)). Questions the rules do
+   not cover, and refunds above £250. Each one is asked once, then written into the rulings.
+4. **F4 Monthly.** Reviews, rework, repeat customers and the handyman roster. A tab on
+   [S12](docs/design/v1-screens.html#S12). Not drawn.
+
+### Investor, and the people who come later
+
+An investor or partner has no screen. They see a summary of the founder's numbers, and each number has
+to be traceable to the jobs behind it.
+
+A landlord, a tenant and a letting agent have no V1 screen. The constraints in the persona playbook
+still bind every screen designed now.
+
+## 3. Screen inventory
+
+Customer pages use the Handy Services brand. The handyman app, Ben's desk and the founder view use
+slate and amber (section 4). Phone-sized first. Ben's list and the founder view widen on a laptop
+without becoming a different set of information.
+
+The five states below are the ones every screen has to design. Where a screen has a further state that
+changes the layout, it is named too.
+
+### Customer pages
+
+She is on her phone. The thread is WhatsApp or SMS. The page is one link she already trusts.
+
+#### S1 — Scoping thread
+
+[Prototype](docs/design/v1-screens.html#S1). The same rules cover SMS, and the continuation of a web-form or email lead.
+
+- **Purpose.** Take the enquiry from the first message to a quote link, without her leaving the thread.
+- **Who.** The homeowner. Ben's 8am brief is a different thread ([S15](docs/design/v1-screens.html#S15)).
+- **Shown.** The business name and the business number. Short bubbles, one question at a time. A light
+  mention of a photo. A holding line while the quote is prepared. Then one quote link whose preview
+  image is a mini quote: the price, the jobs, the handyman, and a line that she can pick a date.
+- **Actions.** She replies with text and photos. She can accept a call, pick a slot, or send photos
+  instead, once the job is described (rulings 250, 258, 259). She can say stop.
+- **Empty.** A new thread. The first reply asks what the work is, names no price and no date, and does
+  not offer a call yet.
+- **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
+- **Error.** A send failure is recovered by sending again. She is not shown an error code. A photo that
+  did not arrive is asked for once, in plain words.
+- **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
+  The mini preview may have to be the template's image, so the preview still shows on that send.
+- **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
+  quiet on her own, one acknowledgement and then silence (`goes-quiet-then-returns`).
+- **Further states.** Stop: silence, including if she writes again (`stop-and-opt-out`). Emergency:
+  safety advice and a call now, at any hour, with no arrival promise (`emergency-any-hour`, ruling 256).
+  Complaint: Ben's fixed line once, the complaint waits for him, and any other question is still
+  answered (`complaint`, ruling 247).
+- **Rules.** 82 and 93 (at most three bubbles, about 160 characters, one or two sentences), 92, 257,
+  34, 247, 250, 256, 258, 259. Journeys: `quote-to-booking`, `web-form-lead`, `call-first`,
+  `emergency-any-hour`, `goes-quiet-then-returns`, `stop-and-opt-out`, `returning-customer`,
+  `knowledge-base-question`, `old-stop-new-enquiry`.
+- **Chosen variant.** A mini quote preview on each link. The captain asked: "I like this can an image
+  be rendered for each link as a mini quote preview?"
+
+#### Web form — not drawn
+
+- **Purpose.** Let someone on the website start an enquiry without already having the WhatsApp thread.
+- **Who.** A homeowner.
+- **Shown.** A short form for the work. The postcode is collected here so the thread does not ask for
+  it again (`web-form-lead`, ruling 175). The reply does not read her number back until she has
+  written on a channel that is hers (ruling 176).
+- **Actions.** Submit. The success view tells her the reply is coming on WhatsApp, otherwise by text.
+- **Empty.** The form before she has typed.
+- **Loading.** Submitting.
+- **Error.** A missing postcode or an empty description, said in plain words, with what she already typed kept.
+- **Expired.** No expiry. A half-finished form can be abandoned.
+- **Waiting.** The success view, until the first reply lands in the thread (then S1).
+- **Rules.** 250 (WhatsApp, else SMS), 257, 175, 202, 176. Journey: `web-form-lead`.
+- **Chosen variant.** None drawn. Design the form to match the customer brand and to hand straight into S1.
+
+#### S2 — Quote page
+
+[Prototype](docs/design/v1-screens.html#S2B).
+
+- **Purpose.** Show the fixed price and take the booking. One visit, one payment.
+- **Who.** The homeowner, from the link in S1. The same page, iterated, is the updated quote in S13-B.
+- **Shown.** The business mark. One fixed price and a line for each job, with a way to see what the
+  line includes. The handyman's name, that his identity and insurance have been checked, and his rating.
+  Real slots from his diary (day and arrival window) and how long the job takes. One button that names
+  the chosen slot and the deposit. The balance, in words, under the button. A guarantee line.
+- **Actions.** Pick a slot, including more dates over the next three weeks. Book and pay the deposit.
+  Ask a question (back into the thread). Ask to change something (a revision, journey `quote-revision`).
+- **Empty.** The diary has no bookable slot. The quote still shows. No date and no timing is invented.
+  The gap goes to Ben (ruling 144).
+- **Loading.** The price and the slots are on their way. The pay button is not active yet.
+- **Error.** The card payment failed, or the slot went while she was paying. She can try the card again
+  or pick another slot. A failed payment does not take the deposit twice.
+- **Expired.** She has opened the quote and the lock has lapsed (rulings 142 and 153). The page says it
+  has expired. Nothing is reissued on its own. If a reissue is asked for, it happens once and the price
+  is five per cent higher. A quote that was never opened does not expire. A delay on our side holds the
+  original price (ruling 141).
+- **Waiting.** A slot is held while the payment completes. The button shows that the payment is in progress.
+- **Rules.** 142, 144, 153, 141, 243, 257. The customer's price, the handyman's name and the date are
+  the point of the page. Deposit size is open (section 6).
+- **Chosen variant.** The existing contextual quote page, with the date and one book-and-pay step added.
+  The captain's words: "We will be using the existing contextual quotes but will iterate slightly."
+  Design the two additions onto that page. The prototype shows where they sit.
+
+#### S3 — Booked tracker
+
+[Prototype](docs/design/v1-screens.html#S3). The same link as S2, after she has paid.
+
+- **Purpose.** Tell her it is booked, who is coming, when, and where the job has got to, so she never has to ask.
+- **Who.** The homeowner.
+- **Shown.** The day and the arrival window. The handyman's name and the job, including how long it
+  takes. A tracker: quote accepted (with the deposit), booked, on the way, arrived, done (photos, then
+  the balance). After acceptance, the day-of questions: parking and who will be in, answered on WhatsApp.
+  The guarantee.
+- **Actions.** Change the date (journey `date-change`: the picker link, the £15 fee only inside 24
+  hours, the reply does not claim the move is done). Message us (the thread).
+- **Empty.** Not used. This page exists because a booking exists. Before that, she is on S2.
+- **Loading.** The tracker is catching up with a tap the handyman just made. The last confirmed step stays visible.
+- **Error.** The page cannot load. She can message from the thread she already has, and the page can be opened again.
+- **Expired.** A date that has passed without the job starting shows the tracker honestly and offers a
+  way to message. It does not pretend he is on the way.
+- **Waiting.** Booked, before the day. "On the way" explains that she will be told when he sets off.
+- **Rules.** 257, 136, 230, 252. Journeys: `quote-to-booking`, `booked-job-questions`, `date-change`.
+- **Chosen variant.** One tracker on the quote link. Day-of questions only after acceptance.
+
+#### S13-B — Updated quote
+
+[Prototype](docs/design/v1-screens.html#S13B). The same quote page, in its revised state.
+
+- **Purpose.** Let her accept or decline extra work before it is done, with the new price replacing the old one.
+- **Who.** The homeowner. She gets the link in the thread within a minute of the handyman sending it.
+- **Shown.** What was found, in his words, with a photo. The new fixed price, the previous price, and
+  the extra as its own line, marked new. The deposit she has already paid, and the balance if she says yes.
+- **Actions.** Yes, do the extra. No, just the original work. Ask him a question (the thread, via the business number).
+- **Empty.** Not used. The page is the revision.
+- **Loading.** The new total is being prepared. The old quote remains the one she can still see until the new one is ready (ruling 243).
+- **Error.** Accept or decline did not go through. She can try again. The handyman has not started the extra.
+- **Expired.** The same lock rules as S2 (rulings 142 and 153) on the revised quote. The revision's lock starts the next time she opens it (ruling 243).
+- **Waiting.** She has not answered. He carries on with the agreed work and does not start the extra.
+- **Rules.** 243, 245. Ruling 245 says a change of scope is priced by Ben. The prototype sends it
+  straight to her. Which of those stands is open (section 6). Journey: `quote-revision`.
+- **Chosen variant.** The existing quote page, iterated, with the extra line marked and two answers. Drawn as going straight to her.
+
+#### S14 — Job done, photos, balance
+
+[Prototype](docs/design/v1-screens.html#S14). The same link, in its last state.
+
+- **Purpose.** Show the finished work, take the balance, and give her a way to say if it is not right.
+- **Who.** The homeowner.
+- **Shown.** Photos first. What was done, as a checklist. The balance, with the fixed price and the
+  deposit already paid. The guarantee: if something is not right, she says so and he comes back.
+- **Actions.** Pay the balance. The invoice then arrives on this page and by email. Rate the visit:
+  great, ok, not happy. Something's not right. Book another job, which starts a new enquiry already
+  knowing her address and that she asked for him (H10, not drawn as its own screen).
+- **Empty.** Photos have not arrived yet. The page says the work is being closed and does not ask her to pay against a blank gallery.
+- **Loading.** The balance is being prepared after he taps finish.
+- **Error.** The card payment failed. She can try again. The invoice is not sent for a payment that did not succeed.
+- **Expired.** Not a quote expiry. An unpaid balance stays payable. The wording can say it is still to pay.
+- **Waiting.** He has finished and she has not paid. The photos and the balance stay put. No nagging copy beyond the balance itself.
+- **Further state.** "Not happy" or "Something's not right" opens a complaint on Ben's queue with these photos attached (S10, journey `complaint`).
+- **Rules.** 246 (the desk may send a balance link a person has already raised; the page is that link), 247.
+- **Chosen variant.** Photos, then the work, then the balance, on the same link. Drawn at the captain's request (H9).
+
+#### Book again — not drawn (H10)
+
+- **Purpose.** Start the next job without her describing who she is again.
+- **Who.** The homeowner, from S14 or a later message.
+- **Shown.** That she is known. A way to ask for the same handyman. The new job then joins S1. The
+  address on file is confirmed without being spoken back (`returning-customer`).
+- **Actions.** Describe the new work. Ask for the same handyman, or not.
+- **Empty.** The new-job prompt, with no previous job recited at length.
+- **Loading.** The new enquiry is being opened.
+- **Error.** It did not start. She can send the description in the thread instead.
+- **Expired.** No expiry.
+- **Waiting.** The new enquiry is in S1's holding pattern.
+- **Rules.** `returning-customer`, ruling 257. The handyman gets priority on repeat work that comes back through Handy.
+- **Chosen variant.** Not drawn. Design it as a continuation of S14 and S1, in the customer brand.
+
+### Handyman mobile app
+
+One-handed, in daylight, on a phone. Big type, big targets, plain words. He types only when a note or
+a message needs his words. The prototype's tab bar is Home, My day, Jobs, Messages.
+
+When an offer is open, it fills the screen (S4), including over Home. A second offer waits behind it
+and is counted ("1 of 2"). It does not appear beside the first.
+
+#### S4 — The offer
+
+[Prototype](docs/design/v1-screens.html#S4A).
+
+- **Purpose.** Get a yes or a no on one job before the clock runs out.
+- **Who.** The handyman.
+- **Shown.** The clock and the words for how long is left, and that it then goes to the next handyman.
+  The job title. The area and the distance, not the street address. Photos. Time, what he earns, and
+  when it could be done. Materials he would buy, shown as paid back with the job. How the job sits in
+  his day against the £200 aim. Decline and Accept.
+- **Actions.** Accept. Decline. Accept opens S5. Decline frees him, with no penalty, and the job moves on.
+- **Empty.** No offer is waiting. Home shows the next booked job, or a single line that nothing is
+  waiting and a way into My day (S7).
+- **Loading.** The card is not ready. The clock does not start until the offer is on screen.
+- **Error.** Accept or decline did not go through. The offer is still his, the clock is unchanged, and he can try again.
+- **Expired.** The 30 working minutes have passed. The screen says it has gone to the next handyman.
+  Accept is gone.
+- **Waiting.** Outside working hours the clock is paused and the screen says it starts at 8am. The offer is still his.
+- **Rules.** Offer timeout from the V1 definition. Area only until the job is booked. His pay only.
+  Free to decline.
+- **Chosen variant.** One offer fills the screen, with the 30-minute clock. A list of offers was the variant not chosen.
+
+#### S5 — Check the quote
+
+[Prototype](docs/design/v1-screens.html#S5B).
+
+- **Purpose.** Let him own the draft before it is sent: time and materials, then approve.
+- **Who.** The handyman who accepted the offer.
+- **Shown.** Who it is for, and the area. Each task with plus and minus, the AI's time marked, and the
+  steps either side. Materials on the task, and a way into S5-C. A total of time, what he earns, and
+  the materials paid back. A line that the customer's price is worked out for him. Approve and send.
+  Call and message, which go to S9.
+- **Actions.** Step a task up or down. Open materials. Ask Ben for more time, with a reason, when he is
+  past the last step. Approve and send. Call. Message.
+- **Empty.** A draft with no tasks is a fault. He sees a plain explanation and the job goes to Ben. He is not given an empty stepper.
+- **Loading.** The draft is being prepared from the thread and the photos. The steppers appear when the tasks do.
+- **Error.** Approve did not send. The draft is still his and nothing has gone to the customer.
+- **Expired.** The offer expired before he approved. The draft is no longer his to send. If the job
+  comes back to him it is a new offer (S4).
+- **Waiting.** He has asked Ben for more time. The quote stays with Ben. The customer still sees the
+  holding line. When Ben decides, the handyman is told and, if Ben approves, the quote goes to the customer.
+- **Further state.** At the last upward step the plus control is inactive and "Ask Ben" is on the task.
+- **Rules.** Ruling 261 (he changes inputs, the engine sets the price, Ben takes what is outside the
+  limits). The captain's later decision replaces the plus-or-minus 25% band with fixed steps. The step
+  sizes are open (section 6). The prototype draws 15-minute steps, one step either side of the AI's
+  time, and greys the plus at that limit. Whether his pay-only rule includes this screen is also open.
+  The prototype hides the customer's price here too.
+- **Chosen variant.** Plus and minus. Sliders were the variant not chosen. The captain's words: it
+  "doesn't need to be as granular can be in 15 minute increments for small time frames and bigger for
+  bigger time frames depending on the ai estimated range."
+
+#### S5-C — Materials
+
+[Prototype](docs/design/v1-screens.html#S5C).
+
+- **Purpose.** Let him add, remove and swap materials without typing a price.
+- **Who.** The handyman, from a task on S5 or from extra work on S13-A.
+- **Shown.** Search, and category chips. Each row is an item, the list price and the quantity, with
+  plus and minus or Add or Swap. A total for the task's materials. A way to add something that is not
+  on the list, with a photo.
+- **Actions.** Search. Filter. Change a quantity. Add. Swap. Photograph a receipt for an item that is
+  not listed. Done, back to the task.
+- **Empty.** The search found nothing. The empty result offers the photo path, so a missing item is not a dead end.
+- **Loading.** The list is opening, or a photo is being read for a price.
+- **Error.** The photo could not be read. He can take another. He is not given a price field to fill in.
+- **Expired.** No expiry of its own. If the quote is no longer his, Done returns him to the explanation on S5.
+- **Waiting.** Ben has not checked a receipt yet. The line can still be used. The check does not hold the quote or the job.
+- **Rules.** Prices come from the price list or are read from the photo. He does not type a price. The
+  captain's decision is a receipt photo. The prototype also allows a photo of the shelf price at quote
+  time, because there is often no receipt yet. That shelf-price photo is not confirmed.
+- **Chosen variant.** Price list, plus a photo for anything missing. Ben checks the photo afterwards.
+
+#### S6 — Job sheet
+
+[Prototype](docs/design/v1-screens.html#S6). The built read-only sheet is `/jobs/:jobId`. This is the full version.
+
+- **Purpose.** Everything he needs before he leaves, on one screen.
+- **Who.** The assigned handyman, once the job is booked.
+- **Shown.** When to arrive. The job. The customer's name and the full address. Directions, call, message.
+  Her photos. The scope as a checklist with the time on each task. Materials split into pick up (where,
+  and that he pays and gets it back with the job) and bring from the van. Notes for the day: parking,
+  who will be in, anything such as where the stopcock is. What the job pays him, and the materials paid back.
+- **Actions.** Directions. Call. Message. Tick a material as packed. Flag extra work (S13-A).
+- **Empty.** A booked job with no photos yet says so, and still shows the scope and the address. He is not sent out with a blank sheet.
+- **Loading.** Photos and the materials list are arriving. The address and the time stay visible.
+- **Error.** The sheet did not load. Retry. Call and message stay available if the job is already on the phone.
+- **Expired.** The appointment time has passed and he has not set off. The sheet remains, and S8-A is the place to say he is late.
+- **Waiting.** Booked, before the day. The sheet is readable as soon as she has booked, so he can pick materials up.
+- **Rules.** Full address only once booked. His pay only. Day-of notes live here, collected from her
+  after acceptance (ruling 257). What the thread learned is meant to reach this sheet (ruling 202).
+- **Chosen variant.** One scrolling sheet. The customer's price is off it.
+
+#### S7 — Suggested day
+
+[Prototype](docs/design/v1-screens.html#S7A).
+
+- **Purpose.** Show a day of nearby jobs as a plan he can accept, with the money it adds up to for him.
+- **Who.** The handyman.
+- **Shown.** The date. His total against the £200 aim, the number of jobs and the hours of work. A
+  timeline: time, job, area, duration, what he earns, and whether it is accepted or still an offer with
+  the clock. Driving time and distance between jobs. Where to pick materials up. When he would be home.
+- **Actions.** Accept the open offers together. Open one offer to accept or decline it on S4. Decline, which costs nothing.
+- **Empty.** No suggested jobs. A plain line that the day is clear, and a way to the jobs he already has.
+- **Loading.** The route is being arranged. Jobs already accepted stay listed.
+- **Error.** The day did not load. He can still open a single offer from the notification (S4).
+- **Expired.** An offer on the timeline hits zero. That row says it has moved on. The day total drops it.
+- **Waiting.** An offer on the timeline is still inside its clock, including a clock paused until 8am.
+- **Rules.** The day total is his pay against £200. The offer card may show how this job moves that
+  same total. Ruling 102 (no totals in the contractor app) is relaxed for this day view by the
+  captain's choice. Customer prices stay off the timeline.
+- **Chosen variant.** The timeline. A map was the variant not chosen.
+
+#### S8-A — On my way
+
+[Prototype](docs/design/v1-screens.html#S8A).
+
+- **Purpose.** One tap to tell her he has set off, after he has what he needs.
+- **Who.** The handyman, on the day.
+- **Shown.** Which job of the day. The address, now that it is booked. The three steps, with On my way
+  current. A short checklist (materials picked up, sheet read). The exact words she will get, including
+  the travel time. A control for running late. The job sheet.
+- **Actions.** I'm on my way. Running late. Open the job sheet.
+- **Empty.** The checklist is unticked. He can still send, and the unticked rows stay visible so he sees what he skipped.
+- **Loading.** Travel time is being worked out. The button waits if the message would otherwise invent a minute count.
+- **Error.** The tap did not send. He can tap again. She has not been told he is on the way.
+- **Expired.** The arrival window has passed. Running late is the honest action. The screen does not send "on my way" with a time that has gone.
+- **Waiting.** He has not set off. She still sees "we'll message you when he sets off" on S3.
+- **Rules.** She hears it from the business, in words he can read first. Journey progress is a tap, not a phone call to Ben.
+- **Chosen variant.** One large button, with the customer wording shown above it.
+
+#### S8-B — Arrived and working
+
+[Prototype](docs/design/v1-screens.html#S8B).
+
+- **Purpose.** Mark arrival, tick the scope, and flag extra work without a phone call.
+- **Who.** The handyman.
+- **Shown.** Arrived, with the time. The scope to tick. A card for something extra, pointing at S13-A.
+  Message and call. The Complete step is the large button once he is ready for S8-C.
+- **Actions.** Tick a line. Flag extra work. Message. Call. Job complete, which opens S8-C.
+- **Empty.** No scope lines would be a fault on the sheet. He sees the sheet link and does not invent tasks on this screen.
+- **Loading.** Arrival is being recorded. The tick list stays usable.
+- **Error.** A tick or the arrival did not save. The row shows it and he can try again.
+- **Expired.** Not applicable as a timeout. The job stays on this screen until he finishes or the day is rearranged.
+- **Waiting.** He is there and working. She has been told he has arrived.
+- **Rules.** Extra work is flagged here. He does not price it. He does not start it until she has accepted (S13).
+- **Chosen variant.** The same job screen, with the large button moved on to Complete.
+
+#### S8-C — Complete, with photos
+
+[Prototype](docs/design/v1-screens.html#S8C).
+
+- **Purpose.** Close the job with evidence, and start her balance.
+- **Who.** The handyman.
+- **Shown.** A photo for each task, and a way to add more. The scope ticked. Time on site. Whether the
+  materials matched the list, and a way to add something else with the receipt. An optional note for
+  the next person. What happens next, in one short card: she gets the photos and the balance, Ben
+  checks the photos, and his pay and the materials are paid after sign-off.
+- **Actions.** Add photos. Add a receipt. Finish job.
+- **Empty.** No photos yet. Finish stays unavailable until each task has at least one.
+- **Loading.** A photo is uploading. Finish waits until the uploads that are required have succeeded.
+- **Error.** A photo failed. He can retry that photo. Finish does not pretend it arrived.
+- **Expired.** No expiry. An unfinished close stays on the phone until the photos are on.
+- **Waiting.** He has tapped finish and Ben has not checked the photos. His card can say the check is
+  happening. The receipt check does not block her balance or his "paid after sign-off" once the balance is paid.
+- **Rules.** Photos are required. They are what she sees on S14 and what Ben checks. Materials off the list need the receipt photo.
+- **Chosen variant.** Photos, the scope, then one finish button. Payout copy stays "paid after sign-off".
+
+#### S9 — Messages and calls
+
+[Prototype](docs/design/v1-screens.html#S9).
+
+- **Purpose.** Let him talk to her as the assigned handyman, on the business number, with the safety checks in the way.
+- **Who.** The assigned handyman. She sees the business name and the business number, never his number.
+- **Shown.** Her name and the job. A banner that says which number she sees and that the thread is kept
+  on the job. The thread, including messages the desk sent. Presets: On my way, Running late, Arrived,
+  Need access. A composer. Call.
+- **Actions.** Send. Use a preset. Edit a stopped message. Send it again without the part that was
+  stopped. Call. A call rings her through the business number. Both legs are recorded and the transcript lands on the job.
+- **Empty.** No messages yet. The banner and the presets are enough to send the first one.
+- **Loading.** A send is in flight. The bubble shows that it is checking, then that it was sent.
+- **Error.** The send failed for a reason other than a safety check (no signal). The bubble stays in
+  the composer and he can retry. A missed call to her leaves him a plain result, and the missed-call
+  text to her is one message, not a retry loop.
+- **Expired.** Outside the WhatsApp window he picks an approved template rather than free text (ruling 34). The composer says so.
+- **Waiting.** A check is running. Nothing reaches her until it passes.
+- **Further state.** Blocked. The bubble is marked not sent, with the reason in plain words (the
+  prototype's example is a personal number). He edits it, or sends it without the blocked part. It is
+  not silently dropped and it is not sent onward for someone else to repair.
+- **Rules.** 262 (free messages, full safety checks, presets stay), 101 superseded for free text and
+  kept for the presets, 34. An inbound call from her comes to him first, then the business, then a text.
+- **Chosen variant.** Stop, explain, and he fixes it himself.
+
+#### S13-A — Flag extra work
+
+[Prototype](docs/design/v1-screens.html#S13A). Opened from S8-B or S6.
+
+- **Purpose.** Describe extra work as time and materials so a revised quote can go to her.
+- **Who.** The handyman, on the job.
+- **Shown.** Chips for the kind of find, his own words, and photos. Extra time on the same plus and
+  minus stepper. Materials from the list or already in the van. What it adds to his pay, and the
+  materials paid back. A line that she gets a new fixed price to accept or decline, and that he does not price it.
+- **Actions.** Choose a chip or describe it. Add a photo. Step the time. Add materials. Send to her.
+- **Empty.** Send stays unavailable until there is a description and a time. The original job is untouched.
+- **Loading.** The addition to his pay is being worked out from the time and the materials.
+- **Error.** Send did not go. He can try again. She has not been asked, and he has not started the extra.
+- **Expired.** No separate clock. If she declines, this screen closes and the original scope stands.
+- **Waiting.** After send, he carries on with the agreed work. A line on the job says the extra is with her.
+- **Rules.** Same inputs as S5: time and materials, the engine prices, he sees his own pay. Rulings 243
+  and 245. Who prices, and whether it waits for Ben, is open (section 6). The prototype sends it straight to her.
+- **Chosen variant.** Drawn at the captain's request (H8). He does not type a price.
+
+#### Running late — not drawn
+
+- **Purpose.** Tell her the truth when the arrival window will be missed, without a call to Ben.
+- **Who.** The handyman, from S8-A.
+- **Shown.** The job and the window. A few fixed offsets (the same spirit as the time stepper: small
+  fixed steps, not a free-typed time). The words she will get.
+- **Actions.** Choose how late. Send. It uses the Running late preset where the words fit, and his own words where they do not (S9's checks still run).
+- **Empty.** No offset chosen. Send waits.
+- **Loading.** The message is being checked.
+- **Error.** It did not send. He can retry. She has not been told a new time.
+- **Expired.** The window has already passed. The offsets are from now, and the copy says he is late rather than naming a time that has gone.
+- **Waiting.** She has the original window until he sends.
+- **Rules.** 262, 257. The customer wording is visible before it sends, as on S8-A.
+- **Chosen variant.** Not drawn. Keep it to one screen and a few steps.
+
+#### Ask Ben — not drawn as its own screen
+
+The prototype puts this on the task in S5: a reason, then the quote waits. Design the reason as a
+short note plus the photos he already has. Empty: the reason is blank and send waits. Loading: it is
+going to Ben. Error: it did not arrive, and the quote is still his. Expired: Ben has answered, and
+this note closes. Waiting: the quote has not gone to the customer. Ben's side of the same moment is S11.
+
+### Ben's desk
+
+Phone-first, so it works when he is out. The same list becomes columns on a laptop. Tabs on the
+prototype: Needs me, Quality, Handymen, All jobs. All jobs is the read-only list already at
+`/desk/jobs`: a job that needs no decision does not sit in Needs me.
+
+#### S15 — 8am brief
+
+[Prototype](docs/design/v1-screens.html#S15).
+
+- **Purpose.** Give him the shape of the day in one message, and a link to the queue.
+- **Who.** Ben. It arrives on WhatsApp as an approved template (rulings 260 and 53).
+- **Shown.** The date. How many things need him, listed. Overnight enquiries: how many, how many were
+  scoped, how many are waiting for him. How many jobs are on today and that each has a handyman. A
+  link preview of the same totals, opening S10.
+- **Actions.** Open the link. The message and the queue agree: the same items, the same order.
+- **Empty.** Nothing needs him. The message says so, and still gives the overnight count and today's jobs.
+- **Loading.** Not on his side. The message arrives complete.
+- **Error.** If the template cannot send, the same content is on the desk when he opens it. He is not left with only the missing message.
+- **Expired.** It is that morning's brief. Opening it later still shows the queue as it is now, not a frozen 8am list that has gone stale without saying so.
+- **Waiting.** Before 8am there is no brief. The queue itself is always there.
+- **Rules.** 260, 53, and the bubble limits in 82 and 93.
+- **Chosen variant.** A message plus the desk. Drawn at the captain's request (B1).
+
+#### S10 — Exceptions queue
+
+[Prototype](docs/design/v1-screens.html#S10A). The built read-only queue is `/desk`.
+
+- **Purpose.** Answer "what do I do next?" with one ranked list.
+- **Who.** Ben. A card above his limit is labelled as with the founder. He does not decide it.
+- **Shown.** The date. How many things need him. How many jobs are running fine and are not shown.
+  Each card: rank, the kind of item (complaint, unassigned, quote out of range, quality check), how
+  long it has waited, what happened, why it stopped, and the common actions. A quality card can
+  summarise several photo checks and name receipts waiting. A footer for items with the founder.
+- **Actions.** From a card, the common decision (send the handyman back, refund inside the £250 limit,
+  offer a job again, assign by hand, open the exception). Open S11 for anything that needs more than the card.
+- **Empty.** Nothing needs him. The fine-jobs count remains, so an empty queue looks deliberate.
+- **Loading.** The list is refreshing. Ranks already on screen stay put until the new order is ready.
+- **Error.** The list did not load. Retry. A decision that did not save stays on the card and says it did not save.
+- **Expired.** A waited item does not fall off. At 2 hours and 4 hours the chase in ruling 248 is the escalation, not a reason to hide the card.
+- **Waiting.** Every card is a wait. The time-waiting is part of the rank.
+- **Rules.** One list. He does not watch healthy jobs. Refunds to £250 are his. Above that, the founder.
+  Receipts join the quality check and do not hold a job up. Ranking is by how long the customer has
+  waited and how much is at stake.
+- **Chosen variant.** One ranked list. A grouped layout was the variant not chosen.
+
+#### S11 — One exception
+
+[Prototype](docs/design/v1-screens.html#S11). Drawn for a quote outside the limits. A complaint uses the same shape: what happened, why it stopped, the options, on one screen.
+
+- **Purpose.** Decide one thing without opening a second screen to gather the context.
+- **Who.** Ben.
+- **Shown.** The kind of item and how long it has waited. Why it stopped. For a time request: the
+  draft time, the handyman's limit, the time he is asking for, his reason, and the photos. A short
+  note of how this handyman's recent quotes have gone, and how similar jobs have taken. The engine's
+  figures sit beside the times so Ben can see the effect. The action is to approve a time, or hold at
+  the limit. He does not type a price.
+- **Actions.** Approve the asked time. Hold at the limit. Call the handyman. For a complaint card that
+  grew into this screen: the remedy he is allowed, up to £250, or send it to the founder.
+- **Empty.** Not used. He arrived from a card that has the context.
+- **Loading.** Photos and the comparison are arriving. The decision buttons wait until the comparison is there.
+- **Error.** The decision did not save. The quote has not gone to the customer. He can try again.
+- **Expired.** The customer has been waiting. The card does not expire. If the handyman withdraws the
+  request, the screen says the quote can go at the draft.
+- **Waiting.** This is the wait. After he decides, the quote goes to the customer straight away and the handyman is told.
+- **Rules.** Ruling 261. The captain's choice: time and materials only, and the engine prices. Ruling
+  245 still says Ben prices a change of scope. Extra work may or may not land here (section 6).
+- **Chosen variant.** One screen per decision. He approves time and materials. He does not type a price.
+
+#### Quality check — not drawn (B6)
+
+A tab on [S10](docs/design/v1-screens.html#S10A).
+
+- **Purpose.** Check finished work against the scope, and check receipt photos, without visiting.
+- **Who.** Ben.
+- **Shown.** Completion photos beside the scope they belong to. Receipt photos for materials added on
+  the job, with the price that was read from them. The handyman and the job.
+- **Actions.** Pass. Flag rework, which sends the same handyman back under the guarantee. Accept a
+  receipt, or query it. Querying a receipt does not hold the job or her balance.
+- **Empty.** Nothing to check. The tab says so.
+- **Loading.** Photos are opening. The scope text is already there.
+- **Error.** A photo will not open. He can retry. He is not asked to pass a photo he cannot see.
+- **Expired.** No expiry. The oldest check is visible from the queue card.
+- **Waiting.** A rework flag is out and the handyman has not been back. The original check stays visible with that status.
+- **Rules.** Photos are checked against the scope. Receipts do not hold a job up.
+- **Chosen variant.** Not drawn. Use the same slate and amber cards as S10 and S11.
+
+#### Handymen — not drawn (B7)
+
+A tab on [S10](docs/design/v1-screens.html#S10A).
+
+- **Purpose.** See each candidate's stage, and keep identity and insurance on file with an expiry.
+- **Who.** Ben. The three current handymen are the first rows.
+- **Shown.** Name, stage (applied, vetted, onboarded), whether identity is on file, whether insurance
+  is on file and when it expires. A helper or substitute is the same checks, and is brought by the handyman.
+- **Actions.** Move a stage when the evidence is in. Open the evidence. An expired insurance cannot be waved through onto offers.
+- **Empty.** No candidates beyond the current handymen. The current three are still listed.
+- **Loading.** The list is opening.
+- **Error.** A document did not upload. The stage does not advance.
+- **Expired.** Insurance past its date is an expired row, visibly, and offers stop for that handyman until it is renewed.
+- **Waiting.** Applied, and the documents are not in yet.
+- **Rules.** He recruits, vets and onboards. He does not do the jobs. This is the light pipeline, not the later accreditation build.
+- **Chosen variant.** Not drawn. One list of people and stages.
+
+#### Assign by hand — not drawn
+
+From an unassigned card on S10.
+
+- **Purpose.** Place a job the chain could not place.
+- **Who.** Ben.
+- **Shown.** Who was offered it, what each did (declined, no answer, does not cover the area), and the handymen he can still choose, with area and whether they are free.
+- **Actions.** Assign. Offer again. Ring the customer, through the business number.
+- **Empty.** Nobody left who covers the area. The screen says so and leaves ring-the-customer as the action.
+- **Loading.** Availability is being read.
+- **Error.** The assignment did not save. The job is still unassigned.
+- **Expired.** The customer's wait keeps growing. The card stays.
+- **Waiting.** He has offered it again and the new clock is running. The card shows that clock.
+- **Rules.** Ben is the end of the chain. The customer is not told the names of the handymen who declined.
+- **Chosen variant.** Not drawn. Keep it on one screen, reached from the queue card.
+
+### Founder view
+
+The weekly numbers are the page. Monthly is a tab. He does not get Ben's queue as his home screen. A
+refund above £250 and a question the rules do not cover are the only job-level items that arrive here,
+and each one is asked once.
+
+#### S12 — Weekly
+
+[Prototype](docs/design/v1-screens.html#S12).
+
+- **Purpose.** Show whether the week worked, in a minute, with every figure traceable.
+- **Who.** The founder. The same figures are what an investor would be shown.
+- **Shown.** The week. Enquiries, quote-to-booking rate, and response times (first reply, and enquiry
+  to quote), each against the week before. The funnel from enquiry to scoped, quoted, accepted, booked,
+  with the largest drop named. The same counts by channel. Handymen: the share of offers the first
+  handyman took, how long offers take to answer, how many quotes went as drafted, how many things
+  needed Ben. A "needs a ruling" card, and any refund above £250.
+- **Actions.** Switch to Monthly. Tap any figure or funnel row and see the jobs behind it. Open a ruling question or a refund above £250 and record the decision.
+- **Empty.** A week with no enquiries shows zeros and the comparison, not a fake funnel.
+- **Loading.** The numbers are being counted. Last week's figures can stay up, labelled as last week, until this week is ready.
+- **Error.** A figure that cannot be counted is left blank with "not available". It is not replaced with a guess.
+- **Expired.** The week has ended. The page is that week, and he can move to the next. Figures do not change after the week closes.
+- **Waiting.** A ruling question is unanswered. It stays on the card until it is written into the rulings.
+- **Rules.** He does not work the daily queue. A refund up to £250 stays with Ben. Every number opens its jobs.
+- **Chosen variant.** The three headline numbers, then the funnel, then the channels, then the handymen, then the rulings. Drawn for the week.
+
+#### Monthly — not drawn (F4)
+
+A tab on [S12](docs/design/v1-screens.html#S12).
+
+- **Purpose.** Show whether the work is getting better, month by month.
+- **Who.** The founder.
+- **Shown.** Reviews, rework, repeat customers, and the handyman roster (who is onboarded, who is new). Each figure against the month before, and each one opens the jobs or the people behind it.
+- **Actions.** Switch back to Weekly. Open a figure.
+- **Empty.** A first month shows the counts it has and leaves the comparison blank.
+- **Loading.** As S12.
+- **Error.** As S12. A blank is an honest blank.
+- **Expired.** The month has closed. The page is that month.
+- **Waiting.** None of Ben's queue. A rework that is still open is counted, and opens the job.
+- **Rules.** The same traceability as the weekly view. No daily exceptions on this tab.
+- **Chosen variant.** Not drawn. Use S12's layout and type, with these four counts.
+
+## 4. Design foundations
+
+### Brand
+
+Customer screens, including the quote page, the tracker, the updated quote, the job-done page and the
+web form:
+
+| Token | Value     | Use                                                       |
+| ----- | --------- | --------------------------------------------------------- |
+| Navy  | `#1B2A4A` | Headings, primary text, the dark button                   |
+| Amber | `#F5A623` | The price, the primary button fill, highlights            |
+| Cream | `#FFF8EC` | A note that needs attention, such as the day-of questions |
+| White | `#FFFFFF` | The page                                                  |
+| Type  | Poppins   | Customer screens                                          |
+
+The wordmark on those screens is Handy Services, with "Services" in amber, as on the prototype.
+
+Internal screens (handyman, Ben, founder) follow ruling 95: slate and amber.
+
+| Token     | Value                     | Use                                                                                                    |
+| --------- | ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Slate 900 | `#0f172a`                 | The offer screen, the in-progress job, totals bars                                                     |
+| Slate 800 | `#1e293b`                 | Raised bars on dark screens                                                                            |
+| Slate 700 | `#334155`                 | Secondary buttons on dark screens                                                                      |
+| Slate 500 | `#64748b`                 | Secondary text                                                                                         |
+| Slate 100 | `#f1f5f9`                 | Quiet cards                                                                                            |
+| Amber     | `#F5A623` and `#fbbf24`   | Clocks, his pay, the primary button, a card that needs a decision                                      |
+| Type      | Poppins on the prototypes | One family across both surfaces, so a screen that moves from the van to the desk does not change voice |
+
+The offer and the on-the-day job are drawn dark, so they read in the van. The quote check, the job
+sheet, messages, Ben's queue and the founder view are drawn light. Keep that split.
+
+### Mobile first
+
+The frame is a phone at 390px wide. The customer is in WhatsApp and opens one link. The handyman is
+one-handed. Ben's queue is drawn as a phone and widens into columns on a laptop at 1440px: same cards,
+same order, more room. The founder view is readable on a phone and can give the funnel more width on
+a laptop. A wider layout does not add a second way to do the same thing.
+
+The handyman's primary action is a full-width button. Decline is always available and is never styled as the primary.
+
+### Accessibility
+
+- Text and the boundaries of controls meet WCAG 2.2 AA. Body text at least 4.5 to 1. Large text and control boundaries at least 3 to 1.
+- Navy on white and navy on cream are the customer text colours. Amber is a fill and a highlight. The label on an amber button is navy. Amber is not the colour of small text on white.
+- On the dark offer screen, pay figures are amber on slate 900 and the rest of the text is white. Both pairs have to pass.
+- Touch targets are at least 44 by 44 CSS pixels. The on-the-day buttons are larger than that. The prototype's "I'm on my way" is a full-width button at about 18px type.
+- Nothing that matters is colour alone. Chips say Complaint, Unassigned, Offer, Accepted.
+- The offer clock has a text alternative with the time remaining ("24 minutes 18 seconds left" on the prototype). If motion is reduced, the clock still shows the digits and does not rely on animation.
+- Every control has a visible focus, for Ben and the founder on a laptop and for anyone using a keyboard on the quote page.
+- Photos have a text alternative. A decorative mark does not.
+- Language is plain. Short sentences, everyday words, one idea on a control. She never has to add up the price, guess whether materials are included, or hunt for who is coming. He never has to read a paragraph to accept a job.
+
+### Notification and message tone
+
+Customer messages sound like a person at the business: warm, brief, and specific to what she just said.
+
+- At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
+- One light detail from a photo, then move on (ruling 92).
+- No price and no date until they are on a quote the business has approved. Anything said about money after that is a figure on her quote, to the penny (ruling 35).
+- No parking, keys, access or who will be in before she has accepted (ruling 257).
+- The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
+- A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
+- Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
+- A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
+- An emergency gets safety advice and the offer of a call now. No arrival time, no "within the hour", no price (ruling 256).
+- A call is offered once the job is described, to someone who has not already spoken to a person (rulings 258 and 259). A quote of £300 or more can carry the offer to talk it through (ruling 250).
+- The handyman's presets stay: On my way, Running late, Arrived, Need access. He can also write, and the checks run first (ruling 262).
+- He sees the exact words she will get for a progress update before they send.
+- A blocked message tells him why, in plain words, and lets him repair it (S9).
+- Ben's brief is short, numbered, and links to the same queue he will see on the desk (ruling 260).
+
+## 5. Features by milestone
+
+V1 is one product. Design the screens in section 3 as one set. The milestones say what "done" means
+so the work can land in an order, and which journey proves each slice. A journey id in italics is
+named by the build plan and is not yet a file in `packages/evals/journeys/`. Every other id is a file
+there today. Some of those files still describe Ben pricing every quote, because they were written
+before ruling 261. The behaviour they lock (what the customer hears, what is asked, what is never
+invented) still holds. The person who approves the draft is the assigned handyman, with Ben on the exceptions.
+
+### Phase 0 — Foundations
+
+Channels, the record, and a reply a person sends. Little of the visual design in this document depends on it.
+
+**Done when** an inbound WhatsApp, SMS and web form become a conversation, a person's reply goes out
+through the one gate, a stop is honoured, and a bridged call lands on the job. Journeys:
+`stop-and-opt-out`, `old-stop-new-enquiry`.
+
+**Screens.** The silence of a stop has to be possible in S1. The web form's success view can be a simple confirmation before the thread exists.
+
+### Phase 1, milestone 1 — Lead, approved quote, deposit
+
+The desk answers on its own. A handyman is offered the job, accepts, and approves or edits the draft.
+The customer gets one link, picks a date and pays the deposit. Both dashboards exist: his list of
+offers and drafts, and Ben's exceptions.
+
+**Done when** a lead is scoped, matched, accepted, approved inside the step limit and sent; an edit
+past the limit waits for Ben and the customer does not see it first; a decline or a 30-minute silence
+offers the next handyman and then Ben; she can pay the deposit against a real slot.
+
+**Screens.** S1, the web form, S2, S4, S5, S5-C, S10, S11, S15.
+
+**Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
+`quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
+`emergency-any-hour`, `complaint` (the held item). Plan names: _lead-to-handyman-approved-quote_,
+_handyman-edits-outside-guardrails-ben-exception_, _handyman-declines-next-then-ben_.
+
+### Phase 1, milestone 2 — Booking, the day, the balance
+
+She is booked from his diary. He works the day from the sheet and the three taps. Extra work is a
+revised quote. The balance is paid, the invoice follows, and the job is stored on the property.
+
+**Done when** the date on the quote is a real slot, progress messages go at each tap with photos
+required to finish, a change of scope is accepted or declined by her before the extra starts, and the
+balance and the close are recorded on the property.
+
+**Screens.** S3, S6, S7, S8-A, S8-B, S8-C, S13-A, S13-B, S14, the date-change path, book again, the quality tab.
+
+**Journeys.** `date-change`, `booked-job-questions`, and the booking beats of `quote-to-booking`. Plan
+names: _booking-from-handyman-diary_, _progress-tracked-to-completion-with-photos_,
+_scope-change-mid-job-requote-reapprove_, _balance-invoice-close-recorded-on-property_.
+
+### Phase 1, milestone 3 — The business number
+
+He messages and calls her as the assigned handyman. The business number is the only number she sees.
+
+**Done when** a message goes through the checks and is stored on the job, a blocked message is stopped
+and repaired by him, a call has both legs on the business number and a transcript on the job, an
+inbound call reaches him and then the business, and a missed call gets one text.
+
+**Screens.** S9, call from S6 and S8, the running-late message.
+
+**Journeys.** Plan names: _handyman-messages-through-business-number_, _handyman-calls-through-bridge_,
+_inbound-call-routed-to-assignee-then-missed-call-text_, _invoice-under-stop_. The customer-facing
+rules those journeys have to keep are already in `complaint`, `booked-job-questions` and ruling 262.
+
+### Phase 1, milestone 4 — Cutover
+
+No new screens. From a chosen date, new enquiries use this system. Links already sent for quotes,
+invoices and the current field app keep working until that date. Open quotes, bookings and unpaid
+invoices move once.
+
+**Done when** Ben and the handymen have run a full week on it, and the journeys of milestones 1 to 3 stay green.
+
+### Phase 2 — The rest of the desk
+
+The call offer with Ben, knowledge answers read by the desk, date changes and booked-job questions
+answered by the desk rather than held, the chase at two and four hours, and email inbound. S15 is
+specified with V1 because ruling 260 and the prototype review already include it. Phase 2 is when the
+whole catalogue is expected to pass.
+
+**Done when** all fifteen catalogue journeys are green:
+
+| Journey                       | What it locks for the design                                               |
+| ----------------------------- | -------------------------------------------------------------------------- |
+| `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
+| `web-form-lead`               | The form continues on WhatsApp, else SMS                                   |
+| `call-first`                  | The call offer, once the job is described                                  |
+| `complaint`                   | Ben's line, then the conversation carries on                               |
+| `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
+| `emergency-any-hour`          | Safety advice and a call now; an ordinary rush is not an emergency         |
+| `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                         |
+| `knowledge-base-question`     | Approved words only                                                        |
+| `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal |
+| `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                  |
+| `price-haggle`                | The desk names no new figure                                               |
+| `quote-revision`              | Added work replaces the quote when the revision is sent                    |
+| `returning-customer`          | Known, and the address is not spoken back                                  |
+| `stop-and-opt-out`            | Stop means silence                                                         |
+| `booked-job-questions`        | Day, materials and payment are answered from the booking                   |
+
+### Later phases, so the design leaves room
+
+Phase 3 adds accreditation gates, payout machinery past "paid after sign-off", disputes and team jobs.
+The V1 quality tab and the V1 handymen tab are the light versions. They should not have to be thrown
+away when those arrive.
+
+Phase 4 adds multi-trade jobs that depend on each other. A job with two lines, like the sample, is
+still one visit in V1.
+
+Phase 5 adds landlords and property managers. Until then, finished work is recorded on the property,
+and no screen assumes one person is always the asker, the approver, the payer and the person at home.
+
+## 6. Open product questions
+
+These change screens. Design the prototype's version, and keep the other versions cheap to reach.
+Nothing in this section is decided.
+
+### Time steps
+
+The captain's decision: time is edited with plus and minus, in easy fixed steps, and the old
+plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open. His words
+on the review: it "can be in 15 minute increments for small time frames and bigger for bigger time
+frames depending on the ai estimated range."
+
+The prototype draws 15-minute steps, one step under the AI's time and one step over, and assumes
+30-minute steps once a task is over about three hours and one-hour steps over a day. Those thresholds
+are the prototype's assumption. On a task under an hour, one 15-minute step is already more than 25%,
+so the old band and the new steps disagree. Ruling 261 and the persona playbook still say plus or
+minus 25%.
+
+The options left open on the prototype:
+
+- Always allow one step each way, even when that step is more than 25% on a short task (as drawn).
+- Keep strictly to 25%, so a short task cannot be changed without Ben.
+- Use smaller steps, 5 or 10 minutes, on tasks under an hour.
+
+This decides how S5, S13-A and Ben's comparison on S11 behave at the limit.
+
+### Who prices extra work found on the job
+
+Drawn on S13-A and S13-B: he gives the time and the materials, the engine prices it, she accepts or
+declines, and he does not start the extra until she says yes. Rulings 243 and 245 say a change of
+scope is a revised quote that replaces the first, and that Ben prices a change of scope.
+
+The options left open:
+
+- Straight to her, as drawn.
+- Straight to her up to a limit, and to Ben above that limit.
+- Ben always sees it before she does.
+
+This decides whether S13-A ends on "Send to her" or "Send to Ben", and whether S11 is in the path.
+
+### How long she waits between scoping and the quote
+
+S1 shows one holding line, and in the example about three quarters of an hour while a handyman accepts
+and approves. No target is set. The chain can be two handymen at 30 working minutes each, and then
+Ben, and outside working hours each clock waits until 8am. The founder view already counts "enquiry
+to quote" (S12), so whatever the target is, that number is how it will be seen.
+
+What is not decided: the acceptable wait, what she is told if it runs long, and whether a second
+message is owed before the link. The holding line on the prototype is "We're putting your quote
+together and will send it here." She is not chased in that gap.
+
+### Deposit size
+
+The captain was asked how big the deposit is and chose "something else", with no note. The prototype keeps a
+placeholder figure on the book-and-pay button and shows the balance underneath. S2, S3, S13-B and S14
+all repeat that pair of figures, so they have to stay in step.
+
+The options left open on the prototype: a percentage of the price, a flat fee, enough to cover the
+materials, or something else. The button's job is settled either way. One press books the slot and pays the deposit.
+
+### Does "his pay only" include the quote-approval screen?
+
+On the offer, the job sheet, the suggested day and the extra-work screen, he sees his pay and the
+customer's price is off the screen. That much is decided, and it replaces ruling 263 for those screens.
+Ruling 263 had said the assigned handyman sees his job's price.
+
+The prototype also hides the customer's price on S5, where he approves the quote. He is approving a
+price he cannot see. The open choice is to keep it hidden there, as drawn, or to show the customer's
+price on that one screen only.
+
+## For developers
 
 The operating system for home services: AI coordinates the work, skilled people do it.
 
@@ -11,3 +1082,5 @@ pnpm check
 and the evals, and the data-protection rules. Start there.
 
 `docs/personas.md` is the persona playbook: who needs what, and the checklist to run a feature against.
+
+The annotated prototypes are in `docs/design/v1-screens.html`.

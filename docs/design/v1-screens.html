@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handy OS V1: journeys and key screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f2ec; --paper:#ffffff; --ink:#1b1f27; --muted:#5b6370; --line:#ddd8cc; --soft:#ebe7dd;
+  --navy:#1B2A4A; --amber:#F5A623; --cream:#FFF8EC; --hbg:#F7F8FC;
+  --s900:#0f172a; --s800:#1e293b; --s700:#334155; --s600:#475569; --s500:#64748b; --s400:#94a3b8;
+  --s300:#cbd5e1; --s200:#e2e8f0; --s100:#f1f5f9; --s50:#f8fafc; --a400:#fbbf24; --a500:#f59e0b; --a100:#fef3c7;
+  --good:#15803d; --goodbg:#dcfce7; --bad:#b91c1c; --badbg:#fee2e2;
+  --c-home:#1B2A4A; --c-hand:#b45309; --c-ben:#0f766e; --c-found:#6d28d9;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#15171b; --paper:#1f2227; --ink:#ecebe6; --muted:#a4abb6; --line:#3a3e46; --soft:#272b31;
+    --c-home:#9db7ee; --c-hand:#f5b860; --c-ben:#5fd0c4; --c-found:#c3a6f7; }
+}
+*{box-sizing:border-box}
+[id]{scroll-margin-top:104px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.5}
+a{color:inherit}
+.wrap{max-width:1500px;margin:0 auto;padding:0 20px 80px}
+header.hero{background:var(--s900);color:#fff;padding:34px 20px 26px}
+header.hero .in{max-width:1500px;margin:0 auto}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--a400)}
+header.hero h1{font-size:clamp(26px,4vw,40px);line-height:1.12;margin:8px 0 10px;font-weight:800;letter-spacing:-.01em}
+header.hero p{max-width:820px;margin:0;color:#cbd5e1}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:22px}
+.how div{background:var(--s800);border-radius:18px;padding:14px 16px;font-size:13px;color:#e2e8f0;min-width:0}
+.how b{display:block;color:var(--a400);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px}
+nav.toc{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--line);padding:9px 20px;display:flex;gap:8px;flex-wrap:wrap;font-size:13px}
+nav.toc a{text-decoration:none;padding:5px 12px;border-radius:999px;background:var(--soft);font-weight:600;white-space:nowrap}
+nav.toc a:hover{background:var(--a400);color:var(--s900)}
+section{margin-top:54px}
+section>h2{font-size:clamp(22px,3vw,30px);font-weight:800;margin:0 0 6px;letter-spacing:-.01em}
+section>p.lead{color:var(--muted);max-width:900px;margin:0 0 22px}
+h3.sub{font-size:19px;margin:44px 0 4px;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h3.sub .who{font-size:11px;letter-spacing:.1em;text-transform:uppercase;border-radius:999px;padding:4px 11px;color:#fff;font-weight:700}
+p.subnote{color:var(--muted);margin:0 0 18px;max-width:900px;font-size:14px}
+.sample{border:1px dashed var(--line);border-radius:14px;padding:10px 14px;font-size:13px;color:var(--muted);margin-top:18px;max-width:900px}
+
+/* ---------- journeys ---------- */
+.journey{background:var(--paper);border:1px solid var(--line);border-radius:26px;padding:22px;margin-top:26px;border-top:8px solid var(--jc)}
+.journey h3{margin:0;font-size:21px;font-weight:800}
+.journey .jid{display:inline-block;background:var(--jc);color:var(--paper);border-radius:8px;padding:1px 9px;font-size:14px;margin-right:8px}
+.journey p.jlead{color:var(--muted);margin:4px 0 14px;max-width:880px;font-size:14px}
+.curve{width:100%;height:auto;display:block;margin:4px 0 14px;color:var(--jc)}
+.curve text{font-family:Poppins,system-ui,sans-serif;fill:var(--muted);font-size:11px}
+.curve .pt text{fill:var(--paper);font-weight:700;font-size:10px}
+.steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:12px}
+.step{border:1px solid var(--line);border-radius:18px;padding:13px 14px;background:var(--bg);min-width:0;display:flex;flex-direction:column;gap:7px}
+.step .n{display:inline-block;background:var(--jc);color:var(--paper);font-weight:800;border-radius:7px;padding:0 8px;font-size:13px;margin-right:6px}
+.step h4{margin:0;font-size:14.5px;line-height:1.3;font-weight:700}
+.step dl{margin:0;font-size:12.5px;display:grid;gap:6px}
+.step dt{font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--muted)}
+.step dd{margin:0}
+.step .pain dd{border-left:3px solid var(--bad);padding-left:8px}
+.step .feel dd{font-weight:600;color:var(--jc)}
+.mood{display:inline-flex;gap:3px;vertical-align:middle;margin-right:6px}
+.mood i{width:9px;height:9px;border-radius:50%;background:var(--line);display:block}
+.mood i.on{background:var(--jc)}
+.step .scr{margin-top:auto;font-size:11.5px;color:var(--muted)}
+.step .scr a{font-weight:700;color:var(--ink);background:var(--a100);color:#78350f;border-radius:6px;padding:0 6px;text-decoration:none}
+.q{display:inline-block;background:#fef08a;color:#713f12;border-radius:6px;padding:0 6px;font-size:11px;font-weight:700}
+
+/* ---------- screens ---------- */
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:34px 26px;align-items:start}
+figure.shot{margin:0;min-width:0}
+.shot .tag{display:flex;gap:8px;align-items:baseline;margin-bottom:10px;font-weight:700;font-size:14px}
+.shot .tag b{background:var(--ink);color:var(--paper);border-radius:8px;padding:1px 9px;font-size:14px;white-space:nowrap}
+.shot figcaption{font-size:12.5px;color:var(--muted);margin:12px auto 0;max-width:340px}
+.shot figcaption ul{margin:6px 0 0;padding-left:17px}
+.shot figcaption li{margin:2px 0}
+.pair{border:2px dashed var(--a500);border-radius:28px;padding:18px 18px 20px;margin:26px 0;background:color-mix(in srgb,var(--a400) 7%,transparent)}
+.pair>.phd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px;font-weight:700}
+.pair>.phd .v{background:var(--a400);color:var(--s900);border-radius:999px;padding:2px 12px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.pick{margin-top:18px;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px 14px;font-size:13.5px;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
+.pick label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.pick button,.notes button{font:inherit;font-weight:700;border:0;border-radius:999px;background:var(--a400);color:var(--s900);padding:7px 16px;cursor:pointer}
+.pick .st{font-size:12px;color:var(--good);font-weight:600}
+.pick strong{flex-basis:100%}
+
+.shots.solo{display:block}
+.solo .shot{display:grid;grid-template-columns:minmax(0,340px) minmax(0,440px);gap:0 30px;align-items:start;margin-bottom:34px}
+.solo .shot .tag{grid-column:1/-1}
+.solo .shot figcaption{margin:0;max-width:none;font-size:14px;background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+@media (max-width:760px){.solo .shot{grid-template-columns:minmax(0,1fr)}.solo .shot figcaption{margin-top:12px}}
+.chg{background:#dcfce7;color:#15803d;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:700;white-space:nowrap;align-self:center}
+.pair.done{border:2px solid var(--line);background:transparent}
+.pair.done>.phd .v{background:#15803d;color:#fff}
+.said{background:var(--paper);border-left:5px solid var(--a500);border-radius:0 14px 14px 0;padding:10px 14px;font-size:13.5px;margin:0 0 16px;max-width:900px}
+.said q{font-weight:600}
+table.dec{border-collapse:collapse;font-size:13.5px;width:100%;max-width:1100px;background:var(--paper);border-radius:16px;overflow:hidden}
+table.dec td,table.dec th{border-bottom:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+table.dec td:first-child{font-weight:800;white-space:nowrap}
+.tablewrap{overflow-x:auto;max-width:100%}
+.dots{display:flex;justify-content:space-between;align-items:center;position:relative;margin:10px 6px 2px}
+.dots:before{content:"";position:absolute;left:0;right:0;top:50%;height:4px;background:var(--s200);border-radius:99px;transform:translateY(-50%)}
+.dots i{position:relative;width:14px;height:14px;border-radius:50%;background:var(--s300);display:block}
+.dots i.on{width:22px;height:22px;background:var(--s900);border:3px solid var(--a400)}
+/* phone frame */
+.phone{width:100%;max-width:340px;margin:0 auto;border:9px solid #0b1220;border-radius:40px;background:#fff;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,.25);font-family:Poppins,system-ui,sans-serif;font-size:13px;line-height:1.42;color:var(--s900)}
+.phone *{min-width:0}
+.sb{display:flex;justify-content:space-between;align-items:center;padding:7px 20px 5px;font-size:11px;font-weight:600}
+.sb span:last-child{letter-spacing:.08em;font-size:10px}
+.body{padding:14px;display:flex;flex-direction:column;gap:12px}
+.card{background:#fff;border:1px solid var(--s200);border-radius:22px;padding:14px}
+.row{display:flex;gap:10px;align-items:center}
+.sp{justify-content:space-between}
+.col{display:flex;flex-direction:column;gap:8px}
+.btn{display:block;text-align:center;border-radius:999px;padding:12px 14px;font-weight:700;font-size:14px;cursor:default}
+.btn.sm{padding:8px 12px;font-size:12px}
+.btn.amber{background:var(--a400);color:var(--s900)}
+.btn.ghost{border:2px solid var(--s300);color:var(--s700);background:#fff}
+.btn.dark{background:var(--s900);color:#fff}
+.btn.navy{background:var(--navy);color:#fff}
+.btn.hy{background:var(--amber);color:var(--navy)}
+.btn.line{border:2px solid var(--navy);color:var(--navy);background:#fff}
+.btn.red{border:2px solid #fca5a5;color:var(--bad);background:#fff}
+.grow{flex:1}
+.chip{display:inline-block;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;white-space:nowrap}
+.chip.a{background:var(--a100);color:#92400e}
+.chip.g{background:var(--goodbg);color:var(--good)}
+.chip.r{background:var(--badbg);color:var(--bad)}
+.chip.s{background:var(--s100);color:var(--s600)}
+.chip.d{background:var(--s900);color:#fff}
+.mut{color:var(--s500)}
+.tiny{font-size:11px}
+.big{font-size:18px;font-weight:700;line-height:1.2}
+.ey{font-size:10px;letter-spacing:.13em;text-transform:uppercase;font-weight:700}
+.av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}
+.thumbs img,.thumbs .ph{width:76px;height:76px;max-width:100%;border-radius:14px;object-fit:cover;flex:none}
+.thumbs.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.thumbs.g4 .ph{width:auto;height:auto;aspect-ratio:1}
+.ph{background:repeating-linear-gradient(135deg,var(--s200) 0 8px,var(--s100) 8px 16px);display:grid;place-items:center;font-size:10px;color:var(--s600);text-align:center;font-weight:600;padding:4px}
+.tabbar{display:flex;border-top:1px solid var(--s200);background:#fff;margin-top:auto}
+.tabbar div{flex:1;text-align:center;font-size:10px;padding:9px 2px 12px;color:var(--s500);font-weight:600}
+.tabbar div.on{color:var(--s900);box-shadow:inset 0 3px 0 var(--a400)}
+hr.d{border:0;border-top:1px solid var(--s200);margin:2px 0;width:100%}
+
+/* customer theme */
+.cust{background:var(--hbg)}
+.cust .sb{background:var(--navy);color:#fff}
+.cust .top{background:var(--navy);color:#fff;padding:12px 16px 18px}
+.cust .ey{color:var(--amber)}
+.logo{font-weight:800;font-size:15px;letter-spacing:-.01em}
+.logo i{font-style:normal;color:var(--amber)}
+.price{background:var(--navy);color:#fff;border-radius:24px;padding:16px}
+.price .amt{font-size:44px;font-weight:800;line-height:1;color:var(--amber)}
+
+/* whatsapp */
+.wa{background:#efe7dd}
+.wa .sb{background:#075e54;color:#fff}
+.wa .top{background:#075e54;color:#fff;padding:8px 12px 10px;display:flex;gap:10px;align-items:center}
+.wa .thread{padding:10px 10px 12px;display:flex;flex-direction:column;gap:5px}
+.bub{max-width:82%;border-radius:10px;padding:6px 9px 4px;font-size:12.5px;box-shadow:0 1px 0 rgba(0,0,0,.12);font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.bub.in{background:#fff;align-self:flex-start;border-top-left-radius:2px}
+.bub.out{background:#d9fdd3;align-self:flex-end;border-top-right-radius:2px}
+.bub small{display:block;text-align:right;font-size:9.5px;color:#667781;margin-top:1px}
+.bub img{display:block;width:100%;height:120px;object-fit:cover;border-radius:7px;margin-bottom:4px}
+.day{align-self:center;background:#fff;border-radius:8px;padding:2px 9px;font-size:10px;color:#54656f;margin:4px 0}
+.lp{background:#f0f2f5;border-radius:7px;overflow:hidden;margin-bottom:4px}
+.lp .h{background:var(--navy);color:#fff;padding:9px 10px;font-family:Poppins,sans-serif}
+.lp .f{padding:5px 10px 6px;font-size:10.5px;color:#54656f}
+.wa .composer{display:flex;gap:8px;padding:8px 10px 12px;align-items:center}
+.wa .composer div:first-child{flex:1;background:#fff;border-radius:999px;padding:9px 14px;color:#8696a0;font-size:12.5px}
+.wa .composer div:last-child{width:38px;height:38px;border-radius:50%;background:#00a884;flex:none}
+
+/* internal theme */
+.int{background:var(--s50)}
+.int .sb{background:var(--s900);color:#fff}
+.int .top{background:var(--s900);color:#fff;padding:10px 16px 16px}
+.int .ey{color:var(--a400)}
+.int.dark{background:var(--s900);color:#fff}
+.int.dark .card{background:var(--s800);border-color:var(--s700);color:#fff}
+.int.dark .mut{color:var(--s400)}
+.meter{height:10px;border-radius:999px;background:var(--s200);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--a400);border-radius:999px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:12.5px}
+.kv b{text-align:right}
+.band{position:relative;height:26px;margin:6px 0 2px}
+.band .track{position:absolute;left:0;right:0;top:10px;height:6px;border-radius:999px;background:var(--s200)}
+.band .ok{position:absolute;top:10px;height:6px;border-radius:999px;background:var(--a400);left:0;right:0}
+.band .knob{position:absolute;top:3px;width:20px;height:20px;border-radius:50%;background:var(--s900);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);transform:translateX(-50%)}
+.band .mid{position:absolute;left:50%;top:5px;width:2px;height:16px;background:var(--s500)}
+input[type=range].t{width:100%;accent-color:var(--a500);margin:6px 0 0}
+.stp{display:flex;align-items:center;gap:8px}
+.stp .b{width:44px;height:44px;border-radius:50%;background:var(--s900);color:#fff;display:grid;place-items:center;font-size:22px;font-weight:700;flex:none}
+.stp .b.off{background:var(--s200);color:var(--s400)}
+.stp .v{flex:1;text-align:center;font-size:20px;font-weight:800}
+.tl{display:grid;grid-template-columns:46px 1fr;gap:0 10px}
+.tl .t{font-weight:700;font-size:12px;padding-top:14px;text-align:right}
+.tl .leg{grid-column:2;font-size:11px;color:var(--s500);padding:5px 0 5px 12px;border-left:2px dashed var(--s300);margin-left:14px}
+.steps3{display:flex;gap:4px;margin-top:10px}
+.steps3 div{flex:1;text-align:center;font-size:9.5px;font-weight:700;color:var(--s400);padding-top:8px;border-top:4px solid var(--s700)}
+.steps3 div.done{border-color:var(--a400);color:var(--a400)}
+.steps3 div.now{border-color:#fff;color:#fff}
+.ck{display:flex;gap:9px;align-items:flex-start;font-size:12.5px}
+.ck i{width:18px;height:18px;border-radius:6px;border:2px solid var(--s300);flex:none;margin-top:1px;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:800}
+.ck i.y{border-color:var(--good);background:var(--good) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.3l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/11px no-repeat}
+.msg{max-width:86%;border-radius:16px;padding:8px 11px;font-size:12.5px}
+.msg.me{align-self:flex-end;background:var(--s900);color:#fff;border-bottom-right-radius:4px}
+.msg.them{align-self:flex-start;background:#fff;border:1px solid var(--s200);border-bottom-left-radius:4px}
+.msg.ai{align-self:flex-end;background:var(--s200);color:var(--s700);border-bottom-right-radius:4px}
+.msg.held{align-self:flex-end;background:#fff;border:2px dashed var(--bad);color:var(--s700);border-bottom-right-radius:4px}
+.msg small{display:block;font-size:9.5px;opacity:.75;margin-top:2px}
+.ex{border-left:6px solid var(--s300)}
+.ex.r{border-left-color:var(--bad)} .ex.a{border-left-color:var(--a500)} .ex.s{border-left-color:var(--s500)}
+.rank{width:24px;height:24px;border-radius:50%;background:var(--s900);color:#fff;display:grid;place-items:center;font-weight:800;font-size:12px;flex:none}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{background:#fff;border:1px solid var(--s200);border-radius:20px;padding:12px}
+.kpi.hot{background:var(--s900);color:#fff;border-color:var(--s900)}
+.kpi .v{font-size:26px;font-weight:800;line-height:1.1}
+.kpi.hot .v{color:var(--a400)}
+.fun{display:grid;gap:6px}
+.fun .r{display:grid;grid-template-columns:70px 1fr 26px;gap:8px;align-items:center;font-size:11.5px}
+.fun .bar{height:16px;border-radius:5px;background:var(--s900)}
+.fun b{text-align:right}
+
+/* questions */
+.qs{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.qs .pick{margin:0;align-items:flex-start;flex-direction:column}
+.qs>*{min-width:0}
+.qs .pick strong{flex-basis:auto}
+.qs .pick label{align-items:flex-start}
+.qs .pick input{margin-top:4px;flex:none}
+.qs .pick .qid{background:#fef08a;color:#713f12;border-radius:7px;padding:0 8px;font-weight:800;font-size:13px}
+.notes textarea{width:100%;min-height:110px;font:inherit;border-radius:14px;border:1px solid var(--line);padding:12px;background:var(--paper);color:var(--ink)}
+table.src{border-collapse:collapse;font-size:13px;width:100%;max-width:1000px}
+table.src td,table.src th{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+@media (max-width:760px){ nav.toc{flex-wrap:nowrap;overflow-x:auto;padding:8px 12px} }
+@media (max-width:520px){ .wrap{padding:0 12px 60px} .journey{padding:16px} .pair{padding:12px} }
+</style>
+</head>
+<body>
+
+<header class="hero"><div class="in">
+  <div class="eyebrow">Handy OS · V1 · review board · round 2 · 6 Oct 2026</div>
+  <h1>Four people, one job: the journeys and the key screens</h1>
+  <p>How V1 feels for the homeowner, the handyman, Ben and the founder, then the screens each of them touches. Nothing here is built: these are static mock-ups. <b style="color:#fbbf24">Updated after your first review:</b> your choices are applied, the versions you did not pick are gone, and the three screens you asked for are added.</p>
+  <div class="how">
+    <div><b>1 · Click anything</b>Every step and screen has a number (H3, S5-A). Click any part to leave a note on it.</div>
+    <div><b>2 · See what changed</b>A green <span class="chg">updated</span> or <span class="chg">new</span> tag marks every screen that moved after your notes.</div>
+    <div><b>3 · Four calls still open</b>Section C lists what you decided and the four things I still need from you.</div>
+    <div><b>4 · Send</b>"Send to Agent" sends your notes and I rework the board. "Send &amp; End" finishes the review.</div>
+  </div>
+</div></header>
+
+<nav class="toc" aria-label="Sections">
+  <a href="#A">A · Journeys</a><a href="#J1">J1 Homeowner</a><a href="#J2">J2 Handyman</a><a href="#J3">J3 Ben</a><a href="#J4">J4 Founder</a>
+  <a href="#B">B · Screens</a><a href="#Bc">Customer S1–S3</a><a href="#Bh">Handyman S4–S9</a><a href="#Bb">Ben S10–S11</a><a href="#Bf">Founder S12</a><a href="#Bn">New S13–S15</a>
+  <a href="#C">C · Your calls</a><a href="#D">D · Sources</a>
+</nav>
+
+<div class="wrap">
+
+<!-- ============================ A · JOURNEYS ============================ -->
+<section id="A">
+  <h2>A · Journey maps</h2>
+  <p class="lead">One map per person. Each step says what they see, how it should feel, and the pain the design takes away. The line above each map is the mood at each step (higher is better). The amber tag on a step links to its screen in section B.</p>
+  <div class="sample" id="A-sample">One job runs through the whole board: <b>Priya Shah</b> in Beeston needs a kitchen tap replaced and shower grout redone (the test customer from the signed journey <code>quote-to-booking</code>). <b>Dan Harper</b> is the handyman. Every person, address, price and number is invented; phone numbers are in Ofcom's drama ranges.</div>
+
+  <!-- J1 -->
+  <article class="journey" id="J1" style="--jc:var(--c-home)">
+    <h3><span class="jid">J1</span>Homeowner: "Give me a price, tell me who is coming, and keep me posted"</h3>
+    <p class="jlead">Priya is friendly and busy. She wants a fixed price and a date without a lot of back and forth. She never leaves WhatsApp except to open one link.</p>
+    <svg class="curve" data-curve role="img" aria-label="Mood across the homeowner's journey"></svg>
+    <div class="steps">
+      <div class="step" id="H1" data-mood="3"><h4><span class="n">H1</span>Gets in touch</h4><dl>
+        <div><dt>Sees</dt><dd>She messages on WhatsApp (or calls, or fills in the web form). A real-sounding reply inside 90 seconds asking what the work is.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Heard, quickly</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Waiting hours for a call back, or getting a form letter.</dd></div></dl>
+        <div class="scr">Screen <a href="#S1">S1</a></div></div>
+      <div class="step" id="H2" data-mood="4"><h4><span class="n">H2</span>Describes the job, sends photos</h4><dl>
+        <div><dt>Sees</dt><dd>The reply mentions what her photo shows and asks one question at a time. Nothing about parking or who will be in: that waits until she has accepted.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Understood, not interrogated</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Describing the same job twice. Being asked things the photo already answered.</dd></div></dl>
+        <div class="scr">Screen <a href="#S1">S1</a></div></div>
+      <div class="step" id="H3" data-mood="3"><h4><span class="n">H3</span>Waits for the quote</h4><dl>
+        <div><dt>Sees</dt><dd>"We're putting your quote together and will send it here." Behind the scenes a handyman is offered the job and checks the draft.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Fine, as long as it is not long</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Silence. Today every quote waits for Ben to price it by hand.</dd></div></dl>
+        <div class="scr">Screen <a href="#S1">S1</a> <span class="q">? how long is OK</span></div></div>
+      <div class="step" id="H4" data-mood="5"><h4><span class="n">H4</span>Opens the quote</h4><dl>
+        <div><dt>Sees</dt><dd>One page: one fixed price, what is included for each job, and the handyman who will come.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Confident: no small print</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Working out the price herself. Guessing whether materials are included.</dd></div></dl>
+        <div class="scr">Screen <a href="#S2B">S2</a></div></div>
+      <div class="step" id="H5" data-mood="4"><h4><span class="n">H5</span>Picks a date and pays the deposit</h4><dl>
+        <div><dt>Sees</dt><dd>Real free slots from the handyman's own diary, on the quote itself. One card payment for the deposit. Done in under a minute.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>In control</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Phone tag over dates. "We'll get back to you with availability."</dd></div></dl>
+        <div class="scr">Screen <a href="#S2B">S2</a></div></div>
+      <div class="step" id="H6" data-mood="5"><h4><span class="n">H6</span>Gets a confirmation</h4><dl>
+        <div><dt>Sees</dt><dd>Who is coming and when, on WhatsApp and on her job page. Now (and only now) the day-of questions: parking, who will be in.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Sorted</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Chasing to find out whether the job is still on.</dd></div></dl>
+        <div class="scr">Screen <a href="#S3">S3</a></div></div>
+      <div class="step" id="H7" data-mood="4"><h4><span class="n">H7</span>The day: on the way, arrived</h4><dl>
+        <div><dt>Sees</dt><dd>"Dan is on his way, about 12 minutes." Then "Dan has arrived." If Dan messages or calls, it comes from the Handy Services number she already has.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Relaxed: no waiting by the window</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>A stranger's mobile ringing. Not knowing when he will turn up.</dd></div></dl>
+        <div class="scr">Screens <a href="#S3">S3</a>, <a href="#S8A">S8</a>, <a href="#S9">S9</a></div></div>
+      <div class="step" id="H8" data-mood="3"><h4><span class="n">H8</span>If extra work turns up</h4><dl>
+        <div><dt>Sees</dt><dd>A revised quote that replaces the first one, with the extra shown clearly, to accept or decline before anything extra is done.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Wary, but not ambushed</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>A bigger bill at the end that nobody agreed.</dd></div></dl>
+        <div class="scr">Screens <a href="#S13A">S13-A</a>, <a href="#S13B">S13-B</a></div></div>
+      <div class="step" id="H9" data-mood="5"><h4><span class="n">H9</span>Done: photos, balance, invoice</h4><dl>
+        <div><dt>Sees</dt><dd>"All done" with photos of the finished work, the balance to pay by card, then the invoice.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Relieved, looked after</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Finding cash. Wondering if the price will change at the door.</dd></div></dl>
+        <div class="scr">Screens <a href="#S14">S14</a>, <a href="#S8C">S8-C</a></div></div>
+      <div class="step" id="H10" data-mood="4"><h4><span class="n">H10</span>Afterwards</h4><dl>
+        <div><dt>Sees</dt><dd>The Handy guarantee on the job, and a "book again" link. Next time she can ask for Dan.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>She has "a handyman" now</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Starting from scratch with a new firm for the next job.</dd></div></dl>
+        <div class="scr">Not drawn yet</div></div>
+    </div>
+  </article>
+
+  <!-- J2 -->
+  <article class="journey" id="J2" style="--jc:var(--c-hand)">
+    <h3><span class="jid">J2</span>Handyman: "Send me good jobs near each other, tell me what to bring, and let me get on"</h3>
+    <p class="jlead">Dan runs his own van. He takes or leaves each job, owns the quote within limits, and never types a price. Everything happens on his phone.</p>
+    <svg class="curve" data-curve role="img" aria-label="Mood across the handyman's journey"></svg>
+    <div class="steps">
+      <div class="step" id="M1" data-mood="4"><h4><span class="n">M1</span>An offer lands</h4><dl>
+        <div><dt>Sees</dt><dd>A notification, then one card: the job, the area, photos, the time it should take, what he earns, and 30 minutes on the clock. Not the customer's price.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Wanted, and informed enough to decide</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Today nobody tells him about a new booking: he finds it by opening his week.</dd></div></dl>
+        <div class="scr">Screen <a href="#S4A">S4</a></div></div>
+      <div class="step" id="M2" data-mood="4"><h4><span class="n">M2</span>Accepts or declines</h4><dl>
+        <div><dt>Sees</dt><dd>Two buttons. Declining costs him nothing. If he does nothing for 30 working minutes it passes to the next handyman, then to Ben.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>His own boss</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Feeling he must say yes to stay in favour.</dd></div></dl>
+        <div class="scr">Screen <a href="#S4A">S4</a></div></div>
+      <div class="step" id="M3" data-mood="5"><h4><span class="n">M3</span>Checks the draft quote</h4><dl>
+        <div><dt>Sees</dt><dd>The AI's time for each task, which he can move up or down a step (15 minutes on small tasks, within a quarter either way), and the materials, which he picks from the price list. The price follows by itself.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Trusted: it is his quote</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Doing a job somebody else underpriced. Haggling over a number.</dd></div></dl>
+        <div class="scr">Screens <a href="#S5B">S5</a>, <a href="#S5C">S5-C</a></div></div>
+      <div class="step" id="M4" data-mood="4"><h4><span class="n">M4</span>Talks to the customer if he needs to</h4><dl>
+        <div><dt>Sees</dt><dd>A message thread and a call button. Both go through the Handy Services number; his own number never shows. Messages are checked before they send.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Able to sort it out himself</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Ringing the office to ask a question. Customers keeping his mobile for ever.</dd></div></dl>
+        <div class="scr">Screen <a href="#S9">S9</a></div></div>
+      <div class="step" id="M5" data-mood="4"><h4><span class="n">M5</span>The customer books into his diary</h4><dl>
+        <div><dt>Sees</dt><dd>"Priya accepted and booked Thu 8 Oct, 10:30." The slot came from his own diary, so there is no clash.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>No admin</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Double bookings. Being told a date he never offered.</dd></div></dl>
+        <div class="scr">Screen <a href="#S7A">S7</a></div></div>
+      <div class="step" id="M6" data-mood="5"><h4><span class="n">M6</span>Sees a suggested day</h4><dl>
+        <div><dt>Sees</dt><dd>Jobs near each other, in order, with driving time, adding up towards a £200 day. He accepts the ones he wants.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>A full day, not one job and a drive home</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Planning his own route. Today the typical working day is a single job.</dd></div></dl>
+        <div class="scr">Screen <a href="#S7A">S7</a></div></div>
+      <div class="step" id="M7" data-mood="5"><h4><span class="n">M7</span>Opens the job sheet before he sets off</h4><dl>
+        <div><dt>Sees</dt><dd>Photos, the scope as a checklist, and the materials list split into "pick up" and "bring", plus how to get in.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Prepared</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Turning up without the right part. A second trip to the trade counter.</dd></div></dl>
+        <div class="scr">Screen <a href="#S6">S6</a></div></div>
+      <div class="step" id="M8" data-mood="4"><h4><span class="n">M8</span>Taps through the job</h4><dl>
+        <div><dt>Sees</dt><dd>Three big buttons in turn: On my way, Arrived, Complete. The customer is told at each one. "Found extra work" is always there.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Getting on with it</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Phoning Ben to say he is running late or has found something.</dd></div></dl>
+        <div class="scr">Screens <a href="#S8A">S8-A</a>, <a href="#S8B">S8-B</a></div></div>
+      <div class="step" id="M9" data-mood="5"><h4><span class="n">M9</span>Finishes with photos, gets paid</h4><dl>
+        <div><dt>Sees</dt><dd>He adds photos and ticks the scope. Once the work is signed off and the customer has paid, his money for the job shows as on its way.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Done and dusted, no paperwork</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Invoicing. Chasing to be paid.</dd></div></dl>
+        <div class="scr">Screen <a href="#S8C">S8-C</a></div></div>
+    </div>
+  </article>
+
+  <!-- J3 -->
+  <article class="journey" id="J3" style="--jc:var(--c-ben)">
+    <h3><span class="jid">J3</span>Ben: "Show me only what needs me, with everything I need to decide it"</h3>
+    <p class="jlead">Ben stops being in every job. Jobs that are going fine never reach him. He decides exceptions, checks finished work, and brings on new handymen.</p>
+    <svg class="curve" data-curve role="img" aria-label="Mood across Ben's journey"></svg>
+    <div class="steps">
+      <div class="step" id="B1" data-mood="4"><h4><span class="n">B1</span>8am brief</h4><dl>
+        <div><dt>Sees</dt><dd>A short message with the headline numbers and a link to today's queue (ruling 260).</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Knows the shape of the day</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Scrolling overnight threads to see what happened.</dd></div></dl>
+        <div class="scr">Screen <a href="#S15">S15</a></div></div>
+      <div class="step" id="B2" data-mood="5"><h4><span class="n">B2</span>Opens the exceptions queue</h4><dl>
+        <div><dt>Sees</dt><dd>A short ranked list: what happened, why it stopped, how long it has waited. And a count of the jobs he does not need to look at.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>In charge, not swamped</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Watching every job. Today he prices every quote and assigns every job by hand.</dd></div></dl>
+        <div class="scr">Screen <a href="#S10A">S10</a></div></div>
+      <div class="step" id="B3" data-mood="3"><h4><span class="n">B3</span>An unassigned job</h4><dl>
+        <div><dt>Sees</dt><dd>Who was offered it and what each said. He assigns it by hand, offers it wider, or rings the customer.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>A real problem, but a clear one</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>A job sitting unnoticed because nobody picked it up.</dd></div></dl>
+        <div class="scr">Screen <a href="#S10A">S10</a></div></div>
+      <div class="step" id="B4" data-mood="4"><h4><span class="n">B4</span>A quote outside the limits</h4><dl>
+        <div><dt>Sees</dt><dd>The handyman wants more than 25% extra time. One screen: the AI's time, his time, his reason, the photos, the effect on the price.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Quick, fair decision</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Opening several screens and threads to gather the context for one decision.</dd></div></dl>
+        <div class="scr">Screen <a href="#S11">S11</a></div></div>
+      <div class="step" id="B5" data-mood="3"><h4><span class="n">B5</span>A complaint or a refund</h4><dl>
+        <div><dt>Sees</dt><dd>The complaint, the job, the photos and the options. Up to £250 he decides; above that it goes to the founder and shows as "with the founder".</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Backed by a clear limit</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Not knowing whether he is allowed to settle it.</dd></div></dl>
+        <div class="scr">Screen <a href="#S10A">S10</a></div></div>
+      <div class="step" id="B6" data-mood="4"><h4><span class="n">B6</span>Checks completed work</h4><dl>
+        <div><dt>Sees</dt><dd>Completion photos next to the scope they are checked against. Pass, or flag for rework: the same handyman goes back under the guarantee.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Quality is his, without visiting</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Finding out about poor work from the customer.</dd></div></dl>
+        <div class="scr">Tab on <a href="#S10A">S10</a>; not drawn yet</div></div>
+      <div class="step" id="B7" data-mood="4"><h4><span class="n">B7</span>Recruits and onboards</h4><dl>
+        <div><dt>Sees</dt><dd>Each candidate and their stage: applied, vetted (ID, insurance on file with expiry), onboarded. The three current handymen come first.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Building the bench</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Insurance and ID checks living in his head or his inbox.</dd></div></dl>
+        <div class="scr">Tab on <a href="#S10A">S10</a>; not drawn yet</div></div>
+    </div>
+  </article>
+
+  <!-- J4 -->
+  <article class="journey" id="J4" style="--jc:var(--c-found)">
+    <h3><span class="jid">J4</span>Founder: "Is it working, and what do I need to rule on?"</h3>
+    <p class="jlead">The founder sets the rules and reads the numbers. He does not work the daily queue.</p>
+    <svg class="curve" data-curve role="img" aria-label="Mood across the founder's journey"></svg>
+    <div class="steps">
+      <div class="step" id="F1" data-mood="4"><h4><span class="n">F1</span>Monday: the weekly view</h4><dl>
+        <div><dt>Sees</dt><dd>Enquiries, quote-to-booking rate and response times for last week, each against the week before.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Knows where the business stands in a minute</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Assembling numbers by hand from messages, spreadsheets and the database.</dd></div></dl>
+        <div class="scr">Screen <a href="#S12">S12</a></div></div>
+      <div class="step" id="F2" data-mood="4"><h4><span class="n">F2</span>Sees where people drop out</h4><dl>
+        <div><dt>Sees</dt><dd>The funnel from enquiry to booking, and by channel. Every number opens the jobs behind it.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Can trust it, and show it to an investor</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Numbers nobody can trace back to a record.</dd></div></dl>
+        <div class="scr">Screen <a href="#S12">S12</a></div></div>
+      <div class="step" id="F3" data-mood="3"><h4><span class="n">F3</span>Answers what only he can</h4><dl>
+        <div><dt>Sees</dt><dd>"Needs a ruling": questions the rules do not cover yet, and refunds above £250. Each one asked once, then written into the rulings.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Asked for judgement, not for admin</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Re-answering a question a ruling already settled.</dd></div></dl>
+        <div class="scr">Screen <a href="#S12">S12</a></div></div>
+      <div class="step" id="F4" data-mood="4"><h4><span class="n">F4</span>Monthly: quality and growth</h4><dl>
+        <div><dt>Sees</dt><dd>Reviews, rework, repeat customers and the handyman roster.</dd></div>
+        <div class="feel"><dt>Feels</dt><dd><span class="mood"></span>Sees whether it is getting better</dd></div>
+        <div class="pain"><dt>Pain removed</dt><dd>Judging quality from the last complaint he happened to hear.</dd></div></dl>
+        <div class="scr">Tab on <a href="#S12">S12</a>; not drawn yet</div></div>
+    </div>
+  </article>
+</section>
+
+<!-- ============================ B · SCREENS ============================ -->
+<section id="B">
+  <h2>B · Key screens</h2>
+  <p class="lead">Phone-sized mock-ups with made-up but realistic data. Customer screens use the Handy Services brand (navy, amber, Poppins). Screens for the handyman, Ben and the founder use the slate and amber identity. An amber dashed box means two versions of the same screen: pick one.</p>
+
+  <!-- ---------- CUSTOMER ---------- -->
+  <h3 class="sub" id="Bc"><span class="who" style="background:#1B2A4A">Customer</span>S1 to S3 · what Priya sees</h3>
+  <p class="subnote">She stays in WhatsApp, opens one link for the quote, and comes back to the same link to follow the job.</p>
+
+  <div class="shots solo">
+    <!-- S1 -->
+    <figure class="shot" id="S1">
+      <div class="tag"><b>S1</b> WhatsApp scoping thread <span class="chg">updated</span></div>
+      <div class="phone wa">
+        <div class="sb"><span>09:41</span><span>5G</span></div>
+        <div class="top">
+          <div class="av" style="background:#1B2A4A;color:#F5A623;width:36px;height:36px;font-size:12px">HS</div>
+          <div><div style="font-weight:600;font-size:14px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">Handy Services <svg viewBox="0 0 16 16" width="13" height="13" style="vertical-align:-2px" aria-label="verified"><circle cx="8" cy="8" r="8" fill="#25d366"/><path d="M4.5 8.2l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="tiny" style="opacity:.8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">Business account · 01632 960123</div></div>
+        </div>
+        <div class="thread">
+          <div class="day">Today</div>
+          <div class="bub out" id="S1-m1">Hi, are you able to give me a quote for a couple of jobs at home?<small>09:12 <svg viewBox="0 0 18 10" width="15" height="8" style="vertical-align:-1px" aria-label="read"><path d="M1 5.5l3 3L10.5 1M7 8.5l.5 0L14 1" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></small></div>
+          <div class="bub in" id="S1-m2">Hi Priya, thanks for getting in touch.<small>09:13</small></div>
+          <div class="bub in" id="S1-m3">What work do you need doing?<small>09:13</small></div>
+          <div class="bub out" id="S1-m4"><img src="../../packages/evals/journeys/media/dripping-tap.jpg" alt="Kitchen mixer tap with water pooling round its base">Kitchen mixer tap is leaking round the base, think it needs replacing<small>09:15 <svg viewBox="0 0 18 10" width="15" height="8" style="vertical-align:-1px" aria-label="read"><path d="M1 5.5l3 3L10.5 1M7 8.5l.5 0L14 1" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></small></div>
+          <div class="bub in" id="S1-m5">Thanks for the photo, I can see the water pooling round the base of the tap.<small>09:15</small></div>
+          <div class="bub in" id="S1-m6">Do you have a replacement tap, or would you like us to supply a similar one?<small>09:15</small></div>
+          <div class="bub out" id="S1-m7"><img src="../../packages/evals/journeys/media/mould-on-grout.jpg" alt="Mould on the grout of a tiled shower wall">Please supply a similar one. Also the grout round the shower has gone mouldy, bottom 3 rows. I'm at NG9 2AB<small>09:18 <svg viewBox="0 0 18 10" width="15" height="8" style="vertical-align:-1px" aria-label="read"><path d="M1 5.5l3 3L10.5 1M7 8.5l.5 0L14 1" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></small></div>
+          <div class="bub in" id="S1-m8">Got it: a similar single lever tap supplied and fitted, and the bottom three rows of shower grout taken out and redone.<small>09:19</small></div>
+          <div class="bub in" id="S1-m9">We're putting your quote together and will send it here.<small>09:19</small></div>
+          <div class="bub in" id="S1-m10">
+            <div class="lp" id="S1-preview"><div class="h"><div class="row sp"><div style="font-size:9px;letter-spacing:.12em;color:#F5A623;font-weight:700">YOUR QUOTE · PRIYA</div><div style="font-weight:800;font-size:11px">Handy<span style="color:#F5A623">Services</span></div></div><div style="font-weight:800;font-size:24px;color:#F5A623;line-height:1.15;margin-top:4px">£244</div><div style="font-size:10.5px;font-weight:600">Fixed price · both jobs</div><div style="font-size:10px;opacity:.85;margin-top:5px">1 Replace kitchen mixer tap<br>2 Re-grout shower, three rows</div><div style="font-size:10px;margin-top:6px;background:#F5A623;color:#1B2A4A;border-radius:99px;display:inline-block;padding:1px 8px;font-weight:700">With Dan · pick your date</div></div><div class="f">handyservices.example/q/7K2M</div></div>
+            Your quote is ready, Priya: £244 fixed for both jobs. You can see what's included and pick a date here.<small>10:02</small></div>
+        </div>
+        <div class="composer"><div>Message</div><div></div></div>
+      </div>
+      <figcaption><div class="said" style="margin-bottom:10px">You asked: <q>can an image be rendered for each link as a mini quote preview?</q> Yes. Each quote link can carry its own picture (price, the jobs, the handyman), made when the quote is sent, and WhatsApp shows it on the link as drawn here. The current site already does this for shared pages. One thing to check when it is built: a quote sent after the 24-hour window goes as an approved template, which may need the picture attached as the template's image instead.</div>Rules this follows:
+        <ul><li>First reply inside 90 seconds; no price and no date until the quote.</li>
+        <li>Up to three short bubbles a turn (rulings 82, 93); one question at a time.</li>
+        <li>One light mention of what the photo shows (ruling 92).</li>
+        <li>No parking, access or "who will be in" questions before she accepts (ruling 257).</li>
+        <li>43 minutes from last answer to quote: the handyman accepted and approved in between. <span class="q">? is that fast enough</span></li></ul>
+      </figcaption>
+    </figure>
+  </div>
+
+  <!-- S2 pair -->
+  <div class="pair done" id="S2">
+    <div class="phd"><span class="v">You chose</span>S2 · Quote page: she picks the date on the quote and pays once</div>
+    <p class="said">Your note: <q>We will be using the existing contextual quotes but will iterate slightly.</q> So this is not a new page. The existing quote page stays; what it gains is the two things below: dates from the handyman's diary, and one "book and pay deposit" button. Read this mock-up as where those go, not as a redesign.</p>
+    <div class="shots">
+
+      <figure class="shot" id="S2B">
+        <div class="tag"><b>S2</b> Pick the date on the quote, pay once <span class="chg">updated</span></div>
+        <div class="phone cust">
+          <div class="sb"><span>10:03</span><span>5G</span></div>
+          <div class="top"><div class="logo">Handy<i>Services</i></div>
+            <div class="ey" style="margin-top:12px">Your quote · 7K2M</div>
+            <div class="row sp" style="margin-top:2px;align-items:flex-end"><div class="big">Tap and shower grout</div><div style="font-size:30px;font-weight:800;color:#F5A623;line-height:1">£244</div></div>
+            <div class="tiny" style="opacity:.8">Fixed price. Labour and materials included.</div></div>
+          <div class="body">
+            <div class="card" id="S2B-lines">
+              <div class="row sp"><span><b>1 · Replace kitchen mixer tap</b></span><b>£123</b></div>
+              <div class="row sp" style="margin-top:4px"><span><b>2 · Re-grout shower, 3 rows</b></span><b>£121</b></div>
+              <div class="tiny" style="color:#1B2A4A;font-weight:600;margin-top:6px;text-decoration:underline">See exactly what's included</div>
+            </div>
+            <div class="card" id="S2B-dates">
+              <div class="row"><div class="av" style="background:#F5A623;color:#1B2A4A;width:34px;height:34px;font-size:12px">DH</div><div><b>Pick a time with Dan</b><div class="tiny mut">ID checked · insured · rated 4.9</div></div></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+                <div style="border:2px solid #1B2A4A;background:#1B2A4A;color:#fff;border-radius:14px;padding:8px 10px"><b>Thu 8 Oct</b><div class="tiny">arrives 10:30 to 11:00</div></div>
+                <div style="border:2px solid #D0D5E3;border-radius:14px;padding:8px 10px"><b>Fri 9 Oct</b><div class="tiny mut">arrives 8:00 to 8:30</div></div>
+                <div style="border:2px solid #D0D5E3;border-radius:14px;padding:8px 10px"><b>Mon 12 Oct</b><div class="tiny mut">arrives 13:00 to 13:30</div></div>
+                <div style="border:2px solid #D0D5E3;border-radius:14px;padding:8px 10px"><b>More dates</b><div class="tiny mut">next 3 weeks</div></div>
+              </div>
+              <div class="tiny mut" style="margin-top:8px">About 3 hours on the day.</div>
+            </div>
+            <div class="btn hy" id="S2B-cta">Book Thu 8 Oct · pay £61 deposit</div>
+            <div class="tiny mut" style="text-align:center;margin-top:-4px">Balance £183 when the work is done.</div>
+            <div class="row"><div class="btn line sm grow">Ask a question</div><div class="btn line sm grow">Change something</div></div>
+            <div class="tiny mut" style="text-align:center">Guaranteed by Handy Services · card payments are secure</div>
+          </div>
+        </div>
+        <figcaption>One step: she sees real dates before she pays, and a paid deposit always has a date attached. The slot is held for her while she pays. The handyman's name stays on the quote (your C4 answer). The deposit amount is still my placeholder. <span class="q">? open call 1</span></figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="shots solo">
+    <!-- S3 -->
+    <figure class="shot" id="S3">
+      <div class="tag"><b>S3</b> Booked: who, when, and live progress</div>
+      <div class="phone cust">
+        <div class="sb"><span>10:06</span><span>5G</span></div>
+        <div class="top"><div class="logo">Handy<i>Services</i></div>
+          <div class="ey" style="margin-top:12px">You're booked</div>
+          <div class="big" style="margin-top:2px">Thursday 8 October</div>
+          <div style="opacity:.9">Dan arrives between 10:30 and 11:00</div></div>
+        <div class="body">
+          <div class="card row" id="S3-who"><div class="av" style="background:#F5A623;color:#1B2A4A">DH</div>
+            <div class="grow"><b>Dan H.</b> is doing your job<div class="tiny mut">Kitchen tap and shower grout · about 3 hours</div></div></div>
+          <div class="card" id="S3-track">
+            <div class="ey" style="color:#1B2A4A">Your job</div>
+            <div class="col" style="margin-top:8px;gap:10px">
+              <div class="ck"><i class="y"></i><div><b>Quote accepted</b><div class="tiny mut">Tue 6 Oct · deposit £61 paid</div></div></div>
+              <div class="ck"><i class="y"></i><div><b>Booked</b><div class="tiny mut">Thu 8 Oct, 10:30 to 11:00</div></div></div>
+              <div class="ck"><i></i><div><b>On the way</b><div class="tiny mut">We'll message you when Dan sets off</div></div></div>
+              <div class="ck"><i></i><div><b>Arrived</b></div></div>
+              <div class="ck"><i></i><div><b>Done</b><div class="tiny mut">Photos of the finished work, then the £183 balance</div></div></div>
+            </div>
+          </div>
+          <div class="card" id="S3-dayof" style="background:#FFF8EC;border-color:#F5A623">
+            <b>Two quick things for the day</b>
+            <div class="tiny mut">Where can Dan park, and will someone be in? Reply on WhatsApp.</div>
+          </div>
+          <div class="row"><div class="btn line sm grow">Change the date</div><div class="btn navy sm grow">Message us</div></div>
+          <div class="tiny mut" style="text-align:center">Every job booked through Handy Services is guaranteed.</div>
+        </div>
+      </div>
+      <figcaption>The same link as the quote, now a tracker, so she never has to ask "is it still on?". The day-of questions appear only after she has accepted (ruling 257).</figcaption>
+    </figure>
+  </div>
+
+  <!-- ---------- HANDYMAN ---------- -->
+  <h3 class="sub" id="Bh"><span class="who" style="background:#b45309">Handyman</span>S4 to S9 · what Dan sees</h3>
+  <p class="subnote">One-handed, in a van, in daylight. Big targets, plain words, no typing unless he wants to.</p>
+
+  <!-- S4 pair -->
+  <div class="pair done" id="S4">
+    <div class="phd"><span class="v">You chose</span>S4 · The offer: one offer fills the screen, with the 30-minute clock</div>
+    <div class="shots">
+      <figure class="shot" id="S4A">
+        <div class="tag"><b>S4</b> One offer fills the screen <span class="chg">updated</span></div>
+        <div class="phone int dark">
+          <div class="sb"><span>09:25</span><span>5G</span></div>
+          <div class="body" style="padding-top:6px">
+            <div class="row sp"><div class="ey" style="color:#fbbf24">New job offer</div><div class="tiny mut">1 of 2</div></div>
+            <div class="row" id="S4A-timer" style="gap:14px">
+              <svg viewBox="0 0 80 80" width="84" height="84" role="img" aria-label="24 minutes 18 seconds left" style="flex:none"><circle cx="40" cy="40" r="34" fill="none" stroke="#334155" stroke-width="8"/><circle cx="40" cy="40" r="34" fill="none" stroke="#fbbf24" stroke-width="8" stroke-linecap="round" stroke-dasharray="173 214" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" fill="#fff" font-size="16" font-weight="800" font-family="Poppins,sans-serif">24:18</text></svg>
+              <div><b style="font-size:15px">Yours for 24 more minutes</b><div class="tiny mut">Then it goes to the next handyman. Saying no costs you nothing.</div></div>
+            </div>
+            <div class="card" id="S4A-job">
+              <div class="big">Kitchen tap + shower grout</div>
+              <div class="mut" style="margin-top:2px">Beeston NG9 · 2.1 miles from you</div>
+              <div class="thumbs" style="margin-top:10px"><img src="../../packages/evals/journeys/media/dripping-tap.jpg" alt="Leaking kitchen tap"><img src="../../packages/evals/journeys/media/mould-on-grout.jpg" alt="Mouldy shower grout"><div class="ph" style="background:#334155;color:#cbd5e1">Scope +<br>materials</div></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px;text-align:center">
+                <div><div class="tiny mut">Time</div><b style="font-size:16px">3h</b></div>
+                <div><div class="tiny mut">You earn</div><b style="font-size:16px;color:#fbbf24">£96</b></div>
+                <div><div class="tiny mut">When</div><b style="font-size:16px">This week</b></div>
+              </div>
+              <div class="tiny mut" style="margin-top:10px">Plus £64 back for the materials you buy. You check the time and materials next.</div>
+            </div>
+            <div class="card tiny" id="S4A-day" style="background:#0f172a;border-color:#fbbf24">Fits your <b>Thursday</b>: with the Chilwell job that makes <b style="color:#fbbf24">£144 of £200</b>.</div>
+            <div class="row" id="S4A-buttons"><div class="btn ghost grow" style="background:transparent;color:#fff;border-color:#64748b">Decline</div><div class="btn amber grow" style="flex:1.6">Accept job</div></div>
+          </div>
+        </div>
+        <figcaption>Impossible to miss, one decision at a time. A second offer waits behind it ("1 of 2"). Changed: the customer's price is gone, he sees his own pay only (your C1 answer), and the materials he buys are shown as repaid (C7). Area only, no address, until the job is booked (C5).</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <!-- S5 pair -->
+  <div class="pair done" id="S5">
+    <div class="phd"><span class="v">You chose</span>S5 · Approve or edit the quote: plus and minus buttons, in 15-minute steps</div>
+    <p class="said">Your note on the time: <q>doesn't need to be as granular can be in 15 minute increments for small time frames and bigger for bigger time frames depending on the ai estimated range</q>. Drawn below with 15-minute steps. I have assumed 30-minute steps once a task is over about 3 hours and 1-hour steps over a day.</p>
+    <div class="shots">
+
+      <figure class="shot" id="S5B">
+        <div class="tag"><b>S5</b> Plus and minus, 15 minutes a tap <span class="chg">updated</span></div>
+        <div class="phone int">
+          <div class="sb"><span>09:31</span><span>5G</span></div>
+          <div class="top"><div class="ey">Check the quote</div><div class="big">Priya S. · Beeston</div><div class="tiny" style="color:#94a3b8">Drafted by Handy AI from the chat and 2 photos</div></div>
+          <div class="body">
+            <div class="card" id="S5B-l1">
+              <b>1 · Replace kitchen mixer tap</b>
+              <div class="stp" style="margin-top:10px"><div class="b">−</div><div class="v">1h 15m<div class="tiny mut" style="font-weight:600">AI estimate</div></div><div class="b">+</div></div>
+              <div class="dots"><i></i><i class="on"></i><i></i></div>
+              <div class="row sp tiny mut"><span>1h</span><span>1h 15m</span><span>1h 30m</span></div>
+              <div class="tiny mut" style="margin-top:8px">Tap · connectors · <b style="color:#b45309">change materials</b></div>
+            </div>
+            <div class="card" id="S5B-l2" style="border-color:#f59e0b;border-width:2px">
+              <b>2 · Re-grout shower, 3 rows</b>
+              <div class="stp" style="margin-top:10px"><div class="b">−</div><div class="v">2h<div class="tiny" style="font-weight:700;color:#b45309">15 min more than the AI · the most you can add</div></div><div class="b off">+</div></div>
+              <div class="dots"><i></i><i></i><i class="on"></i></div>
+              <div class="row sp tiny mut"><span>1h 30m</span><span>AI 1h 45m</span><span>2h</span></div>
+              <div class="card tiny" id="S5B-ben" style="background:#fef3c7;border-color:#fbbf24;margin-top:10px;border-radius:14px;padding:10px">
+                <b>Need longer than 2 hours?</b> Tell Ben why and he decides. The quote waits until he does.
+                <div class="btn dark sm" style="margin-top:8px">Ask Ben for more time</div></div>
+              <div class="tiny mut" style="margin-top:8px">Grout · sealant · <b style="color:#b45309">change materials</b></div>
+            </div>
+            <div class="card" id="S5B-total" style="background:#0f172a;color:#fff;border-color:#0f172a">
+              <div class="row sp"><span>Total time</span><b style="font-size:20px">3h 15m</b></div>
+              <div class="row sp" style="margin-top:4px"><span>You earn</span><b style="font-size:20px;color:#fbbf24">£104</b></div>
+              <div class="row sp" style="margin-top:4px"><span>Materials you buy, paid back</span><b>£64</b></div>
+              <div class="tiny" style="color:#94a3b8;margin-top:6px">The price to the customer is worked out for you.</div>
+            </div>
+            <div class="btn amber">Approve and send to Priya</div>
+            <div class="row"><div class="btn ghost sm grow">Call Priya</div><div class="btn ghost sm grow">Message</div></div>
+          </div>
+        </div>
+        <figcaption>Three positions a task: one step less, the AI's time, one step more. No customer price anywhere: he sees time, his pay and his materials (your C1 answer, applied here too <span class="q">? open call 2</span>). Drawn with the grout at its limit, so the plus is greyed and "Ask Ben" appears. With 15-minute steps a task under an hour could not move at all inside 25%. <span class="q">? open call 3</span></figcaption>
+      </figure>
+
+      <figure class="shot" id="S5C">
+        <div class="tag"><b>S5-C</b> Materials picker <span class="chg">updated</span></div>
+        <div class="phone int">
+          <div class="sb"><span>09:33</span><span>5G</span></div>
+          <div class="top"><div class="ey">Materials · task 1</div><div class="big">Replace kitchen mixer tap</div></div>
+          <div class="body">
+            <div class="card" style="padding:10px 14px;border-radius:999px;color:#64748b" id="S5C-search">Search the price list, e.g. "isolating valve"</div>
+            <div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip d">Plumbing</span><span class="chip s">Tiling</span><span class="chip s">Fixings</span><span class="chip s">Paint</span><span class="chip s">Electrical</span></div>
+            <div class="card col" id="S5C-list" style="gap:12px">
+              <div class="row sp"><div><b>Single lever kitchen mixer tap, chrome</b><div class="tiny mut">£42 each · AI picked this from the photo</div></div><div class="row" style="gap:6px;flex:none"><span class="chip s">−</span><b>1</b><span class="chip d">+</span></div></div>
+              <hr class="d">
+              <div class="row sp"><div><b>Flexi tap connectors, pair</b><div class="tiny mut">£6 a pair</div></div><div class="row" style="gap:6px;flex:none"><span class="chip s">−</span><b>1</b><span class="chip d">+</span></div></div>
+              <hr class="d">
+              <div class="row sp"><div><b>Isolating valve, 15mm</b><div class="tiny mut">£4 each</div></div><span class="chip a">Add</span></div>
+              <hr class="d">
+              <div class="row sp"><div><b>PTFE tape</b><div class="tiny mut">£1 a roll</div></div><span class="chip a">Add</span></div>
+              <hr class="d">
+              <div class="row sp"><div><b>Kitchen mixer tap, pull-out spray</b><div class="tiny mut">£68 each</div></div><span class="chip a">Swap</span></div>
+            </div>
+            <div class="card tiny" id="S5C-missing" style="background:#f1f5f9"><b>Not on the list?</b> Add it with a photo of the receipt or the shelf price. The price is read from the photo, never typed. Ben checks it afterwards.<div class="btn dark sm" style="margin-top:8px">Add with a photo</div></div>
+            <div class="row sp"><span>Materials for this task</span><b>£48</b></div>
+            <div class="btn amber">Done</div>
+          </div>
+        </div>
+        <figcaption>Items and quantities only. Prices come from the price list (or the supplier, through the engine). Changed: an item that is not on the list is added with a receipt photo and Ben checks it afterwards (your C6 answer). When he is still quoting there is no receipt yet, so I have allowed a photo of the shelf price too; at the end of the job (S8-C) it is the receipt.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="shots solo">
+    <!-- S6 -->
+    <figure class="shot" id="S6">
+      <div class="tag"><b>S6</b> Job sheet: photos, scope, materials <span class="chg">updated</span></div>
+      <div class="phone int">
+        <div class="sb"><span>07:50</span><span>5G</span></div>
+        <div class="top"><div class="ey">Thu 8 Oct · arrive 10:30 to 11:00</div><div class="big">Kitchen tap + shower grout</div>
+          <div style="color:#cbd5e1">Priya S. · 12 Wren Close, Beeston NG9 2AB</div>
+          <div class="row" style="margin-top:10px"><div class="btn amber sm grow">Directions</div><div class="btn sm grow" style="background:#334155;color:#fff">Call</div><div class="btn sm grow" style="background:#334155;color:#fff">Message</div></div></div>
+        <div class="body">
+          <div id="S6-photos"><div class="row sp"><b>Photos from the customer</b><span class="tiny mut">2</span></div>
+            <div class="thumbs" style="margin-top:8px"><img src="../../packages/evals/journeys/media/dripping-tap.jpg" alt="Leaking kitchen tap" style="width:120px;height:96px"><img src="../../packages/evals/journeys/media/mould-on-grout.jpg" alt="Mouldy grout" style="width:120px;height:96px"></div></div>
+          <div class="card" id="S6-scope"><div class="ey" style="color:#b45309">What you're doing · 3h</div>
+            <div class="col" style="margin-top:8px">
+              <div class="ck"><i></i><div><b>Replace kitchen mixer tap</b> (1h 15m)<div class="tiny mut">Leaking round the base. Fit the single lever tap supplied. Take the old one away.</div></div></div>
+              <div class="ck"><i></i><div><b>Re-grout shower, bottom three rows</b> (1h 45m)<div class="tiny mut">Take out old grout, treat the mould, mould-resistant white grout, re-seal the tray edge.</div></div></div>
+            </div></div>
+          <div class="card" id="S6-materials"><div class="ey" style="color:#b45309">Materials</div>
+            <div class="tiny" style="font-weight:700;margin-top:8px">Pick up on the way · trade counter, Beeston (4 min off your route). You pay, and get it back with the job.</div>
+            <div class="ck" style="margin-top:4px"><i></i><span>Single lever kitchen mixer tap, chrome × 1</span></div>
+            <div class="ck" style="margin-top:4px"><i></i><span>Mould-resistant grout, white 1kg × 1</span></div>
+            <div class="tiny" style="font-weight:700;margin-top:10px">Bring from the van</div>
+            <div class="ck" style="margin-top:4px"><i class="y"></i><span>Flexi tap connectors, pair</span></div>
+            <div class="ck" style="margin-top:4px"><i class="y"></i><span>Silicone sealant, white</span></div>
+            <div class="ck" style="margin-top:4px"><i></i><span>Grout rake, basin wrench, PTFE</span></div>
+          </div>
+          <div class="card" id="S6-access"><div class="ey" style="color:#b45309">On the day</div>
+            <div style="margin-top:6px">Park on the drive. Priya will be in. Stopcock is under the kitchen sink.</div></div>
+          <div class="row sp" id="S6-pay"><span>This job</span><span><b>£96</b> to you + <b>£64</b> materials back</span></div>
+          <div class="btn ghost sm" id="S6-extra">Found extra work? Flag it</div>
+        </div>
+      </div>
+      <figcaption>Everything he needs before he leaves, on one screen. The full address and the day-of notes appear once the job is booked; the offer (S4) shows only the area (your C5 answer). Changed: he buys the materials and is paid back with the job (C7), and the customer's price is gone (C1).</figcaption>
+    </figure>
+  </div>
+
+  <!-- S7 pair -->
+  <div class="pair done" id="S7">
+    <div class="phd"><span class="v">You chose</span>S7 · Suggested day: the timeline, with the day total against the £200 aim</div>
+    <div class="shots">
+      <figure class="shot" id="S7A">
+        <div class="tag"><b>S7</b> The day as a timeline</div>
+        <div class="phone int">
+          <div class="sb"><span>09:36</span><span>5G</span></div>
+          <div class="top"><div class="ey">Suggested day</div><div class="big">Thursday 8 October</div>
+            <div class="row sp" style="margin-top:10px"><span><b style="color:#fbbf24;font-size:20px">£208</b> of £200 aim</span><span class="tiny" style="color:#94a3b8">3 jobs · 6h 30m work</span></div>
+            <div class="meter" style="background:#334155;margin-top:6px"><i style="width:100%"></i></div></div>
+          <div class="body">
+            <div class="tl" id="S7A-tl">
+              <div class="t">08:30</div>
+              <div class="card" style="padding:10px 12px"><div class="row sp"><b>1 · Hang 2 mirrors + curtain pole</b><b>£48</b></div><div class="tiny mut">Chilwell NG9 · 1h 30m</div><span class="chip g" style="margin-top:6px">Accepted</span></div>
+              <div class="leg">9 min drive · 2.6 miles</div>
+              <div class="t">10:30</div>
+              <div class="card" style="padding:10px 12px;border:2px solid #fbbf24"><div class="row sp"><b>2 · Kitchen tap + shower grout</b><b>£96</b></div><div class="tiny mut">Beeston NG9 · 3h · pick up tap and grout on the way</div><span class="chip a" style="margin-top:6px">Offer · 24:18 left</span></div>
+              <div class="leg">12 min drive · 3.4 miles</div>
+              <div class="t">14:15</div>
+              <div class="card" style="padding:10px 12px;border:2px solid #fbbf24"><div class="row sp"><b>3 · Ease sticking door, fit lock</b><b>£64</b></div><div class="tiny mut">Wollaton NG8 · 2h</div><span class="chip a" style="margin-top:6px">Offer · quote to check</span></div>
+              <div class="leg">Home about 16:30 · 33 min driving all day</div>
+            </div>
+            <div class="btn amber" id="S7A-cta">Accept the 2 open offers</div>
+            <div class="tiny mut" style="text-align:center">Or open each one to accept or decline it. Declining costs you nothing.</div>
+          </div>
+          <div class="tabbar"><div>Home</div><div class="on">My day</div><div>Jobs</div><div>Messages</div></div>
+        </div>
+        <figcaption>Reads like a day plan: times, travel, money. The running total against the £200 aim stays (your C2 answer); it is his pay only, never the customers' prices. Unchanged from round 1.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <!-- S8 -->
+  <p class="subnote" id="S8" style="margin-top:30px"><b style="color:var(--ink)">S8 · Progress on the day.</b> One job screen whose big button changes: On my way, Arrived, Complete. Each tap tells the customer and updates Ben's view; nobody has to phone anybody.</p>
+  <div class="shots">
+    <figure class="shot" id="S8A">
+      <div class="tag"><b>S8-A</b> On my way</div>
+      <div class="phone int dark">
+        <div class="sb"><span>10:14</span><span>5G</span></div>
+        <div class="body" style="padding-top:6px">
+          <div><div class="ey" style="color:#fbbf24">Job 2 of 3 · today</div><div class="big">Kitchen tap + shower grout</div><div class="mut">Priya S. · 12 Wren Close, Beeston</div>
+            <div class="steps3"><div class="now">On my way</div><div>Arrived</div><div>Complete</div></div></div>
+          <div class="card" id="S8A-pick"><b>Before you set off</b>
+            <div class="ck" style="margin-top:8px"><i class="y"></i><span>Tap and grout picked up</span></div>
+            <div class="ck" style="margin-top:6px"><i class="y"></i><span>Job sheet read</span></div></div>
+          <div class="btn amber" id="S8A-cta" style="padding:20px 14px;font-size:18px">I'm on my way</div>
+          <div class="card tiny" id="S8A-preview"><div class="mut">Priya gets, from Handy Services:</div><div style="margin-top:4px">"Dan is on his way to you and should arrive in about 12 minutes."</div></div>
+          <div class="row"><div class="btn sm grow" style="background:#334155;color:#fff">Running late</div><div class="btn sm grow" style="background:#334155;color:#fff">Job sheet</div></div>
+        </div>
+      </div>
+      <figcaption>One huge button. He can see the exact words the customer gets, so he never wonders what was said in his name.</figcaption>
+    </figure>
+
+    <figure class="shot" id="S8B">
+      <div class="tag"><b>S8-B</b> Arrived and working</div>
+      <div class="phone int dark">
+        <div class="sb"><span>10:34</span><span>5G</span></div>
+        <div class="body" style="padding-top:6px">
+          <div><div class="ey" style="color:#fbbf24">Job 2 of 3 · arrived 10:31</div><div class="big">Kitchen tap + shower grout</div><div class="mut">Priya S. · 12 Wren Close, Beeston</div>
+            <div class="steps3"><div class="done">On my way</div><div class="done">Arrived</div><div class="now">Complete</div></div></div>
+          <div class="card" id="S8B-scope"><b>Tick off as you go</b>
+            <div class="ck" style="margin-top:8px"><i class="y"></i><span>Replace kitchen mixer tap</span></div>
+            <div class="ck" style="margin-top:6px"><i></i><span>Re-grout shower, bottom three rows</span></div></div>
+          <div class="card" id="S8B-extra" style="border-color:#fbbf24"><b>Found something extra?</b>
+            <div class="tiny mut">Say what it is and add a photo. The customer gets a revised quote to accept before you do it. You don't price it.</div>
+            <div class="btn sm" style="background:#334155;color:#fff;margin-top:8px">Flag extra work</div></div>
+          <div class="btn amber" id="S8B-cta" style="padding:20px 14px;font-size:18px">Job complete</div>
+          <div class="row"><div class="btn sm grow" style="background:#334155;color:#fff">Message Priya</div><div class="btn sm grow" style="background:#334155;color:#fff">Call</div></div>
+        </div>
+      </div>
+      <figcaption>"Arrived" was one tap on the previous screen. Extra work is flagged here, not phoned in. What happens next is drawn in <a href="#S13A">S13</a>.</figcaption>
+    </figure>
+
+    <figure class="shot" id="S8C">
+      <div class="tag"><b>S8-C</b> Complete, with photos <span class="chg">updated</span></div>
+      <div class="phone int">
+        <div class="sb"><span>13:22</span><span>5G</span></div>
+        <div class="top"><div class="ey">Finish the job</div><div class="big">Kitchen tap + shower grout</div>
+          <div class="steps3"><div class="done">On my way</div><div class="done">Arrived</div><div class="now">Complete</div></div></div>
+        <div class="body">
+          <div id="S8C-photos"><div class="row sp"><b>Photos of the finished work</b><span class="tiny mut">at least one for each task</span></div>
+            <div class="thumbs g4" style="margin-top:8px"><div class="ph">New tap fitted</div><div class="ph">Grout, close up</div><div class="ph">Shower, whole wall</div><div class="ph" style="background:#fff;border:2px dashed #94a3b8;font-size:22px;color:#64748b">+</div></div></div>
+          <div class="card" id="S8C-scope"><b>Done</b>
+            <div class="ck" style="margin-top:8px"><i class="y"></i><span>Replace kitchen mixer tap</span></div>
+            <div class="ck" style="margin-top:6px"><i class="y"></i><span>Re-grout shower, bottom three rows</span></div>
+            <hr class="d" style="margin:10px 0">
+            <div class="row sp"><span>Time on site</span><b>2h 51m</b></div>
+            <div class="row sp"><span>Materials used as listed?</span><span class="chip g">Yes</span></div>
+            <div class="tiny" style="font-weight:700;color:#b45309;margin-top:4px">Used something else? Add it with the receipt</div>
+            <div class="tiny mut" style="margin-top:6px">Anything the next person should know? (optional note)</div></div>
+          <div class="btn amber" id="S8C-cta">Finish job</div>
+          <div class="card tiny" id="S8C-next" style="background:#f1f5f9"><b>What happens next</b><br>Priya gets the photos and the £183 balance to pay. Ben checks the photos. Your £96 and the £64 for materials are paid after sign-off.</div>
+        </div>
+      </div>
+      <figcaption>Photos are required to finish: they are what the customer sees and what Ben quality-checks against the scope. Changed: materials are paid back with the job (C7), anything extra is added with its receipt (C6), and the payout line stays as plain as it was (C8).</figcaption>
+    </figure>
+
+    <!-- S9 -->
+    <figure class="shot" id="S9">
+      <div class="tag"><b>S9</b> Messages through the business number</div>
+      <div class="phone int">
+        <div class="sb"><span>18:05</span><span>5G</span></div>
+        <div class="top"><div class="row sp"><div><div class="big">Priya S.</div><div class="tiny" style="color:#94a3b8">Tap + grout · Thu 8 Oct</div></div><div class="btn amber sm" id="S9-call">Call</div></div>
+          <div class="tiny" id="S9-banner" style="background:#1e293b;border-radius:12px;padding:8px 10px;margin-top:10px;color:#e2e8f0">She sees <b>Handy Services · 01632 960123</b>. Your own number is never shown. Everything is kept on the job.</div></div>
+        <div class="body" style="gap:8px">
+          <div class="msg ai" id="S9-m1">Your quote is ready, Priya: £244 fixed for both jobs…<small>Handy AI · Tue 10:02</small></div>
+          <div class="msg them" id="S9-m2">Booked for Thursday, thanks!<small>Priya · Tue 10:06</small></div>
+          <div class="msg me" id="S9-m3">Hi Priya, Dan here, I'm doing your tap and grout on Thursday. Is the tap on a mains feed or a tank, do you know?<small>You · Tue 17:48 · checked · sent</small></div>
+          <div class="msg them" id="S9-m4">Hi Dan! Mains I think. Stopcock is under the sink.<small>Priya · Tue 17:55</small></div>
+          <div class="msg held" id="S9-m5">Perfect. Any problems on the day ring me direct on 07700 900461<small style="color:#b91c1c;opacity:1;font-weight:700">Not sent · it gives out a personal number</small>
+            <div class="tiny" style="margin-top:4px">Priya can already reach you by replying here or ringing the Handy number. <b style="text-decoration:underline">Edit</b> · <b style="text-decoration:underline">Send without the number</b></div></div>
+          <div class="row" id="S9-presets" style="gap:6px;flex-wrap:wrap;margin-top:4px"><span class="chip d">On my way</span><span class="chip d">Running late</span><span class="chip d">Arrived</span><span class="chip d">Need access</span></div>
+          <div class="row"><div class="card grow" style="padding:10px 14px;border-radius:999px;color:#64748b">Message Priya</div><div class="av" style="background:#fbbf24;width:40px;height:40px"><svg viewBox="0 0 20 20" width="18" height="18" aria-label="send"><path d="M3 10l14-6-5 14-2.5-5.5z" fill="#0f172a"/></svg></div></div>
+        </div>
+      </div>
+      <figcaption>He writes freely (ruling 262) and the desk's safety checks run before anything sends. Drawn with one message stopped, to show how a block looks and that he can fix it himself. "Call" rings her through the business number. You confirmed this: stopped, explained, and he fixes it himself (C9).</figcaption>
+    </figure>
+  </div>
+
+  <!-- ---------- BEN ---------- -->
+  <h3 class="sub" id="Bb"><span class="who" style="background:#0f766e">Ben</span>S10 to S11 · the exceptions queue</h3>
+  <p class="subnote">Drawn phone-first so it works when he is out; the same list widens into columns on a laptop.</p>
+
+  <div class="pair done" id="S10">
+    <div class="phd"><span class="v">You chose</span>S10 · Ben's queue: one list, most urgent first</div>
+    <div class="shots">
+      <figure class="shot" id="S10A">
+        <div class="tag"><b>S10</b> One list, most urgent first <span class="chg">updated</span></div>
+        <div class="phone int">
+          <div class="sb"><span>14:58</span><span>5G</span></div>
+          <div class="top"><div class="ey">Tuesday 6 October</div><div class="big">4 things need you</div>
+            <div class="tiny" id="S10A-fine" style="color:#94a3b8;margin-top:2px">37 jobs are running fine and are not shown</div></div>
+          <div class="body">
+            <div class="card ex r" id="S10A-1">
+              <div class="row sp"><div class="row" style="gap:8px"><div class="rank">1</div><span class="chip r">Complaint</span></div><span class="tiny mut">waiting 2h 10m</span></div>
+              <b style="display:block;margin-top:8px">"The new grout is a different white"</b>
+              <div class="tiny mut">Sandra K., West Bridgford · bathroom re-grout done Mon by Leon · she asks for £60 back</div>
+              <div class="tiny" style="margin-top:6px"><span class="chip g">Within your £250 limit</span></div>
+              <div class="row" style="margin-top:10px"><div class="btn ghost sm grow">Send Leon back</div><div class="btn dark sm grow">Refund £60</div></div>
+            </div>
+            <div class="card ex a" id="S10A-2">
+              <div class="row sp"><div class="row" style="gap:8px"><div class="rank">2</div><span class="chip a">Unassigned</span></div><span class="tiny mut">waiting 48m</span></div>
+              <b style="display:block;margin-top:8px">Fence panel repair · Arnold NG5</b>
+              <div class="tiny mut">Leon declined (away Thu to Mon). Dan did not answer in 30 min. Nobody else covers Arnold.</div>
+              <div class="row" style="margin-top:10px"><div class="btn ghost sm grow">Offer again</div><div class="btn dark sm grow">Assign by hand</div></div>
+            </div>
+            <div class="card ex a" id="S10A-3">
+              <div class="row sp"><div class="row" style="gap:8px"><div class="rank">3</div><span class="chip a">Quote out of range</span></div><span class="tiny mut">waiting 25m</span></div>
+              <b style="display:block;margin-top:8px">Dan asks for +40% time</b>
+              <div class="tiny mut">Re-hang bathroom door, Wollaton · AI 1h 40m, Dan wants 2h 20m · "frame is out of true"</div>
+              <div class="row" style="margin-top:10px"><div class="btn dark sm grow">Open and decide ›</div></div>
+            </div>
+            <div class="card ex s" id="S10A-4">
+              <div class="row sp"><div class="row" style="gap:8px"><div class="rank">4</div><span class="chip s">Quality check</span></div><span class="tiny mut">3 jobs · oldest 5h</span></div>
+              <b style="display:block;margin-top:8px">Completion photos to check</b>
+              <div class="thumbs" style="margin-top:8px"><div class="ph" style="width:56px;height:56px">Tap</div><div class="ph" style="width:56px;height:56px">Shelf</div><div class="ph" style="width:56px;height:56px">Door</div></div>
+              <div class="tiny mut" id="S10A-receipts" style="margin-top:8px">Plus 2 receipts to check: materials added on the job by photo.</div>
+            </div>
+            <div class="card row sp tiny" id="S10A-founder" style="background:#f1f5f9"><div><b>With the founder (1)</b><div class="mut">Refund request £320, above your limit</div></div><span class="chip s">Sent Mon</span></div>
+          </div>
+          <div class="tabbar"><div class="on">Needs me</div><div>Quality</div><div>Handymen</div><div>All jobs</div></div>
+        </div>
+        <figcaption>One answer to "what do I do next?". Rank = how long the customer has been waiting and how much is at stake. Each card says what happened and why it stopped, with the common decisions on the card. Changed: receipts for materials added by photo join the quality check (from your C6 answer). They do not hold a job up.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="shots solo">
+    <figure class="shot" id="S11">
+      <div class="tag"><b>S11</b> One exception, everything on one screen</div>
+      <div class="phone int">
+        <div class="sb"><span>14:59</span><span>5G</span></div>
+        <div class="top"><div class="row sp"><span class="chip a">Quote out of range</span><span class="tiny" style="color:#94a3b8">waiting 25m</span></div>
+          <div class="big" style="margin-top:6px">Dan asks for +40% time</div><div class="tiny" style="color:#94a3b8">Re-hang bathroom door · Wollaton NG8 · customer: Gareth L.</div></div>
+        <div class="body">
+          <div class="card" id="S11-why"><div class="ey" style="color:#b45309">Why it stopped</div>
+            <div style="margin-top:6px">Handymen can change the time by up to 25%. Dan wants more, so the quote has not gone to the customer.</div></div>
+          <div class="card" id="S11-compare">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;text-align:center">
+              <div><div class="tiny mut">AI estimate</div><b style="font-size:16px">1h 40m</b><div class="tiny mut">£112</div></div>
+              <div><div class="tiny mut">Dan's limit</div><b style="font-size:16px">2h 05m</b><div class="tiny mut">£137</div></div>
+              <div style="background:#fef3c7;border-radius:12px;padding:4px 0"><div class="tiny" style="color:#92400e">Dan asks</div><b style="font-size:16px">2h 20m</b><div class="tiny" style="color:#92400e">£152</div></div>
+            </div>
+            <hr class="d" style="margin:10px 0">
+            <div class="tiny mut">Dan's reason</div>
+            <div>"Frame is out of true, top hinge side. Door needs planing and the hinges re-cutting, not just re-hanging."</div>
+            <div class="thumbs" style="margin-top:8px"><div class="ph">Door, hinge side</div><div class="ph">Gap at top</div><div class="ph" style="background:#fff;border:1px solid #e2e8f0">Chat (6)</div></div>
+          </div>
+          <div class="card tiny" id="S11-context"><b>Worth knowing</b><br>Dan's last 20 quotes: 17 left as drafted, 3 raised, none lowered. Similar door jobs took 2h 10m on average.</div>
+          <div class="btn amber" id="S11-approve">Approve 2h 20m · £152</div>
+          <div class="row"><div class="btn ghost sm grow">Hold at 2h 05m</div><div class="btn ghost sm grow">Call Dan</div></div>
+          <div class="tiny mut" style="text-align:center">Whatever you choose, the quote goes to the customer straight away and Dan is told.</div>
+        </div>
+      </div>
+      <figcaption>Ben's rule: never open several screens to decide one thing. What happened, why it stopped, the options. He approves a time, never types a price either. You confirmed this: time and materials only (C10).</figcaption>
+    </figure>
+  </div>
+
+  <!-- ---------- FOUNDER ---------- -->
+  <h3 class="sub" id="Bf"><span class="who" style="background:#6d28d9">Founder</span>S12 · the weekly view</h3>
+  <p class="subnote">Demand and conversion, weekly. Quality and growth sit on the Monthly tab (not drawn yet).</p>
+  <div class="shots solo">
+    <figure class="shot" id="S12">
+      <div class="tag"><b>S12</b> Weekly: demand and conversion</div>
+      <div class="phone int">
+        <div class="sb"><span>08:02</span><span>5G</span></div>
+        <div class="top"><div class="ey">Week 40 · 28 Sep to 4 Oct</div><div class="big">Your week</div>
+          <div class="row" style="margin-top:10px;gap:6px"><span class="chip" style="background:#fbbf24;color:#0f172a">Weekly</span><span class="chip" style="background:#1e293b;color:#cbd5e1">Monthly</span></div></div>
+        <div class="body">
+          <div class="kpis" id="S12-kpis">
+            <div class="kpi hot"><div class="tiny">Enquiries</div><div class="v">46</div><div class="tiny" style="color:#94a3b8">8 more than last week</div></div>
+            <div class="kpi hot"><div class="tiny">Quote to booking</div><div class="v">42%</div><div class="tiny" style="color:#94a3b8">13 of 31 · up 5 points</div></div>
+            <div class="kpi"><div class="tiny mut">First reply (typical)</div><div class="v">1m 20s</div><div class="tiny mut">15s quicker than last week</div></div>
+            <div class="kpi"><div class="tiny mut">Enquiry to quote (typical)</div><div class="v">3h 10m</div><div class="tiny mut">20m slower than last week</div></div>
+          </div>
+          <div class="card" id="S12-funnel"><div class="row sp"><b>Where enquiries went</b><span class="tiny mut">tap a row for the jobs</span></div>
+            <div class="fun" style="margin-top:10px">
+              <div class="r"><span>Enquiries</span><div class="bar" style="width:100%"></div><b>46</b></div>
+              <div class="r"><span>Scoped</span><div class="bar" style="width:83%"></div><b>38</b></div>
+              <div class="r"><span>Quoted</span><div class="bar" style="width:67%"></div><b>31</b></div>
+              <div class="r"><span>Accepted</span><div class="bar" style="width:30%"></div><b>14</b></div>
+              <div class="r"><span>Booked</span><div class="bar" style="width:28%"></div><b>13</b></div>
+            </div>
+            <div class="tiny mut" style="margin-top:8px">Biggest drop: 17 quoted but not accepted. 9 of them have not opened the quote.</div></div>
+          <div class="card" id="S12-channel"><b>By channel</b>
+            <div class="kv" style="margin-top:8px"><span>WhatsApp</span><b>24 · 8 booked</b><span>Phone call</span><b>12 · 4 booked</b><span>Web form</span><b>8 · 1 booked</b><span>Email</span><b>2 · 0 booked</b></div></div>
+          <div class="card" id="S12-handymen"><b>Handymen</b>
+            <div class="kv" style="margin-top:8px"><span>Offers taken by the first handyman</span><b>71%</b><span>Typical time to answer an offer</span><b>9 min</b><span>Quotes sent as the AI drafted them</span><b>74%</b><span>Things that needed Ben</span><b>9</b></div></div>
+          <div class="card" id="S12-rulings" style="border:2px solid #fbbf24"><div class="row sp"><b>Needs a ruling (2)</b><span class="chip a">only you</span></div>
+            <div style="margin-top:8px">How long does a quote stay valid?</div><div class="tiny mut">Came up 4 times this week.</div>
+            <hr class="d" style="margin:8px 0">
+            <div>Refund of £320 asked for (above Ben's £250)</div><div class="tiny mut">Kitchen worktop job, sent by Ben on Monday.</div></div>
+        </div>
+      </div>
+      <figcaption>The three numbers you asked for at the top (enquiries, quote-to-booking rate, response times), then why. Every figure opens the jobs behind it, so it can be shown to an investor. Numbers are invented.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ---------- NEW AFTER ROUND 1 ---------- -->
+  <h3 class="sub" id="Bn"><span class="who" style="background:#15803d">New</span>S13 to S15 · the three screens you asked for</h3>
+  <p class="subnote">From your C11 answer: extra work found on the job (H8), the customer's "job done" page (H9), and Ben's 8am brief (B1).</p>
+
+  <div class="shots">
+    <figure class="shot" id="S13A">
+      <div class="tag"><b>S13-A</b> Handyman flags extra work <span class="chg">new</span></div>
+      <div class="phone int">
+        <div class="sb"><span>11:01</span><span>5G</span></div>
+        <div class="top"><div class="ey">Extra work · job 2 of 3</div><div class="big">What have you found?</div><div class="tiny" style="color:#94a3b8">Priya S. · Kitchen tap + shower grout</div></div>
+        <div class="body">
+          <div class="card" id="S13A-what"><b>What is it?</b>
+            <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><span class="chip d">Seized or leaking valve</span><span class="chip s">Rotten wood</span><span class="chip s">Hidden leak</span><span class="chip s">Something else</span></div>
+            <div style="border:1px solid #e2e8f0;border-radius:14px;padding:9px 11px;margin-top:10px">Isolating valve under the sink is seized and weeping. Needs replacing before the new tap goes on.</div>
+            <div class="thumbs" style="margin-top:10px"><div class="ph">Valve, under sink</div><div class="ph" style="background:#fff;border:2px dashed #94a3b8;font-size:22px;color:#64748b">+</div></div>
+          </div>
+          <div class="card" id="S13A-time"><b>Extra time</b>
+            <div class="stp" style="margin-top:10px"><div class="b">−</div><div class="v">30m<div class="tiny mut" style="font-weight:600">15 min a tap</div></div><div class="b">+</div></div>
+            <hr class="d" style="margin:10px 0">
+            <div class="row sp"><span>Isolating valve, 15mm × 1</span><span class="chip g">in the van</span></div>
+            <div class="tiny" style="font-weight:700;margin-top:8px;color:#b45309">+ Add materials from the list</div>
+          </div>
+          <div class="card" id="S13A-total" style="background:#0f172a;color:#fff;border-color:#0f172a">
+            <div class="row sp"><span>Extra for you</span><b style="font-size:20px;color:#fbbf24">+ £16</b></div>
+            <div class="row sp" style="margin-top:4px"><span>Materials paid back</span><b>+ £4</b></div>
+            <div class="tiny" style="color:#94a3b8;margin-top:6px">Priya gets a new fixed price to say yes or no to. You don't price it.</div>
+          </div>
+          <div class="btn amber" id="S13A-cta">Send to Priya</div>
+          <div class="tiny mut" style="text-align:center">Carry on with the agreed work. Don't start the extra until she says yes.</div>
+        </div>
+      </div>
+      <figcaption>Opened from "Flag extra work" on S8-B. Same rules as the quote: he gives the time and the materials, never a price, and sees only what it adds to his own pay. Drawn going straight to the customer. <span class="q">? open call 4</span></figcaption>
+    </figure>
+
+    <figure class="shot" id="S13B">
+      <div class="tag"><b>S13-B</b> Customer's updated quote <span class="chg">new</span></div>
+      <div class="phone cust">
+        <div class="sb"><span>11:03</span><span>5G</span></div>
+        <div class="top"><div class="logo">Handy<i>Services</i></div>
+          <div class="ey" style="margin-top:12px">Updated quote · 7K2M</div>
+          <div class="big" style="margin-top:2px">Dan has found something extra</div>
+          <div class="tiny" style="opacity:.85">He is at yours now. Nothing extra is done until you say yes.</div></div>
+        <div class="body">
+          <div class="card" id="S13B-what"><div class="row" style="align-items:flex-start"><div class="ph" style="width:76px;height:76px;border-radius:14px;flex:none">Valve, under sink</div>
+            <div><b>The valve under your sink needs replacing</b><div class="tiny mut">It is seized and weeping, and has to be changed before the new tap goes on. From Dan, 11:01.</div></div></div></div>
+          <div class="price" id="S13B-price"><div class="row sp" style="align-items:flex-end"><div><div class="tiny" style="opacity:.8">New fixed price</div><div class="amt">£278</div></div><div style="text-align:right" class="tiny"><div style="opacity:.8">was £244</div><b>extra £34</b></div></div></div>
+          <div class="card" id="S13B-lines">
+            <div class="row sp"><span>1 · Replace kitchen mixer tap</span><b>£123</b></div>
+            <div class="row sp" style="margin-top:4px"><span>2 · Re-grout shower, 3 rows</span><b>£121</b></div>
+            <div class="row sp" style="margin-top:6px;background:#FFF8EC;border-radius:10px;padding:6px 8px;margin-left:-8px;margin-right:-8px"><span><span class="chip a">new</span> 3 · Replace isolating valve</span><b>£34</b></div>
+          </div>
+          <div class="btn hy" id="S13B-yes">Yes, do the extra · £278 in all</div>
+          <div class="btn line" id="S13B-no">No thanks, just the original work</div>
+          <div class="tiny mut" style="text-align:center">Your £61 deposit stands. If you say yes, the balance when the work is done becomes £217.</div>
+          <div class="btn line sm">Ask Dan a question</div>
+        </div>
+      </div>
+      <figcaption>She gets this link on WhatsApp within a minute of Dan sending it. The updated quote replaces the first one (ruling 243) and shows exactly what was added and why. Either answer lets Dan carry on: "no" leaves the first quote as it was. This too would be the existing quote page, iterated.</figcaption>
+    </figure>
+
+    <figure class="shot" id="S14">
+      <div class="tag"><b>S14</b> Customer: job done, photos, balance <span class="chg">new</span></div>
+      <div class="phone cust">
+        <div class="sb"><span>13:26</span><span>5G</span></div>
+        <div class="top"><div class="logo">Handy<i>Services</i></div>
+          <div class="ey" style="margin-top:12px">All done</div>
+          <div class="big" style="margin-top:2px">Your tap and grout are finished</div>
+          <div class="tiny" style="opacity:.85">Thursday 8 October · Dan finished at 13:22</div></div>
+        <div class="body">
+          <div id="S14-photos"><div class="thumbs g4" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="ph">New tap fitted</div><div class="ph">Grout, close up</div><div class="ph">Shower, whole wall</div></div></div>
+          <div class="card" id="S14-done"><div class="ey" style="color:#1B2A4A">What Dan did</div>
+            <div class="ck" style="margin-top:8px"><i class="y"></i><span>Replaced the kitchen mixer tap, old one taken away</span></div>
+            <div class="ck" style="margin-top:6px"><i class="y"></i><span>Re-grouted the bottom three rows of the shower and re-sealed the tray</span></div></div>
+          <div class="price" id="S14-balance"><div class="tiny" style="opacity:.8">Left to pay</div><div class="amt">£183</div>
+            <div class="tiny" style="opacity:.85;margin-top:6px">£244 fixed price, less the £61 deposit you paid on Tue 6 Oct.</div></div>
+          <div class="btn hy" id="S14-pay">Pay £183 now</div>
+          <div class="tiny mut" style="text-align:center;margin-top:-4px">Your invoice arrives here and by email as soon as you have paid.</div>
+          <div class="card" id="S14-rate" style="background:#FFF8EC;border-color:#F5A623"><b>How did Dan do?</b>
+            <div class="row" style="margin-top:8px"><div class="btn navy sm grow">Great</div><div class="btn line sm grow">OK</div><div class="btn line sm grow">Not happy</div></div></div>
+          <div class="tiny mut" style="text-align:center">Guaranteed by Handy Services: if anything is not right, tell us and Dan comes back to fix it.</div>
+          <div class="row"><div class="btn line sm grow">Something's not right</div><div class="btn line sm grow">Book another job</div></div>
+        </div>
+      </div>
+      <figcaption>The same link again, in its last state. Photos first, then what was done, then the balance. "Not happy" and "Something's not right" open a complaint, which lands in Ben's queue (S10) with these photos attached. "Book another job" starts a new enquiry already knowing her address and that she liked Dan. The page shows the work, the photos and the balance. Payout copy on the handyman's side stays "paid after sign-off".</figcaption>
+    </figure>
+
+    <figure class="shot" id="S15">
+      <div class="tag"><b>S15</b> Ben's 8am brief <span class="chg">new</span></div>
+      <div class="phone wa">
+        <div class="sb"><span>08:00</span><span>5G</span></div>
+        <div class="top">
+          <div class="av" style="background:#0f172a;color:#fbbf24;width:36px;height:36px;font-size:12px">HD</div>
+          <div><div style="font-weight:600;font-size:14px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">Handy Desk</div><div class="tiny" style="opacity:.8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">Business account</div></div>
+        </div>
+        <div class="thread">
+          <div class="day">Today</div>
+          <div class="bub in" id="S15-m1">Morning Ben. Tuesday 6 October.<small>08:00</small></div>
+          <div class="bub in" id="S15-m2"><b>4 things need you:</b> 1 complaint (she asks for £60 back), 1 job nobody has taken, 1 quote outside the limits, and 3 jobs' photos to check.<small>08:00</small></div>
+          <div class="bub in" id="S15-m3">Overnight: 6 new enquiries. 5 answered and scoped, 1 waiting for you. 9 jobs on today, every one has a handyman.<small>08:00</small></div>
+          <div class="bub in" id="S15-m4">
+            <div class="lp"><div class="h" style="background:#0f172a"><div style="font-size:9px;letter-spacing:.12em;color:#fbbf24;font-weight:700">TODAY · TUE 6 OCT</div><div style="font-weight:800;font-size:18px;color:#fbbf24">4 need you</div><div style="font-size:10.5px;opacity:.85">37 jobs running fine</div></div><div class="f">handyservices.example/desk/today</div></div>
+            Open today's list<small>08:00</small></div>
+        </div>
+        <div class="composer"><div>Message</div><div></div></div>
+      </div>
+      <figcaption>Ruling 260: a short 8am message with the headline numbers and a link. The link opens his queue (S10) with the same four items in the same order, so the message and the screen never disagree. Three short bubbles, like the customer messages. Sent as an approved WhatsApp template, as his other alerts are (ruling 53).</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============================ C · CALLS ============================ -->
+<section id="C">
+  <h2>C · What you decided, and four calls still open</h2>
+  <p class="lead">Your answers from the first review, word for word where you wrote something, and what each changed. Then the four things I still need.</p>
+  <div class="tablewrap"><table class="dec" id="C-decided"><tr><th>On</th><th>You said</th><th>What changed</th></tr><tr><td>S2</td><td>S2-B: date on the quote, pay once. "We will be using the existing contextual quotes but will iterate slightly."</td><td>S2-A removed. S2 is now framed as the existing quote page plus the date picker and one book-and-pay button.</td></tr><tr><td>S1</td><td>"I like this can an image be rendered for each link as a mini quote preview?"</td><td>Yes: answered on S1, and the link preview is redrawn as a mini quote.</td></tr><tr><td>S4</td><td>S4-A: one offer fills the screen.</td><td>S4-B removed.</td></tr><tr><td>S5</td><td>S5-B: plus and minus. Time "can be in 15 minute increments for small time frames and bigger for bigger time frames depending on the ai estimated range".</td><td>Sliders removed. S5 redrawn in 15-minute steps. Opens call 3 below.</td></tr><tr><td>S7</td><td>S7-A: timeline.</td><td>Map version removed.</td></tr><tr><td>S10</td><td>S10-A: one ranked list.</td><td>Grouped version removed.</td></tr><tr><td>C1</td><td>His pay only; hide the customer price.</td><td>Customer price taken off S4, S5, S6 and S13-A. Changes ruling 263, so it needs recording as a new ruling. Opens call 2 below.</td></tr><tr><td>C2</td><td>Yes: show the day total against the £200 aim.</td><td>S7 unchanged. Settles the clash with ruling 102 for the day view.</td></tr><tr><td>C3</td><td>"Something else", with no note left.</td><td>Still open: call 1 below. The screens keep 25% as a placeholder.</td></tr><tr><td>C4</td><td>Yes: the handyman's name, checks and rating on the quote.</td><td>Unchanged.</td></tr><tr><td>C5</td><td>Area on the offer, full address once booked.</td><td>Unchanged.</td></tr><tr><td>C6</td><td>He adds the item with a receipt photo; price from the receipt, checked by Ben afterwards.</td><td>S5-C and S8-C changed; receipts join Ben's quality check on S10.</td></tr><tr><td>C7</td><td>Handyman pays and is repaid with the job.</td><td>S4, S5, S6, S8-C and S13-A now show materials as paid back.</td></tr><tr><td>C8</td><td>Keep it to 'paid after sign-off' for now.</td><td>Unchanged.</td></tr><tr><td>C9</td><td>Stop it, explain, let him fix it himself.</td><td>Unchanged.</td></tr><tr><td>C10</td><td>Ben approves time and materials only; the engine prices.</td><td>Unchanged.</td></tr><tr><td>C11</td><td>Draw next: extra work (H8), customer job done (H9), Ben's 8am brief (B1).</td><td>Drawn: S13-A, S13-B, S14, S15.</td></tr></table></div>
+
+  <h3 class="sub">Still open</h3>
+  <p class="subnote">Each is marked with a yellow <span class="q">?</span> on the screen it affects.</p>
+  <div class="qs">
+    <form class="pick" id="O1" data-lavish-question="O1" data-q="O1 How big is the deposit?"><span class="qid">Open 1</span><strong>How big is the deposit?</strong>
+      <span class="tiny" style="color:var(--muted)">You ticked "something else" but the note did not come through. Drawn as 25% (£61 of £244).</span>
+      <label><input type="radio" name="a" value="A percentage of the price (say which in a note)"> A percentage (I'll note which)</label>
+      <label><input type="radio" name="a" value="A flat booking fee, same for every job"> A flat fee</label>
+      <label><input type="radio" name="a" value="Enough to cover the materials"> Cover the materials</label>
+      <label><input type="radio" name="a" value="Other (see my note)"> Other (I'll note it)</label>
+      <button type="submit">Queue this answer</button><span class="st" role="status"></span></form>
+    <form class="pick" id="O2" data-lavish-question="O2" data-q="O2 Does &quot;his pay only&quot; also hold on the screen where he approves the quote?"><span class="qid">Open 2</span><strong>Does "his pay only" also hold on the screen where he approves the quote?</strong>
+      <span class="tiny" style="color:var(--muted)">Drawn: yes. On S5 he sets time and materials and sees his pay, never the customer's price. He is approving a quote whose price he cannot see.</span>
+      <label><input type="radio" name="a" value="Yes: hide the customer price on the quote screen too (as drawn)"> Yes, hide it there too (as drawn)</label>
+      <label><input type="radio" name="a" value="No: show the customer price on the quote screen only"> Show it on the quote screen only</label>
+      <button type="submit">Queue this answer</button><span class="st" role="status"></span></form>
+    <form class="pick" id="O3" data-lavish-question="O3" data-q="O3 15-minute steps against the 25% limit"><span class="qid">Open 3</span><strong>15-minute steps against the 25% limit</strong>
+      <span class="tiny" style="color:var(--muted)">On a task under an hour, one 15-minute step is already more than 25%, so he could not change it at all. Drawn: one step each way on every task.</span>
+      <label><input type="radio" name="a" value="Always allow one step each way, even if that is more than 25% on a short task (as drawn)"> Always one step each way (as drawn)</label>
+      <label><input type="radio" name="a" value="Keep strictly to 25%; short tasks cannot be changed without Ben"> Strictly 25%</label>
+      <label><input type="radio" name="a" value="Use 5 or 10-minute steps on tasks under an hour"> Smaller steps on short tasks</label>
+      <button type="submit">Queue this answer</button><span class="st" role="status"></span></form>
+    <form class="pick" id="O4" data-lavish-question="O4" data-q="O4 Extra work found on the job: who prices it?"><span class="qid">Open 4</span><strong>Extra work found on the job: who prices it?</strong>
+      <span class="tiny" style="color:var(--muted)">Drawn on S13: the handyman gives time and materials, the engine prices it, the customer says yes or no. Rulings 243 and 245 say Ben prices a change of scope.</span>
+      <label><input type="radio" name="a" value="Engine prices it and it goes straight to the customer (as drawn)"> Straight to the customer (as drawn)</label>
+      <label><input type="radio" name="a" value="Straight to the customer up to a limit, above that Ben first (note the limit)"> Straight up to a limit, then Ben</label>
+      <label><input type="radio" name="a" value="Ben always checks it before the customer sees it"> Ben always first</label>
+      <button type="submit">Queue this answer</button><span class="st" role="status"></span></form>
+  </div>
+
+  <form class="notes" id="C-notes" style="margin-top:22px;max-width:900px" data-lavish-question="general-note">
+    <h3 class="sub" style="margin-top:0">Anything else</h3>
+    <p class="subnote">A general note that does not belong to one screen.</p>
+    <textarea name="note" placeholder="For example: the deposit should be..."></textarea>
+    <div style="margin-top:8px;display:flex;gap:12px;align-items:center"><button type="submit">Queue this note</button><span class="st" role="status" style="font-size:12px;color:var(--good);font-weight:600"></span></div>
+  </form>
+</section>
+
+<!-- ============================ D · SOURCES ============================ -->
+<section id="D">
+  <h2>D · Where this came from</h2>
+  <p class="lead">Everything drawn traces to something you have already said. Anything still open is marked <span class="q">?</span> and listed in section C.</p>
+  <table class="src">
+    <tr><th>On the board</th><th>Comes from</th></tr>
+    <tr><td>The V1 flow: lead, AI scoping, handyman notified, he approves or edits, messages and calls, accepted, deposit, booked from his diary, progress, balance</td><td>V1 definition, 5 Oct 2026</td></tr>
+    <tr><td>Time ±25%, materials from the price list, never a typed price; beyond that Ben</td><td>Ruling 261; V1 definition Q1</td></tr>
+    <tr><td>30-minute offer in working hours, then the next handyman, then Ben; free to decline</td><td>V1 definition Q1; business architecture (Matching, Handyman terms)</td></tr>
+    <tr><td>Handyman's own messages through the business number, with full safety checks; presets stay</td><td>Ruling 262; V1 definition Q2</td></tr>
+    <tr><td>He sees his own pay, not the customer's price; his day shows a total against £200</td><td>Your answers of 6 Oct (C1, C2). C1 changes ruling 263 and needs recording</td></tr>
+    <tr><td>15-minute time steps; a missing material added by receipt photo; he buys materials and is repaid</td><td>Your notes and answers of 6 Oct (S5, C6, C7)</td></tr>
+    <tr><td>Extra work: an updated quote that replaces the first</td><td>Ruling 243; who prices it is open call 4</td></tr>
+    <tr><td>Ben's 8am brief</td><td>Rulings 260 and 53</td></tr>
+    <tr><td>Job sheet: photos, scope, materials list. Suggested day by area, £200 aim</td><td>V1 definition, 6 Oct update; persona playbook (Handyman)</td></tr>
+    <tr><td>Ben: unassigned, out-of-range quotes, complaints, refunds to £250; recruits; checks photos</td><td>Persona playbook (Ben); business architecture</td></tr>
+    <tr><td>Founder: weekly demand and conversion; monthly quality and growth</td><td>Persona playbook (Founder)</td></tr>
+    <tr><td>WhatsApp tone: three bubbles, one question, light photo mention, no day-of questions before acceptance</td><td>Rulings 82, 92, 93, 257; journey <code>quote-to-booking</code></td></tr>
+    <tr><td>Each "pain removed"</td><td>The "V1 must never make them…" lists in the persona playbook; today's gaps from the 5 Oct design-compare report</td></tr>
+    <tr><td>Payout mechanics</td><td>Left off the screens. Customer pages show a fixed price, a deposit and a balance. Handyman payout copy is "paid after sign-off".</td></tr>
+    <tr><td>Look and feel</td><td>Customer: navy #1B2A4A, amber #F5A623, Poppins. Internal: slate and amber (ruling 95), solid blocks, pill buttons</td></tr>
+    <tr><td>Photos</td><td>The two free-licence test photos from the journey catalogue. Grey striped tiles stand in for photos that do not exist.</td></tr>
+  </table>
+</section>
+
+</div>
+
+<script>
+(function(){
+  /* mood dots + curve per journey */
+  document.querySelectorAll('.journey').forEach(function(j){
+    var steps=[].slice.call(j.querySelectorAll('.step'));
+    steps.forEach(function(s){
+      var m=+s.dataset.mood, d=s.querySelector('.mood'); if(!d) return;
+      for(var i=1;i<=5;i++){var e=document.createElement('i'); if(i<=m) e.className='on'; d.appendChild(e);}
+      d.setAttribute('title','Mood '+m+' of 5');
+    });
+    var svg=j.querySelector('[data-curve]'); if(!svg) return;
+    var W=1000,H=110,n=steps.length,pad=40,ns='http://www.w3.org/2000/svg';
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);
+    function el(t,a,txt){var e=document.createElementNS(ns,t);for(var k in a)e.setAttribute(k,a[k]);if(txt)e.textContent=txt;return e;}
+    var y=function(m){return 92-(m-1)*17;};
+    [1,3,5].forEach(function(m){svg.appendChild(el('line',{x1:pad-18,x2:W-pad+18,y1:y(m),y2:y(m),stroke:'currentColor','stroke-opacity':.15,'stroke-dasharray':'3 5'}));});
+    svg.appendChild(el('text',{x:2,y:y(5)+4},'good'));svg.appendChild(el('text',{x:2,y:y(1)+4},'poor'));
+    var pts=steps.map(function(s,i){return [pad+20+(W-2*pad-40)*(n===1?0.5:i/(n-1)), y(+s.dataset.mood)];});
+    svg.appendChild(el('polyline',{points:pts.map(function(p){return p.join(',');}).join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linejoin':'round','stroke-linecap':'round'}));
+    pts.forEach(function(p,i){
+      var g=el('g',{class:'pt'}); var id=steps[i].id;
+      g.appendChild(el('title',{},id+': '+steps[i].querySelector('h4').textContent.replace(id,'').trim()));
+      g.appendChild(el('circle',{cx:p[0],cy:p[1],r:13,fill:'currentColor'}));
+      g.appendChild(el('text',{x:p[0],y:p[1]+3.5,'text-anchor':'middle'},id));
+      svg.appendChild(g);
+    });
+  });
+
+  /* queue answers: one prompt per question, only on submit */
+  document.querySelectorAll('form[data-lavish-question]').forEach(function(f){
+    f.addEventListener('submit',function(ev){
+      ev.preventDefault();
+      var key=f.getAttribute('data-lavish-question'), st=f.querySelector('.st'), txt, tag='choice';
+      if(key==='general-note'){
+        txt=(f.querySelector('textarea').value||'').trim(); tag='note';
+        if(!txt){st.textContent='Write a note first.';return;}
+      } else {
+        var vals=[].slice.call(f.querySelectorAll('input:checked')).map(function(i){return i.value;});
+        if(!vals.length){st.textContent='Pick an option first.';return;}
+        txt=vals.join(' | ');
+      }
+      var label=(f.dataset.q||'General note')+': '+txt;
+      if(window.lavish&&window.lavish.queuePrompt){
+        window.lavish.queuePrompt(label,{tag:tag,text:label,element:f,queueKey:key,data:{question:key,answer:txt}});
+        st.textContent='Queued. Press "Send to Agent" when you are done.';
+      } else { st.textContent='Chosen: '+txt+' (open through Lavish to send)'; }
+    });
+  });
+})();
+</script>
+</body>
+</html>
