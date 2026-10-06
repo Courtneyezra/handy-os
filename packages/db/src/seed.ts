@@ -641,6 +641,21 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       reverseCharge: false,
       reverseChargeVatPence: 0,
       netPence: 5000,
+      vatRateBps: 2000,
+      issuer: {
+        tradingName: spec.tradingName,
+        legalEntity: null,
+        vatNumber: null,
+        cisEmployerReference: null,
+      },
+      subcontractor: {
+        partyId: parties.contractor,
+        legalName: 'Test Handyman',
+        address: { line1: '2 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+        utr: '0000000000',
+        vatNumber: null,
+        cisVerificationReference: 'V0000000000',
+      },
       signedOffAt,
       dueEntryId,
     });

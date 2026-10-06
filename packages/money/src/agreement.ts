@@ -12,13 +12,6 @@ export interface AgreementVersion {
   readonly clauses: Readonly<Record<AgreementClause, string>>;
 }
 
-/** Who pays a substitute or a helper, and what a substitute must pass before he is sent. */
-export const SUBSTITUTE_TERMS = {
-  /** The same checks the handyman himself passed. */
-  substituteChecks: ['insurance', 'identity'],
-  paidBy: 'contractor',
-} as const;
-
 export const CONTRACTOR_AGREEMENT_VERSIONS: readonly AgreementVersion[] = [
   {
     version: 1,

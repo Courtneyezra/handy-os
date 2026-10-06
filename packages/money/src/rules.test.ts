@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LINE_CATEGORIES, PricedLine, type LineCategory } from '@handy-os/contracts';
-import { agreementVersion, CURRENT_AGREEMENT_VERSION, SUBSTITUTE_TERMS } from './agreement';
+import { agreementVersion, CURRENT_AGREEMENT_VERSION } from './agreement';
 import { CIS_DEDUCTION_BPS, CIS_TREATMENT, cisDeduction, jobWithinCis } from './cis';
 import { addMonths, taxMonthOf, taxYearOf, ukDate } from './dates';
 import {
@@ -264,6 +264,7 @@ describe('what a handyman is paid', () => {
 
   it('takes the deduction from his labour only, never his materials', () => {
     expect(payoutAmounts(facts)).toEqual({
+      vatRateBps: 2000,
       cisDeductionBps: 2000,
       cisDeductionPence: 1720,
       selfBilled: false,
@@ -440,13 +441,16 @@ describe('the handyman’s documents', () => {
     reverseCharge: false,
     reverseChargeVatPence: 0,
     netPence: 8380,
+    vatRateBps: 2000,
+    issuer,
+    subcontractor: handyman,
     signedOffOn: '2026-10-12',
     paidOn: '2026-10-12',
     ...over,
   });
 
   it('states one job: labour, materials, the deduction and what he is paid', () => {
-    const statement = jobStatement(issuer, handyman, payout());
+    const statement = jobStatement(payout());
     expect(statement).toMatchObject({
       document: 'job_statement',
       number: 7,
@@ -470,7 +474,7 @@ describe('the handyman’s documents', () => {
 
   it('says so when the job is outside the scheme', () => {
     const text = renderDocument(
-      jobStatement(issuer, handyman, payout({ cisInScope: false, cisDeductionPence: 0, netPence: 10100 })),
+      jobStatement(payout({ cisInScope: false, cisDeductionPence: 0, netPence: 10100 })),
     );
     expect(text).toContain('outside the Construction Industry Scheme: nothing is deducted');
   });
@@ -478,9 +482,14 @@ describe('the handyman’s documents', () => {
   it('is a self-billed invoice for a VAT-registered handyman, with the wording that makes it one', () => {
     const joiner = { ...handyman, legalName: 'Test Joiner', vatNumber: 'GB000000001' };
     const charged = jobStatement(
-      issuer,
-      joiner,
-      payout({ cisInScope: false, cisDeductionPence: 0, selfBilled: true, vatPence: 2020, netPence: 12120 }),
+      payout({
+        subcontractor: joiner,
+        cisInScope: false,
+        cisDeductionPence: 0,
+        selfBilled: true,
+        vatPence: 2020,
+        netPence: 12120,
+      }),
     );
     expect(charged.document).toBe('self_billed_invoice');
     expect(charged.wording).toEqual([SELF_BILLED_MARK, SELF_BILLED_OUTPUT_TAX]);
@@ -495,9 +504,8 @@ describe('the handyman’s documents', () => {
   it('carries the reverse-charge wording where he charges no VAT', () => {
     const joiner = { ...handyman, vatNumber: 'GB000000001' };
     const reversed = jobStatement(
-      issuer,
-      joiner,
       payout({
+        subcontractor: joiner,
         cisStatus: 'registered_gross',
         cisDeductionBps: 0,
         cisDeductionPence: 0,
@@ -516,17 +524,24 @@ describe('the handyman’s documents', () => {
 
   it('will not make a self-billed invoice without both VAT numbers', () => {
     const selfBilled = payout({ selfBilled: true, vatPence: 2020, netPence: 10400 });
-    expect(() => jobStatement(issuer, handyman, selfBilled)).toThrow(MissingDocumentFactError);
+    expect(() => jobStatement(selfBilled)).toThrow(MissingDocumentFactError);
     expect(() =>
-      jobStatement({ ...issuer, vatNumber: null }, { ...handyman, vatNumber: 'GB000000001' }, selfBilled),
+      jobStatement({
+        ...selfBilled,
+        issuer: { ...issuer, vatNumber: null },
+        subcontractor: { ...handyman, vatNumber: 'GB000000001' },
+      }),
     ).toThrow(/the business's VAT number/);
   });
 
   it('tells a VAT-registered handyman to invoice himself while the business cannot self-bill', () => {
     const statement = jobStatement(
-      { ...issuer, vatNumber: null },
-      { ...handyman, vatNumber: 'GB000000001' },
-      payout({ vatPence: 2020, netPence: 10400 }),
+      payout({
+        issuer: { ...issuer, vatNumber: null },
+        subcontractor: { ...handyman, vatNumber: 'GB000000001' },
+        vatPence: 2020,
+        netPence: 10400,
+      }),
     );
     expect(statement.document).toBe('job_statement');
     expect(statement.wording).toEqual([NOT_A_VAT_INVOICE]);
@@ -588,10 +603,49 @@ describe('the handyman’s documents', () => {
     expect(renderDocument(statement)).toContain('Verification number: V0000000000');
   });
 
-  it('cannot be produced without the business’s employer reference', () => {
+  it('cannot be produced without the business’s employer reference or his taxpayer reference', () => {
+    const noReference = { ...issuer, cisEmployerReference: null };
     expect(() =>
-      monthlyCisStatement({ ...issuer, cisEmployerReference: null }, handyman, month, '2026-10-20'),
+      monthlyCisStatement(issuer, handyman, [payout({ issuer: noReference })], '2026-10-20'),
     ).toThrow(/cis\.employer_reference/);
+    expect(() => monthlyCisStatement(noReference, handyman, [], '2026-10-20')).toThrow(
+      /cis\.employer_reference/,
+    );
+    const noUtr = { ...handyman, utr: null };
+    expect(() =>
+      monthlyCisStatement(issuer, handyman, [payout({ subcontractor: noUtr })], '2026-10-20'),
+    ).toThrow(/Unique Taxpayer Reference/);
+    expect(() => monthlyCisStatement(issuer, noUtr, [], '2026-10-20')).toThrow(MissingDocumentFactError);
+  });
+
+  it('cannot be produced without the verification number where 30% was taken', () => {
+    const unverified = payout({
+      cisStatus: 'unverified',
+      cisDeductionBps: 3000,
+      cisDeductionPence: 2580,
+      netPence: 7520,
+      subcontractor: { ...handyman, cisVerificationReference: null },
+    });
+    expect(() => monthlyCisStatement(issuer, handyman, [unverified], '2026-10-12')).toThrow(
+      /verification number/,
+    );
+  });
+
+  it('names both sides as they stood when he was paid, not as they stand now', () => {
+    const then = payout({
+      cisStatus: 'unverified',
+      cisDeductionBps: 3000,
+      cisDeductionPence: 2580,
+      netPence: 7520,
+      subcontractor: { ...handyman, legalName: 'Old Name', cisVerificationReference: 'V0000000000/AA' },
+    });
+    const now = { ...handyman, legalName: 'New Name', cisVerificationReference: 'V0000000009' };
+    const statement = monthlyCisStatement({ ...issuer, vatNumber: null }, now, [then], '2026-10-12');
+    expect(statement.subcontractor.legalName).toBe('Old Name');
+    expect(statement.verificationReference).toBe('V0000000000/AA');
+    expect(statement.issuer.vatNumber).toBe('GB000000000');
+    expect(yearSummary(issuer, now, [then], '2026-10-12').subcontractor.legalName).toBe('Old Name');
+    expect(yearSummary(issuer, now, [], '2026-10-12').subcontractor.legalName).toBe('New Name');
   });
 
   it('sums the tax year: total paid, total deducted, materials and jobs', () => {
@@ -629,14 +683,6 @@ describe('the contractor agreement', () => {
       'self_billing',
       'substitute_or_helper',
     ]);
-  });
-
-  it('gives him the right to send a vetted substitute or bring a helper, whom he pays', () => {
-    expect(SUBSTITUTE_TERMS).toEqual({ substituteChecks: ['insurance', 'identity'], paidBy: 'contractor' });
-    const clause = CURRENT_AGREEMENT_VERSION.clauses.substitute_or_helper;
-    expect(clause).toMatch(/send a substitute in his place or bring a helper/);
-    expect(clause).toMatch(/same insurance and identity checks/);
-    expect(clause).toMatch(/pays his substitute or helper himself/);
   });
 });
 

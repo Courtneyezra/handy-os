@@ -45,16 +45,7 @@ import {
   setMoneySetting,
   setVatRegistration,
 } from './settings';
-import { monthlyCisStatement } from './documents';
-import {
-  jobStatementFor,
-  loadIssuer,
-  loadSubcontractor,
-  monthlyCisStatementFor,
-  payoutRecords,
-  thresholdWatchFor,
-  yearSummaryFor,
-} from './statements';
+import { jobStatementFor, monthlyCisStatementFor, thresholdWatchFor, yearSummaryFor } from './statements';
 import {
   addCompletionPhoto,
   BLINDS_LINES,
@@ -604,14 +595,19 @@ describe('the payout: after sign-off, with the scheme deduction on labour only',
 
   it('withholds 30% from an unverified handyman', async () => {
     const partyId = seeded.first.parties.admin;
+    const profile = {
+      partyId,
+      legalName: 'Test Admin',
+      address: { line1: '4 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+      utr: '0000000004',
+      by: TEST,
+    };
     await first(async (scope) => {
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST);
       await setContractorTaxProfile(scope, {
-        partyId,
-        legalName: 'Test Admin',
-        address: { line1: '4 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+        ...profile,
         cisStatus: 'unverified',
         cisVerificationReference: 'V0000000004/AA',
-        by: TEST,
       });
       await acceptContractorAgreement(scope, {
         partyId,
@@ -628,14 +624,25 @@ describe('the payout: after sign-off, with the scheme deduction on labour only',
         providerReference: 'fake_po_30',
         by: TEST,
       });
-      // The month's statement carries the verification number, because the higher rate was used.
-      const statement = monthlyCisStatement(
-        { ...(await loadIssuer(scope)), cisEmployerReference: '000/XX00000' },
-        await loadSubcontractor(scope, partyId),
-        await payoutRecords(scope, partyId),
-        '2026-10-12',
-      );
-      expect(statement).toMatchObject({ deductedPence: 1500, verificationReference: 'V0000000004/AA' });
+      // Verified later, under a new name and number, and the business's employer reference changed.
+      await setContractorTaxProfile(scope, {
+        ...profile,
+        legalName: 'Test Admin Renamed',
+        cisStatus: 'registered_net',
+        cisVerificationReference: 'V0000000044',
+        cisVerifiedAt: new Date('2026-11-01T09:00:00Z'),
+      });
+      await setMoneySetting(scope, 'cis.employer_reference', '000/YY00000', TEST);
+      // The month's statement still says what it said when he was paid: the verification number the
+      // higher rate was taken under, his name then, and the employer reference then.
+      const statement = await monthlyCisStatementFor(scope, partyId, '2026-10-12');
+      expect(statement).toMatchObject({
+        deductedPence: 1500,
+        verificationReference: 'V0000000004/AA',
+        subcontractor: { legalName: 'Test Admin' },
+        issuer: { cisEmployerReference: '000/XX00000' },
+      });
+      expect((await jobStatementFor(scope, payout.payoutId)).subcontractor.legalName).toBe('Test Admin');
     });
   });
 

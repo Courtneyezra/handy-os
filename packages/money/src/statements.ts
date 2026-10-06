@@ -20,7 +20,7 @@ import { thresholdWatch, type ThresholdWatch } from './threshold-watch';
 
 const { businesses, payouts } = schema;
 
-/** The business as it appears on its documents: from its own record and its settings. */
+/** The business as it appears on its documents now: from its own record and its settings. */
 export async function loadIssuer(scope: BusinessScope): Promise<Issuer> {
   const [business] = await scope.tx
     .select({
@@ -66,6 +66,9 @@ const toRecord = (row: typeof payouts.$inferSelect): PayoutRecord => ({
   reverseCharge: row.reverseCharge,
   reverseChargeVatPence: row.reverseChargeVatPence,
   netPence: row.netPence,
+  vatRateBps: row.vatRateBps,
+  issuer: row.issuer,
+  subcontractor: row.subcontractor,
   signedOffOn: ukDate(row.signedOffAt),
   paidOn: row.paidOn,
 });
@@ -90,11 +93,7 @@ export async function jobStatementFor(scope: BusinessScope, payoutId: string): P
         .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.id, payoutId)))
     : [];
   if (!row) throw new NotFoundError('payout', payoutId);
-  return jobStatement(
-    await loadIssuer(scope),
-    await loadSubcontractor(scope, row.contractorPartyId),
-    toRecord(row),
-  );
+  return jobStatement(toRecord(row));
 }
 
 /** A handyman's payment and deduction statement for the tax month a date falls in. */

@@ -22,6 +22,8 @@ export interface PayoutFacts {
 }
 
 export interface PayoutAmounts {
+  /** The standard VAT rate his VAT is worked at. */
+  vatRateBps: number;
   cisDeductionBps: number;
   cisDeductionPence: number;
   /** His statement is a self-billed VAT invoice: he and the business are both VAT registered. */
@@ -40,9 +42,8 @@ export function payoutAmounts(facts: PayoutFacts): PayoutAmounts {
   const materialsPence = pence(facts.materialsPence, 'materials');
   const deduction = cisDeduction({ labourPence, cisInScope: facts.cisInScope, cisStatus: facts.cisStatus });
 
-  const vatOnSupply = facts.contractorVatRegistered
-    ? portion(labourPence + materialsPence, TODAYS_VAT_RATE_BPS.standard)
-    : 0;
+  const vatRateBps = TODAYS_VAT_RATE_BPS.standard;
+  const vatOnSupply = facts.contractorVatRegistered ? portion(labourPence + materialsPence, vatRateBps) : 0;
   // A self-billed invoice is a VAT invoice raised by the customer, so both sides must be registered.
   // While the business is not, a VAT-registered handyman still charges his VAT and invoices it himself.
   const selfBilled = facts.contractorVatRegistered && facts.businessVatRegistered;
@@ -52,6 +53,7 @@ export function payoutAmounts(facts: PayoutFacts): PayoutAmounts {
   const vatPence = reverseCharge ? 0 : vatOnSupply;
 
   return {
+    vatRateBps,
     cisDeductionBps: deduction.bps,
     cisDeductionPence: deduction.pence,
     selfBilled,

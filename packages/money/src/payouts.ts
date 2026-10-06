@@ -17,6 +17,7 @@ import { credit, debit, postEntry } from './ledger';
 import { payoutAmounts, payoutBlockers, type PayoutAmounts } from './payout-rules';
 import { pence } from './pence';
 import { loadVatAccounting } from './settings';
+import { loadIssuer, loadSubcontractor } from './statements';
 import { chargesVat } from './vat';
 
 const { assignments, documents, invoices, payouts } = schema;
@@ -47,7 +48,8 @@ export interface ApprovedPayout extends PayoutAmounts {
  * What he is paid is worked here and nowhere else: the Construction Industry Scheme deduction comes
  * off his labour (never his materials) when the job is within the scheme, at the rate of his
  * standing with HMRC on the day; VAT is added if he is registered, unless the reverse charge applies.
- * The tax facts are kept on the payout as a snapshot, and every document he gets is built from it.
+ * The tax facts, the VAT rate and both sides' names and references are kept on the payout as a
+ * snapshot, and every document he gets is built from it.
  */
 export async function approvePayout(scope: BusinessScope, input: ApprovePayout): Promise<ApprovedPayout> {
   const labourPence = pence(input.labourPence, 'labour');
@@ -87,6 +89,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
       reverseCharge: existing.reverseCharge,
       reverseChargeVatPence: existing.reverseChargeVatPence,
       netPence: existing.netPence,
+      vatRateBps: existing.vatRateBps,
       approved: false,
     };
   }
@@ -176,6 +179,8 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
     cisInScope: invoice.cisInScope,
     cisStatus: profile.cisStatus,
     ...amounts,
+    issuer: await loadIssuer(scope),
+    subcontractor: await loadSubcontractor(scope, contractorPartyId),
     signedOffAt: input.signedOffAt,
     dueEntryId: entryId,
   });

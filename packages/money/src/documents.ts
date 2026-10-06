@@ -1,35 +1,19 @@
-import type { CisStatus, PostalAddress } from '@handy-os/contracts';
+import type { CisStatus, DocumentIssuer, DocumentSubcontractor } from '@handy-os/contracts';
 import { taxMonthOf, taxYearOf, withinSpan, type DateSpan, type TaxYear } from './dates';
 import { MissingDocumentFactError } from './errors';
-import { TODAYS_VAT_RATE_BPS } from './vat';
 
 /**
  * The handyman's paperwork, as data. The business produces every document he needs, so he raises no
  * invoice and keeps no ledger of his own for this work. Each builder here is pure: payouts and names
  * in, a document out. render.ts turns a document into the words he reads.
  *
- * Every document is built from the payout rows, whose tax facts were fixed on the day each was
- * approved, so a statement produced again later says what it said the first time.
+ * Every document is built from the payout rows, whose tax facts, VAT rate and the names, addresses
+ * and references of both sides were fixed on the day each was approved, so a statement produced
+ * again later says what it said the first time.
  */
 
-/** The business, as it appears on a document it issues. */
-export interface Issuer {
-  tradingName: string;
-  legalEntity: string | null;
-  vatNumber: string | null;
-  /** Its employer reference with HMRC as a Construction Industry Scheme contractor. */
-  cisEmployerReference: string | null;
-}
-
-/** The handyman, as he appears on a document made out to him. */
-export interface Subcontractor {
-  partyId: string;
-  legalName: string;
-  address: PostalAddress;
-  utr: string | null;
-  vatNumber: string | null;
-  cisVerificationReference: string | null;
-}
+export type Issuer = DocumentIssuer;
+export type Subcontractor = DocumentSubcontractor;
 
 /** One payout, as the documents need it. */
 export interface PayoutRecord {
@@ -47,6 +31,10 @@ export interface PayoutRecord {
   reverseCharge: boolean;
   reverseChargeVatPence: number;
   netPence: number;
+  vatRateBps: number;
+  /** The business and the handyman as they stood on the day it was approved. */
+  issuer: Issuer;
+  subcontractor: Subcontractor;
   /** The UK date the job was signed off. */
   signedOffOn: string;
   /** The UK date he was paid; null while the payout is still due. */
@@ -93,11 +81,8 @@ export interface JobStatement {
  * withheld under the scheme and what he is paid. For a VAT-registered handyman it is the self-billed
  * invoice, with the wording that makes it one.
  */
-export function jobStatement(
-  issuer: Issuer,
-  subcontractor: Subcontractor,
-  payout: PayoutRecord,
-): JobStatement {
+export function jobStatement(payout: PayoutRecord): JobStatement {
+  const { issuer, subcontractor } = payout;
   const wording: string[] = [];
   if (payout.selfBilled) {
     if (!subcontractor.vatNumber) throw new MissingDocumentFactError('self-billed invoice', 'his VAT number');
@@ -118,7 +103,7 @@ export function jobStatement(
     labourPence: payout.labourPence,
     materialsPence: payout.materialsPence,
     grossPence: payout.labourPence + payout.materialsPence,
-    vatRateBps: TODAYS_VAT_RATE_BPS.standard,
+    vatRateBps: payout.vatRateBps,
     vatPence: payout.vatPence,
     reverseCharge: payout.reverseCharge,
     reverseChargeVatPence: payout.reverseChargeVatPence,
@@ -173,8 +158,16 @@ export interface MonthlyCisStatement {
 const HIGHER_RATE: CisStatus = 'unverified';
 
 /**
+ * Who a statement over several payouts names: both sides as they stood at the last payment on it, or,
+ * for a statement that covers no payment, as they stand now.
+ */
+const namedOn = (paid: readonly PayoutRecord[], issuer: Issuer, subcontractor: Subcontractor) =>
+  paid.at(-1) ?? { issuer, subcontractor };
+
+/**
  * The statement for the tax month that `dateInMonth` falls in. Only what was paid in that month for
  * jobs withinSpan the scheme is on it: a job outside the scheme is not a scheme payment at all.
+ * `issuer` and `subcontractor` are both sides as they stand now, named only on a month with no payment.
  */
 export function monthlyCisStatement(
   issuer: Issuer,
@@ -182,22 +175,30 @@ export function monthlyCisStatement(
   payouts: readonly PayoutRecord[],
   dateInMonth: string,
 ): MonthlyCisStatement {
-  if (!issuer.cisEmployerReference)
-    throw new MissingDocumentFactError(
-      'payment and deduction statement',
-      "the business's employer reference (setting cis.employer_reference)",
-    );
+  const document = 'payment and deduction statement';
   const taxMonth = taxMonthOf(dateInMonth);
   const paid = payouts
     .filter((p) => p.cisInScope && p.paidOn !== null && withinSpan(taxMonth, p.paidOn))
     .sort((a, b) => a.statementNumber - b.statementNumber);
+  const named = namedOn(paid, issuer, subcontractor);
+  const { cisEmployerReference } = named.issuer;
+  if (!cisEmployerReference)
+    throw new MissingDocumentFactError(
+      document,
+      "the business's employer reference (setting cis.employer_reference)",
+    );
+  if (!named.subcontractor.utr) throw new MissingDocumentFactError(document, 'his Unique Taxpayer Reference');
+  const higherRate = paid.filter((p) => p.cisStatus === HIGHER_RATE);
+  const verificationReference = higherRate.at(-1)?.subcontractor.cisVerificationReference ?? null;
+  if (higherRate.length && !verificationReference)
+    throw new MissingDocumentFactError(document, 'the verification number the higher rate was taken under');
   const sum = (of: (p: PayoutRecord) => number) => paid.reduce((total, p) => total + of(p), 0);
   const grossPence = sum((p) => p.labourPence + p.materialsPence);
   const deductedPence = sum((p) => p.cisDeductionPence);
   return {
     document: 'cis_payment_deduction_statement',
-    issuer: { ...issuer, cisEmployerReference: issuer.cisEmployerReference },
-    subcontractor,
+    issuer: { ...named.issuer, cisEmployerReference },
+    subcontractor: named.subcontractor,
     taxMonth,
     grossPence,
     materialsPence: sum((p) => p.materialsPence),
@@ -205,9 +206,7 @@ export function monthlyCisStatement(
     deductedPence,
     payablePence: grossPence - deductedPence,
     deductionRatesBps: [...new Set(paid.map((p) => p.cisDeductionBps))].sort((a, b) => a - b),
-    verificationReference: paid.some((p) => p.cisStatus === HIGHER_RATE)
-      ? subcontractor.cisVerificationReference
-      : null,
+    verificationReference,
     payments: paid.map((p) => ({
       payoutId: p.payoutId,
       jobId: p.jobId,
@@ -244,7 +243,10 @@ export interface YearSummary {
   netPaidPence: number;
 }
 
-/** The summary for the tax year that `dateInYear` falls in, over every payout paid in it. */
+/**
+ * The summary for the tax year that `dateInYear` falls in, over every payout paid in it. `issuer` and
+ * `subcontractor` are both sides as they stand now, named only on a year with no payment.
+ */
 export function yearSummary(
   issuer: Issuer,
   subcontractor: Subcontractor,
@@ -252,12 +254,15 @@ export function yearSummary(
   dateInYear: string,
 ): YearSummary {
   const taxYear = taxYearOf(dateInYear);
-  const paid = payouts.filter((p) => p.paidOn !== null && withinSpan(taxYear, p.paidOn));
+  const paid = payouts
+    .filter((p) => p.paidOn !== null && withinSpan(taxYear, p.paidOn))
+    .sort((a, b) => a.statementNumber - b.statementNumber);
+  const named = namedOn(paid, issuer, subcontractor);
   const sum = (of: (p: PayoutRecord) => number) => paid.reduce((total, p) => total + of(p), 0);
   return {
     document: 'year_summary',
-    issuer,
-    subcontractor,
+    issuer: named.issuer,
+    subcontractor: named.subcontractor,
     taxYear,
     jobs: new Set(paid.map((p) => p.jobId)).size,
     grossPaidPence: sum((p) => p.labourPence + p.materialsPence),

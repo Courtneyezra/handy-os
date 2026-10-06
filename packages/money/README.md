@@ -76,11 +76,14 @@ charges no VAT and Handy accounts for it. On a job outside it he charges VAT, wh
 standard accounting and bears as a cost on the Flat Rate Scheme. While Handy itself is unregistered
 it cannot self-bill, and his statement tells him to raise his own VAT invoice.
 
-**His documents are built from the payout rows**, whose tax facts are fixed on the day each payout is
-approved:
+**His documents are built from the payout rows**, whose tax facts, VAT rate, and both sides' names,
+addresses and references (his UTR, VAT number and verification reference; Handy's VAT number and
+employer reference) are fixed on the day each payout is approved, so a document produced again says
+what it said the first time:
 
 - the **per-job statement** at sign-off, or its **self-billed invoice** variant with the required wording;
-- the **monthly payment and deduction statement** for each tax month (the 6th to the 5th);
+- the **monthly payment and deduction statement** for each tax month (the 6th to the 5th), refused
+  without Handy's employer reference, his UTR, or, where 30% was taken, his verification number;
 - the **year summary** for each tax year (6 April to 5 April);
 - the **threshold watch**: his rolling twelve months of pay from Handy against the £90,000 VAT
   threshold and the Making Tax Digital thresholds. Handy sees only its own payments, so every

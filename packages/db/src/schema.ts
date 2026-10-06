@@ -73,6 +73,8 @@ import {
   TURN_DIRECTIONS,
   TURN_STATUSES,
   VAT_SCHEMES,
+  type DocumentIssuer,
+  type DocumentSubcontractor,
   type PostalAddress,
   type PricedLine,
 } from '@handy-os/contracts';
@@ -1030,6 +1032,11 @@ export const payouts = pgTable(
     reverseCharge: boolean('reverse_charge').notNull(),
     reverseChargeVatPence: pence('reverse_charge_vat_pence'),
     netPence: pence('net_pence'),
+    /** The standard VAT rate his VAT was worked at. */
+    vatRateBps: integer('vat_rate_bps').notNull(),
+    /** The business and the handyman as his documents name them, as they stood on the day it was approved. */
+    issuer: jsonb('issuer').$type<DocumentIssuer>().notNull(),
+    subcontractor: jsonb('subcontractor').$type<DocumentSubcontractor>().notNull(),
     signedOffAt: at('signed_off_at').notNull(),
     dueEntryId: uuid('due_entry_id').notNull(),
     status: text('status', { enum: PAYOUT_STATUSES }).notNull().default('due'),
@@ -1074,6 +1081,7 @@ export const payouts = pgTable(
       t.vatPence,
       t.reverseChargeVatPence,
       t.netPence,
+      t.vatRateBps,
     ),
     // The scheme deduction comes out of labour, never materials, and only on a job within the scheme.
     check(

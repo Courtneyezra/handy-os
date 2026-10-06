@@ -63,7 +63,7 @@ function renderMonthlyCisStatement(d: MonthlyCisStatement): string {
     `Contractor: ${issuerName(d.issuer)}`,
     `Employer reference: ${d.issuer.cisEmployerReference}`,
     `Subcontractor: ${d.subcontractor.legalName}`,
-    `Unique Taxpayer Reference: ${d.subcontractor.utr ?? 'not held'}`,
+    `Unique Taxpayer Reference: ${d.subcontractor.utr}`,
   ];
   if (d.verificationReference) lines.push(`Verification number: ${d.verificationReference}`);
   lines.push(

@@ -177,6 +177,25 @@ export const PostalAddress = z.strictObject({
 });
 export type PostalAddress = z.infer<typeof PostalAddress>;
 
+/** The business as a document it issues names it. */
+export interface DocumentIssuer {
+  tradingName: string;
+  legalEntity: string | null;
+  vatNumber: string | null;
+  /** Its employer reference with HMRC as a Construction Industry Scheme contractor. */
+  cisEmployerReference: string | null;
+}
+
+/** The handyman as a document made out to him names him. */
+export interface DocumentSubcontractor {
+  partyId: string;
+  legalName: string;
+  address: PostalAddress;
+  utr: string | null;
+  vatNumber: string | null;
+  cisVerificationReference: string | null;
+}
+
 /**
  * The settings money reads, each with the shape of its value. Rates that the business chooses or
  * HMRC assigns to it live here, in the settings table, and never in code.

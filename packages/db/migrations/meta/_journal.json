@@ -57,6 +57,13 @@
       "when": 1791284309473,
       "tag": "0007_guard_money",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1791284374607,
+      "tag": "0008_payout_document_snapshot",
+      "breakpoints": true
     }
   ]
 }
