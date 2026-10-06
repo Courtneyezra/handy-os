@@ -184,7 +184,14 @@ import {
   type ComposeInput,
   type LateReply,
 } from './composer';
-import { BUBBLE_BREAK, DESK_APPROVER, DESK_SENDER, gateRefusal, type OutboundGate } from './gate';
+import {
+  BUBBLE_BREAK,
+  DESK_APPROVER,
+  DESK_SENDER,
+  gateRefusal,
+  type GateLine,
+  type OutboundGate,
+} from './gate';
 import { modelLayer, type ModelClient } from './models/clients';
 import {
   COMPLAINT_FAMILY,
@@ -545,7 +552,7 @@ export class Desk implements DeskLike {
       bubbles: rendered.bubbles,
       runId,
       key: `${offer.offeredTurnId}:call_offer_nudge`,
-      lines: [line.kind],
+      lines: [line],
       factIds: [],
       kbIds: [],
       calls: [],
@@ -2058,7 +2065,9 @@ export class Desk implements DeskLike {
       bubbles: rendered.bubbles,
       runId,
       key: `${ctx.turnId}:reply`,
-      lines: sentLines(composed).map((l) => l.kind),
+      lines: sentLines(composed).map((l) =>
+        l.kind === 'call_offer' && pendingOffer ? { ...l, offer: pendingOffer } : l,
+      ),
       factIds,
       kbIds: Array.from(new Set(kbIds)),
       calls,
@@ -2077,9 +2086,10 @@ export class Desk implements DeskLike {
         undefined,
         summary,
       );
-    // What went: on a redelivered turn, the words an earlier attempt sent, as the gate recorded them.
-    const went = sentLines(composed).filter((l) => sent.lines.includes(l.kind));
-    if (ctx.offerAnswerLine && went.includes(ctx.offerAnswerLine)) ctx.offerAnswerLine = null;
+    // What went: on a redelivered turn, the words and lines an earlier attempt sent, as the gate recorded them.
+    const went = sent.lines;
+    const answerLine = ctx.offerAnswerLine;
+    if (answerLine && went.some((l) => l.kind === answerLine.kind)) ctx.offerAnswerLine = null;
 
     // 8. The ledger and the stage, from what the business itself said.
     this.afterSend(
@@ -2090,11 +2100,9 @@ export class Desk implements DeskLike {
       went,
       !proposal && mediaThanksOwedOnTurn(file, turn),
     );
-    // The offer is on the conversation only once the reply carrying it has gone.
-    if (pendingOffer && went.some((l) => l.kind === 'call_offer')) {
-      const p: { nowOffered: boolean; slots: CallSlot[] } = pendingOffer;
-      recordOffer(file, { at: this.now(), turnId: sent.turnId, ...p });
-    }
+    // The offer is on the conversation only once the reply carrying it has gone, with the times it put to them.
+    const offered = went.find((l) => l.kind === 'call_offer')?.offer;
+    if (offered) recordOffer(file, { at: this.now(), turnId: sent.turnId, ...offered });
     return {
       runId,
       decision: 'send',
@@ -2140,8 +2148,8 @@ export class Desk implements DeskLike {
       runId: string;
       /** What the send is, for its key at the gate: the turn or offer it answers and the kind of words, the same however often it is retried. */
       key: string;
-      /** The kinds of the business's fixed lines the words carry. */
-      lines: string[];
+      /** The business's fixed lines the words carry. */
+      lines: GateLine[];
       factIds: string[];
       kbIds: string[];
       calls: ModelCallRecord[];
@@ -2154,7 +2162,7 @@ export class Desk implements DeskLike {
         channel: ReplyChannel;
         /** What went and was recorded: on a retry of a send that already went, the earlier attempt's words. */
         bubbles: RenderedBubble[];
-        lines: string[];
+        lines: GateLine[];
         duplicate?: true;
       }
     | { ok: false; reason: string }
@@ -2184,8 +2192,8 @@ export class Desk implements DeskLike {
       runId: string;
       /** What the send is, for its key at the gate: the turn or offer it answers and the kind of words, the same however often it is retried. */
       key: string;
-      /** The kinds of the business's fixed lines the words carry. */
-      lines: string[];
+      /** The business's fixed lines the words carry. */
+      lines: GateLine[];
       factIds: string[];
       kbIds: string[];
       calls: ModelCallRecord[];
@@ -2198,7 +2206,7 @@ export class Desk implements DeskLike {
         channel: ReplyChannel;
         /** What went and was recorded: on a retry of a send that already went, the earlier attempt's words. */
         bubbles: RenderedBubble[];
-        lines: string[];
+        lines: GateLine[];
         duplicate?: true;
       }
     | { ok: false; reason: string }
@@ -2599,7 +2607,7 @@ export class Desk implements DeskLike {
       bubbles: rendered.bubbles,
       runId: ctx.runId,
       key: `${ctx.turnId}:${line.kind}`,
-      lines: [line.kind],
+      lines: [line],
       factIds: [],
       kbIds,
       calls,

@@ -16,7 +16,7 @@
  * a gate that records what it was asked to send (@handy-os/agents/testing).
  */
 import { agentActor, type Actor } from '@handy-os/contracts';
-import type { ReplyChannel } from '@handy-os/desk';
+import type { CallSlot, FixedLine, ReplyChannel } from '@handy-os/desk';
 
 /** The sender-registry row the desk's own words leave under. */
 export const DESK_SENDER = 'agent.desk' as const;
@@ -27,6 +27,9 @@ export const DESK_APPROVER: Actor = agentActor('desk');
 /** WhatsApp copy is written as short bursts; the gate carries each burst between lone `---` lines and joins them for SMS. */
 export const BUBBLE_BREAK = '\n---\n';
 
+/** One of the business's fixed lines the words carry; a call offer carries the times it put to them. */
+export type GateLine = FixedLine & { offer?: { nowOffered: boolean; slots: CallSlot[] } };
+
 export interface GateMessage {
   sender: typeof DESK_SENDER;
   approver: Actor;
@@ -36,8 +39,8 @@ export interface GateMessage {
   channel?: ReplyChannel;
   /** The words, bubbles joined with `BUBBLE_BREAK`. */
   body: string;
-  /** The kinds of the business's fixed lines the words carry (a call offer, the gas line), kept with the send. */
-  lines: string[];
+  /** The business's fixed lines the words carry (a call offer and its times, the gas line), kept with the send. */
+  lines: GateLine[];
   /**
    * The same for the same send however often it is retried: the conversation, the turn or offer it
    * answers and the kind of words. A send the gate has refused is tried again under a fresh key.
@@ -52,7 +55,14 @@ export type GateResult =
   /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
   | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: undefined }
   /** A retry of a send that went: answered from the record, with the words and fixed lines that went. */
-  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate: true; body: string; lines: string[] }
+  | {
+      outcome: 'sent';
+      turnId: string;
+      channel: ReplyChannel;
+      duplicate: true;
+      body: string;
+      lines: GateLine[];
+    }
   /** Refused before any provider was asked: why, in the gate's vocabulary (`window_shut`, `opted_out`, `person_in_control`, ...). */
   | { outcome: 'refused'; reason: string; detail: string; duplicate?: true }
   /** No channel carried it. */

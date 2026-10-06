@@ -666,6 +666,78 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(third.file.held.some((i) => /tell them: .*11am/.test(i.reason))).toBe(true);
   });
 
+  it('records the reply that went, its offer and the times it showed, when the redelivered attempt reads the turn differently', async () => {
+    const later: CallSlot[] = [
+      {
+        startsAt: '2026-10-08T09:30:00.000Z',
+        endsAt: '2026-10-08T10:00:00.000Z',
+        label: 'Thursday 8 October, 10:30am',
+      },
+    ];
+    let reads = 0;
+    const door = offerDoor({
+      callOffer: {
+        ...callFirst(),
+        times: {
+          nowCanRing: async () => false,
+          nextSlots: async () => ({ ok: true as const, slots: reads++ ? later : SLOTS }),
+        },
+      },
+      models: {
+        // The redelivered attempt reads the turn as a further job, so it would make no offer of its own.
+        router: ({ n }) =>
+          routerReading(
+            n === 1
+              ? {}
+              : n === 2
+                ? { turnKind: 'answer' }
+                : { continuity: 'further_job', turnKind: 'enquiry' },
+          ),
+        composer: ({ n }) =>
+          composerWrites(
+            n === 1
+              ? 'Thanks. Is it a mixer tap or two separate taps?'
+              : n === 2
+                ? 'Thanks for that.'
+                : 'Got it. Which other job is it?',
+          ),
+      },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "It's a mixer, dripping from the spout",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!second.ok) throw new Error(second.reason);
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, second.value);
+    const again = await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+
+    expect(again.landedTurnId).toBe(first.landedTurnId);
+    expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
+    expect(unsaved.turns.at(-1)!.body).toBe(file.turns.at(-1)!.body);
+    expect(unsaved.turns.at(-1)!.body).not.toMatch(/Which other job/);
+    expect(unsaved.callOffer).toMatchObject({
+      state: 'offered',
+      offeredTurnId: first.landedTurnId,
+      nowOffered: false,
+      slots: SLOTS,
+    });
+    const asks = (f: typeof file) => f.ledger.map((l) => [l.subject, l.askCount]);
+    expect(asks(unsaved)).toEqual(asks(file));
+  });
+
   it('keeps the offer on a redelivered turn whose earlier attempt carried it, and offers it once (ruling 258)', async () => {
     const door = offerDoor();
     const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
@@ -689,7 +761,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const first = await door.desk.handleTurn(file, second.value);
     await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
 
-    expect(door.gate.sent.filter((m) => m.lines.includes('call_offer'))).toHaveLength(1);
+    expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
     expect(unsaved.turns.at(-1)!.body).toMatch(/Would a quick call help\?/);
   });
