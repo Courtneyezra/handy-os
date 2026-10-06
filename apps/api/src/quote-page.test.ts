@@ -1178,7 +1178,15 @@ describe('extra work found on site, answered on the quote page', () => {
 
     const accepted = await answerAt('acceptExtraWork', proposed.extraWorkId);
     expect(accepted.status).toBe(200);
-    expect(QuotePageView.parse(await accepted.json()).extraWork).toBeNull();
+    const after = QuotePageView.parse(await accepted.json());
+    expect(after.extraWork).toBeNull();
+    // The page now shows the job as agreed: the extra's lines and total, and the balance that adds.
+    expect(after.quote?.lines.map((line) => line.description)).toContain('Board over the hole');
+    expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);
+    expect(after.booking?.paidPence).toBe(before.booking?.paidPence);
+    expect(after.booking?.balancePence).toBe(
+      before.booking!.balancePence + before.extraWork!.totalPence - before.quote!.totalPence,
+    );
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });

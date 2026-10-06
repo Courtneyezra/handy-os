@@ -58,7 +58,12 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raisePaidWithoutDate, resolveException } from '@handy-os/desk';
-import { acceptExtraWork, declineExtraWork, pendingExtraWork } from '@handy-os/orchestration';
+import {
+  acceptedExtraWorkVersion,
+  acceptExtraWork,
+  declineExtraWork,
+  pendingExtraWork,
+} from '@handy-os/orchestration';
 import {
   cancelCheckout,
   failCheckout,
@@ -322,20 +327,24 @@ async function pageOf(
   const booking = await loadJobBooking(scope, standing.jobId);
   const paid = await loadPaidCheckout(scope, standing.jobId);
   if (paid) {
-    // Accepted: what they accepted, what they paid, and the date if it was kept.
+    // Accepted: the job as now agreed (extra work accepted since included), what they paid, and the
+    // date if it was kept. The balance grows by what the agreed job adds to the paid quote; the
+    // invoice itself is not changed here.
     const accepted = await loadQuoteVersion(scope, paid.quoteVersionId);
+    const agreed = (await acceptedExtraWorkVersion(scope, standing.jobId)) ?? accepted;
     const balance = await invoiceBalance(scope, paid.invoiceId!);
+    const added = agreed && accepted ? agreed.totalPence - accepted.totalPence : 0;
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     return {
       ...base,
       state: 'accepted',
-      quote: accepted ? await quoteOnPage(scope, accepted) : null,
+      quote: agreed ? await quoteOnPage(scope, agreed) : null,
       booking: {
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
         paidPence: balance.paidPence,
-        balancePence: balance.outstandingPence,
+        balancePence: Math.max(0, balance.outstandingPence + added),
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
       },
       extraWork: await extraWorkOnPage(scope, standing.jobId),

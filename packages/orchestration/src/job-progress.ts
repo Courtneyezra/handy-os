@@ -612,6 +612,26 @@ export async function pendingExtraWork(scope: BusinessScope, jobId: string): Pro
   return row?.status === 'proposed' ? offerOf(scope, jobId, row) : null;
 }
 
+/** The quote version of the extra work the customer last accepted: the job as they have agreed it. */
+export async function acceptedExtraWorkVersion(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<QuoteVersionView | null> {
+  const [row] = await scope.tx
+    .select({ quoteVersionId: extraWork.quoteVersionId })
+    .from(extraWork)
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.jobId, jobId),
+        eq(extraWork.status, 'accepted'),
+      ),
+    )
+    .orderBy(desc(extraWork.createdAt))
+    .limit(1);
+  return row ? loadQuoteVersion(scope, row.quoteVersionId) : null;
+}
+
 interface StandingExtra {
   extraWorkId: string;
   status: 'proposed' | 'held';

@@ -16,6 +16,7 @@ export { offerChainWork, type OfferChainWork, type QueuedWork } from './clock';
 export { routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
 export { distanceMiles, type LatLng } from './distance';
 export {
+  acceptedExtraWorkVersion,
   acceptExtraWork,
   completeJob,
   decideHeldExtraWork,
