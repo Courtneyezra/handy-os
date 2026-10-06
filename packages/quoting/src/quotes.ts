@@ -1,0 +1,201 @@
+/**
+ * Reading quotes: a version with its lines and their materials, a job's quote as it stands, and the
+ * versions waiting for the operator. Nothing here writes; the one price writer is price-writer.ts.
+ */
+import type { EnvelopeBreach } from '@handy-os/domain';
+import { vatWithin } from '@handy-os/domain';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import type { PricedMaterial } from './engine-types';
+
+const { jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials, skus } = schema;
+
+export type QuoteVersionRow = typeof quoteVersions.$inferSelect;
+export type QuoteLineRow = typeof quoteLines.$inferSelect;
+
+export interface QuoteLineView extends QuoteLineRow {
+  materials: PricedMaterial[];
+  /** What the line displays: labour, materials at margin and its adjustment. The lines add up to the total. */
+  linePence: number;
+  /** The VAT inside `linePence`, at the rate the line was priced under. */
+  vatPence: number;
+}
+
+export interface QuoteVersionView extends QuoteVersionRow {
+  jobId: string;
+  breaches: EnvelopeBreach[];
+  lines: QuoteLineView[];
+}
+
+async function linesOf(
+  scope: BusinessScope,
+  versionIds: readonly string[],
+): Promise<Map<string, QuoteLineView[]>> {
+  const out = new Map<string, QuoteLineView[]>();
+  if (!versionIds.length) return out;
+  const rows = await scope.tx
+    .select()
+    .from(quoteLines)
+    .where(
+      and(eq(quoteLines.businessId, scope.businessId), inArray(quoteLines.quoteVersionId, [...versionIds])),
+    )
+    .orderBy(asc(quoteLines.position));
+  const materials = rows.length
+    ? await scope.tx
+        .select({
+          quoteLineId: quoteLineMaterials.quoteLineId,
+          skuId: quoteLineMaterials.skuId,
+          skuCode: skus.code,
+          name: skus.name,
+          quantity: quoteLineMaterials.quantity,
+          unitCostPence: quoteLineMaterials.unitCostPence,
+        })
+        .from(quoteLineMaterials)
+        .innerJoin(
+          skus,
+          and(eq(skus.businessId, quoteLineMaterials.businessId), eq(skus.id, quoteLineMaterials.skuId)),
+        )
+        .where(
+          and(
+            eq(quoteLineMaterials.businessId, scope.businessId),
+            inArray(
+              quoteLineMaterials.quoteLineId,
+              rows.map((r) => r.id),
+            ),
+          ),
+        )
+        .orderBy(asc(skus.code))
+    : [];
+  const byLine = new Map<string, PricedMaterial[]>();
+  for (const { quoteLineId, ...material } of materials)
+    byLine.set(quoteLineId, [...(byLine.get(quoteLineId) ?? []), material]);
+  for (const row of rows) {
+    const linePence = row.labourPence + row.materialsPence + row.adjustmentPence;
+    const view: QuoteLineView = {
+      ...row,
+      materials: byLine.get(row.id) ?? [],
+      linePence,
+      vatPence: vatWithin(linePence, row.vatRateBps),
+    };
+    out.set(row.quoteVersionId, [...(out.get(row.quoteVersionId) ?? []), view]);
+  }
+  return out;
+}
+
+async function viewsOf(
+  scope: BusinessScope,
+  rows: ReadonlyArray<{ version: QuoteVersionRow; jobId: string }>,
+): Promise<QuoteVersionView[]> {
+  const lines = await linesOf(
+    scope,
+    rows.map((r) => r.version.id),
+  );
+  return rows.map(({ version, jobId }) => ({
+    ...version,
+    jobId,
+    breaches: version.envelopeBreaches as EnvelopeBreach[],
+    lines: lines.get(version.id) ?? [],
+  }));
+}
+
+const versionWithJob = (scope: BusinessScope) =>
+  scope.tx
+    .select({ version: quoteVersions, jobId: quotes.jobId })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    );
+
+/** One version, with its lines and their materials. Null when this business has no such version. */
+export async function loadQuoteVersion(
+  scope: BusinessScope,
+  versionId: string,
+): Promise<QuoteVersionView | null> {
+  const rows = await versionWithJob(scope).where(
+    and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId)),
+  );
+  const [view] = await viewsOf(scope, rows);
+  return view ?? null;
+}
+
+export interface JobQuote {
+  quoteId: string;
+  /** The version that stands: the engine's draft, or the approved one. */
+  current: QuoteVersionView | null;
+  /** A version outside the envelope, waiting for the operator. */
+  held: QuoteVersionView | null;
+}
+
+/** A job's quote as it stands. Null when the job has none. */
+export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
+  const [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  if (!quote) return null;
+  const rows = await versionWithJob(scope).where(
+    and(
+      eq(quoteVersions.businessId, scope.businessId),
+      eq(quoteVersions.quoteId, quote.id),
+      inArray(quoteVersions.status, ['draft', 'approved', 'held']),
+    ),
+  );
+  const views = await viewsOf(scope, rows);
+  return {
+    quoteId: quote.id,
+    current: views.find((v) => v.status === 'draft' || v.status === 'approved') ?? null,
+    held: views.find((v) => v.status === 'held') ?? null,
+  };
+}
+
+/** The operator's exceptions from quoting: every version outside the envelope that is waiting for a decision, oldest first. */
+export async function listHeldQuoteVersions(scope: BusinessScope): Promise<QuoteVersionView[]> {
+  const rows = await versionWithJob(scope)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.status, 'held')))
+    .orderBy(asc(quoteVersions.createdAt), desc(quoteVersions.versionNo));
+  return viewsOf(scope, rows);
+}
+
+export interface DraftedQuote {
+  quoteId: string;
+  versionId: string;
+  versionNo: number;
+  /** False when this scope of the job already had its draft: nothing was priced or written again. */
+  created: boolean;
+}
+
+/**
+ * The engine's draft for the job's scope as it stands, if it has been made: one draft per scope of
+ * a job, whatever became of it since. Null for a job this business does not have.
+ */
+export async function findEngineDraft(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ scopeVersion: number; existing: DraftedQuote | null } | null> {
+  const [job] = await scope.tx
+    .select({ scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job) return null;
+  const [existing] = await scope.tx
+    .select({
+      quoteId: quoteVersions.quoteId,
+      versionId: quoteVersions.id,
+      versionNo: quoteVersions.versionNo,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        eq(quoteVersions.scopeVersion, job.scopeVersion),
+        isNull(quoteVersions.supersedesVersionId),
+      ),
+    );
+  return { scopeVersion: job.scopeVersion, existing: existing ? { ...existing, created: false } : null };
+}

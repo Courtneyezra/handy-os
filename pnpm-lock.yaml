@@ -419,7 +419,26 @@ importers:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)
 
-  packages/quoting: {}
+  packages/quoting:
+    dependencies:
+      '@handy-os/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@handy-os/db':
+        specifier: workspace:*
+        version: link:../db
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@handy-os/identity':
+        specifier: workspace:*
+        version: link:../identity
+      drizzle-orm:
+        specifier: ^0.45.3
+        version: 0.45.3(@electric-sql/pglite@0.5.8)
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
 
   packages/scheduling:
     dependencies:

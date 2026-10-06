@@ -1,0 +1,383 @@
+/**
+ * What a person may change on a quote, and what the engine is asked to price as a result.
+ *
+ * A person changes the INPUTS and never the price: a line's time, the materials on it (items of
+ * the price list and how many), the wording of its assumptions, and the lines themselves. There is
+ * no field a price could be sent in, and a body that carries one anyway is refused before anything
+ * else is read.
+ *
+ * `validateQuoteEdit` holds the body to that; `planEdit` turns the edit and the version it was made
+ * on into the engine's reprice request. Neither prices anything.
+ *
+ * The validation is lifted from handyservices-app `validateSendBody`
+ * (server/comms-v2/ported/price-screen.ts), with the price fields taken out; see
+ * docs/pricing-provenance.md.
+ */
+import { z } from 'zod';
+import {
+  JOB_CATEGORIES,
+  type EstimateConfidence,
+  type JobCategory,
+  type PriceBasis,
+  type TimeSource,
+} from '@handy-os/contracts';
+import { MAX_LINE_MINUTES, MAX_MATERIAL_QUANTITY, resolveMaterials, SkuResolutionError } from './engine';
+import type { LabourBasis, RepriceLine } from './engine';
+import type { MaterialRequest, PricedMaterial } from './engine-types';
+import { findMoneyInText, findPriceFields } from './estimator';
+import { resolveServiceSku, type SkuLookup } from './sku';
+
+export const MAX_MATERIALS_PER_LINE = 60;
+export const MAX_TITLE_LENGTH = 160;
+
+/** A line that is not on the version being edited: a piece of free-text work, or a service from the catalogue. */
+export type AddedLine =
+  | { title: string; category: JobCategory; minutes: number }
+  | { skuCode: string; unitCount?: number; selectedTier?: string };
+
+export interface LineEdit {
+  /** The line's key on the version being edited, or a new key for a line being added. */
+  lineKey: string;
+  /** Take the line off the quote. */
+  remove?: true;
+  /** The line's time on site, in minutes. */
+  minutes?: number;
+  /** The line's materials, in full, as they should now stand. Absent leaves them as they are. */
+  materials?: MaterialRequest[];
+  assumptions?: string[];
+  notIncluded?: string[];
+  add?: AddedLine;
+}
+
+export interface QuoteEdit {
+  lines: LineEdit[];
+}
+
+const words = (max: number, items: number) => z.array(z.string().trim().min(1).max(max)).max(items);
+const Materials = z
+  .array(
+    z.strictObject({
+      skuCode: z.string().trim().min(1).max(80),
+      quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
+    }),
+  )
+  .max(MAX_MATERIALS_PER_LINE);
+const Minutes = z.number().int().min(1).max(MAX_LINE_MINUTES);
+const LineEditBody = z.strictObject({
+  lineKey: z.string().trim().min(1).max(80),
+  remove: z.literal(true).optional(),
+  minutes: Minutes.optional(),
+  materials: Materials.optional(),
+  assumptions: words(240, 12).optional(),
+  notIncluded: words(120, 8).optional(),
+  add: z
+    .union([
+      z.strictObject({
+        title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
+        category: z.enum(JOB_CATEGORIES),
+        minutes: Minutes,
+      }),
+      z.strictObject({
+        skuCode: z.string().trim().min(1).max(80),
+        unitCount: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY).optional(),
+        selectedTier: z.string().trim().min(1).max(80).optional(),
+      }),
+    ])
+    .optional(),
+});
+const QuoteEditBody = z.strictObject({ lines: z.array(LineEditBody).max(100) });
+
+export type EditValidation = { ok: true; edit: QuoteEdit } | { ok: false; errors: string[] };
+
+/**
+ * Hold an edit to what a person may change. `baseLineKeys` are the lines of the version being
+ * edited: a line not mentioned is left as it is, a key that is not one of them must be an `add`.
+ */
+export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]): EditValidation {
+  // First, before anything is read: nobody types a price.
+  const priced = [...findPriceFields(body), ...findMoneyInText(body)];
+  if (priced.length) {
+    return {
+      ok: false,
+      errors: [
+        `A price is never typed: remove ${priced.slice(0, 6).join(', ')}. Change the time or the materials and the engine sets the price.`,
+      ],
+    };
+  }
+  const parsed = QuoteEditBody.safeParse(body ?? { lines: [] });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      errors: parsed.error.issues.map((i) => `${i.path.join('.') || 'edit'}: ${i.message}`),
+    };
+  }
+
+  const errors: string[] = [];
+  const base = new Set(baseLineKeys);
+  const seen = new Set<string>();
+  const removed = new Set<string>();
+  let added = 0;
+  for (const line of parsed.data.lines) {
+    const { lineKey } = line;
+    if (seen.has(lineKey)) {
+      errors.push(`Line ${lineKey} appears twice.`);
+      continue;
+    }
+    seen.add(lineKey);
+    if (base.has(lineKey)) {
+      if (line.add) errors.push(`Line ${lineKey} is already on this quote, so it cannot be added.`);
+      if (line.remove) {
+        removed.add(lineKey);
+        if (line.minutes != null || line.materials)
+          errors.push(`Line ${lineKey} is being removed, so it takes no other change.`);
+      }
+    } else if (!line.add) {
+      errors.push(`Line ${lineKey} is not on this quote. To add a line, say what it is.`);
+    } else {
+      added += 1;
+      if (line.remove) errors.push(`Line ${lineKey} cannot be added and removed at once.`);
+      if (line.minutes != null) errors.push(`Line ${lineKey}: an added line's time goes with what it is.`);
+    }
+    const codes = (line.materials ?? []).map((m) => m.skuCode);
+    for (const code of new Set(codes.filter((c, i) => codes.indexOf(c) !== i)))
+      errors.push(`Line ${lineKey}: ${code} is listed twice. Give it once with the whole quantity.`);
+  }
+  if (baseLineKeys.length - removed.size + added < 1)
+    errors.push('Every line was removed. A quote needs at least one line.');
+  return errors.length ? { ok: false, errors } : { ok: true, edit: parsed.data as QuoteEdit };
+}
+
+// ---------------------------------------------------------------- from an edit to a reprice request
+
+/** A line of the version being edited, as the plan needs it. */
+export interface BaseLine {
+  lineKey: string;
+  description: string;
+  category: JobCategory;
+  priceBasis: PriceBasis;
+  skuId: string | null;
+  unitCount: number | null;
+  selectedTier: string | null;
+  fixedTier: string | null;
+  minutes: number;
+  aiMinutes: number | null;
+  minutesLow: number | null;
+  minutesHigh: number | null;
+  allowanceMinutes: number;
+  timeSource: TimeSource;
+  confidence: EstimateConfidence | null;
+  checkThis: boolean;
+  checkReason: string | null;
+  flags: string[];
+  assumptions: string[];
+  notIncluded: string[];
+  unresolved: string | null;
+  requiresMaterialCollection: boolean;
+  aiLabourPence: number | null;
+  labourPence: number;
+  materials: PricedMaterial[];
+}
+
+/** What a line carries beside its price: everything the price writer stores that the engine does not compute. */
+export interface LineFacts {
+  lineKey: string;
+  skuId: string | null;
+  unitCount: number | null;
+  selectedTier: string | null;
+  /** Time on site. */
+  minutes: number;
+  aiMinutes: number | null;
+  minutesLow: number | null;
+  minutesHigh: number | null;
+  allowanceMinutes: number;
+  timeSource: TimeSource;
+  confidence: EstimateConfidence | null;
+  checkThis: boolean;
+  checkReason: string | null;
+  flags: string[];
+  assumptions: string[];
+  notIncluded: string[];
+  unresolved: string | null;
+  aiLabourPence: number | null;
+}
+
+export interface PlannedLine {
+  reprice: RepriceLine;
+  facts: LineFacts;
+}
+
+export interface EditPlan {
+  lines: PlannedLine[];
+  /** Whether the edit changes anything at all. */
+  changed: boolean;
+}
+
+export type Editor = 'handyman' | 'operator';
+
+const sameMaterials = (a: readonly PricedMaterial[], b: readonly MaterialRequest[]) => {
+  if (a.length !== b.length) return false;
+  const have = new Map(a.map((m) => [m.skuCode, m.quantity]));
+  return b.every((m) => have.get(m.skuCode) === m.quantity);
+};
+const sameWords = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+function labourBasisOf(line: BaseLine): LabourBasis {
+  if (line.priceBasis === 'catalogue' || line.priceBasis === 'fixed_tier')
+    return { kind: 'held', basis: line.priceBasis, labourPence: line.labourPence };
+  if (line.priceBasis === 'reference' || line.aiLabourPence == null || line.aiMinutes == null)
+    return { kind: 'reference' };
+  // The engine priced this line at the AI's time: an edited time is priced at the same rate a minute.
+  return {
+    kind: 'scaled',
+    pricedLabourPence: line.aiLabourPence,
+    pricedMinutes: line.aiMinutes + line.allowanceMinutes,
+  };
+}
+
+/**
+ * The lines the edit leaves, as the engine is to price them. A line the edit does not touch keeps
+ * what it had, down to the unit cost its materials were priced at; a materials list the edit sets
+ * is read from the price list as it stands now, and refuses anything that is not on it.
+ */
+export async function planEdit(
+  base: readonly BaseLine[],
+  edit: QuoteEdit,
+  deps: { skuLookup: SkuLookup; editor: Editor },
+): Promise<EditPlan> {
+  const { skuLookup, editor } = deps;
+  const edits = new Map(edit.lines.map((l) => [l.lineKey, l]));
+  const lines: PlannedLine[] = [];
+  let changed = false;
+
+  for (const line of base) {
+    const change = edits.get(line.lineKey);
+    if (change?.remove) {
+      changed = true;
+      continue;
+    }
+    const minutes = change?.minutes ?? line.minutes;
+    const timeMoved = minutes !== line.minutes;
+    let materials = line.materials;
+    if (change?.materials && !sameMaterials(line.materials, change.materials)) {
+      const resolved = await resolveMaterials([{ id: line.lineKey, materials: change.materials }], skuLookup);
+      materials = resolved.get(line.lineKey) ?? [];
+      changed = true;
+    }
+    const assumptions = change?.assumptions ?? line.assumptions;
+    const notIncluded = change?.notIncluded ?? line.notIncluded;
+    if (timeMoved || !sameWords(assumptions, line.assumptions) || !sameWords(notIncluded, line.notIncluded))
+      changed = true;
+    lines.push({
+      reprice: {
+        lineId: line.lineKey,
+        description: line.description,
+        category: line.category,
+        timeEstimateMinutes: minutes + line.allowanceMinutes,
+        labour: labourBasisOf(line),
+        materials,
+        requiresMaterialCollection: line.requiresMaterialCollection,
+        fixedTier: line.fixedTier,
+      },
+      facts: {
+        lineKey: line.lineKey,
+        skuId: line.skuId,
+        unitCount: line.unitCount,
+        selectedTier: line.selectedTier,
+        minutes,
+        aiMinutes: line.aiMinutes,
+        minutesLow: line.minutesLow,
+        minutesHigh: line.minutesHigh,
+        allowanceMinutes: line.allowanceMinutes,
+        timeSource: timeMoved ? editor : line.timeSource,
+        confidence: line.confidence,
+        checkThis: line.checkThis,
+        checkReason: line.checkReason,
+        flags: line.flags,
+        assumptions,
+        notIncluded,
+        unresolved: line.unresolved,
+        aiLabourPence: line.aiLabourPence,
+      },
+    });
+  }
+
+  const baseKeys = new Set(base.map((l) => l.lineKey));
+  for (const change of edit.lines) {
+    if (!change.add || baseKeys.has(change.lineKey)) continue;
+    changed = true;
+    const resolved = await resolveMaterials(
+      [{ id: change.lineKey, materials: change.materials ?? [] }],
+      skuLookup,
+    );
+    const facts = {
+      lineKey: change.lineKey,
+      minutesLow: null,
+      minutesHigh: null,
+      allowanceMinutes: 0,
+      confidence: null,
+      checkThis: true,
+      checkReason: `added by the ${editor}, not estimated`,
+      flags: [],
+      assumptions: change.assumptions ?? [],
+      notIncluded: change.notIncluded ?? [],
+      unresolved: null,
+      aiLabourPence: null,
+    };
+    const common = { lineId: change.lineKey, materials: resolved.get(change.lineKey) ?? [] };
+    if ('skuCode' in change.add) {
+      const sku = await skuLookup.service(change.add.skuCode);
+      const priced = sku ? resolveServiceSku(sku, change.add) : null;
+      if (!sku || !priced) {
+        throw new SkuResolutionError([
+          {
+            lineId: change.lineKey,
+            skuCode: change.add.skuCode,
+            ...(change.add.selectedTier ? { selectedTier: change.add.selectedTier } : {}),
+            ...(change.add.unitCount != null ? { unitCount: change.add.unitCount } : {}),
+          },
+        ]);
+      }
+      lines.push({
+        reprice: {
+          ...common,
+          description: sku.name,
+          category: sku.category,
+          timeEstimateMinutes: priced.scheduleMinutes,
+          labour: { kind: 'held', basis: 'catalogue', labourPence: priced.pricePence },
+        },
+        facts: {
+          ...facts,
+          skuId: sku.id,
+          unitCount: priced.effectiveUnitCount,
+          selectedTier: change.add.selectedTier ?? null,
+          minutes: priced.scheduleMinutes,
+          // A service from the catalogue is measured from the catalogue's time.
+          aiMinutes: priced.scheduleMinutes,
+          timeSource: 'catalogue',
+        },
+      });
+    } else {
+      lines.push({
+        reprice: {
+          ...common,
+          description: change.add.title,
+          category: change.add.category,
+          timeEstimateMinutes: change.add.minutes,
+          labour: { kind: 'reference' },
+        },
+        facts: {
+          ...facts,
+          skuId: null,
+          unitCount: null,
+          selectedTier: null,
+          minutes: change.add.minutes,
+          // Nothing estimated a line of free text: there is no time for a band to be measured from.
+          aiMinutes: null,
+          timeSource: editor,
+        },
+      });
+    }
+  }
+  return { lines, changed };
+}

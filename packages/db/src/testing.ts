@@ -10,6 +10,7 @@ import type { Database } from './client';
 import * as schema from './schema';
 
 export { seedTestBusinesses, type SeededBusiness, type SeededBusinesses } from './seed';
+export { FIXTURE_MATERIAL_SKUS, FIXTURE_SERVICE_SKUS, FIXTURE_SKUS, type SkuFixture } from './sku-fixtures';
 
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../migrations', import.meta.url));
 

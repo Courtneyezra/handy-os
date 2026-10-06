@@ -9,8 +9,8 @@ people who run the business see all of it and step in only on exceptions.
 
 This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
-specification, the channel layer, the ledger with the money rules, and the first two dashboards,
-which read and change nothing. No price and no live payment is built yet.
+specification, the channel layer, the ledger with the money rules, the pricing engine with quote
+versions, and the first two dashboards, which read and change nothing. No live payment is built yet.
 
 ## Module map
 
@@ -23,8 +23,8 @@ allow.
 | `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`), `enqueueJob`                | built                                                               |
 | `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity           | roles, logins, Clerk adapter, addresses                             |
 | `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                                     | spec and guard built; no runner                                     |
-| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                       | empty                                                               |
-| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                                      | empty                                                               |
+| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                       | pricing rules and the envelope                                      |
+| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                                      | built; no quote page or send                                        |
 | `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Bookings to come                                   | resolver built; no bookings                                         |
 | `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                           | built; no live provider                                             |
 | `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                           | gate and inbound built                                              |
@@ -57,11 +57,9 @@ Each of these things happens in exactly one place. Do not add a second.
 | **One business scope**   | `withBusiness` in `packages/db`. The only way to query: one transaction, one business                                         | built, and enforced by the database |
 | **One permission check** | `can` in `packages/identity`, over the role table in `packages/contracts`                                                     | built                               |
 | **One gate**             | `sendMessage` in `packages/comms`. A message leaves the system only through it                                                | built, and enforced by the lint     |
-| **One price writer**     | A price is written only by `packages/quoting`'s price-screen service                                                          | not built                           |
+| **One price writer**     | A price is written only by `packages/quoting`'s price writer (`price-writer.ts`)                                              | built, and enforced by the lint     |
 | **One resolver**         | A date or a contractor's capacity is read only through `dayCapacity` and `capacityOverDays` in `packages/scheduling`          | built                               |
 | **One ledger**           | Money moves only as postings written by `postEntry` in `packages/money`                                                       | built, and enforced by the database |
-
-The one that is not built is still a rule now: do not write a price anywhere else in the meantime.
 
 ### How the event path is enforced
 

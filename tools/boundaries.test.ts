@@ -165,3 +165,44 @@ describe('the one gate', () => {
     ]);
   });
 });
+
+describe('the one price writer', () => {
+  it('lint refuses a write to the quote tables anywhere but the price writer\u2019s own file', async () => {
+    const eslint = new ESLint({ cwd: ROOT });
+    const code = [
+      `import { schema, type BusinessScope } from '@handy-os/db';`,
+      `const { quoteLines } = schema;`,
+      `export const typed = (scope: BusinessScope) => scope.tx.update(quoteLines).set({ labourPence: 1 });`,
+      `export const stray = (scope: BusinessScope) => scope.tx.insert(schema.quoteVersions).values([]);`,
+      `export const material = (scope: BusinessScope) => scope.tx.insert(schema.quoteLineMaterials).values([]);`,
+      `export const read = (scope: BusinessScope) => scope.tx.select().from(schema.quoteLines);`,
+      ``,
+    ].join('\n');
+    for (const file of [
+      'packages/quoting/src/quotes.ts',
+      'packages/desk/src/index.ts',
+      'apps/api/src/index.ts',
+    ]) {
+      const [elsewhere] = await eslint.lintText(code, { filePath: at(file) });
+      const refused = (elsewhere?.messages ?? []).filter((m) => m.ruleId === 'no-restricted-syntax');
+      expect(
+        refused.map((m) => m.line),
+        file,
+      ).toEqual([3, 4, 5]);
+      for (const m of refused) expect(m.message).toMatch(/written only by the one price writer/);
+    }
+    for (const file of ['packages/quoting/src/price-writer.ts', 'packages/db/src/events.ts']) {
+      const own = fs.readFileSync(at(file), 'utf8');
+      const [inPlace] = await eslint.lintText(own, { filePath: at(file) });
+      expect(inPlace?.messages, file).toEqual([]);
+    }
+    // The price writer still may not write the event record: the two rules hold together.
+    const [both] = await eslint.lintText(
+      `import { schema, type BusinessScope } from '@handy-os/db';\nexport const stray = (scope: BusinessScope) => scope.tx.insert(schema.events).values([]);\n`,
+      { filePath: at('packages/quoting/src/price-writer.ts') },
+    );
+    expect(both?.messages.map((m) => m.message)).toEqual([
+      expect.stringMatching(/written only by appendEvent/),
+    ]);
+  });
+});

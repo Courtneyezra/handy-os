@@ -24,6 +24,7 @@ import { eq } from 'drizzle-orm';
 import { withBusiness, type Database } from './client';
 import { appendEvent } from './events';
 import * as s from './schema';
+import { FIXTURE_SKUS } from './sku-fixtures';
 
 const SEED = systemActor('seed');
 
@@ -71,6 +72,12 @@ export interface SeededBusiness {
   callId: string;
   invoiceId: string;
   payoutId: string;
+  /** The fixture catalogue (sku-fixtures.ts), by code. */
+  skuIds: Record<string, string>;
+  /** The seeded job's quote: the engine's draft, two lines, one material on each. */
+  quoteId: string;
+  quoteVersionId: string;
+  quoteLineIds: [string, string];
 }
 
 export interface SeededBusinesses {
@@ -82,6 +89,8 @@ interface Spec {
   slug: string;
   tradingName: string;
   isTest: boolean;
+  /** An invented VAT number, or null while the business is not registered. */
+  vatNumber: string | null;
   /** The block of the drama range this business's own numbers come from. */
   phoneBlock: number;
 }
@@ -115,6 +124,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       tradingName: spec.tradingName,
       region: 'Nottingham',
       isTest: spec.isTest,
+      vatRegistered: spec.vatNumber !== null,
+      vatNumber: spec.vatNumber,
     });
     await record('business.created', businessId, { slug: spec.slug });
 
@@ -489,8 +500,10 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     );
 
     // The job's money as it stands once the job has run its course: invoiced, paid in two parts, and
-    // the handyman's payout due. The business is not VAT registered, so no VAT is charged; the rate is
-    // on each line all the same. A tap repair is outside the Construction Industry Scheme.
+    // the handyman's payout due. A registered business accounts on the standard basis (no scheme is
+    // set), so the VAT inside each line is a sixth of it; an unregistered one charges none, though the
+    // rate is on each line all the same. A tap repair is outside the Construction Industry Scheme.
+    const vatRegistered = spec.vatNumber !== null;
     const entry = async (
       kind: LedgerEntryKind,
       occurredAt: Date,
@@ -555,7 +568,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       lines,
       paymentOption: 'deposit_then_balance',
       totalGrossPence: 10100,
-      vatPence: 0,
+      vatPence: vatRegistered ? 1683 : 0,
       // All of the materials and 30% of the labour, to the pound.
       dueOnAcceptancePence: 4100,
       cisInScope: false,
@@ -568,18 +581,26 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         jobId,
         paymentOption: 'deposit_then_balance',
         totalGrossPence: 10100,
-        vatPence: 0,
+        vatPence: vatRegistered ? 1683 : 0,
         dueOnAcceptancePence: 4100,
         cisInScope: false,
       },
       { jobId, partyId: parties.customer },
     );
 
-    const payment = async (kind: 'deposit' | 'balance', amountPence: number, receivedAt: Date) => {
+    const payment = async (
+      kind: 'deposit' | 'balance',
+      amountPence: number,
+      vatPence: number,
+      receivedAt: Date,
+    ) => {
       const id = randomUUID();
       const ledgerEntryId = await entry('customer_payment', receivedAt, [
         ['provider_clearing', 'debit', amountPence],
-        ['sales', 'credit', amountPence],
+        ...(vatPence > 0
+          ? [['vat_control', 'credit', vatPence] satisfies [LedgerAccount, PostingDirection, number]]
+          : []),
+        ['sales', 'credit', amountPence - vatPence],
       ]);
       const taxPoint = receivedAt.toISOString().slice(0, 10);
       await tx.insert(s.payments).values({
@@ -590,9 +611,9 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         kind,
         amountPence,
         taxPoint,
-        vatPence: 0,
-        vatDuePence: 0,
-        vatScheme: 'not_registered',
+        vatPence,
+        vatDuePence: vatPence,
+        vatScheme: vatRegistered ? 'standard' : 'not_registered',
         provider: 'fake',
         providerReference: `seed-${kind}-${jobId}`,
         ledgerEntryId,
@@ -601,12 +622,12 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       await record(
         'payment.received',
         id,
-        { invoiceId, kind, amountPence, taxPoint, vatDuePence: 0 },
+        { invoiceId, kind, amountPence, taxPoint, vatDuePence: vatPence },
         { jobId, partyId: parties.customer },
       );
     };
-    await payment('deposit', 4100, new Date('2026-10-05T10:05:00Z'));
-    await payment('balance', 6000, new Date('2026-10-07T16:00:00Z'));
+    await payment('deposit', 4100, vatRegistered ? 683 : 0, new Date('2026-10-05T10:05:00Z'));
+    await payment('balance', 6000, vatRegistered ? 1000 : 0, new Date('2026-10-07T16:00:00Z'));
     await tx.update(s.invoices).set({ status: 'paid' }).where(eq(s.invoices.id, invoiceId));
     await record('invoice.paid', invoiceId, {}, { jobId, partyId: parties.customer });
 
@@ -715,7 +736,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       issuer: {
         tradingName: spec.tradingName,
         legalEntity: null,
-        vatNumber: null,
+        vatNumber: spec.vatNumber,
         cisEmployerReference: null,
       },
       subcontractor: {
@@ -744,7 +765,149 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, partyId: parties.contractor },
     );
 
+    const skuIds: Record<string, string> = {};
+    for (const sku of FIXTURE_SKUS) {
+      const id = randomUUID();
+      await tx.insert(s.skus).values({ id, businessId, ...sku });
+      await record('sku.added', id, { code: sku.code, kind: sku.kind, category: sku.category });
+      skuIds[sku.code] = id;
+    }
+    const sku = (code: string) => {
+      const id = skuIds[code];
+      if (!id) throw new Error(`the fixture catalogue has no ${code}`);
+      return id;
+    };
+
+    // The seeded job's quote, as the engine would have drafted it: the tap from the catalogue, the
+    // reseal priced by time inside its guardrails, 8% off the labour for two jobs in one visit.
+    const quoteId = randomUUID();
+    await tx.insert(s.quotes).values({ id: quoteId, businessId, jobId });
+    await record('quote.opened', quoteId, { jobId }, { jobId });
+    const quoteVersionId = randomUUID();
+    await tx.insert(s.quoteVersions).values({
+      id: quoteVersionId,
+      businessId,
+      quoteId,
+      versionNo: 1,
+      status: 'draft',
+      scopeVersion: 1,
+      createdBy: SEED,
+      engineTotalPence: 15_700,
+      labourPence: 15_000,
+      batchDiscountPercent: 8,
+      discountPence: 1_200,
+      materialsPence: 1_900,
+      totalPence: 15_700,
+      depositPence: 6_000,
+    });
+    await record(
+      'quote.version_drafted',
+      quoteVersionId,
+      { quoteId, versionNo: 1, totalPence: 15_700, depositPence: 6_000 },
+      { jobId },
+    );
+    const vatRateBps = vatRegistered ? 2000 : 0;
+    const quoteLine = async (
+      position: number,
+      line: Omit<typeof s.quoteLines.$inferInsert, 'businessId' | 'quoteVersionId' | 'position' | 'lineKey'>,
+      material: { code: string; unitCostPence: number },
+    ) => {
+      const id = randomUUID();
+      await tx.insert(s.quoteLines).values({
+        ...line,
+        id,
+        businessId,
+        quoteVersionId,
+        position,
+        lineKey: `line_${position + 1}`,
+      });
+      await record(
+        'quote.line_priced',
+        id,
+        {
+          quoteVersionId,
+          position,
+          category: line.category,
+          minutes: line.minutes,
+          labourPence: line.labourPence,
+          materialsPence: line.materialsPence ?? 0,
+          floorPence: line.floorPence ?? null,
+          ceilingPence: line.ceilingPence ?? null,
+          vatRateBps: line.vatRateBps,
+        },
+        { jobId },
+      );
+      const materialId = randomUUID();
+      await tx.insert(s.quoteLineMaterials).values({
+        id: materialId,
+        businessId,
+        quoteLineId: id,
+        skuId: sku(material.code),
+        quantity: 1,
+        unitCostPence: material.unitCostPence,
+      });
+      await record(
+        'quote.line_material_priced',
+        materialId,
+        { quoteLineId: id, skuId: sku(material.code), quantity: 1, unitCostPence: material.unitCostPence },
+        { jobId },
+      );
+      return id;
+    };
+    const quoteLineIds: [string, string] = [
+      await quoteLine(
+        0,
+        {
+          description: 'Replace the tap cartridge',
+          category: 'plumbing_minor',
+          priceBasis: 'catalogue',
+          skuId: sku('TAP-CARTRIDGE-01'),
+          minutes: 45,
+          aiMinutes: 45,
+          timeSource: 'catalogue',
+          referencePence: 6_000,
+          suggestedPence: 8_500,
+          labourPence: 8_500,
+          materialsCostPence: 899,
+          materialsPence: 1_100,
+          // Its share of the £12 batch discount: the lines add up to the total.
+          adjustmentPence: -700,
+          vatRateBps,
+        },
+        { code: 'MAT-TAP-CART-35', unitCostPence: 899 },
+      ),
+      await quoteLine(
+        1,
+        {
+          description: 'Reseal round the sink',
+          category: 'silicone_sealant',
+          priceBasis: 'model',
+          minutes: 45,
+          aiMinutes: 45,
+          minutesLow: 35,
+          minutesHigh: 60,
+          timeSource: 'model',
+          confidence: 'medium',
+          referencePence: 5_500,
+          suggestedPence: 6_500,
+          aiLabourPence: 6_500,
+          labourPence: 6_500,
+          floorPence: 5_500,
+          ceilingPence: 16_500,
+          materialsCostPence: 649,
+          materialsPence: 800,
+          adjustmentPence: -500,
+          vatRateBps,
+        },
+        { code: 'MAT-SILICONE-WHT', unitCostPence: 649 },
+      ),
+    ];
+
     return {
+      skuIds,
+      quoteId,
+      quoteVersionId,
+      quoteLineIds,
       businessPhone,
       businessEmail,
       customerPhone,
@@ -787,12 +950,16 @@ export async function seedTestBusinesses(db: Database): Promise<SeededBusinesses
     slug: 'handy-services',
     tradingName: 'Handy Services',
     isTest: false,
+    // The working assumption: registered from 1 Oct 2026, so its quote lines carry the standard rate.
+    // An invented number: no business holds one of all zeros and a nine.
+    vatNumber: 'GB000000009',
     phoneBlock: 2,
   });
   const second = await seedBusiness(db, {
     slug: 'second-test-business',
     tradingName: 'Second Test Business',
     isTest: true,
+    vatNumber: null,
     phoneBlock: 3,
   });
   return { first, second };

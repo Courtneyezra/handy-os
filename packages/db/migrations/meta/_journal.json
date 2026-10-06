@@ -78,6 +78,20 @@
       "when": 1791285785563,
       "tag": "0010_guard_availability_matching_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1791288921216,
+      "tag": "0011_price_list_and_quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1791288923287,
+      "tag": "0012_guard_price_list_and_quotes",
+      "breakpoints": true
     }
   ]
 }
