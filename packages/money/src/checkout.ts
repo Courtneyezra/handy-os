@@ -29,7 +29,8 @@ import {
   type PaymentOption,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { raisePaidVersionReplaced, raiseUnallocatedPayment } from '@handy-os/desk';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import {
   InvalidLinesError,
   InvoiceExistsError,
@@ -42,7 +43,7 @@ import { issueInvoice, recordCustomerPayment } from './invoices';
 import { credit, debit, postEntry } from './ledger';
 import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentPlan, type PaymentTerms } from './payment-terms';
 
-const { checkouts, invoices, jobs } = schema;
+const { checkouts, invoices, jobs, quoteVersions } = schema;
 
 export type CheckoutRow = typeof checkouts.$inferSelect;
 
@@ -436,6 +437,13 @@ async function holdUnallocated(
     occurredAt: input.receivedAt,
     jobId: checkout.jobId,
   });
+  await raiseUnallocatedPayment(scope, {
+    jobId: checkout.jobId,
+    paymentKey: checkout.id,
+    amountPence: input.amountPence,
+    by: input.by,
+    at: input.receivedAt,
+  });
   return {
     outcome: 'unallocated',
     checkoutId: checkout.id,
@@ -540,7 +548,45 @@ export async function settleCheckout(
   });
   const other = await loadOpenCheckout(scope, checkout.jobId);
   if (other) await close(scope, other, 'abandoned', input.by, input.receivedAt);
+  await noteReplacedPaidVersion(scope, checkout.quoteVersionId, input.by, input.receivedAt);
   return { ...settled, recorded: true };
+}
+
+/**
+ * A paid checkout whose quote version has been replaced is Ben's to settle with the customer. The
+ * price paid stays. Called when the version is superseded and again when the payment lands, so
+ * either order raises the one row.
+ */
+export async function noteReplacedPaidVersion(
+  scope: BusinessScope,
+  quoteVersionId: string,
+  by: Actor,
+  at?: Date,
+): Promise<void> {
+  const [version] = await scope.tx
+    .select({ status: quoteVersions.status })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, quoteVersionId)));
+  if (version?.status !== 'superseded') return;
+  const paid = await scope.tx
+    .select({ id: checkouts.id, jobId: checkouts.jobId, paidAt: checkouts.paidAt })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.quoteVersionId, quoteVersionId),
+        eq(checkouts.status, 'paid'),
+        isNull(checkouts.unallocatedAt),
+      ),
+    );
+  for (const checkout of paid) {
+    await raisePaidVersionReplaced(scope, {
+      jobId: checkout.jobId,
+      checkoutId: checkout.id,
+      by,
+      at: checkout.paidAt ?? at,
+    });
+  }
 }
 
 /**

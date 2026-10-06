@@ -1,0 +1,140 @@
+/**
+ * Ben's exceptions: the one queue of what needs a person, and nothing else.
+ *
+ * A lane raises one through `raiseException` (@handy-os/desk). The queue ranks by how much is at
+ * stake, then by how long it has waited. A refund above `BEN_REFUND_LIMIT_PENCE` (£250) is the
+ * founder's: Ben sees it and does not decide it.
+ *
+ * A payload and a context carry ids and state, never a person's words or a price the handyman must
+ * not see. The customer's price stays on the quote; this record says that something needs a person.
+ */
+import { z } from 'zod';
+
+/**
+ * What can need a person at the desk:
+ *
+ *   unassigned           the offer chain ran out, and nobody holds the job
+ *   outside_guardrails   a handyman changed a quote beyond the steps he may take himself
+ *   complaint            a customer complained
+ *   refund               a refund was asked for; above £250 it is the founder's
+ *   unallocated_payment  money arrived and is not on a job yet (the checkout lane raises it)
+ *   paid_without_date    a job was paid and has no date (the checkout lane raises it)
+ *   receipt_to_check     a receipt is waiting to be looked at; it does not hold the job up
+ *   message_unsent       a handyman's message could not be sent
+ *   call_to_reconcile    a call is waiting to be reconciled
+ *   held                 something else the desk held for a person
+ */
+export const EXCEPTION_KINDS = [
+  'unassigned',
+  'outside_guardrails',
+  'complaint',
+  'refund',
+  'unallocated_payment',
+  'paid_without_date',
+  'receipt_to_check',
+  'message_unsent',
+  'call_to_reconcile',
+  'held',
+] as const;
+export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
+
+/** Why a job is unassigned: everyone offered it said no or did not answer, or there was nobody to offer it to. */
+export const UNASSIGNED_REASONS = ['offers_ran_out', 'nobody_to_offer'] as const;
+export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
+
+/**
+ * How much is at stake, highest first. A complaint outranks a receipt. Two of the same urgency
+ * are ordered by how long they have waited.
+ */
+export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
+  complaint: 90,
+  refund: 80,
+  unallocated_payment: 70,
+  paid_without_date: 70,
+  unassigned: 60,
+  outside_guardrails: 50,
+  message_unsent: 40,
+  call_to_reconcile: 40,
+  held: 30,
+  receipt_to_check: 10,
+};
+
+/** Who the exception is with. `founder` is above Ben's limit; he sees it and does not decide it. */
+export const EXCEPTION_ASSIGNEES = ['desk', 'founder'] as const;
+export type ExceptionAssignee = (typeof EXCEPTION_ASSIGNEES)[number];
+
+/** How an exception was closed. The word is the outcome, not a sentence. */
+export const EXCEPTION_RESOLUTIONS = [
+  'assigned',
+  'approved',
+  'declined',
+  'refunded',
+  'checked',
+  'sent',
+  'reconciled',
+  'cleared',
+] as const;
+export type ExceptionResolution = (typeof EXCEPTION_RESOLUTIONS)[number];
+
+/** A reason word: `offers_ran_out`, never a sentence someone wrote. */
+export const EXCEPTION_REASON = /^[a-z][a-z0-9_]*$/;
+
+const id = z.uuid();
+const minutes = z.number().int().min(0);
+const pence = z.number().int().min(0);
+const reasonWord = z.string().regex(EXCEPTION_REASON);
+
+/**
+ * What Ben needs on the card, by kind. Ids and numbers only: the row they point at holds the rest.
+ * The checkout lane fills `unallocated_payment` and `paid_without_date`. A replaced paid version
+ * is `held`, with reason `paid_version_replaced`.
+ */
+export const EXCEPTION_CONTEXT = {
+  unassigned: z.strictObject({}),
+  outside_guardrails: z.strictObject({
+    versionId: id,
+    handymanPartyId: id,
+    estimatedMinutes: minutes,
+    proposedMinutes: minutes,
+    bandPercent: z.number().nonnegative(),
+  }),
+  complaint: z.strictObject({}),
+  refund: z.strictObject({ amountPence: pence }),
+  unallocated_payment: z.strictObject({
+    amountPence: pence,
+    /** An id for the payment, not a sentence about it. */
+    paymentKey: z.string().min(1).max(200),
+  }),
+  paid_without_date: z.strictObject({}),
+  receipt_to_check: z.strictObject({ documentId: id }),
+  message_unsent: z.strictObject({ refusal: reasonWord }),
+  call_to_reconcile: z.strictObject({ callId: id }),
+  held: z.strictObject({}),
+} as const satisfies Record<ExceptionKind, z.ZodType>;
+export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
+  (typeof EXCEPTION_CONTEXT)[K]
+>;
+
+/** Ben decides a refund up to this. Above it, the exception is the founder's. £250. */
+export const BEN_REFUND_LIMIT_PENCE = 25_000;
+
+/** Who decides a refund of this size. Above £250, the founder; Ben sees it labelled and does not decide. */
+export function refundAssignee(amountPence: number): ExceptionAssignee {
+  return amountPence > BEN_REFUND_LIMIT_PENCE ? 'founder' : 'desk';
+}
+
+/**
+ * The public id of an open exception: its kind and the row it is about. Stable until it is
+ * resolved; a later one of the same kind about the same row may use the same key.
+ */
+export const exceptionKey = {
+  unassigned: (jobId: string) => `unassigned:${jobId}`,
+  outsideGuardrails: (versionId: string) => `outside_guardrails:${versionId}`,
+  unallocatedPayment: (paymentKey: string) => `unallocated_payment:${paymentKey}`,
+  paidWithoutDate: (jobId: string) => `paid_without_date:${jobId}`,
+  complaint: (subjectId: string) => `complaint:${subjectId}`,
+  refund: (subjectId: string) => `refund:${subjectId}`,
+  receiptToCheck: (documentId: string) => `receipt_to_check:${documentId}`,
+  messageUnsent: (key: string) => `message_unsent:${key}`,
+  callToReconcile: (callId: string) => `call_to_reconcile:${callId}`,
+} as const;

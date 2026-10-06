@@ -1,0 +1,117 @@
+/**
+ * A notice to a handyman: an offer, a quote ready for him, or a change to a job he holds.
+ *
+ * It leaves through the one outbound gate, as a WhatsApp template (or SMS, when the gate carries
+ * it that way). The words are a lead, the job's title, the area, and a link into his app. Never
+ * the customer's price, the door, or the full postcode: those stay off the message until the job
+ * is booked, and this notice does not wait for that.
+ *
+ * The public origin is the setting `app.public_origin` (an https origin, no path). Without it the
+ * link is the path alone.
+ */
+import { systemActor } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import { sendMessage, type GateDeps, type SendResult } from './gate';
+
+/** The approved template. Its variables are lead, title, area and link. */
+export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
+
+const PUBLIC_ORIGIN = 'app.public_origin';
+const ORIGIN = /^https:\/\/[^\s/]+$/;
+/** A full UK postcode. The outward half alone (NG1) is the area, and is allowed. */
+const FULL_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
+const PRICE = /£|\bprice\b/i;
+
+const LEADS = {
+  offer: 'A job has been offered to you.',
+  quote_to_approve: 'A quote is ready for you to approve.',
+  job_change: 'A job of yours has changed.',
+} as const;
+
+export type HandymanNoticeKind = keyof typeof LEADS;
+
+export interface HandymanNotice {
+  jobId: string;
+  contractorPartyId: string;
+  kind: HandymanNoticeKind;
+  /** The same for the same notice however often it is retried. */
+  idempotencyKey: string;
+}
+
+/** True when the words carry neither a price nor a full postcode. */
+export function isSafeHandymanNotice(text: string): boolean {
+  return !PRICE.test(text) && !FULL_POSTCODE.test(text);
+}
+
+export type NoticeResult = SendResult | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' };
+
+const { jobs, objectives, properties, settings } = schema;
+
+const text = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value.trim() : null;
+
+async function factsOf(scope: BusinessScope, jobId: string) {
+  const [row] = await scope.tx
+    .select({ title: objectives.title, address: properties.address, postcode: properties.postcode })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!row) return null;
+  const address = row.address && typeof row.address === 'object' ? row.address : {};
+  const town = text('town' in address ? address.town : null);
+  const outward = text(row.postcode)?.split(/\s+/)[0] ?? null;
+  const areaPart = outward && !FULL_POSTCODE.test(outward) ? outward : null;
+  const area = [town, areaPart].filter(Boolean).join(' ') || 'your area';
+  return { title: text(row.title) ?? 'a job', area };
+}
+
+async function originOf(scope: BusinessScope): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, PUBLIC_ORIGIN)));
+  return typeof row?.value === 'string' && ORIGIN.test(row.value) ? row.value : null;
+}
+
+/**
+ * Tell the handyman. The read happens first; the send is the gate's own transaction, so this is
+ * never nested inside a caller's `withBusiness`. A refusal or a missing job does not throw.
+ */
+export async function notifyHandyman(
+  db: Database,
+  context: BusinessContext,
+  notice: HandymanNotice,
+  deps: GateDeps,
+): Promise<NoticeResult> {
+  const prepared = await withBusiness(db, context, async (scope) => {
+    const facts = await factsOf(scope, notice.jobId);
+    if (!facts) return { skip: 'no_job' as const };
+    const origin = await originOf(scope);
+    const link = origin ? `${origin}/jobs/${notice.jobId}` : `/jobs/${notice.jobId}`;
+    const lead = LEADS[notice.kind];
+    const body = `${lead} ${facts.title} in ${facts.area}. ${link}`;
+    if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };
+    return {
+      message: {
+        sender: 'system.handyman_notice' as const,
+        approver: systemActor('handyman_notice'),
+        toPartyId: notice.contractorPartyId,
+        body,
+        template: {
+          id: HANDYMAN_NOTICE_TEMPLATE,
+          variables: { lead, title: facts.title, area: facts.area, link },
+        },
+        idempotencyKey: notice.idempotencyKey,
+        jobId: notice.jobId,
+      },
+    };
+  });
+  if ('skip' in prepared && prepared.skip) return { outcome: 'skipped', reason: prepared.skip };
+  if (!('message' in prepared)) return { outcome: 'skipped', reason: 'no_job' };
+  return sendMessage(db, context, prepared.message, deps);
+}

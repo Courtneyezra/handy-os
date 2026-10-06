@@ -9,6 +9,7 @@
 export * from './actors';
 export * from './api';
 export * from './events';
+export * from './exceptions';
 export * from './ids';
 export * from './money';
 export * from './queue';

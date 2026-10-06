@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EXCEPTION_ASSIGNEES, EXCEPTION_RESOLUTIONS, UNASSIGNED_REASONS } from './exceptions';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { PAYMENT_OPTIONS } from './money';
 import {
@@ -177,34 +178,24 @@ export type JobSheet = z.infer<typeof JobSheet>;
 // ---------------------------------------------------------------- the desk's exceptions
 
 /**
- * What can stop a job and need a person at the desk:
+ * One item on Ben's queue. The kinds and their rank live in `./exceptions`. `since` is when it
+ * started needing someone. The queue is ranked by `urgency` (how much is at stake), then by `since`
+ * (the longest wait first when the stake is equal). `assignee` `founder` is above Ben's limit: he
+ * sees it and does not decide it.
  *
- *   unassigned          the offer chain ran out, and nobody holds the job
- *   outside_guardrails  a handyman changed a quote's time beyond the band he may change it by himself
- *   held                the desk held something for a person: a complaint, a refund, and the rest of
- *                       the hold vocabulary
- *
- * The core tables give `unassigned`, and `held` for a customer's payment that needs a person: one
- * that arrived for a checkout that no longer stood (`unallocated_payment`), a refund decision, or one
- * that booked a version a later one has since replaced (`paid_version_replaced`), a difference to
- * settle with the customer, or a paid job whose date could not be kept (`paid_without_date`). The
- * rest are fed by the pricing and desk lanes when they exist; their shape is agreed here so the
- * screen is ready for them.
+ * The checkout lane raises `unallocated_payment` when money books nothing, `paid_without_date` when
+ * a paid job has no date, and `held` with reason `paid_version_replaced` when a later version
+ * replaces the one the customer paid for.
  */
-export const EXCEPTION_KINDS = ['unassigned', 'outside_guardrails', 'held'] as const;
-export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
-
-/** Why a job is unassigned: everyone offered it said no or did not answer, or there was nobody to offer it to. */
-export const UNASSIGNED_REASONS = ['offers_ran_out', 'nobody_to_offer'] as const;
-export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
-
+const reasonWord = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const exception = {
   /** Stable for as long as the exception stands: its kind and the row it is about. */
   id: z.string().min(1),
   job: JobCard,
   customerName: z.string(),
-  /** When it started needing someone. The queue is ranked on this: the longest wait is first. */
   since: at,
+  urgency: z.number().int().min(0).max(100),
+  assignee: z.enum(EXCEPTION_ASSIGNEES),
 };
 
 export const UnassignedException = z.object({
@@ -227,24 +218,91 @@ export const OutsideGuardrailsException = z.object({
 });
 export type OutsideGuardrailsException = z.infer<typeof OutsideGuardrailsException>;
 
+export const ComplaintException = z.object({
+  ...exception,
+  kind: z.literal('complaint'),
+  reason: reasonWord,
+});
+export type ComplaintException = z.infer<typeof ComplaintException>;
+
+export const RefundException = z.object({
+  ...exception,
+  kind: z.literal('refund'),
+  amountPence: z.number().int().nonnegative(),
+});
+export type RefundException = z.infer<typeof RefundException>;
+
+export const UnallocatedPaymentException = z.object({
+  ...exception,
+  kind: z.literal('unallocated_payment'),
+  amountPence: z.number().int().nonnegative(),
+});
+export type UnallocatedPaymentException = z.infer<typeof UnallocatedPaymentException>;
+
+export const PaidWithoutDateException = z.object({
+  ...exception,
+  kind: z.literal('paid_without_date'),
+});
+export type PaidWithoutDateException = z.infer<typeof PaidWithoutDateException>;
+
+export const ReceiptToCheckException = z.object({
+  ...exception,
+  kind: z.literal('receipt_to_check'),
+});
+export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
+
+export const MessageUnsentException = z.object({
+  ...exception,
+  kind: z.literal('message_unsent'),
+  /** Why the gate refused it: a word, never the message. */
+  reason: reasonWord,
+});
+export type MessageUnsentException = z.infer<typeof MessageUnsentException>;
+
+export const CallToReconcileException = z.object({
+  ...exception,
+  kind: z.literal('call_to_reconcile'),
+});
+export type CallToReconcileException = z.infer<typeof CallToReconcileException>;
+
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
-  /** The hold's reason: a word of the desk's hold vocabulary (`complaint`, `refund_request`). Never a person's words. */
-  reason: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
+  reason: reasonWord,
 });
 export type HeldException = z.infer<typeof HeldException>;
 
 export const ExceptionItem = z.discriminatedUnion('kind', [
   UnassignedException,
   OutsideGuardrailsException,
+  ComplaintException,
+  RefundException,
+  UnallocatedPaymentException,
+  PaidWithoutDateException,
+  ReceiptToCheckException,
+  MessageUnsentException,
+  CallToReconcileException,
   HeldException,
 ]);
 export type ExceptionItem = z.infer<typeof ExceptionItem>;
 
-/** The exceptions queue, ranked: the first item is the one to deal with first. */
-export const ExceptionsView = z.object({ items: z.array(ExceptionItem) });
+/**
+ * The exceptions queue, ranked: the first item is the one to deal with first.
+ * `runningFine` is how many open jobs are not in this list. Absent when the caller did not count them.
+ */
+export const ExceptionsView = z.object({
+  items: z.array(ExceptionItem),
+  runningFine: z.number().int().nonnegative().optional(),
+});
 export type ExceptionsView = z.infer<typeof ExceptionsView>;
+
+/** What resolving or reassigning an exception answers. */
+export const ExceptionActionResult = z.object({
+  id: z.string().min(1),
+  outcome: z.enum(['resolved', 'reassigned', 'assigned']),
+});
+export type ExceptionActionResult = z.infer<typeof ExceptionActionResult>;
 
 // ---------------------------------------------------------------- the desk's jobs
 
@@ -405,10 +463,12 @@ export const quotePagePath = (token: string): string => `/quote/${encodeURICompo
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
   readonly path: string;
-  /** Absent means GET. `placeCall` is POST. */
+  /** GET when absent. A POST route reads a JSON body of `body`'s shape and changes state. */
   readonly method?: 'GET' | 'POST';
   /** The capabilities that open the route: holding any one is enough. The API asks `can` for each. */
   readonly anyOf: readonly Capability[];
+  /** The JSON body a POST route reads. Absent on a GET. */
+  readonly body?: z.ZodType;
   readonly response: z.ZodType;
 }
 
@@ -419,7 +479,7 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
-/** A route with no method is a GET and only reads. `placeCall` is a POST: it places a bridged call. */
+/** The routes. A route is a GET unless it says POST. */
 export const API_ROUTES = {
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
@@ -433,6 +493,27 @@ export const API_ROUTES = {
     response: JobSheet,
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
+  resolveException: {
+    path: '/v1/desk/exceptions/:exceptionId/resolve',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ resolution: z.enum(EXCEPTION_RESOLUTIONS) }),
+    response: ExceptionActionResult,
+  },
+  reassignException: {
+    path: '/v1/desk/exceptions/:exceptionId/reassign',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z
+      .object({
+        to: z.enum(EXCEPTION_ASSIGNEES).optional(),
+        contractorPartyId: id.optional(),
+      })
+      .refine((body) => body.to !== undefined || body.contractorPartyId !== undefined, {
+        message: 'say who it goes to',
+      }),
+    response: ExceptionActionResult,
+  },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
   placeCall: {
     path: '/v1/jobs/:jobId/calls',

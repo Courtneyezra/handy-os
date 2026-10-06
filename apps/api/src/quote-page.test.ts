@@ -793,7 +793,7 @@ describe('the payment provider’s webhook', () => {
     });
     // Paid with no date: it is on the desk's list until someone arranges one.
     expect(await exceptionsOf(jobId)).toMatchObject([
-      { kind: 'held', reason: 'paid_without_date', since: minutesOn(19.5).toISOString() },
+      { kind: 'paid_without_date', since: minutesOn(19.5).toISOString() },
     ]);
     expect(await exceptionsOf(other.jobId)).toEqual([]);
   });
@@ -847,7 +847,7 @@ describe('the payment provider’s webhook', () => {
     expect(await t.admin(`select 1 from invoices where job_id = $1`, [jobId])).toEqual([]);
     expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
     expect(await ledger(jobId, 'sales')).toBe(0);
-    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'held', reason: 'unallocated_payment' }]);
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'unallocated_payment' }]);
     expect(await page(token)).toMatchObject({ state: 'expired', booking: null });
   });
 
@@ -874,8 +874,7 @@ describe('the payment provider’s webhook', () => {
     expect(await ledger(jobId, 'unallocated_receipts')).toBe(6_900);
     const [held] = await exceptionsOf(jobId);
     expect(held).toMatchObject({
-      kind: 'held',
-      reason: 'unallocated_payment',
+      kind: 'unallocated_payment',
       since: minutesOn(4).toISOString(),
     });
     // Told again, nothing more.
@@ -945,7 +944,7 @@ describe('the payment provider’s webhook', () => {
       total_gross_pence: 20_400,
     });
     // Everything a person must settle with the customer is on the desk's list.
-    expect((await exceptionsOf(jobId)).map((item) => item.kind === 'held' && item.reason).sort()).toEqual([
+    expect((await exceptionsOf(jobId)).map((item) => item.kind).sort()).toEqual([
       'paid_without_date',
       'unallocated_payment',
     ]);

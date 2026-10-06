@@ -52,6 +52,9 @@ import {
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
   E164_PATTERN,
+  EXCEPTION_ASSIGNEES,
+  EXCEPTION_KINDS,
+  EXCEPTION_RESOLUTIONS,
   EMAIL_PATTERN,
   ENVELOPE_CHECKS,
   ESTIMATE_CONFIDENCES,
@@ -1940,6 +1943,60 @@ export const payouts = pgTable(
       sql`(${t.status} = 'paid') = (${t.paidAt} is not null) and (${t.paidAt} is null) = (${t.paidOn} is null) and (${t.paidAt} is null) = (${t.paidEntryId} is null)`,
     ),
     check('payouts_statement_number_check', sql`${t.statementNumber} >= 1`),
+  ],
+);
+
+// ---------------------------------------------------------------- Ben's exceptions
+
+/**
+ * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
+ * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
+ * again afterwards. A refund above £250 has assignee `founder`: Ben sees it and does not decide it.
+ */
+export const exceptions = pgTable(
+  'exceptions',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    kind: text('kind', { enum: EXCEPTION_KINDS }).notNull(),
+    /** A word (`offers_ran_out`), never a sentence someone wrote. */
+    reason: text('reason').notNull(),
+    /** How much is at stake, 0 to 100. The queue ranks on this, then on `raised_at`. */
+    urgency: integer('urgency').notNull(),
+    /** Ids and numbers the card needs. No person's words, no customer price. */
+    context: jsonb('context').$type<Record<string, unknown>>().notNull(),
+    /** Stable while it is open: `unassigned:<job id>`, and the same shape for every kind. */
+    publicKey: text('public_key').notNull(),
+    raisedAt: at('raised_at').notNull(),
+    raisedBy: text('raised_by').notNull(),
+    assignee: text('assignee', { enum: EXCEPTION_ASSIGNEES }).notNull().default('desk'),
+    resolvedAt: at('resolved_at'),
+    resolvedBy: text('resolved_by'),
+    resolution: text('resolution', { enum: EXCEPTION_RESOLUTIONS }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('exceptions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    // One open exception per public key. A resolved one leaves the key free to be raised again.
+    uniqueIndex('exceptions_open_key')
+      .on(t.businessId, t.publicKey)
+      .where(sql`${t.resolvedAt} is null`),
+    index('exceptions_open_idx')
+      .on(t.businessId, t.urgency, t.raisedAt)
+      .where(sql`${t.resolvedAt} is null`),
+    oneOf('exceptions_kind_check', t.kind, EXCEPTION_KINDS),
+    oneOf('exceptions_assignee_check', t.assignee, EXCEPTION_ASSIGNEES),
+    oneOf('exceptions_resolution_check', t.resolution, EXCEPTION_RESOLUTIONS),
+    check('exceptions_reason_check', sql`${t.reason} ~ ${sql.raw("'^[a-z][a-z0-9_]*$'")}`),
+    check('exceptions_urgency_check', sql`${t.urgency} between 0 and 100`),
+    check('exceptions_public_key_check', sql`length(${t.publicKey}) > 0`),
+    isActor('exceptions_raised_by_check', t.raisedBy),
+    isActor('exceptions_resolved_by_check', t.resolvedBy),
+    check(
+      'exceptions_resolved_check',
+      sql`(${t.resolvedAt} is null) = (${t.resolvedBy} is null) and (${t.resolvedAt} is null) = (${t.resolution} is null)`,
+    ),
   ],
 );
 

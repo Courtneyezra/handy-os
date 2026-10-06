@@ -3,13 +3,13 @@
  *
  * Typed routes under /v1, the auth middleware on the router prefix, and webhooks mounted apart with raw bodies and signature checks.
  *
- * `createApp` is the API: the routes of the contract (`API_ROUTES` in @handy-os/contracts). The reads
- * change nothing. `placeCall` places a bridged call. The customer's quote page (the quote behind a
- * link, book-and-pay, the payment provider's signed webhook, the link's preview) is mounted apart.
- * The auth middleware, Clerk's webhook and the channel routes (provider webhooks, each proving itself
- * by signature over its raw body, including the signed voice routes, and the web form) are built. No
- * server is built yet. See boundaries.config.mjs for what this package may import, and AGENTS.md for
- * the one-path rules.
+ * `createApp` is the API: the routes of the contract (`API_ROUTES` in @handy-os/contracts). A route
+ * reads unless it says POST. `placeCall` places a bridged call. The customer's quote page (the quote
+ * behind a link, book-and-pay, the payment provider's signed webhook, the link's preview) is mounted
+ * apart. The auth middleware, Clerk's webhook and the channel routes (provider webhooks, each proving
+ * itself by signature over its raw body, including the signed voice routes, and the web form) are
+ * built. No server is built yet. See boundaries.config.mjs for what this package may import, and
+ * AGENTS.md for the one-path rules.
  */
 export { createApp, type AppOptions } from './app';
 export {

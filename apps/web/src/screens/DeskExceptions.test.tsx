@@ -4,8 +4,9 @@ import type { ExceptionItem } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { pathOf } from '../api/client';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
@@ -15,6 +16,8 @@ const outside: ExceptionItem = {
   job: job(7, { title: 'Fit a new kitchen worktop' }),
   customerName: 'Test Customer',
   since: minutesAgo(45),
+  urgency: 50,
+  assignee: 'desk',
   handymanName: 'Test Handyman',
   estimatedMinutes: 240,
   proposedMinutes: 330,
@@ -26,6 +29,8 @@ const held: ExceptionItem = {
   job: job(8, { title: 'Put up shelves in the study' }),
   customerName: 'Test Customer',
   since: minutesAgo(26 * 60),
+  urgency: 30,
+  assignee: 'desk',
   reason: 'refund_request',
 };
 
@@ -53,7 +58,11 @@ describe('the exceptions queue', () => {
         }),
       },
     });
-    expect(await screen.findByText('4 things waiting, the longest wait first.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        '4 things waiting, the most urgent first, and the longest wait when they are equal.',
+      ),
+    ).toBeInTheDocument();
     expect(cards().map((card) => within(card).getByRole('heading').textContent)).toEqual([
       'Put up shelves in the study',
       'Replace a cracked window pane',
@@ -156,5 +165,63 @@ describe('the exceptions queue', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Repair the garden fence' }));
     expect(await screen.findByRole('region', { name: 'Who holds it' })).toBeInTheDocument();
     expect(path()).toBe(`/jobs/${item.job.jobId}`);
+  });
+
+  it('approves a quote outside the guardrails from the card', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [outside] }),
+        ...answer('resolveException', { id: outside.id, outcome: 'resolved' }, { exceptionId: outside.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: "Approve the handyman's time" }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: outside.id }),
+        method: 'POST',
+        body: { resolution: 'approved' },
+      }),
+    );
+  });
+
+  it('says when a decision did not save', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [outside] }),
+        [pathOf('resolveException', { exceptionId: outside.id })]: refusal(500, 'internal'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep the estimate' }));
+    expect(await screen.findByText('It did not save.')).toBeInTheDocument();
+  });
+
+  it('shows a refund above £250 as the founder’s, and lets the owner take it', async () => {
+    const refund: ExceptionItem = {
+      id: 'refund:refund-1',
+      kind: 'refund',
+      job: job(9, { title: 'Repaint the hall' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(20),
+      urgency: 80,
+      assignee: 'founder',
+      amountPence: 30_000,
+    };
+    const operatorView = renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [refund] }) } });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(card).toHaveTextContent('With the founder');
+    expect(card).toHaveTextContent('£300.00');
+    expect(within(card!).queryByRole('button')).toBeNull();
+    operatorView.unmount();
+
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('deskExceptions', { items: [refund] }),
+        ...answer('reassignException', { id: refund.id, outcome: 'reassigned' }, { exceptionId: refund.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Take it' }));
   });
 });

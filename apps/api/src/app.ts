@@ -4,8 +4,8 @@
  *
  * Every /v1 route is in `API_ROUTES` (@handy-os/contracts). A read is served the same way: the request
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
- * read runs in their business and no other (`withBusiness`), and the answer is held to the route's
- * schema before it leaves. `placeCall` is the one command: it places a bridged call.
+ * work runs in their business and no other (`withBusiness`), and the answer is held to the route's
+ * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call.
  *
  * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
  * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
@@ -20,8 +20,9 @@ import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey }
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
 import { Hono } from 'hono';
+import { DeskActionError, reassignDeskException, resolveDeskException } from './actions/exceptions';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
-import { CORE_EXCEPTION_SOURCES, deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
+import { deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
 import { jobSheet } from './views/sheet';
@@ -31,8 +32,8 @@ import { handleClerkWebhook } from './webhooks';
 export interface AppOptions {
   auth: Auth;
   /**
-   * What feeds the exceptions queue. The core tables' own sources when not given; a lane that can
-   * say something needs a person (a quote outside its guardrails, a held item) adds its source here.
+   * Extra cards merged into the exceptions table. Empty unless a test adds one. The table is always
+   * read; these do not replace it.
    */
   exceptionSources?: readonly ExceptionSource[];
   /** Which of a handyman's jobs have a draft quote waiting for him. None when not given: the pricing lane's. */
@@ -84,7 +85,7 @@ const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export function createApp({
   auth,
-  exceptionSources = CORE_EXCEPTION_SOURCES,
+  exceptionSources = [],
   draftQuotes = NO_DRAFT_QUOTES,
   calls,
   quotePage,
@@ -136,6 +137,49 @@ export function createApp({
     const { jobId } = params;
     return isUuid(jobId) ? jobSheet(scope, principal, jobId, now) : null;
   });
+
+  /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
+  const servePost = <K extends 'resolveException' | 'reassignException'>(
+    key: K,
+    act: (ask: {
+      principal: Principal;
+      params: Record<string, string>;
+      body: unknown;
+      now: Date;
+    }) => Promise<ApiResponse<K>>,
+  ) => {
+    const route: ApiRoute = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (route.anyOf.length && !route.anyOf.some((capability) => can(principal, capability)))
+        return refuse(403, 'forbidden');
+      const raw: unknown = await c.req.json().catch(() => null);
+      const parsed = route.body?.safeParse(raw);
+      if (!parsed?.success) return refuse(400, 'bad_request');
+      const now = auth.now?.() ?? new Date();
+      try {
+        const answer = await act({ principal, params: c.req.param(), now, body: parsed.data });
+        return c.json(route.response.parse(answer));
+      } catch (error) {
+        if (error instanceof DeskActionError) return refuse(error.status, error.code);
+        throw error;
+      }
+    });
+  };
+
+  servePost('resolveException', ({ principal, params, body, now }) => {
+    const { resolution } = body as { resolution: Parameters<typeof resolveDeskException>[3] };
+    return resolveDeskException(auth.db, principal, params.exceptionId ?? '', resolution, now);
+  });
+  servePost('reassignException', ({ principal, params, body, now }) =>
+    reassignDeskException(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      body as { to?: 'desk' | 'founder'; contractorPartyId?: string },
+      now,
+    ),
+  );
 
   const place = API_ROUTES.placeCall;
   app.post(place.path, async (c) => {

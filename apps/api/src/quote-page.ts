@@ -33,6 +33,7 @@
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
 import {
+  exceptionKey,
   JOB_STAGES,
   partyActor,
   QUOTE_PAGE_ROUTES,
@@ -47,6 +48,7 @@ import {
   type QuoteCheckoutStarted,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { raisePaidWithoutDate, resolveException } from '@handy-os/desk';
 import {
   cancelCheckout,
   failCheckout,
@@ -621,6 +623,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         { bookingId: settled.bookingId, by: PROVIDER_ACTOR },
         now,
       );
+      if (booked) {
+        await resolveException(scope, {
+          key: exceptionKey.paidWithoutDate(settled.jobId),
+          resolution: 'cleared',
+          by: PROVIDER_ACTOR,
+          at: event.occurredAt,
+        });
+      } else {
+        await raisePaidWithoutDate(scope, {
+          jobId: settled.jobId,
+          by: PROVIDER_ACTOR,
+          at: event.occurredAt,
+        });
+      }
       await advanceJob(
         scope,
         settled.jobId,

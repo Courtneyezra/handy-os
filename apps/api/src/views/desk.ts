@@ -1,162 +1,136 @@
 /**
  * The desk's reads: the exceptions queue and the list of open jobs.
  *
- * The queue is made of sources, one per reason a job can need a person. The core tables give two:
- * a job the offer chain ran out on, and a customer's payment that needs a person: one that arrived
- * for a checkout that no longer stood, held unallocated for a refund decision, or one that booked a
- * quote version a later one has since replaced, for the difference to be settled with the customer,
- * or a paid job whose date could not be kept. A quote outside its guardrails and a held item are the
- * pricing and desk lanes'; each hands `createApp` a source when it exists, and the queue ranks
- * whatever it is given. Nothing here decides anything: it reads what already needs deciding.
+ * The queue is the exceptions table. A lane raises into it, including the checkout lane when money
+ * books nothing, a paid job has no date, or a later quote replaces the one the customer paid for.
+ * Extra sources are for a test that wants to add a card, or to prove a broken read fails the
+ * request. Nothing here decides anything.
  */
-import type { DeskJobsView, ExceptionItem, ExceptionsView } from '@handy-os/contracts';
+import {
+  UNASSIGNED_REASONS,
+  type DeskJobsView,
+  type ExceptionItem,
+  type ExceptionsView,
+  type OfferTrail,
+  type UnassignedReason,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
-import { loadJobs, OPEN_STAGES } from './jobs';
+import { listOpenExceptions, type OpenException } from '@handy-os/desk';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { loadJobs, OPEN_STAGES, type JobRecord } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, bookings, checkouts, jobs, parties, quoteVersions } = schema;
+const { assignments, jobs, parties } = schema;
 
-/** One reason a job can need a person, read for one business. */
+/** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
 
-/** A live lead on the job named by the outer query. */
-const liveLead = (scope: BusinessScope) =>
-  scope.tx
-    .select({ one: sql`1` })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, jobs.businessId),
-        eq(assignments.jobId, jobs.id),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    );
+const isUnassignedReason = (reason: string): reason is UnassignedReason =>
+  (UNASSIGNED_REASONS as readonly string[]).includes(reason);
 
-/**
- * Jobs that went to the operator because the offer chain ran out, and that nobody holds yet. A job
- * still being offered round is not here: it needs no decision.
- */
-export const unassignedJobs: ExceptionSource = async (scope) => {
-  const waiting = await scope.tx
-    .select({ jobId: jobs.id, since: jobs.escalatedToOperatorAt })
+/** Open rows of the exceptions table, as the cards Ben's screen reads. */
+export const storedExceptions: ExceptionSource = async (scope) => {
+  const open = await listOpenExceptions(scope);
+  const jobIds = open.map((row) => row.jobId);
+  const records = await loadJobs(scope, jobIds);
+  const trails = await loadOfferTrails(
+    scope,
+    open.filter((row) => row.kind === 'unassigned').map((row) => row.jobId),
+  );
+  const handymanIds = open.flatMap((row) =>
+    row.kind === 'outside_guardrails' ? [row.context.handymanPartyId] : [],
+  );
+  const names = new Map<string, string>();
+  if (handymanIds.length) {
+    const rows = await scope.tx
+      .select({ id: parties.id, name: parties.displayName })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, [...new Set(handymanIds)])));
+    for (const row of rows) names.set(row.id, row.name);
+  }
+  return open.flatMap((row) => {
+    const record = records.get(row.jobId);
+    return record ? [toItem(row, record, trails.get(row.jobId) ?? [], names)] : [];
+  });
+};
+
+function toItem(
+  row: OpenException,
+  record: JobRecord,
+  offers: OfferTrail[],
+  names: ReadonlyMap<string, string>,
+): ExceptionItem {
+  const shared = {
+    id: row.key,
+    job: record.card,
+    customerName: record.customerName,
+    since: row.raisedAt.toISOString(),
+    urgency: row.urgency,
+    assignee: row.assignee,
+  };
+  switch (row.kind) {
+    case 'unassigned':
+      return {
+        ...shared,
+        kind: 'unassigned',
+        reason: isUnassignedReason(row.reason) ? row.reason : 'nobody_to_offer',
+        offers,
+      };
+    case 'outside_guardrails':
+      return {
+        ...shared,
+        kind: 'outside_guardrails',
+        handymanName: names.get(row.context.handymanPartyId) ?? 'A handyman',
+        estimatedMinutes: row.context.estimatedMinutes,
+        proposedMinutes: row.context.proposedMinutes,
+        bandPercent: row.context.bandPercent,
+      };
+    case 'complaint':
+      return { ...shared, kind: 'complaint', reason: row.reason };
+    case 'refund':
+      return { ...shared, kind: 'refund', amountPence: row.context.amountPence };
+    case 'unallocated_payment':
+      return { ...shared, kind: 'unallocated_payment', amountPence: row.context.amountPence };
+    case 'paid_without_date':
+      return { ...shared, kind: 'paid_without_date' };
+    case 'receipt_to_check':
+      return { ...shared, kind: 'receipt_to_check' };
+    case 'message_unsent':
+      return { ...shared, kind: 'message_unsent', reason: row.context.refusal };
+    case 'call_to_reconcile':
+      return { ...shared, kind: 'call_to_reconcile' };
+    case 'held':
+      return { ...shared, kind: 'held', reason: row.reason };
+  }
+}
+
+/** The table. Extra sources are added by `createApp`; they are not a second queue. */
+export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [storedExceptions];
+
+/** How many open jobs are not on the queue. */
+async function runningFine(scope: BusinessScope, onTheQueue: ReadonlySet<string>): Promise<number> {
+  const open = await scope.tx
+    .select({ jobId: jobs.id })
     .from(jobs)
     .where(
-      and(
-        eq(jobs.businessId, scope.businessId),
-        isNotNull(jobs.escalatedToOperatorAt),
-        isNull(jobs.closedAt),
-        inArray(jobs.stage, OPEN_STAGES),
-        notExists(liveLead(scope)),
-      ),
+      and(eq(jobs.businessId, scope.businessId), isNull(jobs.closedAt), inArray(jobs.stage, OPEN_STAGES)),
     );
-  const jobIds = waiting.map((row) => row.jobId);
-  const records = await loadJobs(scope, jobIds);
-  const trails = await loadOfferTrails(scope, jobIds);
-
-  const items: ExceptionItem[] = [];
-  for (const { jobId, since } of waiting) {
-    const record = records.get(jobId);
-    if (!record || !since) continue;
-    const trail = trails.get(jobId) ?? [];
-    items.push({
-      id: `unassigned:${jobId}`,
-      kind: 'unassigned',
-      job: record.card,
-      customerName: record.customerName,
-      since: since.toISOString(),
-      reason: trail.length ? 'offers_ran_out' : 'nobody_to_offer',
-      offers: trail,
-    });
-  }
-  return items;
-};
+  return open.filter((row) => !onTheQueue.has(row.jobId)).length;
+}
 
 /**
- * Customer payments that need a person. `unallocated_payment`: money that books nothing, because the
- * checkout it was for had been replaced, had outlived its price lock or its quote version, or the
- * job was already paid for; someone decides on a refund. `paid_version_replaced`: money that booked
- * the version the customer paid for, which a later version has since replaced; the booking keeps
- * the price paid, and someone settles the difference with the customer. `paid_without_date`: a paid
- * job whose date could not be kept; someone arranges one with the customer.
- */
-export const paymentsToSettle: ExceptionSource = async (scope) => {
-  const rows = await scope.tx
-    .select({
-      checkoutId: checkouts.id,
-      jobId: checkouts.jobId,
-      unallocatedAt: checkouts.unallocatedAt,
-      paidAt: checkouts.paidAt,
-      versionStatus: quoteVersions.status,
-      bookingStatus: bookings.status,
-    })
-    .from(checkouts)
-    .innerJoin(
-      quoteVersions,
-      and(eq(quoteVersions.businessId, checkouts.businessId), eq(quoteVersions.id, checkouts.quoteVersionId)),
-    )
-    .innerJoin(
-      bookings,
-      and(eq(bookings.businessId, checkouts.businessId), eq(bookings.id, checkouts.bookingId)),
-    )
-    .where(
-      and(
-        eq(checkouts.businessId, scope.businessId),
-        or(
-          isNotNull(checkouts.unallocatedAt),
-          and(
-            eq(checkouts.status, 'paid'),
-            or(eq(quoteVersions.status, 'superseded'), ne(bookings.status, 'confirmed')),
-          ),
-        ),
-      ),
-    );
-  const records = await loadJobs(
-    scope,
-    rows.map((row) => row.jobId),
-  );
-
-  const items: ExceptionItem[] = [];
-  for (const { checkoutId, jobId, unallocatedAt, paidAt, versionStatus, bookingStatus } of rows) {
-    const record = records.get(jobId);
-    const since = unallocatedAt ?? paidAt;
-    if (!record || !since) continue;
-    const reasons = unallocatedAt
-      ? ['unallocated_payment']
-      : [
-          ...(versionStatus === 'superseded' ? ['paid_version_replaced'] : []),
-          ...(bookingStatus !== 'confirmed' ? ['paid_without_date'] : []),
-        ];
-    for (const reason of reasons)
-      items.push({
-        id: `held:${reason}:${checkoutId}`,
-        kind: 'held',
-        job: record.card,
-        customerName: record.customerName,
-        since: since.toISOString(),
-        reason,
-      });
-  }
-  return items;
-};
-
-/** What the core tables can say needs a person. The lanes add theirs through `createApp`. */
-export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [unassignedJobs, paymentsToSettle];
-
-/**
- * The exceptions queue, ranked: whatever has waited longest is first, whichever kind it is. Two
- * items that started waiting at the same moment keep a stable order, by id.
+ * The exceptions queue, ranked by how much is at stake, then by how long it has waited. Two items
+ * equal on both keep a stable order, by id. `extras` are read after the table and ranked with it.
  */
 export async function exceptionsQueue(
   scope: BusinessScope,
   now: Date,
-  sources: readonly ExceptionSource[] = CORE_EXCEPTION_SOURCES,
+  extras: readonly ExceptionSource[] = [],
 ): Promise<ExceptionsView> {
-  const items: ExceptionItem[] = [];
-  for (const source of sources) items.push(...(await source(scope, now)));
-  items.sort((a, b) => a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
-  return { items };
+  const items: ExceptionItem[] = [...(await storedExceptions(scope, now))];
+  for (const source of extras) items.push(...(await source(scope, now)));
+  items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
+  return { items, runningFine: await runningFine(scope, new Set(items.map((item) => item.job.jobId))) };
 }
 
 /** How many jobs the desk's list carries at most. It is a list to look through, not a report. */

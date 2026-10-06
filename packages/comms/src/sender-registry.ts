@@ -61,6 +61,12 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
   },
+  'system.handyman_notice': {
+    what: "a notice to a handyman: an offer, a quote to approve, or a change to his job, with a link and never the customer's price",
+    actor: { is: 'system', name: 'handyman_notice' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   'system.lead_followup': {
     what: 'follow-ups the business chooses to start on an enquiry that went quiet',
     actor: { is: 'system', name: 'lead_followup' },

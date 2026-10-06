@@ -7,6 +7,7 @@ The conversation record, and everything that keeps a reply safe without calling 
 | `src/case-file.ts`                           | The conversation: one per job, never per channel, with every party on it. Turns, facts with their source, the ask ledger, held items, the flag record |
 | `src/store.ts`                               | Where conversations live in process: the store interface, and the in-memory store the tests and the stub door use                                     |
 | `src/database-store.ts`                      | Where conversations live for good: one `case_files` row each, saved whole under a revision, and the job an enquiry opens                              |
+| `src/exceptions.ts`                          | Ben's one exceptions queue: `raiseException`, resolve and reassign, ranked by urgency and age                                                         |
 | `src/lexicon.ts`, `src/lane-matchers.ts`     | The deterministic readings: the belts under the router, what a sentence asks or promises, postcodes, the matchers of lanes not built yet              |
 | `src/guards.ts`                              | The eleven guards every reply passes before it may be sent (`GUARD_NAMES`), and who may release a held item                                           |
 | `src/internal-strings.ts`                    | The census of every string the desk mints for itself, which the disclosure guard refuses in a reply                                                   |
@@ -17,11 +18,11 @@ The conversation record, and everything that keeps a reply safe without calling 
 | `src/route-types.ts`, `src/lane-registry.ts` | The router's vocabulary as the record stores it, and which lane answers which intent                                                                  |
 | `src/trace.ts`                               | The trace a journey is read by; a pass-through unless a collector is installed                                                                        |
 
-Nothing here sends a message or reads a diary, and the only tables it opens are the durable
-store's: the conversation's own row, and the job an enquiry opens. A message leaves only through
-the outbound gate (`@handy-os/comms`); the model layer, the router, the specialists and the turn
-loop that use this package are `@handy-os/agents`, and the worker that hands a turn to the desk is
-`apps/worker`.
+Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
+row, and the job an enquiry opens) and Ben's exceptions queue (the `exceptions` table:
+`raiseException` in `src/exceptions.ts`). A message leaves only through the outbound gate
+(`@handy-os/comms`); the model layer, the router, the specialists and the turn loop that use this
+package are `@handy-os/agents`, and the worker that hands a turn to the desk is `apps/worker`.
 
 Not here yet: the inbox, the knowledge base's own store, and the control switch.
 

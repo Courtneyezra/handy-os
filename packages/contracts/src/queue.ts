@@ -27,6 +27,19 @@ export const QUEUE_REGISTRY = {
   'escalation.notify': {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),
   },
+  /**
+   * Tell the handyman a quote is ready for him, or that a job of his has changed. An offer uses
+   * `offer.notify`. The handler reads the rows and sends through the outbound gate; the payload
+   * is ids only, never a price or an address.
+   */
+  'handyman.notify': {
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      kind: z.enum(['quote_to_approve', 'job_change']),
+      subjectId: id,
+    }),
+  },
   /** A checkout's payment window has ended: if it is still open, it is closed. */
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */

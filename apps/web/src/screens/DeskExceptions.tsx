@@ -1,19 +1,19 @@
 /**
- * The desk's exceptions: the one queue of what needs a person, in the order to deal with it. A job
- * that needs no decision is not here.
+ * The desk's exceptions: the one queue of what needs a person, most urgent first and, within that,
+ * the longest wait first. A job that needs no decision is not here.
  *
- * Each item carries what Ben needs to decide it on the card itself: what happened, why it stopped,
- * and what he can do. The screen reads; deciding from it arrives with the lanes that own each kind,
- * and until then the card opens the job.
+ * Each item carries what Ben needs to decide it. Resolving and reassigning go through the API.
+ * Placing a handyman by hand is not drawn here: that stays a later step.
  */
-import type { ExceptionItem, ExceptionKind } from '@handy-os/contracts';
+import type { ExceptionItem, ExceptionKind, ExceptionResolution } from '@handy-os/contracts';
 import { Hourglass } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
-import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import { useExceptionAction, LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Badge, type BadgeTone } from '../ui/badge';
+import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Empty, Failed, Loading } from '../ui/states';
 import { Eyebrow, PageTitle } from '../ui/text';
@@ -24,6 +24,13 @@ import { OfferChain } from './JobSheet';
 const KINDS: Record<ExceptionKind, { label: string; tone: BadgeTone }> = {
   unassigned: { label: 'Unassigned', tone: 'amber' },
   outside_guardrails: { label: 'Outside guardrails', tone: 'outline' },
+  complaint: { label: 'Complaint', tone: 'red' },
+  refund: { label: 'Refund', tone: 'red' },
+  unallocated_payment: { label: 'Money to place', tone: 'amber' },
+  paid_without_date: { label: 'Paid, no date', tone: 'amber' },
+  receipt_to_check: { label: 'Receipt to check', tone: 'slate' },
+  message_unsent: { label: 'Message not sent', tone: 'outline' },
+  call_to_reconcile: { label: 'Call to reconcile', tone: 'outline' },
   held: { label: 'Held', tone: 'red' },
 };
 
@@ -33,6 +40,8 @@ interface Context {
   stopped: string;
   options: string[];
 }
+
+const poundsLabel = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 
 function contextOf(item: ExceptionItem, now: Date): Context {
   switch (item.kind) {
@@ -70,6 +79,51 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ["Approve the handyman's time", 'Keep the estimate'],
       };
     }
+    case 'complaint':
+      return {
+        happened: <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>,
+        stopped: `It came to the desk ${timeLabel(item.since, now)}.`,
+        options: ['Look at the job and close it'],
+      };
+    case 'refund':
+      return {
+        happened: <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>,
+        stopped:
+          item.assignee === 'founder'
+            ? 'Above £250 it is the founder’s. You can see it, and you do not decide it.'
+            : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 it is yours.`,
+        options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it'],
+      };
+    case 'unallocated_payment':
+      return {
+        happened: <p>{poundsLabel(item.amountPence)} arrived and is not on a job yet.</p>,
+        stopped: 'The money is received. It needs placing.',
+        options: ['Place the money'],
+      };
+    case 'paid_without_date':
+      return {
+        happened: <p>The job is paid and has no date.</p>,
+        stopped: `It has waited since ${timeLabel(item.since, now)}.`,
+        options: ['Give it a date'],
+      };
+    case 'receipt_to_check':
+      return {
+        happened: <p>A receipt is waiting to be looked at.</p>,
+        stopped: 'It does not hold the job up.',
+        options: ['Mark it checked'],
+      };
+    case 'message_unsent':
+      return {
+        happened: <p>A handyman’s message could not be sent ({wordsOf(item.reason).toLowerCase()}).</p>,
+        stopped: 'The customer has not had it.',
+        options: ['Send it another way'],
+      };
+    case 'call_to_reconcile':
+      return {
+        happened: <p>A call is waiting to be reconciled.</p>,
+        stopped: `It has waited since ${timeLabel(item.since, now)}.`,
+        options: ['Reconcile the call'],
+      };
     case 'held':
       return {
         happened: <p>The desk held this for a person: {wordsOf(item.reason).toLowerCase()}.</p>,
@@ -79,9 +133,62 @@ function contextOf(item: ExceptionItem, now: Date): Context {
   }
 }
 
-export function ExceptionCard({ item, rank, now }: { item: ExceptionItem; rank: number; now: Date }) {
+interface Action {
+  label: string;
+  key: 'resolveException' | 'reassignException';
+  body: { resolution: ExceptionResolution } | { to: 'desk' };
+}
+
+const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
+
+function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
+  if (item.assignee === 'founder') {
+    if (!canManage) return [];
+    if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
+    return [...takeIt(), done(item)];
+  }
+  if (item.kind === 'unassigned' || item.kind === 'held') return [];
+  if (item.kind === 'outside_guardrails') {
+    return [
+      { label: "Approve the handyman's time", key: 'resolveException', body: { resolution: 'approved' } },
+      { label: 'Keep the estimate', key: 'resolveException', body: { resolution: 'declined' } },
+    ];
+  }
+  return [done(item)];
+}
+
+function done(item: ExceptionItem): Action {
+  const resolution: ExceptionResolution =
+    item.kind === 'refund'
+      ? 'refunded'
+      : item.kind === 'receipt_to_check'
+        ? 'checked'
+        : item.kind === 'message_unsent'
+          ? 'sent'
+          : item.kind === 'call_to_reconcile'
+            ? 'reconciled'
+            : item.kind === 'outside_guardrails'
+              ? 'approved'
+              : 'cleared';
+  return { label: 'Done', key: 'resolveException', body: { resolution } };
+}
+
+export function ExceptionCard({
+  item,
+  rank,
+  now,
+  canManage,
+}: {
+  item: ExceptionItem;
+  rank: number;
+  now: Date;
+  canManage: boolean;
+}) {
   const kind = KINDS[item.kind];
   const context = contextOf(item, now);
+  const actions = actionsFor(item, canManage);
+  const action = useExceptionAction();
+  const [failed, setFailed] = useState(false);
   return (
     <li>
       <Card className="flex flex-col gap-4">
@@ -96,6 +203,7 @@ export function ExceptionCard({ item, rank, now }: { item: ExceptionItem; rank: 
             {kind.label}
             {item.kind === 'held' && `: ${wordsOf(item.reason).toLowerCase()}`}
           </Badge>
+          {item.assignee === 'founder' && <Badge tone="slate">With the founder</Badge>}
           <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300">
             <Hourglass aria-hidden className="h-3.5 w-3.5 text-slate-500" />
             Waiting {spanLabel(new Date(item.since), now)}
@@ -135,6 +243,28 @@ export function ExceptionCard({ item, rank, now }: { item: ExceptionItem; rank: 
                   <li key={option}>{option}</li>
                 ))}
               </ul>
+              {actions.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {actions.map((next) => (
+                    <Button
+                      key={next.label}
+                      variant={
+                        next.label === 'Done' || next.label.startsWith('Approve') ? 'primary' : 'quiet'
+                      }
+                      disabled={action.isPending}
+                      onClick={() => {
+                        setFailed(false);
+                        void action
+                          .mutateAsync({ key: next.key, exceptionId: item.id, body: next.body })
+                          .catch(() => setFailed(true));
+                      }}
+                    >
+                      {next.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {failed && <p className="mt-2 text-red-300">It did not save.</p>}
             </dd>
           </div>
         </dl>
@@ -145,7 +275,9 @@ export function ExceptionCard({ item, rank, now }: { item: ExceptionItem; rank: 
 
 export function DeskExceptions() {
   const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const me = useRoute('me');
   const now = useNow();
+  const canManage = me.data?.capabilities.includes('business.manage') ?? false;
 
   if (queue.isPending) return <Loading label="Loading what needs you" />;
   if (queue.isError) return <Failed what="the queue" onRetry={() => void queue.refetch()} />;
@@ -157,14 +289,14 @@ export function DeskExceptions() {
         title="Needs you"
         about={
           items.length
-            ? `${plural(items.length, 'thing')} waiting, the longest wait first.`
+            ? `${plural(items.length, 'thing')} waiting, the most urgent first, and the longest wait when they are equal.`
             : 'Only what needs a decision shows here.'
         }
       />
       {items.length ? (
         <ol aria-label="What needs you, in order" className="flex flex-col gap-4">
           {items.map((item, index) => (
-            <ExceptionCard key={item.id} item={item} rank={index + 1} now={now} />
+            <ExceptionCard key={item.id} item={item} rank={index + 1} now={now} canManage={canManage} />
           ))}
         </ol>
       ) : (

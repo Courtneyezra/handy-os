@@ -5,8 +5,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { openException } from '@handy-os/desk';
 import {
   createTestDatabase,
   failure,
@@ -519,6 +520,15 @@ describe('the handyman approves or edits', () => {
     const exceptions = await withBusiness(t.db, seeded.first, listHeldQuoteVersions);
     expect(exceptions.map((v) => v.id)).toContain(decision.versionId);
     expect(await withBusiness(t.db, seeded.second, listHeldQuoteVersions)).toEqual([]);
+    const raised = await withBusiness(t.db, seeded.first, (scope) =>
+      openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+    );
+    expect(raised).toMatchObject({
+      kind: 'outside_guardrails',
+      reason: 'time_outside_band',
+      jobId,
+      assignee: 'desk',
+    });
 
     // He thinks again and comes back inside the band: the held version is withdrawn, the new one approved.
     const second = await approveOrEditQuote(t.db, seeded.first, {
@@ -528,6 +538,11 @@ describe('the handyman approves or edits', () => {
     });
     expect(second).toMatchObject({ status: 'approved', versionNo: 3 });
     expect((await version(seeded.first, decision.versionId)).status).toBe('superseded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+      ),
+    ).toBeNull();
   });
 
   it('a total beyond the job envelope is outside, even with every time inside its band', async () => {
@@ -836,6 +851,11 @@ describe('the operator decides', () => {
       { type: 'quote.version_held', actor: partyActor(handyman()) },
       { type: 'quote.version_approved', actor: partyActor(operator()) },
     ]);
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.outsideGuardrails(heldVersionId)),
+      ),
+    ).toBeNull();
     // It is decided: it cannot be decided again.
     await expect(
       decideHeldQuote(t.db, seeded.first, {
@@ -863,6 +883,11 @@ describe('the operator decides', () => {
       current: { id: versionId, status: 'draft' },
       held: null,
     });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.outsideGuardrails(heldVersionId)),
+      ),
+    ).toBeNull();
   });
 
   it('adjusts instead: the operator’s own edit is approved wherever it sits, and replaces what was held', async () => {
@@ -882,6 +907,11 @@ describe('the operator decides', () => {
     });
     expect(approved.lines[0]).toMatchObject({ minutes: 100, timeSource: 'operator' });
     expect((await version(seeded.first, heldVersionId)).status).toBe('superseded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.outsideGuardrails(heldVersionId)),
+      ),
+    ).toBeNull();
     // Still the engine's price: the operator typed a time, not a figure.
     expect(approved.lines[0]?.labourPence).toBe(Math.round((9_000 * 112) / 72 / 100) * 100);
   });

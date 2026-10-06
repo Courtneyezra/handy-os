@@ -43,6 +43,7 @@ import {
   Pence,
   POSTING_DIRECTIONS,
 } from './money';
+import { EXCEPTION_ASSIGNEES, EXCEPTION_KINDS, EXCEPTION_RESOLUTIONS } from './exceptions';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -84,6 +85,7 @@ export const DOMAIN_TABLES = [
   'conversations',
   'turns',
   'case_files',
+  'exceptions',
   'sender_identities',
   'calls',
   'bridge_calls',
@@ -543,6 +545,30 @@ export const EVENT_REGISTRY = {
       skuId: id,
       quantity: z.number().int().min(1),
       unitCostPence: pence,
+    }),
+  },
+  'exception.raised': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      kind: z.enum(EXCEPTION_KINDS),
+      reason: z.string().regex(/^[a-z][a-z0-9_]*$/),
+      urgency: z.number().int().min(0).max(100),
+      assignee: z.enum(EXCEPTION_ASSIGNEES),
+    }),
+  },
+  'exception.resolved': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({ resolution: z.enum(EXCEPTION_RESOLUTIONS) }),
+  },
+  'exception.reassigned': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({
+      from: z.enum(EXCEPTION_ASSIGNEES),
+      to: z.enum(EXCEPTION_ASSIGNEES),
     }),
   },
   /** A quote that lapsed was issued again, at the price the reissue rule gives. */
