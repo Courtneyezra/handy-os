@@ -18,6 +18,26 @@ export interface QueueJobDefinition {
 
 const id = z.uuid();
 
+/**
+ * Days after the balance invoice is presented. 7, 14 and 21 are the three reminders the customer
+ * is sent (rulings 213 and 214). 30 tells the operator and sends nothing: the old cadence's last
+ * step, kept as this one list.
+ */
+const reminderStep = z.union([z.literal(7), z.literal(14), z.literal(21), z.literal(30)]);
+
+export const INVOICE_REMINDER_STEPS = [7, 14, 21, 30] as const satisfies readonly z.infer<
+  typeof reminderStep
+>[];
+export type InvoiceReminderStep = (typeof INVOICE_REMINDER_STEPS)[number];
+
+/** The list and the payload schema are the same set of days. */
+type ReminderStepsMatch = [InvoiceReminderStep] extends [z.infer<typeof reminderStep>]
+  ? [z.infer<typeof reminderStep>] extends [InvoiceReminderStep]
+    ? true
+    : never
+  : never;
+void (true satisfies ReminderStepsMatch);
+
 export const QUEUE_REGISTRY = {
   /** Tell the handyman a job has been offered to him. */
   'offer.notify': { payload: z.strictObject({ offerId: id }) },
@@ -44,6 +64,8 @@ export const QUEUE_REGISTRY = {
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */
   'checkout.cancel_payment': { payload: z.strictObject({ checkoutId: id }) },
+  /** A balance reminder is due, or the day-30 escalation that sends nothing. */
+  'invoice.remind': { payload: z.strictObject({ invoiceId: id, step: reminderStep }) },
 } as const satisfies Record<string, QueueJobDefinition>;
 
 export type QueueJobType = keyof typeof QUEUE_REGISTRY;

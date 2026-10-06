@@ -420,6 +420,15 @@ export const EVENT_REGISTRY = {
     }),
   },
   'invoice.paid': { subject: 'invoices', version: 1, payload: none },
+  /**
+   * The balance was presented: the outstanding amount as a ledger view, with its due date. One
+   * invoice row; this is not a second invoice.
+   */
+  'invoice.balance_presented': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({ jobId: id, balancePence: Pence, dueOn: IsoDate }),
+  },
   'payment.received': {
     subject: 'payments',
     version: 1,

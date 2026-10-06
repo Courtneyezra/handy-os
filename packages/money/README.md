@@ -37,6 +37,9 @@ change.
 | `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                            |
 | `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                               |
 | `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated |
+| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, sign off and record the job on the property                |
+| `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                 |
+| `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
 | `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
 
@@ -113,7 +116,7 @@ Each of these is a reading of the guidance that the tax adviser has yet to confi
 | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
 | That Handy is the principal on these facts                                          | the whole package                                 |
 | Which categories of work are construction operations                                | `CIS_TREATMENT` in `cis.ts`                       |
-| The tax point of a deposit taken at acceptance and a balance at sign-off            | `recordCustomerPayment`                           |
+| The tax point of a deposit taken at acceptance and of the balance when it is paid   | `recordCustomerPayment`                           |
 | The Flat Rate Scheme: eligibility, the sector percentage, the first-year reduction  | settings `vat.scheme`, `vat.flat_rate_bps`        |
 | How reverse-charge purchases sit beside the Flat Rate Scheme                        | `payoutAmounts`; the amount is kept on the payout |
 | The wording of the self-billed invoice and the self-billing agreement               | `documents.ts`, `agreement.ts`                    |
@@ -128,8 +131,28 @@ but not yet done are the accountant's.
   network call. Stripe Connect is a later change.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
-- No refunds, no voiding or reissuing of an invoice, no customer-facing invoice. Money that arrives
-  for a checkout already closed is held unallocated and raised to the desk; deciding on it is a person's.
+- No refunds, and no voiding or reissuing of an invoice. Money that arrives for a checkout already
+  closed is held unallocated and raised to the desk; deciding on it is a person's.
+
+## The balance invoice
+
+The customer has one invoice. When the work is finished, the balance is what that invoice still has
+outstanding: presented, not issued again.
+
+- It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
+  after that date; the provider is not given an expiry.
+- Reminders go on days 7, 14 and 21. Day 30 tells the operator and sends the customer nothing
+  (`INVOICE_REMINDER_STEPS`).
+- After a plain STOP the invoice and its three reminders go on one channel: email where there is
+  one, otherwise WhatsApp (rulings 213 and 227). A do-not-contact still gets the invoice once, on
+  that one channel, and gets no reminder; the unpaid invoice is on the operator's list from day 7
+  (ruling 214).
+- The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
+  and no bank account. The phone and mailbox on it are the business's own sender identities.
+  Standard PDF fonts stand in for Poppins, which this repository does not carry.
+- The amount asked of the provider is fixed when the balance is presented.
+- The handyman's pay is an input at sign-off. Pay tiers are not built.
+- Signing off sets the job's stage to `closed`. That is the record of the job on its property.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.

@@ -55,6 +55,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'handyman.notify': note,
     'checkout.expire': note,
     'checkout.cancel_payment': note,
+    'invoice.remind': note,
     ...on,
   };
   return { ran, handlers };
@@ -80,7 +81,9 @@ const queue = (
             }
           : type === 'checkout.expire' || type === 'checkout.cancel_payment'
             ? { type, payload: { checkoutId: offerId }, dedupeKey, ...options }
-            : { type, payload: { offerId }, dedupeKey, ...options },
+            : type === 'invoice.remind'
+              ? { type, payload: { invoiceId: offerId, step: 7 }, dedupeKey, ...options }
+              : { type, payload: { offerId }, dedupeKey, ...options },
       T0,
     );
     return { offerId, dedupeKey };
