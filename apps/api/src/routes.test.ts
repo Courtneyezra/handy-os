@@ -11,8 +11,9 @@ import {
   type ApiRouteKey,
   type ExceptionItem,
   type JobCard,
+  type JobStage,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -20,6 +21,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { and, eq } from 'drizzle-orm';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -289,6 +291,45 @@ describe('GET /v1/jobs/:jobId', () => {
     // The chain and the event record are the desk's.
     expect(sheet.offers).toEqual([]);
     expect(sheet.timeline).toEqual([]);
+  });
+
+  it('gives the job’s handyman the work and his record, but not the door, once the job is done or cancelled', async () => {
+    const jobId = fixtures.first.jobs.grout;
+    const move = (from: JobStage, to: JobStage, key: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: to })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('test'),
+          subjectId: jobId,
+          jobId,
+          payload: { from, to },
+          idempotencyKey: `test:finished-sheet:${key}`,
+        });
+      });
+    try {
+      for (const [from, to] of [
+        ['quoted', 'done'],
+        ['done', 'cancelled'],
+      ] as const) {
+        await move(from, to, to);
+        const sheet = await read('jobSheet', { as: 'handyman', jobId });
+        expect(sheet.viewer).toBe('assigned');
+        expect(sheet.job.stage).toBe(to);
+        expect(sheet.materials).toHaveLength(2);
+        expect(sheet.lead).toMatchObject({ partyId: seeded.first.parties.contractor });
+        expect(sheet.visit).toBeNull();
+        expect(JSON.stringify(sheet)).not.toMatch(/Test Customer|Example Road|NG3 1AA|Side gate/);
+
+        const desk = await read('jobSheet', { as: 'operator', jobId });
+        expect(desk.visit?.accessNotes).toBe('Side gate is unlocked.');
+      }
+    } finally {
+      await move('cancelled', 'quoted', 'restored');
+    }
   });
 
   it('gives a handyman who has only been offered the job the work and the area, never whose home it is', async () => {

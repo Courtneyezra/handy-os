@@ -1,7 +1,8 @@
 /**
  * The job sheet: one job with its scope, tasks, materials and photos, cut to who is asking.
  *
- * Staff see all of it. The job's handyman sees the work, the customer's name and the door. A
+ * Staff see all of it. The job's handyman sees the work, and while the job is open the customer's
+ * name and the door; once it is done, closed or cancelled, the work and his own record only. A
  * handyman who has only been offered the job sees the work and the area, and nothing that says
  * whose home it is. Anyone else is told there is no such job.
  */
@@ -128,14 +129,14 @@ export async function jobSheet(
     // The file store is not wired, so no photo has an address to load it from yet.
     photos: pictures.map((picture) => ({ ...picture, url: null })),
     visit:
-      viewer === 'offered'
-        ? null
-        : {
+      viewer === 'desk' || (viewer === 'assigned' && record.open)
+        ? {
             customerName: record.customerName,
             address: record.address,
             accessNotes: record.accessNotes,
             parkingNotes: record.parkingNotes,
-          },
+          }
+        : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
     offers: [],
     timeline: [],

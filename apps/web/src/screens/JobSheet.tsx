@@ -4,7 +4,8 @@
  * what has happened to it.
  *
  * What is shown is what the API sent for this viewer. The screen hides nothing itself: a handyman
- * who has only been offered the job is sent no address, so there is none here to show.
+ * who has only been offered the job, or whose job is finished, is sent no address, so there is none
+ * here to show.
  */
 import type { JobSheet as Sheet, OfferTrail } from '@handy-os/contracts';
 import { ArrowLeft, Image as ImageIcon } from 'lucide-react';
@@ -123,6 +124,9 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
         <h1 className="text-2xl leading-tight font-extrabold tracking-[-0.02em] text-white">{job.title}</h1>
         <JobFacts job={job} />
         {viewer === 'offered' && <Muted>You see the customer and the address once the job is yours.</Muted>}
+        {viewer === 'assigned' && !visit && (
+          <Muted>The customer and the address are not shown once the job is finished.</Muted>
+        )}
       </header>
 
       <Section title="Scope">

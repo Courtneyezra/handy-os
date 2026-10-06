@@ -90,6 +90,25 @@ describe('the job sheet', () => {
     expect(document.body).not.toHaveTextContent('Test Customer');
   });
 
+  it('gives the job’s handyman the scope and his record, without the door, once the job is finished', async () => {
+    open(
+      'contractor',
+      sheet({ visit: null, job: job(1, { title: 'Fit a new kitchen worktop', stage: 'done' }) }),
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Fit a new kitchen worktop' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Done')).toBeInTheDocument();
+    expect(section('Scope')).toHaveTextContent('Rake out and re-grout the tiles round the bath.');
+    expect(section('Materials')).toBeInTheDocument();
+    expect(
+      screen.getByText('The customer and the address are not shown once the job is finished.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'The visit' })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('Test Customer');
+    expect(document.body).not.toHaveTextContent('Side gate');
+  });
+
   it('gives the desk who holds it, who was offered it, and what has happened', async () => {
     open(
       'operator',

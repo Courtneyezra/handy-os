@@ -35,6 +35,8 @@ export interface Address {
 /** A job with what a card shows and what only some viewers may see. The caller decides which to send. */
 export interface JobRecord {
   card: JobCard;
+  /** Still live: in an open stage and not closed. */
+  open: boolean;
   customerName: string;
   scopeSummary: string | null;
   scopeVersion: number;
@@ -90,6 +92,7 @@ export async function loadJobs(
     .select({
       id: jobs.id,
       stage: jobs.stage,
+      closedAt: jobs.closedAt,
       scope: jobs.scope,
       scopeVersion: jobs.scopeVersion,
       createdAt: jobs.createdAt,
@@ -148,6 +151,7 @@ export async function loadJobs(
         materialCount: materials.length,
         createdAt: row.createdAt.toISOString(),
       },
+      open: row.closedAt === null && OPEN_STAGES.includes(row.stage),
       customerName: row.customerName,
       scopeSummary: summary,
       scopeVersion: row.scopeVersion,

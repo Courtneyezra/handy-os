@@ -139,7 +139,10 @@ export const JobSheet = z.object({
   ),
   /** The job's photos. `url` is null until the file store is wired: the row is on record, the file is not served yet. */
   photos: z.array(z.object({ documentId: id, kind: z.enum(DOCUMENT_KINDS), url: z.string().nullable() })),
-  /** Who and where. Null for a handyman who has only been offered the job. */
+  /**
+   * Who and where. Null for a handyman who has only been offered the job, and for its handyman once
+   * it is done, closed or cancelled.
+   */
   visit: z
     .object({
       customerName: z.string(),

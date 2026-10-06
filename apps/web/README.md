@@ -4,7 +4,7 @@ The web app. Two dashboards are built, and both only read:
 
 - **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
   waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
-  materials to bring, the photos, and, once the job is his, the customer and the address.
+  materials to bring, the photos, and, while the job is his and open, the customer and the address.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done. Beside it, every open job (`/desk/jobs`), to
   look at.
