@@ -25,7 +25,9 @@ import {
   type InvoiceReminderStep,
   type InvoiceTemplateField,
   type JobStage,
+  type TurnStatus,
 } from '@handy-os/contracts';
+import { sendStatuses } from '@handy-os/comms';
 import {
   appendEvent,
   enqueueJob,
@@ -37,7 +39,7 @@ import {
 } from '@handy-os/db';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
-import { balanceInvoice, liveInvoiceId, type BalanceInvoiceView } from './balance-view';
+import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
 import {
   businessOfInvoicePdfToken,
@@ -77,8 +79,7 @@ const DAY_MS = 86_400_000;
 const PDF = 'application/pdf';
 
 /** The senders a balance notice leaves under. */
-export const BALANCE_NOTICE_SENDERS = ['system.invoice', 'system.invoice_reminder'] as const;
-export type BalanceNoticeSender = (typeof BALANCE_NOTICE_SENDERS)[number];
+export type BalanceNoticeSender = 'system.invoice' | 'system.invoice_reminder';
 
 /** The three reminders a customer is sent. Day 30 is not one of them. */
 export const CUSTOMER_REMINDER_STEPS = [7, 14, 21] as const satisfies readonly InvoiceReminderStep[];
@@ -128,8 +129,19 @@ export interface InvoicePdfDelivery {
   publicBaseUrl: string;
 }
 
-/** Sends one notice. Called only after the transaction that decided it has committed. */
-export type NoticeDelivery = (notice: BalanceNotice) => Promise<void>;
+/**
+ * Sends one notice, on every channel planned for it. Called only after the transaction that decided
+ * it has committed.
+ */
+export type NoticeDelivery = (notices: BalanceNotice[]) => Promise<void>;
+
+/** The start of the idempotency key of every send of one notice, whichever channel carries it. */
+const noticeKeyPrefix = (invoiceId: string, step: CustomerReminderStep | null): string =>
+  step === null ? `invoice.balance:${invoiceId}:` : `invoice.remind:${invoiceId}:${step}:`;
+
+const NOTICE_KEY = /^(invoice\.balance:([0-9a-f-]{36}):|invoice\.remind:([0-9a-f-]{36}):\d+:)/;
+
+const REACHED: readonly TurnStatus[] = ['pending', 'sent', 'delivered'];
 
 export interface PresentedBalance {
   invoiceId: string;
@@ -288,10 +300,7 @@ function noticesFor(
     subject: `Invoice ${label}`,
     body,
     fields,
-    idempotencyKey:
-      send.kind === 'invoice'
-        ? `invoice.balance:${view.invoiceId}:${channel}`
-        : `invoice.remind:${view.invoiceId}:${send.step}:${channel}`,
+    idempotencyKey: `${noticeKeyPrefix(view.invoiceId, send.kind === 'reminder' ? send.step : null)}${channel}`,
     sender: send.kind === 'invoice' ? 'system.invoice' : 'system.invoice_reminder',
   }));
 }
@@ -524,7 +533,7 @@ export async function completeJob(
   const presented = await withBusiness(db, context, (scope) =>
     presentBalance(scope, input, deps.provider, deps.pdf, at),
   );
-  for (const notice of presented.notices) await deps.deliver(notice);
+  await deps.deliver(presented.notices);
   return presented;
 }
 
@@ -612,7 +621,7 @@ export async function runInvoiceReminder(
     const notices = noticesFor(view, { kind: 'reminder', step: input.step, today: ukDate(input.now) }, plan);
     return { notices, skipped: notices.length === 0 ? ('suppressed' as const) : null };
   });
-  for (const notice of decided.notices) await deps.deliver(notice);
+  await deps.deliver(decided.notices);
   return { sent: decided.notices.length, skipped: decided.skipped };
 }
 
@@ -711,18 +720,23 @@ export async function noteBalanceUndelivered(
 }
 
 /**
- * A provider reported, after accepting it, that a send failed for good. When the send was a balance
- * notice, its job's invoice is noted undelivered. Any other send is not money's.
+ * A send of a balance notice did not go, at once or when the provider reported it later. The notice
+ * is judged as a whole: its invoice is noted undelivered only when no channel planned for it was
+ * sent, delivered or is still with the provider. A send that is not a balance notice is not money's.
  */
-export async function noteBalanceNoticeFailed(
+export async function noteBalanceNoticeUnreached(
   scope: BusinessScope,
-  input: { sender: string | null; jobId: string | null; by: Actor; at: Date },
+  input: { idempotencyKey: string | null; by: Actor; at: Date },
 ): Promise<{ noted: boolean }> {
-  if (!input.jobId || !(BALANCE_NOTICE_SENDERS as readonly (string | null)[]).includes(input.sender))
-    return { noted: false };
-  const invoiceId = await liveInvoiceId(scope, input.jobId);
-  if (!invoiceId) return { noted: false };
-  return noteBalanceUndelivered(scope, { invoiceId, by: input.by, at: input.at });
+  const found = input.idempotencyKey ? NOTICE_KEY.exec(input.idempotencyKey) : null;
+  if (!found) return { noted: false };
+  const statuses = await sendStatuses(scope, found[1]!);
+  if (statuses.some((status) => REACHED.includes(status))) return { noted: false };
+  return noteBalanceUndelivered(scope, {
+    invoiceId: (found[2] ?? found[3])!,
+    by: input.by,
+    at: input.at,
+  });
 }
 
 export interface BalanceException {

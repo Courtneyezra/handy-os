@@ -8,28 +8,44 @@
  * goes by SMS in the gate itself: the invoice's senders say so in the registry. The general rule
  * for every other sender is unchanged: their free text does not become SMS.
  *
- * When the notice reached the customer on no channel it was meant for (an email that did not go, or
- * neither WhatsApp nor SMS), the invoice is raised for the operator.
+ * The notice is judged as a whole once every channel planned for it has been tried: when none of them
+ * was sent or is still with the provider, the invoice is raised for the operator.
  *
  * A refusal or a failed delivery is the gate's answer and is already on the record. It is not
  * thrown, so the queue does not retry a notice the customer will not receive. A throw is a caller's
  * mistake or a database that could not be reached, and the job is tried again.
  */
-import { sendMessage, type GateDeps, type OutboundMessage, type SendResult } from '@handy-os/comms';
+import { sendMessage, type GateDeps, type OutboundMessage } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { noteBalanceUndelivered, readMoneySetting, type BalanceNotice } from '@handy-os/money';
+import { noteBalanceNoticeUnreached, readMoneySetting, type BalanceNotice } from '@handy-os/money';
 
-const went = (result: SendResult): boolean => result.outcome === 'sent' || result.outcome === 'pending';
+const approverOf = (notice: BalanceNotice) =>
+  systemActor(notice.sender === 'system.invoice' ? 'invoice' : 'invoice_reminder');
 
-export async function sendBalanceNotice(
+/** Send one notice on every channel planned for it, then judge whether it reached the customer. */
+export async function sendBalanceNotices(
+  db: Database,
+  context: BusinessContext,
+  notices: BalanceNotice[],
+  deps: GateDeps,
+): Promise<void> {
+  for (const notice of notices) await sendOnChannel(db, context, notice, deps);
+  const [first] = notices;
+  if (!first) return;
+  const at = (deps.now ?? (() => new Date()))();
+  await withBusiness(db, context, (scope) =>
+    noteBalanceNoticeUnreached(scope, { idempotencyKey: first.idempotencyKey, by: approverOf(first), at }),
+  );
+}
+
+async function sendOnChannel(
   db: Database,
   context: BusinessContext,
   notice: BalanceNotice,
   deps: GateDeps,
 ): Promise<void> {
-  const approver = systemActor(notice.sender === 'system.invoice' ? 'invoice' : 'invoice_reminder');
-  const at = (deps.now ?? (() => new Date()))();
+  const approver = approverOf(notice);
   const send = (message: Pick<OutboundMessage, 'channel' | 'idempotencyKey' | 'template'>) =>
     sendMessage(
       db,
@@ -46,7 +62,7 @@ export async function sendBalanceNotice(
       deps,
     );
 
-  let result = await send({ channel: notice.channel, idempotencyKey: notice.idempotencyKey });
+  const result = await send({ channel: notice.channel, idempotencyKey: notice.idempotencyKey });
   if (notice.channel === 'whatsapp' && result.outcome === 'refused') {
     const template =
       result.reason === 'window_shut'
@@ -57,8 +73,8 @@ export async function sendBalanceNotice(
             ),
           )
         : undefined;
-    result = template
-      ? await send({
+    await (template
+      ? send({
           channel: 'whatsapp',
           idempotencyKey: `${notice.idempotencyKey}:template`,
           template: {
@@ -68,10 +84,6 @@ export async function sendBalanceNotice(
             ),
           },
         })
-      : await send({ channel: 'sms', idempotencyKey: `${notice.idempotencyKey}:sms` });
+      : send({ channel: 'sms', idempotencyKey: `${notice.idempotencyKey}:sms` }));
   }
-  if (went(result)) return;
-  await withBusiness(db, context, (scope) =>
-    noteBalanceUndelivered(scope, { invoiceId: notice.invoiceId, by: approver, at }),
-  );
 }

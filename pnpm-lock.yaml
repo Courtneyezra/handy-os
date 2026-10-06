@@ -435,6 +435,9 @@ importers:
 
   packages/money:
     dependencies:
+      '@handy-os/comms':
+        specifier: workspace:*
+        version: link:../comms
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../contracts

@@ -26,7 +26,7 @@ import {
 } from '@handy-os/money';
 import { addCompletionPhoto, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
 import { createFakeNotifier } from '@handy-os/orchestration/testing';
-import { sendBalanceNotice } from './balance-notice';
+import { sendBalanceNotices } from './balance-notice';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -71,7 +71,7 @@ describe('the balance reminder on the queue', () => {
       {
         provider: payments,
         pdf,
-        deliver: (notice) => sendBalanceNotice(t.db, seeded.first, notice, comms),
+        deliver: (notices) => sendBalanceNotices(t.db, seeded.first, notices, comms),
         at,
       },
     );
@@ -183,7 +183,7 @@ describe('the balance reminder on the queue', () => {
       {
         provider: createFakePaymentProvider(),
         pdf,
-        deliver: (notice) => sendBalanceNotice(t.db, business, notice, { providers, now: () => at }),
+        deliver: (notices) => sendBalanceNotices(t.db, business, notices, { providers, now: () => at }),
         at,
       },
     );
@@ -274,10 +274,13 @@ describe('the balance reminder on the queue', () => {
       {
         provider: createFakePaymentProvider(),
         pdf,
-        deliver: async (notice) => {
-          if (notice.channel === 'email')
-            await sendBalanceNotice(t.db, business, notice, { providers, now: () => at });
-        },
+        deliver: (notices) =>
+          sendBalanceNotices(
+            t.db,
+            business,
+            notices.filter((notice) => notice.channel === 'email'),
+            { providers, now: () => at },
+          ),
         at,
       },
     );
@@ -289,42 +292,51 @@ describe('the balance reminder on the queue', () => {
     );
   });
 
-  it('raises the invoice when WhatsApp and SMS both refuse', async () => {
+  it('raises the invoice only when it reached the customer on no channel', async () => {
     const at = new Date(Date.now() + 2 * DAY);
     await withBusiness(t.db, seeded.first, (scope) =>
       liftOptOut(scope, { consentId: seeded.first.consentId, by: TEST }),
     );
-    const prepared = await withBusiness(t.db, seeded.first, async (scope) => {
-      const jobId = await newJob(scope, seeded.first);
-      const invoice = await issueInvoice(scope, {
-        jobId,
-        lines: REPAIR_LINES,
-        paymentOption: 'deposit_then_balance',
-        by: TEST,
+    const present = async (providers: ReturnType<typeof createFakeProviders>) => {
+      const prepared = await withBusiness(t.db, seeded.first, async (scope) => {
+        const jobId = await newJob(scope, seeded.first);
+        const invoice = await issueInvoice(scope, {
+          jobId,
+          lines: REPAIR_LINES,
+          paymentOption: 'deposit_then_balance',
+          by: TEST,
+        });
+        await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+        await addCompletionPhoto(scope, jobId);
+        return { jobId, invoiceId: invoice.invoiceId };
       });
-      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
-      await addCompletionPhoto(scope, jobId);
-      return { jobId, invoiceId: invoice.invoiceId };
-    });
-    const providers = createFakeProviders('-refused');
-    providers.messaging.failNext('whatsapp', seeded.first.customerPhone, null);
-    providers.messaging.failNext('sms', seeded.first.customerPhone, null);
-    await completeJob(
-      t.db,
-      seeded.first,
-      { jobId: prepared.jobId, by: TEST },
-      {
-        provider: createFakePaymentProvider(),
-        pdf,
-        deliver: (notice) => sendBalanceNotice(t.db, seeded.first, notice, { providers, now: () => at }),
-        at,
-      },
-    );
-    expect(providers.email.sent).toHaveLength(1);
-    expect(providers.messaging.sent).toHaveLength(0);
-    const listed = await withBusiness(t.db, seeded.first, (scope) => balanceExceptions(scope, at));
-    expect(listed.find((row) => row.invoiceId === prepared.invoiceId)).toEqual(
-      expect.objectContaining({ invoiceId: prepared.invoiceId, reason: 'undelivered' }),
-    );
+      providers.messaging.failNext('whatsapp', seeded.first.customerPhone, null);
+      providers.messaging.failNext('sms', seeded.first.customerPhone, null);
+      await completeJob(
+        t.db,
+        seeded.first,
+        { jobId: prepared.jobId, by: TEST },
+        {
+          provider: createFakePaymentProvider(),
+          pdf,
+          deliver: (notices) => sendBalanceNotices(t.db, seeded.first, notices, { providers, now: () => at }),
+          at,
+        },
+      );
+      const listed = await withBusiness(t.db, seeded.first, (scope) => balanceExceptions(scope, at));
+      return listed.find((row) => row.invoiceId === prepared.invoiceId);
+    };
+
+    // WhatsApp and SMS refused, but the email went: the customer has the invoice.
+    const emailWent = createFakeProviders('-refused');
+    expect(await present(emailWent)).toBeUndefined();
+    expect(emailWent.email.sent).toHaveLength(1);
+    expect(emailWent.messaging.sent).toHaveLength(0);
+
+    // Every channel refused: it is the operator's.
+    const nothingWent = createFakeProviders('-nothing');
+    nothingWent.email.failNext(seeded.first.customerEmail);
+    expect(await present(nothingWent)).toEqual(expect.objectContaining({ reason: 'undelivered' }));
+    expect(nothingWent.email.sent).toHaveLength(0);
   });
 });

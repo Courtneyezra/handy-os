@@ -67,7 +67,7 @@ import {
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
-import { noteBalanceNoticeFailed } from '@handy-os/money';
+import { noteBalanceNoticeUnreached } from '@handy-os/money';
 import { z } from 'zod';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
@@ -354,12 +354,11 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         { deliveryId, status: reported, code: Number.isInteger(code) && code > 0 ? code : null },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
-      // A balance notice that failed for good puts its invoice on the operator's list.
+      // A balance notice that now reached the customer on no channel puts its invoice on the operator's list.
       if (outcome.outcome === 'failed')
         await withBusiness(deps.db, context, (scope) =>
-          noteBalanceNoticeFailed(scope, {
-            sender: outcome.sender,
-            jobId: outcome.jobId,
+          noteBalanceNoticeUnreached(scope, {
+            idempotencyKey: outcome.idempotencyKey,
             by: systemActor('invoice'),
             at: deps.now?.() ?? new Date(),
           }),

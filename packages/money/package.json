@@ -8,6 +8,7 @@
     "./testing": "./src/test-support.ts"
   },
   "dependencies": {
+    "@handy-os/comms": "workspace:*",
     "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
     "@handy-os/desk": "workspace:*",

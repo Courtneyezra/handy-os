@@ -6,7 +6,7 @@ import { notifyHandyman, type GateDeps, type Providers } from '@handy-os/comms';
 import { withBusiness, type Database } from '@handy-os/db';
 import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
 import { offerChainWork, type MatchingNotifier, type OfferChainOptions } from '@handy-os/orchestration';
-import { sendBalanceNotice } from './balance-notice';
+import { sendBalanceNotices } from './balance-notice';
 import type { QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
@@ -75,8 +75,8 @@ export function queueHandlers({
         { businessId: work.businessId },
         { invoiceId: work.payload.invoiceId, step: work.payload.step, now },
         {
-          deliver: (notice) =>
-            sendBalanceNotice(db, { businessId: work.businessId }, notice, { ...comms, now: () => now }),
+          deliver: (notices) =>
+            sendBalanceNotices(db, { businessId: work.businessId }, notices, { ...comms, now: () => now }),
         },
       );
     },

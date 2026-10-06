@@ -163,9 +163,10 @@ outstanding: presented, not issued again.
   templates. With no template the same words go by SMS. A WhatsApp that fails, at once or in the
   provider's later status report, goes by SMS too: the invoice's senders say so in the comms
   registry. Other senders still do not turn free text into SMS when the window is shut.
-- When the notice reached the customer on no channel it was meant for (an email that did not go,
-  or neither WhatsApp nor SMS, at once or when the provider reports it later), the invoice is on
-  the operator's list.
+- A notice is judged as a whole across every channel planned for it (`noteBalanceNoticeUnreached`).
+  When none was sent, delivered or is still with the provider (the email did not go, and neither
+  WhatsApp nor SMS did, at once or when the provider reports it later), the invoice is on the
+  operator's list. One channel that went is enough to keep it off.
 - The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
   and no bank account. It is kept in the document store under a key with an unguessable token,
   which is the customer's link to it: the invoice message carries that link, the quote page shows

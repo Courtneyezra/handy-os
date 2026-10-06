@@ -66,8 +66,8 @@ const pdf = { documents, publicBaseUrl: 'https://api.example.invalid/' };
 
 const recording = () => {
   const notices: BalanceNotice[] = [];
-  const deliver = async (notice: BalanceNotice) => {
-    notices.push(notice);
+  const deliver = async (sent: BalanceNotice[]) => {
+    notices.push(...sent);
   };
   return { notices, deliver };
 };

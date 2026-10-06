@@ -40,6 +40,7 @@ import {
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
+  type TurnStatus,
   type WhatsAppFailure,
 } from '@handy-os/contracts';
 import {
@@ -58,7 +59,7 @@ import {
   optOutBarring,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, like } from 'drizzle-orm';
 import { conversationOf, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { senderIdentityFor } from './sender-identities';
@@ -688,13 +689,12 @@ export type DeliveryOutcome =
   /** Nothing to do: the turn had already moved on. */
   | { outcome: 'unchanged'; turnId: string }
   | { outcome: 'delivered'; turnId: string }
-  /** Failed for good. `sender` and `jobId` are the send's own, from its record, for whoever must know. */
+  /** Failed for good. `idempotencyKey` is the send's own, from its record, for whoever must know. */
   | {
       outcome: 'failed';
       turnId: string;
       whatsappFailure?: WhatsAppFailure;
-      sender: string | null;
-      jobId: string | null;
+      idempotencyKey: string | null;
     }
   /** The WhatsApp failed after it was accepted, and SMS carried the same words. */
   | { outcome: 'fell_back'; turnId: string; deliveryId: string; whatsappFailure: WhatsAppFailure };
@@ -728,18 +728,38 @@ export async function deliveryReported(
   );
   return result.outcome === 'sent'
     ? { outcome: 'fell_back', turnId: plan.turnId, deliveryId: result.deliveryId!, whatsappFailure }
-    : { outcome: 'failed', turnId: plan.turnId, whatsappFailure, ...recorded };
+    : { outcome: 'failed', turnId: plan.turnId, whatsappFailure, idempotencyKey: recorded.idempotencyKey };
+}
+
+/**
+ * The status of every send whose idempotency key starts with this prefix, from the record: how a
+ * caller that sent one notice on several channels tells whether any of them reached the person.
+ */
+export async function sendStatuses(scope: BusinessScope, keyPrefix: string): Promise<TurnStatus[]> {
+  const pattern = `${recordedKey(keyPrefix).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = await scope.tx
+    .select({ status: turns.status })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        like(events.idempotencyKey, pattern),
+      ),
+    );
+  return rows.map((row) => row.status as TurnStatus);
 }
 
 interface RecordedSend {
   sender: string | null;
-  jobId: string | null;
+  idempotencyKey: string | null;
 }
 
-/** The sender and job a turn left under, from its own record. */
+/** The sender and idempotency key a turn left under, from its own record. */
 async function recordedSend(scope: BusinessScope, turnId: string): Promise<RecordedSend> {
   const [recorded] = await scope.tx
-    .select({ payload: events.payload, jobId: events.jobId })
+    .select({ payload: events.payload, key: events.idempotencyKey })
     .from(events)
     .where(
       and(
@@ -750,7 +770,11 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
       ),
     );
   const sender = (recorded?.payload as { sender?: string } | undefined)?.sender;
-  return { sender: sender ?? null, jobId: recorded?.jobId ?? null };
+  const prefix = recordedKey('');
+  return {
+    sender: sender ?? null,
+    idempotencyKey: recorded?.key.startsWith(prefix) ? recorded.key.slice(prefix.length) : null,
+  };
 }
 
 async function noteReport(
@@ -809,7 +833,12 @@ async function noteReport(
     channel,
   });
   if (plan && whatsappFailure) return { plan, whatsappFailure, recorded };
-  return { outcome: 'failed', turnId: turn.id, ...(whatsappFailure ? { whatsappFailure } : {}), ...recorded };
+  return {
+    outcome: 'failed',
+    turnId: turn.id,
+    ...(whatsappFailure ? { whatsappFailure } : {}),
+    idempotencyKey: recorded.idempotencyKey,
+  };
 }
 
 /** The SMS that may carry a failed WhatsApp turn's words, or null when it may not go. */
