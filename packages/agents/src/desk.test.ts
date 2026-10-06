@@ -14,7 +14,7 @@ import {
   type CallSlot,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
-import { DESK_APPROVER, DESK_SENDER } from './gate';
+import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
 import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
 import { StubDoor, composerWrites, routerReading, scopingReading } from './testing';
 
@@ -764,6 +764,50 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
     expect(unsaved.turns.at(-1)!.body).toMatch(/Would a quick call help\?/);
+  });
+
+  it("records a redelivered reply as gone, and its offer as made, when the gate's duplicate carries no words or lines", async () => {
+    const door = offerDoor();
+    // The comms gate's own answer to a retried send: the turn, the channel and the delivery, nothing more.
+    const send = door.gate.send.bind(door.gate);
+    door.gate.send = async (m) => {
+      const r = await send(m);
+      return r.outcome === 'sent' && r.duplicate
+        ? ({
+            outcome: 'sent',
+            turnId: r.turnId,
+            channel: r.channel,
+            duplicate: true,
+            deliveryId: 'del_1',
+          } as GateResult)
+        : r;
+    };
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "It's a mixer, dripping from the spout",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!second.ok) throw new Error(second.reason);
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, second.value);
+    const again = await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+
+    expect(again.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(unsaved.turns.at(-1)).toMatchObject({ id: first.landedTurnId, direction: 'outbound', body: '' });
+    expect(unsaved.sends).toHaveLength(file.sends.length);
+    expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
   });
 
   it('holds the offer answer for a person when the gas line is all the turn could send', async () => {

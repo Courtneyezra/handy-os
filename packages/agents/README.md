@@ -22,8 +22,11 @@ packages' services and never a table.
 
 A customer turn handed to `Desk.handleTurn` is routed, scoped, answered and recorded. Nothing in
 this repository starts a desk yet: the worker that takes an inbound turn from the channel layer and
-hands it over, and the adapter from `OutboundGate` to `sendMessage`, are wired once
-`@handy-os/comms` is on the default branch (`gate.ts` says how).
+hands it over is not built, nor is the adapter from `OutboundGate` to `sendMessage`. That adapter is
+more than a pass-through: `sendMessage` answers a retried send from its record with no words and
+keeps no fixed lines, so until the gate stores and returns them the desk records a duplicate with
+what the result carries; and `sendMessage` takes the database and the business, which this package
+never opens, so the adapter lives with whoever runs the desk (apps/worker). `gate.ts` says the same.
 
 Not built here: the Quoting, Scheduling and Service lanes (a subject for one is held for a person,
 named for the lane), the providers behind a photo description and a transcription (handed to the

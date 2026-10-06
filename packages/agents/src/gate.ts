@@ -6,14 +6,16 @@
  * the gate decides everything a send has to pass (the sender registry, the switch, a person in
  * control, the opt-out ledger, the WhatsApp window), carries it, and records the turn and its event.
  *
- * This file is that hand-over as an interface, because the channel layer is landing beside this
- * package. `GateMessage` is the gate's own `OutboundMessage` narrowed to what the desk sends, and
- * `GateResult` is its `SendResult` narrowed to what the desk reads, so the adapter is one line:
+ * This file is that hand-over as an interface. The adapter from `OutboundGate` to `sendMessage` is
+ * not built, and it is more than a pass-through:
  *
- *     const gate: OutboundGate = { send: (m) => sendMessage(db, context, m, { providers }) };
+ *   - `sendMessage` answers a retried send from its record with no words and keeps no fixed lines.
+ *     Until the gate stores and returns them, a duplicate carries only what the result carries,
+ *     and the desk records the reply as gone with that (`body` and `lines` are optional below).
+ *   - `sendMessage` takes the database and the business, and this package opens no table, so the
+ *     adapter lives with whoever runs the desk (apps/worker).
  *
- * Nothing in this package builds one. Whoever runs the desk (apps/worker) does; the tests hand it
- * a gate that records what it was asked to send (@handy-os/agents/testing).
+ * The tests hand the desk a gate that records what it was asked to send (@handy-os/agents/testing).
  */
 import { agentActor, type Actor } from '@handy-os/contracts';
 import type { CallSlot, FixedLine, ReplyChannel } from '@handy-os/desk';
@@ -54,14 +56,14 @@ export interface GateMessage {
 export type GateResult =
   /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
   | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: undefined }
-  /** A retry of a send that went: answered from the record, with the words and fixed lines that went. */
+  /** A retry of a send that went: answered from the record, with the words and fixed lines that went where the gate keeps them. */
   | {
       outcome: 'sent';
       turnId: string;
       channel: ReplyChannel;
       duplicate: true;
-      body: string;
-      lines: GateLine[];
+      body?: string;
+      lines?: GateLine[];
     }
   /** Refused before any provider was asked: why, in the gate's vocabulary (`window_shut`, `opted_out`, `person_in_control`, ...). */
   | { outcome: 'refused'; reason: string; detail: string; duplicate?: true }

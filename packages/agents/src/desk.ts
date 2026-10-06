@@ -2240,10 +2240,15 @@ export class Desk implements DeskLike {
       return { ok: false, reason: refused ?? 'not sent' };
     }
     // An earlier attempt of this send went: what is recorded as said is what went, never the words written this time.
-    const bubbles: RenderedBubble[] = result.duplicate
-      ? result.body.split(BUBBLE_BREAK).map((text) => ({ text, gapMs: 0 }))
-      : input.bubbles;
-    const lines = result.duplicate ? result.lines : input.lines;
+    // A gate that keeps no words or lines leaves the reply recorded as gone with none, and the offer as made where this send carries it.
+    const bubbles: RenderedBubble[] = !result.duplicate
+      ? input.bubbles
+      : result.body
+        ? result.body.split(BUBBLE_BREAK).map((text) => ({ text, gapMs: 0 }))
+        : [];
+    const lines = !result.duplicate
+      ? input.lines
+      : (result.lines ?? input.lines.filter((l) => l.kind === 'call_offer'));
     // A reply is never dated before the turn it answers: a provider's own timestamp can run ahead of this clock.
     const last = file.turns[file.turns.length - 1];
     const at = new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
