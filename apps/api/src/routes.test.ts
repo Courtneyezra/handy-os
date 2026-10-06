@@ -847,7 +847,9 @@ describe('GET /v1/jobs/:jobId/dates', () => {
       .admin<{ n: number }>(`select count(*)::int as n from travel_times`)
       .then((rows) => rows[0]!.n);
     const own = await read('jobDates', { as: 'customer', jobId: fixtures.first.jobs.doors });
-    expect(own).toEqual({ jobId: fixtures.first.jobs.doors, days: [] });
+    expect(own.jobId).toBe(fixtures.first.jobs.doors);
+    expect(own.days.length).toBeGreaterThan(0);
+    for (const date of own.days) expect(Object.keys(date)).toEqual(['day']);
 
     const missing = await ask(pathOf('jobDates', 'not-a-job'), { as: 'operator' });
     expect(missing.status).toBe(404);

@@ -594,13 +594,13 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       toKey: 'NG2 1',
       minutes: 12,
       metres: 4_500,
-      source: 'estimate',
+      source: 'osrm',
     });
     await record('travel.recorded', travelTimeId, {
       fromKey: 'NG1 1',
       toKey: 'NG2 1',
       minutes: 12,
-      source: 'estimate',
+      source: 'osrm',
     });
 
     // The business's own addresses: one number for WhatsApp, SMS and calls, and one mailbox.

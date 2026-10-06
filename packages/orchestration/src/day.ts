@@ -473,7 +473,38 @@ export async function routedDayMatch(
   return rankByAim(fits).map((item) => item.candidate);
 }
 
-/** Dates for the handyman the job would be offered to, grouped days first. Empty when nobody can take it. */
+/** The handyman who already holds the job: its live lead, else the one with the open offer. */
+async function holderOf(scope: BusinessScope, jobId: string, now: Date): Promise<string | null> {
+  const [lead] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  if (lead) return lead.partyId;
+  const [offer] = await scope.tx
+    .select({ partyId: offers.contractorPartyId })
+    .from(offers)
+    .where(
+      and(
+        eq(offers.businessId, scope.businessId),
+        eq(offers.jobId, jobId),
+        isNull(offers.response),
+        gt(offers.expiresAt, now),
+      ),
+    );
+  return offer?.partyId ?? null;
+}
+
+/**
+ * Dates from the diary of the handyman who holds the job, or, for a job nobody holds yet, of the
+ * one it would be offered to. Grouped days first. Empty when nobody can take it.
+ */
 export async function suggestedDates(
   scope: BusinessScope,
   jobId: string,
@@ -481,33 +512,26 @@ export async function suggestedDates(
   options: Pick<DayOptions, 'provider' | 'deadline'> = {},
 ): Promise<Required<SuggestedDate>[]> {
   const deadline = options.deadline ?? routingDeadline();
-  const [best] = await routedDayMatch(scope, { jobId }, now, {
-    provider: options.provider,
-    persist: false,
-    deadline,
-  });
-  if (!best) return [];
+  const partyId =
+    (await holderOf(scope, jobId, now)) ??
+    (await routedDayMatch(scope, { jobId }, now, { provider: options.provider, persist: false, deadline }))[0]
+      ?.contractorPartyId;
+  if (!partyId) return [];
   const settings = await readDayPlanSettings(scope);
   const facts = await loadJobFacts(scope, jobId);
   if (!facts) return [];
-  const pays = await paysFor(
-    scope,
-    jobId,
-    [best.contractorPartyId],
-    facts.durationMinutes,
-    settings.dayAimPence,
-  );
+  const pays = await paysFor(scope, jobId, [partyId], facts.durationMinutes, settings.dayAimPence);
   const candidate: OpenJob = {
     ...facts,
-    payPence: pays.get(best.contractorPartyId) ?? 0,
+    payPence: pays.get(partyId) ?? 0,
     state: 'offer',
     offerId: null,
     expiresAt: null,
     bookedDays: [],
     bookedHalf: null,
   };
-  const others = await loadOpenWork(scope, best.contractorPartyId, now, settings.dayAimPence, jobId);
-  const diary = await diaryOf(scope, best.contractorPartyId, now);
+  const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, jobId);
+  const diary = await diaryOf(scope, partyId, now);
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
     provider: options.provider,
     persist: false,

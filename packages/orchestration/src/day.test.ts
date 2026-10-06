@@ -372,6 +372,19 @@ describe('the dates a customer is shown', () => {
     });
     expect(dates[1]).toMatchObject({ day: '2026-10-06', grouped: false, aimGapPence: 17500 });
   });
+  it('reads the diary of the handyman who holds the job, not the matcher’s first choice', async () => {
+    const skill = newSkill();
+    await handyman({ skills: [skill], base: milesNorth(0.5), radiusMiles: 15 });
+    const fridays = await handyman({ skills: [skill], base: milesNorth(6), radiusMiles: 20, days: [5] });
+    const jobId = await job({ skills: [skill], minutes: 60 });
+    const unheld = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
+    expect(unheld.some((date) => new Date(date.day).getUTCDay() !== 5)).toBe(true);
+
+    await lead(jobId, fridays);
+    const dates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
+    expect(dates.length).toBeGreaterThan(0);
+    expect(dates.every((date) => new Date(date.day).getUTCDay() === 5)).toBe(true);
+  });
 });
 
 describe('day settings that cannot be read', () => {
