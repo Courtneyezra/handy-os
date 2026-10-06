@@ -773,6 +773,39 @@ describe('an inbound call to the business number', () => {
     }
   });
 
+  it('ends as a miss and texts once when the caller hangs up while the assignee rings', async () => {
+    const office = '+441632960012';
+    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    try {
+      const callSid = sid();
+      await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        callSid,
+      ]);
+      const before = texts(business().customerPhone).length;
+      const gone = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'canceled', callStatus: 'completed', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(gone).not.toContain(office);
+      expect(gone).not.toContain('<Dial');
+      expect((await row(open!.id)).status).toBe('missed');
+      expect(texts(business().customerPhone)).toHaveLength(before + 1);
+      expect(await callOf(open!.id)).toEqual({ status: 'no_answer', ended: true });
+    } finally {
+      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+    }
+  });
+
   it('connects the assignee on a press of 1, holds him as on a call, and the transcript lands', async () => {
     const callSid = sid();
     await beginInboundCall(

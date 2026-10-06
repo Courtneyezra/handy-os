@@ -289,6 +289,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
           url.searchParams.get('leg') ?? '',
           {
             dialStatus: field(fields, 'DialCallStatus'),
+            callStatus: field(fields, 'CallStatus') || null,
             dialCallSid: field(fields, 'DialCallSid') || null,
             durationSeconds: seconds(fields, 'DialCallDuration'),
           },

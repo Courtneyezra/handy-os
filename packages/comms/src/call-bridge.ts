@@ -1365,8 +1365,9 @@ function inboundLeg(row: Bridge): 'assignee' | 'business' | null {
 
 /**
  * One inbound leg ended. The assignee's leg connected only if he pressed 1; the office's, once it
- * was answered. A result for a leg we have already left returns the current instruction, so a
- * retried callback cannot skip a leg or send the text twice.
+ * was answered. When the caller has already hung up, no further leg is dialled: the call is a miss
+ * and the one text is sent. A result for a leg we have already left returns the current
+ * instruction, so a retried callback cannot skip a leg or send the text twice.
  */
 export async function onInboundDialEnded(
   db: Database,
@@ -1399,9 +1400,11 @@ export async function onInboundDialEnded(
     };
     const line = await businessLine(scope);
     const assigneePhone = row.contractorPartyId ? await phoneOf(scope, row.contractorPartyId) : null;
-    const next = line
-      ? nextInboundLeg({ assignee: assigneePhone, business: settings.businessFallback }, tried, line.number)
-      : 'text';
+    const callerGone = ended.callStatus?.toLowerCase() === 'completed';
+    const next =
+      line && !callerGone
+        ? nextInboundLeg({ assignee: assigneePhone, business: settings.businessFallback }, tried, line.number)
+        : 'text';
     if (next === 'business' && line && settings.businessFallback) {
       const moved = await advance(
         scope,
