@@ -585,6 +585,24 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('setting.changed', settingId, { key: 'matching.offer_timeout_minutes' });
 
+    // One stored drive, between two sectors, so the table is seeded like every other. Not a door.
+    const travelTimeId = randomUUID();
+    await tx.insert(s.travelTimes).values({
+      id: travelTimeId,
+      businessId,
+      fromKey: 'NG1 1',
+      toKey: 'NG2 1',
+      minutes: 12,
+      metres: 4_500,
+      source: 'estimate',
+    });
+    await record('travel.recorded', travelTimeId, {
+      fromKey: 'NG1 1',
+      toKey: 'NG2 1',
+      minutes: 12,
+      source: 'estimate',
+    });
+
     // The business's own addresses: one number for WhatsApp, SMS and calls, and one mailbox.
     const businessPhone = phone(90);
     const businessEmail = `hello@${spec.slug}.example.invalid`;

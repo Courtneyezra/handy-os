@@ -18,6 +18,31 @@ export {
   type StructuralBucketInput,
   type TravelBand,
 } from './cost-buckets';
+export {
+  clusterByDistrict,
+  DEFAULT_DAY_AIM_PENCE,
+  DEFAULT_DAY_PLAN_SETTINGS,
+  DEFAULT_GROUPED_DAYS_FIRST,
+  DEFAULT_MAX_DRIVE_MINUTES,
+  estimatedPayPence,
+  FULL_DAY_WORK_MINUTES,
+  insertionScore,
+  locationKey,
+  orderSuggestedDays,
+  OUTSIDE_ROUTING_PROVIDER,
+  parsePostcode,
+  planDay,
+  postcodeDistrict,
+  rankByAim,
+  type DatedDay,
+  type DayPlan,
+  type DayPlanSettings,
+  type DayStop,
+  type DriveTable,
+  type HandymanFit,
+  type InsertionScore,
+  type PlannedStop,
+} from './day-plan';
 export { depositFor } from './deposit';
 export {
   checkEnvelope,

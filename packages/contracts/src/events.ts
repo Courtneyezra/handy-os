@@ -29,6 +29,7 @@ import {
   SEND_REFUSALS,
   SENDER_CHANNELS,
   SKU_KINDS,
+  TRAVEL_TIME_SOURCES,
   TURN_DIRECTIONS,
   WHATSAPP_FAILURES,
 } from './vocabulary';
@@ -80,6 +81,7 @@ export const DOMAIN_TABLES = [
   'availability_exceptions',
   'blocked_dates',
   'settings',
+  'travel_times',
   'consents',
   'documents',
   'conversations',
@@ -666,6 +668,24 @@ export const EVENT_REGISTRY = {
     subject: 'checkouts',
     version: 1,
     payload: z.strictObject({ ledgerEntryId: id, amountPence: Pence.min(1) }),
+  },
+  /**
+   * A drive time we computed and kept. The keys are a postcode sector or a coarse coordinate cell,
+   * never a full postcode or a door, and the payload carries no address.
+   */
+  'travel.recorded': {
+    subject: 'travel_times',
+    version: 1,
+    payload: z.strictObject({
+      fromKey: z.string().min(1).max(32),
+      toKey: z.string().min(1).max(32),
+      minutes: z
+        .number()
+        .int()
+        .min(0)
+        .max(24 * 60),
+      source: z.enum(TRAVEL_TIME_SOURCES),
+    }),
   },
 } as const satisfies Record<string, EventDefinition>;
 

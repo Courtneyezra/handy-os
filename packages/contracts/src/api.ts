@@ -479,6 +479,63 @@ export const invoicePdfPath = (token: string): string =>
 /** Where the web app shows a quote. */
 export const quotePagePath = (token: string): string => `/quote/${encodeURIComponent(token)}`;
 
+// ---------------------------------------------------------------- the suggested day
+
+/** Whether a stop on his day is still an offer or already his. */
+export const DAY_STOP_STATES = ['offer', 'accepted'] as const;
+export type DayStopState = (typeof DAY_STOP_STATES)[number];
+
+/** One job on the suggested day. His pay, never the customer's price. The area is the town and the district. */
+export const SuggestedDayStop = z.object({
+  jobId: id,
+  title: z.string(),
+  area: z.string().nullable(),
+  state: z.enum(DAY_STOP_STATES),
+  offerId: id.nullable(),
+  expiresAt: at.nullable(),
+  /** When the work starts, UTC. */
+  startAt: at,
+  durationMinutes: minutes,
+  /** The drive from the previous job. The first job is 0: the run from home is not part of the day. */
+  driveMinutesBefore: minutes,
+  payPence: z.number().int().nonnegative(),
+});
+export type SuggestedDayStop = z.infer<typeof SuggestedDayStop>;
+
+/**
+ * One suggested day for one handyman: the jobs in order, and his pay against the aim.
+ * An empty `stops` is a clear day.
+ */
+export const SuggestedDayView = z.object({
+  day: z.iso.date(),
+  aimPence: z.number().int().positive(),
+  totalPayPence: z.number().int().nonnegative(),
+  jobCount: count,
+  workMinutes: minutes,
+  withinDriveLimit: z.boolean(),
+  maxDriveMinutes: z.number().int().positive(),
+  stops: z.array(SuggestedDayStop),
+});
+export type SuggestedDayView = z.infer<typeof SuggestedDayView>;
+
+/** One date the customer can be offered, in the order the picker should show it. */
+export const SuggestedDate = z.object({
+  day: z.iso.date(),
+  /** A handyman is already nearby that day. */
+  grouped: z.boolean(),
+  /** How far that day's pay would be from the aim, in pence. */
+  aimGapPence: z.number().int().nonnegative(),
+  payPence: z.number().int().nonnegative(),
+});
+export type SuggestedDate = z.infer<typeof SuggestedDate>;
+
+/** The dates a job could be booked, best first. */
+export const SuggestedDatesView = z.object({
+  jobId: id,
+  days: z.array(SuggestedDate),
+});
+export type SuggestedDatesView = z.infer<typeof SuggestedDatesView>;
+
 // ---------------------------------------------------------------- the routes
 
 export interface ApiRoute {
@@ -507,6 +564,16 @@ export const API_ROUTES = {
     path: '/v1/handyman/work',
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: HandymanWorkView,
+  },
+  handymanDay: {
+    path: '/v1/handyman/day',
+    anyOf: ['offers.respond', 'jobs.view_assigned'],
+    response: SuggestedDayView,
+  },
+  jobDates: {
+    path: '/v1/jobs/:jobId/dates',
+    anyOf: ['desk.view_all', 'quotes.accept'],
+    response: SuggestedDatesView,
   },
   jobSheet: {
     path: '/v1/jobs/:jobId',

@@ -38,11 +38,15 @@ describe('a handyman', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');
-    expect(navLabels()).toEqual(['My work']);
+    expect(navLabels()).toEqual(['My work', 'Suggested day']);
     expect(screen.getByText('Test Handyman')).toBeInTheDocument();
     expect(screen.getAllByText('Handy Services').length).toBeGreaterThan(0);
-    // One screen, so no bar of them under the thumb.
-    expect(screen.queryByRole('navigation', { name: 'Main, on a phone' })).not.toBeInTheDocument();
+    const bar = screen.getByRole('navigation', { name: 'Main, on a phone' });
+    expect(
+      within(bar)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['My work', 'Suggested day']);
   });
 
   it('finds no screen at the desk’s addresses, and the desk’s routes are never asked', async () => {

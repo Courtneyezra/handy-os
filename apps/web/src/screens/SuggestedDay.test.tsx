@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+/** The handyman's suggested day: his pay, the drive between jobs, and a clear day. */
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { meAs } from '../test/fixtures';
+import { answer, refusal, renderApp } from '../test/harness';
+
+const ME = answer('me', meAs('contractor', 'Test Handyman'));
+const DOORS = '11111111-1111-4111-8111-111111111111';
+const GROUT = '22222222-2222-4222-8222-222222222222';
+const OFFER = '33333333-3333-4333-8333-333333333333';
+
+const populated = {
+  day: '2026-10-12',
+  aimPence: 20_000,
+  totalPayPence: 12_500,
+  jobCount: 2,
+  workMinutes: 300,
+  withinDriveLimit: true,
+  maxDriveMinutes: 25,
+  stops: [
+    {
+      jobId: DOORS,
+      title: 'Hang three internal doors',
+      area: 'Nottingham NG2',
+      state: 'offer' as const,
+      offerId: OFFER,
+      expiresAt: '2026-10-06T10:20:00.000Z',
+      startAt: '2026-10-12T08:00:00.000Z',
+      durationMinutes: 240,
+      driveMinutesBefore: 0,
+      payPence: 10_000,
+    },
+    {
+      jobId: GROUT,
+      title: 'Re-grout the bathroom tiles',
+      area: 'Nottingham NG3',
+      state: 'accepted' as const,
+      offerId: null,
+      expiresAt: null,
+      startAt: '2026-10-12T13:10:00.000Z',
+      durationMinutes: 60,
+      driveMinutesBefore: 10,
+      payPence: 2_500,
+    },
+  ],
+};
+
+describe('the suggested day', () => {
+  it('shows the day, his pay against the aim, and the drive between jobs', async () => {
+    renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
+    expect(await screen.findByRole('heading', { name: 'Suggested day' })).toBeInTheDocument();
+    expect(screen.getByText(/£125.00 towards £200.00/)).toBeInTheDocument();
+    expect(screen.getByText('Hang three internal doors')).toBeInTheDocument();
+    expect(screen.getByText('Nottingham NG2')).toBeInTheDocument();
+    expect(screen.getByText('Offer')).toBeInTheDocument();
+    expect(screen.getByText('Your pay £100.00')).toBeInTheDocument();
+    expect(screen.getByText('10 min drive')).toBeInTheDocument();
+    expect(screen.getByText('Accepted')).toBeInTheDocument();
+    expect(screen.getByText('Your pay £25.00')).toBeInTheDocument();
+    expect(screen.queryByText(/customer/i)).not.toBeInTheDocument();
+  });
+
+  it('says the day is clear, and the way back to his work', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanDay', {
+          day: '2026-10-06',
+          aimPence: 20_000,
+          totalPayPence: 0,
+          jobCount: 0,
+          workMinutes: 0,
+          withinDriveLimit: true,
+          maxDriveMinutes: 25,
+          stops: [],
+        }),
+      },
+      at: '/day',
+    });
+    expect(await screen.findByText('No suggested jobs')).toBeInTheDocument();
+    const clear = screen.getByText(/The day is clear/);
+    expect(within(clear).getByRole('link', { name: 'My work' })).toHaveAttribute('href', '/work');
+  });
+
+  it('says it could not load, and loads when asked again', async () => {
+    const answers: Record<string, unknown> = { ...ME, '/v1/handyman/day': refusal(500, 'internal') };
+    renderApp({ answers, at: '/day' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the day.');
+    Object.assign(answers, answer('handymanDay', populated));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Hang three internal doors')).toBeInTheDocument();
+  });
+});

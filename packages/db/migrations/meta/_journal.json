@@ -176,6 +176,20 @@
       "when": 1791315971432,
       "tag": "0024_balance_undelivered",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1791318299416,
+      "tag": "0025_travel_times",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1791318303411,
+      "tag": "0026_guard_travel_times",
+      "breakpoints": true
     }
   ]
 }

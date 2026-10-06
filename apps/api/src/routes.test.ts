@@ -28,6 +28,7 @@ import { and, eq } from 'drizzle-orm';
 import { onAssigneeStatus } from '@handy-os/comms';
 import { createFakeVoiceProvider, type FakeVoiceProvider } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { addTestJob } from '@handy-os/orchestration/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -82,7 +83,7 @@ beforeAll(async () => {
     clerkWebhookSigningSecret: null,
     now: () => NOW,
   };
-});
+}, 180_000);
 afterAll(() => t.close());
 
 const identity = (subject: string): AuthIdentity => ({
@@ -142,6 +143,9 @@ describe('every route under /v1', () => {
       ['deskExceptions', 'customer'],
       ['deskJobs', 'handyman'],
       ['jobSheet', 'customer'],
+      ['handymanDay', 'operator'],
+      ['handymanDay', 'customer'],
+      ['jobDates', 'handyman'],
     ];
     for (const [key, as] of refused) {
       const response = await ask(pathOf(key, seeded.first.jobId), { as });
@@ -791,6 +795,84 @@ describe('POST /v1/jobs/:jobId/calls', () => {
     expect((await post(seeded.first.jobId, { as: 'handyman', key: 'has a space' })).status).toBe(400);
     expect(voice.placed).toHaveLength(before + 1);
     expect((await post('not-a-job', { as: 'operator' })).status).toBe(404);
+  });
+});
+
+describe('GET /v1/handyman/day', () => {
+  const travelCount = () =>
+    t.admin<{ n: number }>(`select count(*)::int as n from travel_times`).then((rows) => rows[0]!.n);
+
+  it('shows the soonest packed day, his pay, and nothing of another handyman or another business', async () => {
+    const before = await travelCount();
+    const day = await read('handymanDay', { as: 'handyman' });
+    expect(day.day).toBe('2026-10-12');
+    expect(day.aimPence).toBe(20_000);
+    expect(day.maxDriveMinutes).toBe(25);
+    expect(day.withinDriveLimit).toBe(true);
+    expect(day.stops[0]).toMatchObject({ driveMinutesBefore: 0, startAt: '2026-10-12T08:00:00.000Z' });
+    const titles = day.stops.map((stop) => stop.title);
+    expect(titles).not.toContain('Put up shelves in the study');
+    for (const stop of day.stops) {
+      expect(stop.area).toMatch(/^Nottingham NG/);
+      expect(stop.area).not.toMatch(/Example|Test Street/);
+      if (stop.title === 'Fix the dripping kitchen tap') expect(stop.payPence).toBe(5000);
+    }
+    const doorsAndTap = day.jobCount === 2 && day.totalPayPence === 15_000 && day.workMinutes === 330;
+    const worktopAlone = day.jobCount === 1 && day.totalPayPence === 10_000 && day.workMinutes === 240;
+    expect(doorsAndTap || worktopAlone).toBe(true);
+    if (doorsAndTap) {
+      expect(titles).toEqual(['Fix the dripping kitchen tap', 'Hang three internal doors']);
+      expect(day.stops[1]?.driveMinutesBefore).toBe(12);
+    }
+    if (worktopAlone) expect(titles).toEqual(['Fit a new kitchen worktop']);
+
+    const other = await read('handymanDay', { as: 'other' });
+    expect(other).toMatchObject({
+      day: '2026-10-06',
+      totalPayPence: 0,
+      jobCount: 0,
+      workMinutes: 0,
+      withinDriveLimit: true,
+      stops: [],
+    });
+
+    const second = await read('handymanDay', { as: 'handyman', in: seeded.second });
+    expect(second.day).toBe('2026-10-12');
+    const firstIds = day.stops.map((stop) => stop.jobId);
+    expect(second.stops.map((stop) => stop.jobId).filter((id) => firstIds.includes(id))).toEqual([]);
+    expect(await travelCount()).toBe(before);
+  });
+});
+
+describe('GET /v1/jobs/:jobId/dates', () => {
+  it('shows a customer their own job, and tells them someone else’s is not there', async () => {
+    const before = await t
+      .admin<{ n: number }>(`select count(*)::int as n from travel_times`)
+      .then((rows) => rows[0]!.n);
+    const own = await read('jobDates', { as: 'customer', jobId: fixtures.first.jobs.doors });
+    expect(own).toEqual({ jobId: fixtures.first.jobs.doors, days: [] });
+
+    const missing = await ask(pathOf('jobDates', 'not-a-job'), { as: 'operator' });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+
+    const absent = await ask(pathOf('jobDates', '00000000-0000-4000-8000-000000000099'), { as: 'operator' });
+    expect(absent.status).toBe(404);
+
+    const tenantJob = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.tenant,
+      skills: ['plumbing'],
+    });
+    const hidden = await ask(pathOf('jobDates', tenantJob), { as: 'customer' });
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual({ error: 'not_found' });
+
+    const desk = await read('jobDates', { as: 'operator', jobId: tenantJob });
+    expect(desk.jobId).toBe(tenantJob);
+    expect(Array.isArray(desk.days)).toBe(true);
+    expect(
+      await t.admin<{ n: number }>(`select count(*)::int as n from travel_times`).then((rows) => rows[0]!.n),
+    ).toBe(before);
   });
 });
 

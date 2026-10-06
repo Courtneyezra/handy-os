@@ -15,6 +15,7 @@ import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks
 import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanWork } from './screens/HandymanWork';
+import { SuggestedDay } from './screens/SuggestedDay';
 import { JobSheet } from './screens/JobSheet';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
@@ -108,6 +109,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/work">
         <Gate me={me} route="handymanWork">
           <HandymanWork />
+        </Gate>
+      </Route>
+      <Route path="/day">
+        <Gate me={me} route="handymanDay">
+          <SuggestedDay />
         </Gate>
       </Route>
       <Route path="/jobs/:jobId">

@@ -1,0 +1,533 @@
+/**
+ * The suggested day. `matchJob` still ranks nearest-first. This wraps it: the offer goes to the
+ * handyman the job brings closest to his aim, and the dates a customer is shown put a day he is
+ * already nearby first.
+ *
+ * Diary reads go through the one resolver. The resolver does not subtract work that has already
+ * been packed onto a day, so the packer does. Travel is not capacity. A job longer than one working
+ * day is left off this single-day plan; booking it across days comes later.
+ */
+import type { SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
+import { JOB_STAGES } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  estimatedPayPence,
+  FULL_DAY_WORK_MINUTES,
+  insertionScore,
+  orderSuggestedDays,
+  postcodeDistrict,
+  rankByAim,
+  type DayPlan,
+  type DayStop,
+  type DriveTable,
+} from '@handy-os/domain';
+import { capacityOverDays, dayFits, ukDay, ukParts, type DayCapacity } from '@handy-os/scheduling';
+import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { MATCH_HORIZON_DAYS, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
+import { readDayPlanSettings, type RoutingSettings } from './settings';
+import { driveMinutes, type TravelPlace, type TravelTimeProvider } from './travel';
+
+const { assignments, jobs, objectives, offers, payouts, properties, tasks } = schema;
+
+const OPEN_STAGES = JOB_STAGES.filter(
+  (stage) => stage !== 'done' && stage !== 'closed' && stage !== 'cancelled',
+);
+
+export interface DayOptions {
+  provider?: TravelTimeProvider;
+  /** Write a drive the matcher has just measured. A read leaves this off. */
+  persist?: boolean;
+}
+
+interface JobFacts {
+  jobId: string;
+  title: string;
+  postcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  town: string | null;
+  durationMinutes: number;
+}
+
+interface OpenJob extends JobFacts {
+  payPence: number;
+  state: 'offer' | 'accepted';
+  offerId: string | null;
+  expiresAt: Date | null;
+}
+
+interface PackedDay {
+  day: string;
+  plan: DayPlan;
+  jobs: OpenJob[];
+}
+
+const townOf = (address: unknown): string | null => {
+  if (typeof address !== 'object' || address === null || !('town' in address)) return null;
+  const town = (address as { town?: unknown }).town;
+  return typeof town === 'string' && town.trim() !== '' ? town.trim() : null;
+};
+
+/** Town and postcode district. Never the door. */
+const areaOf = (town: string | null, postcode: string | null): string | null => {
+  const district = postcode ? (postcodeDistrict(postcode) ?? postcode.trim().split(/\s+/)[0] ?? null) : null;
+  const area = [town, district].filter((part): part is string => Boolean(part)).join(' ');
+  return area || null;
+};
+
+const toStop = (job: OpenJob): DayStop => ({
+  id: job.jobId,
+  district: job.postcode ? postcodeDistrict(job.postcode) : null,
+  durationMinutes: job.durationMinutes,
+  payPence: job.payPence,
+  kept: job.state === 'accepted',
+});
+
+const placesOf = (work: readonly OpenJob[]): TravelPlace[] =>
+  work.map((job) => ({
+    id: job.jobId,
+    postcode: job.postcode,
+    latitude: job.latitude,
+    longitude: job.longitude,
+  }));
+
+/** The UK wall clock as UTC. 09:00 on 12 Oct 2026 (BST) is 08:00Z; after the clocks change it is 09:00Z. */
+export function ukWallToUtc(day: string, minuteOfDay: number): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  const hour = Math.floor(minuteOfDay / 60);
+  const minute = minuteOfDay % 60;
+  if (!year || !month || !date) return new Date(NaN);
+  let guess = Date.UTC(year, month - 1, date, hour, minute);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const parts = ukParts(new Date(guess));
+    const wanted = Date.UTC(year, month - 1, date, hour, minute);
+    const got = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    if (wanted === got) return new Date(guess);
+    guess += wanted - got;
+  }
+  return new Date(guess);
+}
+
+const canTake = (day: DayCapacity, duration: number, used: number): boolean => {
+  if (duration <= 0 || duration > FULL_DAY_WORK_MINUTES) return false;
+  if (!day.offered || !dayFits(day, duration)) return false;
+  return used + duration <= day.freeMinutes.am + day.freeMinutes.pm;
+};
+
+/** Greedy: closest to the aim, grouped days first, then the sooner day. A job that fits nowhere is left out. */
+function pack(
+  work: readonly OpenJob[],
+  diary: readonly DayCapacity[],
+  drive: DriveTable,
+  settings: RoutingSettings,
+): PackedDay[] {
+  const placed = new Map<string, { jobs: OpenJob[]; plan: DayPlan }>();
+  const used = new Map<string, number>();
+  const ordered = [...work].sort(
+    (a, b) => b.payPence - a.payPence || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0),
+  );
+  for (const job of ordered) {
+    const scored: Array<{ day: string; grouped: boolean; aimGapPence: number; plan: DayPlan }> = [];
+    for (const day of diary) {
+      if (!canTake(day, job.durationMinutes, used.get(day.day) ?? 0)) continue;
+      const existing = (placed.get(day.day)?.jobs ?? []).map(toStop);
+      const score = insertionScore(existing, toStop(job), drive, settings);
+      if (!score.fits) continue;
+      scored.push({ day: day.day, grouped: score.grouped, aimGapPence: score.aimGapPence, plan: score.plan });
+    }
+    const [best] = orderSuggestedDays(scored, settings);
+    if (!best) continue;
+    const previous = placed.get(best.day)?.jobs ?? [];
+    placed.set(best.day, { jobs: [...previous, job], plan: best.plan });
+    used.set(best.day, best.plan.totalWorkMinutes);
+  }
+  return [...placed.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([day, value]) => ({ day, plan: value.plan, jobs: value.jobs }));
+}
+
+async function durations(scope: BusinessScope, jobIds: readonly string[]): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+  if (!jobIds.length) return totals;
+  const rows = await scope.tx
+    .select({ jobId: tasks.jobId, estimatedMinutes: tasks.estimatedMinutes })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.businessId, scope.businessId),
+        inArray(tasks.jobId, [...jobIds]),
+        ne(tasks.status, 'cancelled'),
+      ),
+    );
+  for (const row of rows) totals.set(row.jobId, (totals.get(row.jobId) ?? 0) + (row.estimatedMinutes ?? 0));
+  return totals;
+}
+
+async function paysFor(
+  scope: BusinessScope,
+  jobId: string,
+  partyIds: readonly string[],
+  minutes: number,
+  aimPence: number,
+): Promise<Map<string, number>> {
+  const estimate = estimatedPayPence(minutes, aimPence);
+  const pays = new Map(partyIds.map((partyId) => [partyId, estimate]));
+  if (!partyIds.length) return pays;
+  const rows = await scope.tx
+    .select({ contractorPartyId: payouts.contractorPartyId, netPence: payouts.netPence })
+    .from(payouts)
+    .where(
+      and(
+        eq(payouts.businessId, scope.businessId),
+        eq(payouts.jobId, jobId),
+        inArray(payouts.contractorPartyId, [...partyIds]),
+      ),
+    );
+  for (const row of rows) pays.set(row.contractorPartyId, row.netPence);
+  return pays;
+}
+
+async function loadJobFacts(scope: BusinessScope, jobId: string): Promise<JobFacts | null> {
+  const [row] = await scope.tx
+    .select({
+      jobId: jobs.id,
+      title: objectives.title,
+      postcode: properties.postcode,
+      latitude: properties.latitude,
+      longitude: properties.longitude,
+      address: properties.address,
+    })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!row) return null;
+  const minutes = await durations(scope, [jobId]);
+  return {
+    jobId: row.jobId,
+    title: row.title,
+    postcode: row.postcode,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    town: townOf(row.address),
+    durationMinutes: minutes.get(jobId) ?? 0,
+  };
+}
+
+/** His open offers and live lead jobs. An assignment wins when both exist. `except` is the job being ranked. */
+async function loadOpenWork(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+  aimPence: number,
+  except?: string,
+): Promise<OpenJob[]> {
+  const offered = await scope.tx
+    .select({
+      jobId: jobs.id,
+      title: objectives.title,
+      postcode: properties.postcode,
+      latitude: properties.latitude,
+      longitude: properties.longitude,
+      address: properties.address,
+      offerId: offers.id,
+      expiresAt: offers.expiresAt,
+    })
+    .from(offers)
+    .innerJoin(jobs, and(eq(jobs.businessId, offers.businessId), eq(jobs.id, offers.jobId)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(
+      and(
+        eq(offers.businessId, scope.businessId),
+        eq(offers.contractorPartyId, partyId),
+        isNull(offers.response),
+        gt(offers.expiresAt, now),
+        isNull(jobs.closedAt),
+        inArray(jobs.stage, OPEN_STAGES),
+      ),
+    );
+  const held = await scope.tx
+    .select({
+      jobId: jobs.id,
+      title: objectives.title,
+      postcode: properties.postcode,
+      latitude: properties.latitude,
+      longitude: properties.longitude,
+      address: properties.address,
+    })
+    .from(assignments)
+    .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.contractorPartyId, partyId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+        isNull(jobs.closedAt),
+        inArray(jobs.stage, OPEN_STAGES),
+      ),
+    );
+
+  const byJob = new Map<string, OpenJob>();
+  const remember = (
+    row: {
+      jobId: string;
+      title: string;
+      postcode: string | null;
+      latitude: number | null;
+      longitude: number | null;
+      address: unknown;
+    },
+    state: OpenJob['state'],
+    offerId: string | null,
+    expiresAt: Date | null,
+  ) => {
+    if (row.jobId === except) return;
+    byJob.set(row.jobId, {
+      jobId: row.jobId,
+      title: row.title,
+      postcode: row.postcode,
+      latitude: row.latitude,
+      longitude: row.longitude,
+      town: townOf(row.address),
+      durationMinutes: 0,
+      payPence: 0,
+      state,
+      offerId,
+      expiresAt,
+    });
+  };
+  for (const row of offered) remember(row, 'offer', row.offerId, row.expiresAt);
+  for (const row of held) remember(row, 'accepted', null, null);
+
+  const ids = [...byJob.keys()];
+  const minutes = await durations(scope, ids);
+  const recorded = new Map<string, number>();
+  if (ids.length) {
+    const rows = await scope.tx
+      .select({ jobId: payouts.jobId, netPence: payouts.netPence })
+      .from(payouts)
+      .where(
+        and(
+          eq(payouts.businessId, scope.businessId),
+          eq(payouts.contractorPartyId, partyId),
+          inArray(payouts.jobId, ids),
+        ),
+      );
+    for (const row of rows) recorded.set(row.jobId, row.netPence);
+  }
+  for (const job of byJob.values()) {
+    job.durationMinutes = minutes.get(job.jobId) ?? 0;
+    const payout = recorded.get(job.jobId);
+    job.payPence = payout === undefined ? estimatedPayPence(job.durationMinutes, aimPence) : payout;
+  }
+  return [...byJob.values()];
+}
+
+async function diaryOf(scope: BusinessScope, partyId: string, now: Date): Promise<DayCapacity[]> {
+  return capacityOverDays(
+    scope,
+    { contractorPartyId: partyId, from: ukDay(now), days: MATCH_HORIZON_DAYS },
+    now,
+  );
+}
+
+/** His best day for this job: the smallest gap to the aim, then the smaller added drive. */
+async function bestFit(
+  scope: BusinessScope,
+  partyId: string,
+  candidate: OpenJob,
+  now: Date,
+  settings: RoutingSettings,
+  options: DayOptions,
+): Promise<{ aimGapPence: number; addedDriveMinutes: number }> {
+  const none = { aimGapPence: Number.MAX_SAFE_INTEGER, addedDriveMinutes: 0 };
+  const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
+  const diary = await diaryOf(scope, partyId, now);
+  if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
+  const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
+    provider: options.provider,
+    persist: options.persist ?? true,
+  });
+  const packed = pack(others, diary, drive, settings);
+  const used = new Map(packed.map((day) => [day.day, day.plan.totalWorkMinutes]));
+  let best: { aimGapPence: number; addedDriveMinutes: number } | null = null;
+  for (const day of diary) {
+    if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
+    const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
+    const score = insertionScore(existing, toStop(candidate), drive, settings);
+    if (!score.fits) continue;
+    if (
+      !best ||
+      score.aimGapPence < best.aimGapPence ||
+      (score.aimGapPence === best.aimGapPence && score.addedDriveMinutes < best.addedDriveMinutes)
+    ) {
+      best = { aimGapPence: score.aimGapPence, addedDriveMinutes: score.addedDriveMinutes };
+    }
+  }
+  return best ?? none;
+}
+
+/**
+ * Who the job is offered to. Nearest-first when the day does not separate them, including when
+ * nobody's day can take it. The grouped-day rule is for the customer's dates, not for this order.
+ */
+export async function routedDayMatch(
+  scope: BusinessScope,
+  query: MatchQuery,
+  now: Date,
+  options: DayOptions = {},
+): Promise<MatchCandidate[]> {
+  const ranked = await matchJob(scope, query, now);
+  if (ranked.length <= 1) return ranked;
+  const settings = await readDayPlanSettings(scope);
+  const facts = await loadJobFacts(scope, query.jobId);
+  if (!facts) return ranked;
+  const pays = await paysFor(
+    scope,
+    facts.jobId,
+    ranked.map((candidate) => candidate.contractorPartyId),
+    facts.durationMinutes,
+    settings.dayAimPence,
+  );
+  const fits = [];
+  for (let index = 0; index < ranked.length; index++) {
+    const candidate = ranked[index]!;
+    const work: OpenJob = {
+      ...facts,
+      payPence: pays.get(candidate.contractorPartyId) ?? 0,
+      state: 'offer',
+      offerId: null,
+      expiresAt: null,
+    };
+    const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, options);
+    fits.push({ ...fit, matcherRank: index, candidate });
+  }
+  return rankByAim(fits).map((item) => item.candidate);
+}
+
+/** Dates for the handyman the job would be offered to, grouped days first. Empty when nobody can take it. */
+export async function suggestedDates(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+  options: Pick<DayOptions, 'provider'> = {},
+): Promise<SuggestedDate[]> {
+  const [best] = await routedDayMatch(scope, { jobId }, now, { provider: options.provider, persist: false });
+  if (!best) return [];
+  const settings = await readDayPlanSettings(scope);
+  const facts = await loadJobFacts(scope, jobId);
+  if (!facts) return [];
+  const pays = await paysFor(
+    scope,
+    jobId,
+    [best.contractorPartyId],
+    facts.durationMinutes,
+    settings.dayAimPence,
+  );
+  const candidate: OpenJob = {
+    ...facts,
+    payPence: pays.get(best.contractorPartyId) ?? 0,
+    state: 'offer',
+    offerId: null,
+    expiresAt: null,
+  };
+  const others = await loadOpenWork(scope, best.contractorPartyId, now, settings.dayAimPence, jobId);
+  const diary = await diaryOf(scope, best.contractorPartyId, now);
+  const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
+    provider: options.provider,
+    persist: false,
+  });
+  const packed = pack(others, diary, drive, settings);
+  const used = new Map(packed.map((day) => [day.day, day.plan.totalWorkMinutes]));
+  const dates: SuggestedDate[] = [];
+  for (const day of diary) {
+    if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
+    const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
+    const score = insertionScore(existing, toStop(candidate), drive, settings);
+    if (!score.fits) continue;
+    dates.push({
+      day: day.day,
+      grouped: score.grouped,
+      aimGapPence: score.aimGapPence,
+      payPence: score.plan.totalPayPence,
+    });
+  }
+  return orderSuggestedDays(dates, settings);
+}
+
+const clearDay = (day: string, settings: RoutingSettings): SuggestedDayView => ({
+  day,
+  aimPence: settings.dayAimPence,
+  totalPayPence: 0,
+  jobCount: 0,
+  workMinutes: 0,
+  withinDriveLimit: true,
+  maxDriveMinutes: settings.maxDriveMinutes,
+  stops: [],
+});
+
+/**
+ * The soonest day that already holds some of his work, with the jobs in visit order and his pay
+ * against the aim. A handyman with nothing packed is shown today, empty: the aim chooses where a
+ * new job joins, not which of his days to hide.
+ */
+export async function suggestedDay(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+  options: DayOptions = {},
+): Promise<SuggestedDayView> {
+  const settings = await readDayPlanSettings(scope);
+  const today = ukDay(now);
+  const work = await loadOpenWork(scope, partyId, now, settings.dayAimPence);
+  const diary = await diaryOf(scope, partyId, now);
+  if (!work.length || !diary.some((day) => day.offered)) return clearDay(today, settings);
+  const drive = await driveMinutes(scope, placesOf(work), {
+    provider: options.provider,
+    persist: options.persist ?? false,
+  });
+  const [shown] = pack(work, diary, drive, settings);
+  if (!shown) return clearDay(today, settings);
+  const byId = new Map(shown.jobs.map((job) => [job.jobId, job]));
+  const stops = shown.plan.stops.flatMap((stop) => {
+    const job = byId.get(stop.id);
+    if (!job) return [];
+    return [
+      {
+        jobId: job.jobId,
+        title: job.title,
+        area: areaOf(job.town, job.postcode),
+        state: job.state,
+        offerId: job.offerId,
+        expiresAt: job.expiresAt ? job.expiresAt.toISOString() : null,
+        startAt: ukWallToUtc(shown.day, stop.startMinute).toISOString(),
+        durationMinutes: stop.durationMinutes,
+        driveMinutesBefore: stop.driveMinutesBefore,
+        payPence: stop.payPence,
+      },
+    ];
+  });
+  return {
+    day: shown.day,
+    aimPence: settings.dayAimPence,
+    totalPayPence: shown.plan.totalPayPence,
+    jobCount: stops.length,
+    workMinutes: shown.plan.totalWorkMinutes,
+    withinDriveLimit: shown.plan.withinDriveLimit,
+    maxDriveMinutes: settings.maxDriveMinutes,
+    stops,
+  };
+}
