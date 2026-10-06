@@ -437,7 +437,13 @@ async function placeAt(
  */
 export async function rewalkBooking(
   scope: BusinessScope,
-  input: { bookingId: string; minutes: number; by: Actor },
+  input: {
+    bookingId: string;
+    minutes: number;
+    by: Actor;
+    /** What moved it, the same when the same change is retried: the accepted extra work's id. */
+    cause: string;
+  },
   now: Date = new Date(),
 ): Promise<RewalkResult> {
   if (!Number.isInteger(input.minutes) || input.minutes < 1)
@@ -474,7 +480,7 @@ export async function rewalkBooking(
     actor: input.by,
     subjectId: booking.id,
     payload: { day, slot: placed.slot, days: placed.days.length, minutes: input.minutes },
-    idempotencyKey: `booking.moved:${booking.id}:${day}:${placed.slot}:${input.minutes}`,
+    idempotencyKey: `booking.moved:${booking.id}:${input.cause}`,
     occurredAt: now,
     jobId: booking.jobId,
     partyId: booking.contractorPartyId,

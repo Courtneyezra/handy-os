@@ -15,7 +15,14 @@ import {
 } from '@handy-os/db/testing';
 import { assignRole } from '@handy-os/identity';
 import { setStandingDay } from './availability';
-import { confirmBooking, holdSlot, loadJobBooking, releaseHold, SLOT_HOLD_MINUTES } from './bookings';
+import {
+  confirmBooking,
+  holdSlot,
+  loadJobBooking,
+  releaseHold,
+  rewalkBooking,
+  SLOT_HOLD_MINUTES,
+} from './bookings';
 import { openDays, workingDaysFrom } from './capacity';
 import { capacityOverDays, dayCapacity } from './resolver';
 
@@ -322,5 +329,31 @@ describe('a hold ends by itself, and paying books it', () => {
       tx.select({ id: schema.bookings.id, jobId: schema.bookings.jobId }).from(schema.bookings),
     );
     expect(seen.map((b) => b.jobId)).toEqual([seeded.second.jobId]);
+  });
+});
+
+describe('re-walking a booking for extra work', () => {
+  it('records each move once per cause, even when a later one lands on the same place', async () => {
+    const handyman = await newHandyman();
+    const jobId = await newJob();
+    const held = await inFirst((scope) =>
+      holdSlot(
+        scope,
+        { jobId, contractorPartyId: handyman, day: MON, slot: 'am', minutes: 60, by: TEST },
+        NOW,
+      ),
+    );
+    await inFirst((scope) => confirmBooking(scope, { bookingId: held.bookingId, by: TEST }, NOW));
+    const rewalk = (minutes: number, cause: string) =>
+      inFirst((scope) => rewalkBooking(scope, { bookingId: held.bookingId, minutes, by: TEST, cause }, NOW));
+    const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+    expect(await rewalk(90, first)).toMatchObject({ day: MON, slot: 'am', minutes: 90, moved: true });
+    expect(await rewalk(60, second)).toMatchObject({ day: MON, slot: 'am', minutes: 60, moved: true });
+    expect(await rewalk(90, third)).toMatchObject({ day: MON, slot: 'am', minutes: 90, moved: true });
+    const moves = await t.admin(
+      `select idempotency_key from events where subject_id = $1 and type = 'booking.moved' order by seq`,
+      [held.bookingId],
+    );
+    expect(moves).toHaveLength(3);
   });
 });
