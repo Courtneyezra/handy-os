@@ -141,9 +141,15 @@ describe('a lead is scoped automatically', () => {
     expect(again.landedTurnId).toBe(first.landedTurnId);
     // What is on each conversation as said is what the gate actually sent, never the retry's new words.
     expect(file.turns.at(-1)!.body).toBe(door.gate.sent.at(-1)!.body);
-    expect(again.bubbles).toEqual([]);
-    expect(unsaved.turns.some((t) => t.direction === 'outbound' && /Lovely/.test(t.body))).toBe(false);
-    expect(unsaved.sends).toHaveLength(file.sends.length - 1);
+    expect(unsaved.turns.at(-1)).toMatchObject({
+      id: first.landedTurnId,
+      direction: 'outbound',
+      body: file.turns.at(-1)!.body,
+    });
+    const texts = (bubbles: Array<{ text: string }>) => bubbles.map((b) => b.text);
+    expect(texts(again.bubbles)).toEqual(texts(first.bubbles));
+    expect(unsaved.sends).toHaveLength(file.sends.length);
+    expect(texts(unsaved.sends.at(-1)!.bubbles)).toEqual(texts(file.sends.at(-1)!.bubbles));
   });
 
   it('sends a turn whose first attempt the gate refused, once what refused it has lifted', async () => {
@@ -160,6 +166,7 @@ describe('a lead is scoped automatically', () => {
     );
     expect(again.delivered).toBe(true);
     expect(door.gate.sent).toHaveLength(1);
+    expect(door.gate.asked[1]!.idempotencyKey).not.toBe(door.gate.asked[0]!.idempotencyKey);
     expect(retry.turns.at(-1)!.body).toBe(door.gate.sent[0]!.body);
   });
 
@@ -657,6 +664,57 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(offer.booked).toEqual([SLOTS[1]]);
     expect(third.result.delivered).toBe(false);
     expect(third.file.held.some((i) => /tell them: .*11am/.test(i.reason))).toBe(true);
+  });
+
+  it('keeps the offer on a redelivered turn whose earlier attempt carried it, and offers it once (ruling 258)', async () => {
+    const door = offerDoor();
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = appendTurn(
+      file,
+      {
+        at: tick().toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "It's a mixer, dripping from the spout",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!second.ok) throw new Error(second.reason);
+    const unsaved = structuredClone(file);
+    const first = await door.desk.handleTurn(file, second.value);
+    await door.desk.handleTurn(unsaved, unsaved.turns.at(-1)!);
+
+    expect(door.gate.sent.filter((m) => m.lines.includes('call_offer'))).toHaveLength(1);
+    expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
+    expect(unsaved.turns.at(-1)!.body).toMatch(/Would a quick call help\?/);
+  });
+
+  it('holds the offer answer for a person when the gas line is all the turn could send', async () => {
+    const door = offerDoor({
+      models: {
+        composer: ({ n, user }) =>
+          /smell gas/.test(user)
+            ? { error: 'the composer is down' }
+            : composerWrites(
+                n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.',
+              ),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Could you call me tomorrow instead? Also I can smell gas',
+    });
+
+    expect(third.received.join(' ')).toMatch(/Gas Safe/);
+    expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
+    expect(third.file.held.some((i) => /tell them: .*Wednesday 7 October/.test(i.reason))).toBe(true);
   });
 
   it('nudges once however often the clock pass is retried', async () => {

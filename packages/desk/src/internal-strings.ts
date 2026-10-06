@@ -155,6 +155,7 @@ export const CASE_FILE: Census<CaseFile> = {
   job: { kind: 'nested', why: 'JOB' },
   sends: { kind: 'nested', why: 'SEND_RECORD' },
   sentRunIds: { kind: 'minted', why: 'run ids' },
+  refusedSends: { kind: 'minted', why: 'gate keys' },
   runs: { kind: 'nested', why: 'RUN_RECORD' },
   waits: { kind: 'nested', why: 'TURN_WAIT' },
   callOffer: {

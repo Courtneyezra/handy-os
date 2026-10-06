@@ -582,6 +582,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     job,
     sends: [send],
     sentRunIds: [x('CaseFile.sentRunIds')],
+    refusedSends: [x('CaseFile.refusedSends')],
     runs: [run],
     waits: [wait],
     callOffer: {

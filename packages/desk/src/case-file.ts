@@ -802,6 +802,8 @@ export interface CaseFile {
   sends: SendRecord[];
   /** Run ids that have been sent, so one run id sends once. */
   sentRunIds: string[];
+  /** The gate key of every send the gate turned down, once per refusal, so the next attempt goes under a fresh key. Absent when none. */
+  refusedSends?: string[];
   /** Every desk run on the conversation with its model calls and cost, sent or not (`recordRun`). Absent on a file stored before 23 Sep 2026; read it through `runsOf`. */
   runs?: RunRecord[];
   /** Bursts of customer messages the gateway is holding for the desk or has handed to it and not yet seen answered (`TurnWait`). Absent or empty when none. */

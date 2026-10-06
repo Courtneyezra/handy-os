@@ -36,10 +36,11 @@ export interface GateMessage {
   channel?: ReplyChannel;
   /** The words, bubbles joined with `BUBBLE_BREAK`. */
   body: string;
+  /** The kinds of the business's fixed lines the words carry (a call offer, the gas line), kept with the send. */
+  lines: string[];
   /**
    * The same for the same send however often it is retried: the conversation, the turn or offer it
-   * answers and the kind of words. A send that went is answered from the record as `duplicate`; a
-   * refused one is not remembered, so the same send may go once whatever refused it has lifted.
+   * answers and the kind of words. A send the gate has refused is tried again under a fresh key.
    */
   idempotencyKey: string;
   /** The desk run that produced the words. An agent's send is refused without one. */
@@ -49,7 +50,9 @@ export interface GateMessage {
 
 export type GateResult =
   /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
-  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: true }
+  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: undefined }
+  /** A retry of a send that went: answered from the record, with the words and fixed lines that went. */
+  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate: true; body: string; lines: string[] }
   /** Refused before any provider was asked: why, in the gate's vocabulary (`window_shut`, `opted_out`, `person_in_control`, ...). */
   | { outcome: 'refused'; reason: string; detail: string; duplicate?: true }
   /** No channel carried it. */

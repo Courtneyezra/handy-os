@@ -39,18 +39,20 @@ export class RecordingGate implements OutboundGate {
   readonly sent: GateMessage[] = [];
   /** Set to refuse every send from now on, with this reason (the gate's own vocabulary, e.g. `opted_out`). */
   refuseWith: string | null = null;
-  private readonly byKey = new Map<string, GateResult>();
+  private readonly byKey = new Map<string, { result: GateResult; message: GateMessage }>();
 
   async send(message: GateMessage): Promise<GateResult> {
     this.asked.push(message);
-    // A send retried with the same key is answered from the record and never sent twice; a refused one is not remembered.
+    // A send retried with the same key is answered from the record and never sent twice, a refusal included.
     const before = this.byKey.get(message.idempotencyKey);
-    if (before) return { ...before, duplicate: true } as GateResult;
+    if (before)
+      return before.result.outcome === 'sent'
+        ? { ...before.result, duplicate: true, body: before.message.body, lines: before.message.lines }
+        : ({ ...before.result, duplicate: true } as GateResult);
     const result: GateResult = this.refuseWith
       ? { outcome: 'refused', reason: this.refuseWith, detail: 'the stub gate was told to refuse' }
       : { outcome: 'sent', turnId: `turn_${randomUUID()}`, channel: message.channel ?? 'whatsapp' };
-    if (result.outcome === 'refused') return result;
-    this.byKey.set(message.idempotencyKey, result);
+    this.byKey.set(message.idempotencyKey, { result, message });
     if (result.outcome === 'sent') this.sent.push(message);
     return result;
   }
