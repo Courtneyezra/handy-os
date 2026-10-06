@@ -19,10 +19,20 @@ import {
   postcodeDistrict,
   rankByAim,
   type DayPlan,
+  type DayShape,
   type DayStop,
   type DriveTable,
+  type WorkPeriod,
 } from '@handy-os/domain';
-import { capacityOverDays, dayFits, ukDay, ukParts, type DayCapacity } from '@handy-os/scheduling';
+import {
+  capacityOverDays,
+  dayFits,
+  SLOT_TIMES,
+  ukDay,
+  ukParts,
+  type DayCapacity,
+  type HalfDay,
+} from '@handy-os/scheduling';
 import { and, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import { MATCH_HORIZON_DAYS, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
 import { readDayPlanSettings, type RoutingSettings } from './settings';
@@ -59,8 +69,8 @@ interface OpenJob extends JobFacts {
   expiresAt: Date | null;
   /** The days a held or confirmed booking puts it on. The resolver has already taken its minutes. */
   bookedDays: string[];
-  /** The half of each booked day it holds. Null for a whole day, or when it is not booked. */
-  bookedHalf: 'am' | 'pm' | null;
+  /** The part of each booked day it holds: a half, or the whole `day`. Null when it is not booked. */
+  bookedHalf: 'am' | 'pm' | 'day' | null;
 }
 
 interface PackedDay {
@@ -118,6 +128,27 @@ export function ukWallToUtc(day: string, minuteOfDay: number): Date {
   return new Date(guess);
 }
 
+const minuteOf = (time: string): number => {
+  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  return hour * 60 + minute;
+};
+
+/** The day as the resolver reads it: each half cut to his working window, and whether it is free. */
+function shapeOf(day: DayCapacity): DayShape {
+  const open = minuteOf(day.window?.startTime || SLOT_TIMES.full_day.start);
+  const close = minuteOf(day.window?.endTime || SLOT_TIMES.full_day.end);
+  const period = (half: HalfDay): WorkPeriod | null => {
+    const start = Math.max(open, minuteOf(SLOT_TIMES[half].start));
+    const end = Math.min(close, minuteOf(SLOT_TIMES[half].end));
+    return start < end ? { start, end } : null;
+  };
+  return {
+    am: period('am'),
+    pm: period('pm'),
+    free: { am: day.freeMinutes.am > 0, pm: day.freeMinutes.pm > 0 },
+  };
+}
+
 const canTake = (day: DayCapacity, duration: number, used: number): boolean => {
   if (duration <= 0 || duration > FULL_DAY_WORK_MINUTES) return false;
   if (!day.offered || !dayFits(day, duration)) return false;
@@ -136,11 +167,12 @@ function pack(
 ): PackedDay[] {
   const placed = new Map<string, { jobs: OpenJob[]; plan: DayPlan }>();
   const used = new Map<string, number>();
-  const inDiary = new Set(diary.map((day) => day.day));
+  const shapes = new Map(diary.map((day) => [day.day, shapeOf(day)]));
   for (const job of work) {
     const share = job.bookedDays.length;
     for (const day of job.bookedDays) {
-      if (!inDiary.has(day)) continue;
+      const shape = shapes.get(day);
+      if (!shape) continue;
       const jobs = [
         ...(placed.get(day)?.jobs ?? []),
         {
@@ -149,7 +181,7 @@ function pack(
           payPence: Math.round(job.payPence / share),
         },
       ];
-      placed.set(day, { jobs, plan: planDay(jobs.map(toStop), drive, settings) });
+      placed.set(day, { jobs, plan: planDay(jobs.map(toStop), drive, settings, shape) });
     }
   }
   const ordered = work
@@ -160,7 +192,7 @@ function pack(
     for (const day of diary) {
       if (!canTake(day, job.durationMinutes, used.get(day.day) ?? 0)) continue;
       const existing = (placed.get(day.day)?.jobs ?? []).map(toStop);
-      const score = insertionScore(existing, toStop(job), drive, settings);
+      const score = insertionScore(existing, toStop(job), drive, settings, shapeOf(day));
       if (!score.fits) continue;
       scored.push({ day: day.day, grouped: score.grouped, aimGapPence: score.aimGapPence, plan: score.plan });
     }
@@ -376,7 +408,7 @@ async function loadOpenWork(
       const job = byJob.get(row.jobId);
       if (!job) continue;
       job.bookedDays = row.days;
-      job.bookedHalf = row.slot === 'full_day' ? null : row.slot;
+      job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
     }
   }
   for (const job of byJob.values()) {
@@ -419,7 +451,7 @@ async function bestFit(
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
-    const score = insertionScore(existing, toStop(candidate), drive, settings);
+    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day));
     if (!score.fits) continue;
     if (
       !best ||
@@ -543,7 +575,7 @@ export async function suggestedDates(
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
-    const score = insertionScore(existing, toStop(candidate), drive, settings);
+    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day));
     if (!score.fits) continue;
     dates.push({
       day: day.day,

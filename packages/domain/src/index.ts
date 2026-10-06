@@ -26,6 +26,7 @@ export {
   DEFAULT_MAX_DRIVE_MINUTES,
   estimatedPayPence,
   FULL_DAY_WORK_MINUTES,
+  FULL_WORKING_DAY,
   insertionScore,
   locationKey,
   orderSuggestedDays,
@@ -37,11 +38,13 @@ export {
   type DatedDay,
   type DayPlan,
   type DayPlanSettings,
+  type DayShape,
   type DayStop,
   type DriveTable,
   type HandymanFit,
   type InsertionScore,
   type PlannedStop,
+  type WorkPeriod,
 } from './day-plan';
 export { depositFor } from './deposit';
 export {

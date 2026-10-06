@@ -281,6 +281,19 @@ describe('his suggested day', () => {
   });
 });
 
+describe('today after the morning has closed', () => {
+  it('starts his day after lunch, not at nine', async () => {
+    const skill = newSkill();
+    const partyId = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    await lead(await job({ skills: [skill], minutes: 60, location: milesNorth(0.2) }), partyId);
+    // 13:30 in the UK: the morning is shut, the afternoon still open.
+    const afterNoon = new Date('2026-10-06T12:30:00Z');
+    const day = await inFirst((scope) => suggestedDay(scope, partyId, afterNoon));
+    expect(day.day).toBe('2026-10-06');
+    expect(day.stops.map((stop) => stop.startAt)).toEqual(['2026-10-06T13:00:00.000Z']);
+  });
+});
+
 describe('an afternoon booking', () => {
   it('starts after lunch, with his other work kept in the morning', async () => {
     const skill = newSkill();

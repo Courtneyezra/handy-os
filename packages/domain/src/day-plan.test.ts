@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clusterByDistrict,
   DEFAULT_DAY_PLAN_SETTINGS,
+  FULL_WORKING_DAY,
   estimatedPayPence,
   insertionScore,
   locationKey,
@@ -185,5 +186,49 @@ describe('a booked half of the day', () => {
     );
     expect(plan.stops.map((placed) => placed.id)).toEqual(['booked']);
     expect(plan.omitted).toEqual(['free']);
+  });
+});
+
+describe('the hours he works', () => {
+  const near = drives({ 'a>b': 10 });
+  const spans = (plan: ReturnType<typeof planDay>) =>
+    plan.stops.map(({ id, startMinute, endMinute }) => ({ id, startMinute, endMinute }));
+
+  it('starts no earlier and runs no later than his window', () => {
+    const tenToFour = {
+      am: { start: 10 * 60, end: 13 * 60 },
+      pm: { start: 14 * 60, end: 16 * 60 },
+      free: { am: true, pm: true },
+    };
+    const plan = planDay(
+      [stop('a', { durationMinutes: 120 }), stop('b', { durationMinutes: 180 })],
+      near,
+      settings,
+      tenToFour,
+    );
+    expect(plan.stops.map((placed) => placed.id).sort()).toEqual(['a', 'b']);
+    for (const placed of plan.stops) {
+      expect(placed.startMinute).toBeGreaterThanOrEqual(10 * 60);
+      expect(placed.endMinute).toBeLessThanOrEqual(16 * 60);
+    }
+  });
+
+  it('puts nothing in an afternoon that has no minutes free', () => {
+    const plan = planDay(
+      [stop('a', { durationMinutes: 120 }), stop('b', { durationMinutes: 120 })],
+      near,
+      settings,
+      { ...FULL_WORKING_DAY, free: { am: true, pm: false } },
+    );
+    expect(spans(plan)).toEqual([{ id: 'a', startMinute: 9 * 60, endMinute: 11 * 60 }]);
+    expect(plan.omitted).toEqual(['b']);
+  });
+
+  it('starts after lunch once the morning has closed', () => {
+    const plan = planDay([stop('a', { durationMinutes: 60 })], near, settings, {
+      ...FULL_WORKING_DAY,
+      free: { am: false, pm: true },
+    });
+    expect(spans(plan)).toEqual([{ id: 'a', startMinute: 14 * 60, endMinute: 15 * 60 }]);
   });
 });

@@ -25,10 +25,28 @@ export const FULL_DAY_WORK_MINUTES = 480;
 /** The named rule: a customer's location is not sent to an outside routing company. */
 export const OUTSIDE_ROUTING_PROVIDER = 'none' as const;
 
-const DAY_START = 9 * 60;
-const LUNCH_START = 13 * 60;
-const LUNCH_END = 14 * 60;
-const DAY_END = 18 * 60;
+/** A stretch of a day given to work, in minutes from midnight, UK wall time. */
+export interface WorkPeriod {
+  start: number;
+  end: number;
+}
+
+/**
+ * The shape of one of his days: the part of each half his working window opens (null when it opens
+ * none of it), and whether that half has minutes still free. Work is only placed inside it.
+ */
+export interface DayShape {
+  am: WorkPeriod | null;
+  pm: WorkPeriod | null;
+  free: Readonly<Record<'am' | 'pm', boolean>>;
+}
+
+/** 09:00–13:00 and 14:00–18:00, both free: a whole working day with nothing in it. */
+export const FULL_WORKING_DAY: DayShape = {
+  am: { start: 9 * 60, end: 13 * 60 },
+  pm: { start: 14 * 60, end: 18 * 60 },
+  free: { am: true, pm: true },
+};
 /** Exact search. Past this, the day is ordered nearest-first. */
 const EXACT_STOPS = 6;
 
@@ -92,8 +110,8 @@ export interface DayStop {
   payPence: number;
   /** Already accepted: the plan keeps it even when the drive limit cannot hold the whole set. */
   kept: boolean;
-  /** The half of the day a booking holds it to. Nothing else on the day is put in that half. */
-  half?: 'am' | 'pm' | null;
+  /** The part of the day a booking holds it to (`day` for both halves). Nothing else is put there. */
+  half?: 'am' | 'pm' | 'day' | null;
 }
 
 /** Directed drive minutes between two stops. Null when the drive is not known. The same stop is 0. */
@@ -174,34 +192,54 @@ interface Placement {
   orderKey: string;
 }
 
-/** Where a block of work sits, skipping the hour that is lunch. Null when it runs past 18:00. */
-function placeWork(ready: number, duration: number): { start: number; end: number } | null {
-  let start = Math.max(ready, DAY_START);
-  if (start >= LUNCH_START && start < LUNCH_END) start = LUNCH_END;
-  if (start >= DAY_END) return null;
-  if (duration <= 0) return { start, end: start };
-  if (start < LUNCH_START) {
-    const before = LUNCH_START - start;
-    if (duration <= before) return { start, end: start + duration };
-    const end = LUNCH_END + (duration - before);
-    return end <= DAY_END ? { start, end } : null;
+/**
+ * Where a block of work sits in the periods it may use, in order, skipping the gap between them.
+ * Null when it cannot end inside them.
+ */
+function placeWork(
+  ready: number,
+  duration: number,
+  periods: readonly WorkPeriod[],
+): { start: number; end: number } | null {
+  for (let first = 0; first < periods.length; first++) {
+    const start = Math.max(ready, periods[first]!.start);
+    if (start >= periods[first]!.end) continue;
+    let at = start;
+    let remaining = Math.max(0, duration);
+    for (let index = first; index < periods.length; index++) {
+      if (index > first) at = periods[index]!.start;
+      const room = periods[index]!.end - at;
+      if (remaining <= room) return { start, end: at + remaining };
+      remaining -= room;
+    }
+    return null;
   }
-  const end = start + duration;
-  return end <= DAY_END ? { start, end } : null;
+  return null;
 }
 
-/** A booked stop sits in its half. Any other stop keeps out of a booked half. */
+const HALVES = ['am', 'pm'] as const;
+
+/**
+ * A booked stop sits in its own half. Any other stop sits only in a half that is open, has minutes
+ * free, and holds no booking.
+ */
 function placeInHalf(
   ready: number,
   stop: DayStop,
   booked: ReadonlySet<DayStop['half']>,
+  shape: DayShape,
 ): { start: number; end: number } | null {
   const half = stop.half ?? null;
-  const pmOnly = half === 'pm' || (half === null && booked.has('am'));
-  const amOnly = half === 'am' || (half === null && booked.has('pm'));
-  const slot = placeWork(pmOnly ? Math.max(ready, LUNCH_END) : ready, stop.durationMinutes);
-  if (!slot || (amOnly && slot.end > LUNCH_START)) return null;
-  return slot;
+  const periods = HALVES.flatMap((name) => {
+    if (half !== null) {
+      if (half !== 'day' && half !== name) return [];
+      return [shape[name] ?? FULL_WORKING_DAY[name]!];
+    }
+    const period = shape[name];
+    if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];
+    return [period];
+  });
+  return placeWork(ready, stop.durationMinutes, periods);
 }
 
 function place(
@@ -209,8 +247,9 @@ function place(
   drive: DriveTable,
   settings: DayPlanSettings,
   requireLegal: boolean,
+  shape: DayShape,
 ): Placement | null {
-  let cursor = DAY_START;
+  let cursor = 0;
   let previous: string | null = null;
   const stops: PlannedStop[] = [];
   const omitted: string[] = [];
@@ -229,8 +268,8 @@ function place(
         driveMinutes = minutes;
       }
     }
-    const ready = previous ? cursor + driveMinutes : DAY_START;
-    const slot = placeInHalf(ready, stop, booked);
+    const ready = previous ? cursor + driveMinutes : 0;
+    const slot = placeInHalf(ready, stop, booked, shape);
     if (!slot) {
       if (stop.kept && requireLegal) return null;
       if (stop.kept) legal = false;
@@ -291,10 +330,11 @@ function search(
   drive: DriveTable,
   settings: DayPlanSettings,
   requireLegal: boolean,
+  shape: DayShape,
 ): Placement | null {
   let best: Placement | null = null;
   for (const order of permutations(stops)) {
-    const placed = place(order, drive, settings, requireLegal);
+    const placed = place(order, drive, settings, requireLegal, shape);
     if (placed && better(placed, best, settings)) best = placed;
   }
   return best;
@@ -360,6 +400,7 @@ export function planDay(
   stops: readonly DayStop[],
   drive: DriveTable,
   settings: DayPlanSettings = DEFAULT_DAY_PLAN_SETTINGS,
+  shape: DayShape = FULL_WORKING_DAY,
 ): DayPlan {
   if (!stops.length)
     return toPlan(
@@ -368,7 +409,7 @@ export function planDay(
       settings,
     );
   if (stops.length > EXACT_STOPS) {
-    const placed = place(nearestOrder(stops, drive), drive, settings, false);
+    const placed = place(nearestOrder(stops, drive), drive, settings, false, shape);
     return toPlan(
       placed ?? {
         stops: [],
@@ -383,7 +424,7 @@ export function planDay(
     );
   }
 
-  const legal = search(stops, drive, settings, true);
+  const legal = search(stops, drive, settings, true, shape);
   if (legal) return toPlan(legal, stops.length, settings);
 
   const kept = stops.filter((stop) => stop.kept);
@@ -391,7 +432,7 @@ export function planDay(
   let best: Placement | null = null;
   for (const dropped of subsets(optional)) {
     if (dropped.length === optional.length) continue;
-    const placed = search([...kept, ...dropped], drive, settings, true);
+    const placed = search([...kept, ...dropped], drive, settings, true, shape);
     if (placed && better(placed, best, settings)) best = placed;
   }
   if (best) {
@@ -405,6 +446,7 @@ export function planDay(
     drive,
     settings,
     false,
+    shape,
   );
   return toPlan(
     fallback ?? {
@@ -426,9 +468,10 @@ export function insertionScore(
   candidate: DayStop,
   drive: DriveTable,
   settings: DayPlanSettings = DEFAULT_DAY_PLAN_SETTINGS,
+  shape: DayShape = FULL_WORKING_DAY,
 ): InsertionScore {
   if (!existing.length) {
-    const plan = planDay([candidate], drive, settings);
+    const plan = planDay([candidate], drive, settings, shape);
     return {
       grouped: false,
       aimGapPence: plan.aimGapPence,
@@ -437,8 +480,8 @@ export function insertionScore(
       plan,
     };
   }
-  const before = planDay(existing, drive, settings);
-  const plan = planDay([...existing, candidate], drive, settings);
+  const before = planDay(existing, drive, settings, shape);
+  const plan = planDay([...existing, candidate], drive, settings, shape);
   const included = plan.stops.some((stop) => stop.id === candidate.id);
   const othersStay = existing.every((stop) => plan.stops.some((placed) => placed.id === stop.id));
   const fits = plan.withinDriveLimit && included && othersStay;
@@ -447,7 +490,7 @@ export function insertionScore(
     aimGapPence: fits ? plan.aimGapPence : gap(candidate.payPence, settings.dayAimPence),
     addedDriveMinutes: fits ? Math.max(0, plan.totalDriveMinutes - before.totalDriveMinutes) : 0,
     fits,
-    plan: fits ? plan : planDay([candidate], drive, settings),
+    plan: fits ? plan : planDay([candidate], drive, settings, shape),
   };
 }
 
