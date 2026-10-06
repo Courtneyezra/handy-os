@@ -747,4 +747,57 @@ describe('who the desk does not answer', () => {
     expect(file.parties[0]!.alreadyRung).toBe(true);
     expect(wiresTo(phone)).toHaveLength(1);
   });
+  it('lands a call made while a pass holds the caller’s burst once that pass is done', async () => {
+    const phone = mobile();
+    const client = tapModels(['Thanks. Is it a mixer tap or two separate taps?']);
+    const lead = await writesIn(phone, 'My kitchen tap is leaking.');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+
+    later(60_000);
+    await writesIn(phone, "It's a mixer");
+    later(QUIET_MS);
+    const real = deskFor(t.db, business, worker(client));
+    let inside!: () => void;
+    const reached = new Promise<void>((resolve) => (inside = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const holding: DeskLike = {
+      clockPass: (file) => real.clockPass(file),
+      handleTurn: async (file, turn, opts) => {
+        inside();
+        await released;
+        return real.handleTurn(file, turn, opts);
+      },
+    };
+    const first = runDeskQueue(t.db, business, { desk: holding, now });
+    await reached;
+
+    const call = await recordCallStatus(
+      t.db,
+      business,
+      {
+        providerCallId: `CA${randomUUID().replaceAll('-', '')}`,
+        direction: 'inbound',
+        from: phone,
+        to: business.businessPhone,
+        status: 'no_answer',
+      },
+      { now },
+    );
+    if (call.outcome !== 'recorded') throw new Error(`the call was ${call.outcome}`);
+    expect(only((await workDeskQueue(t.db, business, worker(client))).turns).outcome).toMatchObject({
+      outcome: 'waiting',
+    });
+
+    release();
+    expect(only((await first).turns).outcome).toMatchObject({ outcome: 'handled' });
+    later(QUIET_MS);
+    expect(only((await workDeskQueue(t.db, business, worker(client))).turns).outcome).toEqual({
+      outcome: 'skipped',
+      reason: 'call',
+    });
+    const { file } = await storedFor(lead.partyId);
+    expect(file.turns.at(-1)).toMatchObject({ channel: 'call' });
+  });
 });

@@ -223,6 +223,14 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
 
   const standing = await openCaseFileOf(scope, from.partyId);
+  const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
+  // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
+  const leaseEnds = handed?.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
+  if (leaseEnds > now.getTime()) {
+    const until = new Date(Math.min(leaseEnds, now.getTime() + Math.max(quietMs, 1_000)));
+    return { go: false, outcome: { outcome: 'waiting', until } };
+  }
+
   if (row.channel === 'call') {
     // The call is the caller's turn on the record. With no conversation open there is nothing to put
     // it on: one opened later reads that they have rung from the recorded turns (`hasRungBefore`).
@@ -234,14 +242,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   }
 
   // A burst already handed to the desk is answered as it was handed: a send may have gone for it.
-  const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   if (standing && handed) {
-    // Another pass has it: this turn comes back once that pass is done, or its lease has run out.
-    const leaseEnds = handed.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
-    if (leaseEnds > now.getTime()) {
-      const until = new Date(Math.min(leaseEnds, now.getTime() + Math.max(quietMs, 1_000)));
-      return { go: false, outcome: { outcome: 'waiting', until } };
-    }
     const holder = randomUUID();
     handed.holder = holder;
     handed.handedAt = now.toISOString();
