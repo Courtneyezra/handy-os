@@ -1,0 +1,246 @@
+/**
+ * Who a job is put to: skills, area and availability decide it, nearest first, and nothing a
+ * handyman said to an earlier offer comes into it.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor } from '@handy-os/contracts';
+import { withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { revokeRole } from '@handy-os/identity';
+import { addDays, setStandingDay, setTypedDay } from '@handy-os/scheduling';
+import { distanceMiles } from './distance';
+import { JobNotFoundError, jobNeeds, matchJob, rankCandidates, type MatchCandidate } from './matcher';
+import { setContractorProfile } from './profiles';
+import {
+  addTestHandyman,
+  addTestJob,
+  milesNorth,
+  TEST_CENTRE,
+  type TestHandyman,
+  type TestJob,
+} from './testing';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+/** Tuesday 6 October 2026, 10:00 in the UK. */
+const NOW = new Date('2026-10-06T09:00:00Z');
+
+let n = 0;
+/** A skill no other test names, so each test matches only the handymen it made. */
+const newSkill = () => `skill_${++n}`;
+
+const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const handyman = (h: Omit<TestHandyman, 'now'>) => addTestHandyman(t.db, seeded.first, { ...h, now: NOW });
+const job = (j: Omit<TestJob, 'customerPartyId'>) =>
+  addTestJob(t.db, seeded.first, { ...j, customerPartyId: seeded.first.parties.customer });
+const match = (jobId: string, exclude: string[] = [], now: Date = NOW) =>
+  inFirst((scope) => matchJob(scope, { jobId, exclude }, now));
+const ids = async (jobId: string) => (await match(jobId)).map((c) => c.contractorPartyId);
+
+describe('skills', () => {
+  it('offers a job only to a handyman with every skill and accreditation it names', async () => {
+    const [tiling, plastering] = [newSkill(), newSkill()];
+    const both = await handyman({ skills: [tiling, plastering] });
+    await handyman({ skills: [tiling] });
+    const certified = await handyman({ skills: [tiling, plastering], accreditations: ['part_p'] });
+
+    expect((await ids(await job({ skills: [tiling, plastering] }))).sort()).toEqual([both, certified].sort());
+    expect(await ids(await job({ skills: [tiling, plastering], accreditations: ['part_p'] }))).toEqual([
+      certified,
+    ]);
+  });
+
+  it('compares skills as written loosely: case and stray spaces do not hide a match', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [` ${skill.toUpperCase()} `] });
+    expect(await ids(await job({ skills: [skill] }))).toEqual([who]);
+  });
+
+  it('matches nobody to a job whose tasks name no skill', async () => {
+    await handyman({ skills: [newSkill()] });
+    expect(await match(await job({ skills: [] }))).toEqual([]);
+  });
+
+  it('reads what a job needs from its tasks and its property', async () => {
+    const skill = newSkill();
+    const jobId = await job({ skills: [skill], minutes: 90, location: milesNorth(2) });
+    expect(await inFirst((scope) => jobNeeds(scope, jobId))).toEqual({
+      skills: [skill],
+      accreditations: [],
+      minutes: 90,
+      location: milesNorth(2),
+    });
+    await expect(inFirst((scope) => jobNeeds(scope, seeded.second.jobId))).rejects.toThrow(JobNotFoundError);
+  });
+});
+
+describe('area', () => {
+  it('offers a job inside his radius and not one outside it', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill], radiusMiles: 5 });
+    expect(await ids(await job({ skills: [skill], location: milesNorth(4.9) }))).toEqual([who]);
+    expect(await ids(await job({ skills: [skill], location: milesNorth(5.2) }))).toEqual([]);
+  });
+
+  it('puts the nearest first, and a handyman nobody has placed on the map last', async () => {
+    const skill = newSkill();
+    const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
+    const unplaced = await handyman({ skills: [skill], base: null });
+    const near = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 20 });
+    const candidates = await match(await job({ skills: [skill], location: TEST_CENTRE }));
+    expect(candidates.map((c) => c.contractorPartyId)).toEqual([near, far, unplaced]);
+    expect(candidates[0]?.distanceMiles).toBeCloseTo(1, 1);
+    expect(candidates[2]?.distanceMiles).toBeNull();
+  });
+
+  it('cannot refuse on distance a job whose address has not been placed', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill], base: milesNorth(40), radiusMiles: 1 });
+    expect(await match(await job({ skills: [skill], location: null }))).toMatchObject([
+      { contractorPartyId: who, distanceMiles: null },
+    ]);
+  });
+
+  it('measures in a straight line, in miles', () => {
+    // Nottingham to Derby: about thirteen miles.
+    const derby = { latitude: 52.9225, longitude: -1.4746 };
+    expect(distanceMiles(TEST_CENTRE, derby)).toBeGreaterThan(12.5);
+    expect(distanceMiles(TEST_CENTRE, derby)).toBeLessThan(14);
+    expect(distanceMiles(TEST_CENTRE, TEST_CENTRE)).toBe(0);
+  });
+});
+
+describe('availability, through the one resolver', () => {
+  it('does not offer a job to a handyman whose diary is shut', async () => {
+    const skill = newSkill();
+    const free = await handyman({ skills: [skill] });
+    await handyman({ skills: [skill], days: [] });
+    const candidates = await match(await job({ skills: [skill] }));
+    expect(candidates).toMatchObject([{ contractorPartyId: free, firstFreeDay: '2026-10-06' }]);
+    // Thirty days from a Tuesday: twenty-two weekdays.
+    expect(candidates[0]?.freeDays).toBe(22);
+  });
+
+  it('reads his typed days: a handyman away for the whole horizon is not offered the job', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill], days: [3] });
+    const jobId = await job({ skills: [skill] });
+    expect(await match(jobId)).toMatchObject([
+      { contractorPartyId: who, firstFreeDay: '2026-10-07', freeDays: 5 },
+    ]);
+
+    await inFirst(async (scope) => {
+      for (let week = 0; week < 5; week++)
+        await setTypedDay(
+          scope,
+          { partyId: who, day: addDays('2026-10-07', week * 7), isAvailable: false, by: partyActor(who) },
+          NOW,
+        );
+    });
+    expect(await match(jobId)).toEqual([]);
+  });
+
+  it('a job longer than a half day needs a whole free day, and one of several days needs them all', async () => {
+    const skill = newSkill();
+    const mornings = await handyman({ skills: [skill], days: [] });
+    await inFirst((scope) =>
+      setStandingDay(scope, {
+        partyId: mornings,
+        dayOfWeek: 3,
+        startTime: '09:00',
+        endTime: '13:00',
+        isActive: true,
+        by: partyActor(mornings),
+      }),
+    );
+    const oneDayAWeek = await handyman({ skills: [skill], days: [4] });
+    const allWeek = await handyman({ skills: [skill] });
+    const who = async (minutes: number) => (await ids(await job({ skills: [skill], minutes }))).sort();
+
+    expect(await who(180)).toEqual([mornings, oneDayAWeek, allWeek].sort());
+    expect(await who(300)).toEqual([oneDayAWeek, allWeek].sort());
+    // Two days of work: one day a week cannot take it within the stretch a job may run over.
+    expect(await who(900)).toEqual([allWeek]);
+  });
+
+  it('between two equally near, the one free sooner comes first', async () => {
+    const skill = newSkill();
+    const thursdays = await handyman({ skills: [skill], days: [4] });
+    const wednesdays = await handyman({ skills: [skill], days: [3] });
+    expect(await ids(await job({ skills: [skill] }))).toEqual([wednesdays, thursdays]);
+  });
+
+  it('does not offer work to somebody who no longer works with the business', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill] });
+    const jobId = await job({ skills: [skill] });
+    expect(await ids(jobId)).toEqual([who]);
+    await inFirst((scope) =>
+      revokeRole(scope, { partyId: who, role: 'contractor', by: partyActor(seeded.first.parties.owner) }),
+    );
+    expect(await ids(jobId)).toEqual([]);
+  });
+});
+
+describe('the order, and what is left out of it', () => {
+  it('leaves out the handymen it is told the job has already been put to', async () => {
+    const skill = newSkill();
+    const near = await handyman({ skills: [skill], base: milesNorth(1) });
+    const far = await handyman({ skills: [skill], base: milesNorth(3) });
+    const jobId = await job({ skills: [skill] });
+    expect((await match(jobId)).map((c) => c.contractorPartyId)).toEqual([near, far]);
+    expect((await match(jobId, [near])).map((c) => c.contractorPartyId)).toEqual([far]);
+  });
+
+  it('is the same however the candidates arrive', () => {
+    const candidate = (id: string, distance: number | null, firstFreeDay: string): MatchCandidate => ({
+      contractorPartyId: id,
+      skills: [],
+      distanceMiles: distance,
+      firstFreeDay,
+      freeDays: 1,
+    });
+    const set = [
+      candidate('d', null, '2026-10-06'),
+      candidate('c', 2, '2026-10-08'),
+      candidate('b', 2, '2026-10-07'),
+      candidate('a', 5, '2026-10-06'),
+      candidate('e', 2, '2026-10-07'),
+    ];
+    const order = (list: MatchCandidate[]) => rankCandidates(list).map((c) => c.contractorPartyId);
+    expect(order(set)).toEqual(['b', 'e', 'c', 'a', 'd']);
+    expect(order([...set].reverse())).toEqual(['b', 'e', 'c', 'a', 'd']);
+  });
+
+  it('matches only within the business: the same skill held in another business is nobody here', async () => {
+    const skill = newSkill();
+    await addTestHandyman(t.db, seeded.second, { skills: [skill], now: NOW });
+    expect(await match(await job({ skills: [skill] }))).toEqual([]);
+  });
+
+  it('a changed profile is the one matched on', async () => {
+    const [was, is] = [newSkill(), newSkill()];
+    const who = await handyman({ skills: [was] });
+    await inFirst((scope) =>
+      setContractorProfile(scope, { partyId: who, skills: [is], radiusMiles: 10, by: partyActor(who) }),
+    );
+    expect(await ids(await job({ skills: [was] }))).toEqual([]);
+    expect(await ids(await job({ skills: [is] }))).toEqual([who]);
+    await expect(
+      inFirst((scope) =>
+        setContractorProfile(scope, { partyId: who, skills: [is], radiusMiles: 0, by: partyActor(who) }),
+      ),
+    ).rejects.toThrow(/radiusMiles/);
+  });
+});

@@ -52,6 +52,10 @@ export interface SeededBusiness {
   taskIds: [string, string];
   offerId: string;
   assignmentId: string;
+  contractorProfileId: string;
+  availabilityPatternId: string;
+  availabilityExceptionId: string;
+  blockedDateId: string;
   conversationId: string;
   inboundTurnId: string;
   outboundTurnId: string;
@@ -245,6 +249,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         jobId,
         title,
         trade: 'plumbing',
+        requiredSkills: ['plumbing'],
         capability: 'human',
         estimatedMinutes: 45,
       });
@@ -306,6 +311,71 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, contractorPartyId: parties.contractor, role: 'lead' },
       { jobId },
     );
+
+    // What the seeded handyman does, where and when: plumbing within ten miles of the middle of
+    // Nottingham, Mondays, with one day off typed in and the business shut on one date.
+    const contractorProfileId = randomUUID();
+    await tx.insert(s.contractorProfiles).values({
+      id: contractorProfileId,
+      businessId,
+      partyId: parties.contractor,
+      skills: ['plumbing'],
+      baseLatitude: 52.9548,
+      baseLongitude: -1.1581,
+      radiusMiles: 10,
+      updatedBy: SEED,
+    });
+    await record(
+      'contractor.profile_set',
+      contractorProfileId,
+      { partyId: parties.contractor },
+      { partyId: parties.contractor },
+    );
+
+    const availabilityPatternId = randomUUID();
+    await tx.insert(s.availabilityPatterns).values({
+      id: availabilityPatternId,
+      businessId,
+      partyId: parties.contractor,
+      dayOfWeek: 1,
+      startTime: '09:00',
+      endTime: '18:00',
+      isActive: true,
+      confirmedBy: SEED,
+      confirmedAt: new Date('2026-10-05T09:00:00Z'),
+    });
+    await record(
+      'availability.pattern_set',
+      availabilityPatternId,
+      { partyId: parties.contractor, dayOfWeek: 1, isActive: true },
+      { partyId: parties.contractor },
+    );
+
+    const availabilityExceptionId = randomUUID();
+    await tx.insert(s.availabilityExceptions).values({
+      id: availabilityExceptionId,
+      businessId,
+      partyId: parties.contractor,
+      day: '2026-10-19',
+      isAvailable: false,
+      setBy: SEED,
+    });
+    await record(
+      'availability.exception_set',
+      availabilityExceptionId,
+      { partyId: parties.contractor, day: '2026-10-19', isAvailable: false },
+      { partyId: parties.contractor },
+    );
+
+    const blockedDateId = randomUUID();
+    await tx.insert(s.blockedDates).values({
+      id: blockedDateId,
+      businessId,
+      day: '2026-12-24',
+      reason: 'Closed for Christmas Eve',
+      blockedBy: SEED,
+    });
+    await record('availability.date_blocked', blockedDateId, { day: '2026-12-24' });
 
     const conversationId = randomUUID();
     await tx
@@ -692,6 +762,10 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       taskIds,
       offerId,
       assignmentId,
+      contractorProfileId,
+      availabilityPatternId,
+      availabilityExceptionId,
+      blockedDateId,
       conversationId,
       inboundTurnId,
       outboundTurnId,

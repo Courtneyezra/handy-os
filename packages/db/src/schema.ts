@@ -500,6 +500,10 @@ export const offers = pgTable(
     ),
     within('offers_next_offer_fk', [t.businessId, t.nextOfferId], [t.businessId, t.id]),
     unique('offers_rank_key').on(t.businessId, t.jobId, t.rank),
+    // A job is in front of one handyman at a time: the chain cannot fork.
+    uniqueIndex('offers_open_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.response} is null`),
     oneOf('offers_response_check', t.response, OFFER_RESPONSES),
     check('offers_rank_check', sql`${t.rank} >= 1`),
     check('offers_expiry_check', sql`${t.expiresAt} > ${t.offeredAt}`),
@@ -537,6 +541,140 @@ export const assignments = pgTable(
       .where(sql`${t.role} = 'lead' and ${t.releasedAt} is null`),
     oneOf('assignments_role_check', t.role, ASSIGNMENT_ROLES),
     check('assignments_released_check', sql`(${t.releasedAt} is null) = (${t.releasedReason} is null)`),
+  ],
+);
+
+// ---------------------------------------------------------------- contractors: what they do, where, and when
+
+/** A wall-clock time of day as 'HH:MM'. Two of them compare as text. */
+const isTimeOfDay = (name: string, column: AnyPgColumn) =>
+  check(name, sql`${column} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`);
+
+/** What a handyman can do and where: what the matcher reads for skills and area. */
+export const contractorProfiles = pgTable(
+  'contractor_profiles',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    skills: text('skills')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    accreditations: text('accreditations')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** Where he sets out from. Null while nobody has said: he is then matched on skills alone. */
+    baseLatitude: doublePrecision('base_latitude'),
+    baseLongitude: doublePrecision('base_longitude'),
+    /** How far from his base he takes work. */
+    radiusMiles: doublePrecision('radius_miles').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('contractor_profiles_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('contractor_profiles_party_key').on(t.businessId, t.partyId),
+    isActor('contractor_profiles_updated_by_check', t.updatedBy),
+    check('contractor_profiles_radius_check', sql`${t.radiusMiles} > 0`),
+    check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
+  ],
+);
+
+/**
+ * A handyman's standing week: one row per weekday he has said anything about. A day is offered only
+ * when it is active and somebody vouched for it (`confirmed_by`, `confirmed_at`); every write is a
+ * vouch by whoever made it, so who switched a day on or off, and when, is always on the row.
+ */
+export const availabilityPatterns = pgTable(
+  'availability_patterns',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** 0 is Sunday, 6 is Saturday. */
+    dayOfWeek: integer('day_of_week').notNull(),
+    startTime: text('start_time').notNull(),
+    endTime: text('end_time').notNull(),
+    isActive: boolean('is_active').notNull(),
+    /** Null only on a row nobody has vouched for (an import): it is not offered until someone does. */
+    confirmedBy: text('confirmed_by'),
+    confirmedAt: at('confirmed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('availability_patterns_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('availability_patterns_day_key').on(t.businessId, t.partyId, t.dayOfWeek),
+    check('availability_patterns_day_check', sql`${t.dayOfWeek} between 0 and 6`),
+    isTimeOfDay('availability_patterns_start_check', t.startTime),
+    isTimeOfDay('availability_patterns_end_check', t.endTime),
+    check('availability_patterns_window_check', sql`${t.startTime} < ${t.endTime}`),
+    isActor('availability_patterns_confirmed_by_check', t.confirmedBy),
+    check(
+      'availability_patterns_confirmed_check',
+      sql`(${t.confirmedAt} is null) = (${t.confirmedBy} is null)`,
+    ),
+  ],
+);
+
+/**
+ * One day a handyman typed in by hand: a holiday (`is_available` false) or a one-off day he can
+ * work. It always wins over the standing week, including when it says no.
+ */
+export const availabilityExceptions = pgTable(
+  'availability_exceptions',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** The calendar day in the business's time zone. */
+    day: date('day').notNull(),
+    isAvailable: boolean('is_available').notNull(),
+    /** The hours he can work that day; null when the day is a no. */
+    startTime: text('start_time'),
+    endTime: text('end_time'),
+    setBy: text('set_by').notNull(),
+    setAt: at('set_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('availability_exceptions_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('availability_exceptions_day_key').on(t.businessId, t.partyId, t.day),
+    isTimeOfDay('availability_exceptions_start_check', t.startTime),
+    isTimeOfDay('availability_exceptions_end_check', t.endTime),
+    check(
+      'availability_exceptions_window_check',
+      sql`(${t.startTime} is null) = (${t.endTime} is null) and (${t.startTime} is null or ${t.startTime} < ${t.endTime})`,
+    ),
+    isActor('availability_exceptions_set_by_check', t.setBy),
+  ],
+);
+
+/** A day the whole business takes no work, whoever is free. */
+export const blockedDates = pgTable(
+  'blocked_dates',
+  {
+    id: id(),
+    businessId: businessId(),
+    day: date('day').notNull(),
+    reason: text('reason'),
+    blockedBy: text('blocked_by').notNull(),
+    blockedAt: at('blocked_at').notNull().defaultNow(),
+    liftedBy: text('lifted_by'),
+    liftedAt: at('lifted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    // A day is blocked at most once at a time; a lifted row stays as history.
+    uniqueIndex('blocked_dates_live_key')
+      .on(t.businessId, t.day)
+      .where(sql`${t.liftedAt} is null`),
+    isActor('blocked_dates_blocked_by_check', t.blockedBy),
+    isActor('blocked_dates_lifted_by_check', t.liftedBy),
+    check('blocked_dates_lifted_check', sql`(${t.liftedAt} is null) = (${t.liftedBy} is null)`),
   ],
 );
 

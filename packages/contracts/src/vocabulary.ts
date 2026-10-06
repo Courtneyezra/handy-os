@@ -72,6 +72,13 @@ export type OfferResponse = (typeof OFFER_RESPONSES)[number];
 export const ASSIGNMENT_ROLES = ['lead', 'specialist'] as const;
 export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
 
+/**
+ * Why a job went to the operator rather than to a handyman. `no_match`: nobody fitted on skills, area
+ * and availability. `chain_exhausted`: everyone who fitted was offered it and declined or did not answer.
+ */
+export const ESCALATION_REASONS = ['no_match', 'chain_exhausted'] as const;
+export type EscalationReason = (typeof ESCALATION_REASONS)[number];
+
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
@@ -186,3 +193,7 @@ export type SettingKind = (typeof SETTING_KINDS)[number];
 
 export const OUTBOX_STATUSES = ['pending', 'delivered', 'failed'] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+
+/** `dead`: every attempt failed and nothing will try it again without a person. */
+export const QUEUE_JOB_STATUSES = ['pending', 'done', 'dead'] as const;
+export type QueueJobStatus = (typeof QUEUE_JOB_STATUSES)[number];

@@ -64,6 +64,20 @@
       "when": 1791284374607,
       "tag": "0008_payout_document_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1791285783594,
+      "tag": "0009_availability_matching_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1791285785563,
+      "tag": "0010_guard_availability_matching_queue",
+      "breakpoints": true
     }
   ]
 }

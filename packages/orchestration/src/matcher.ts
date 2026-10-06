@@ -1,0 +1,166 @@
+/**
+ * Matching: who a job is put to, and in what order. Three things decide it, and nothing else:
+ *
+ *   skills        he covers every skill and accreditation the job's tasks name;
+ *   area          the property is inside the radius he works from his base;
+ *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
+ *
+ * The order is nearest first, then soonest free. The filter and the order are lifted from
+ * handyservices-app (`server/contractor-matcher.ts`: full coverage only, the service radius by
+ * straight-line distance, nearest first with an unknown distance last) with availability read from
+ * the resolver rather than left to the date picker.
+ *
+ * WHAT IT DOES NOT READ: how he answered earlier offers. A handyman is free to decline with no
+ * penalty, so declining, or not answering, never moves him down the order or out of it for any other
+ * job. The one thing an earlier offer does is on the same job: the chain does not put a job to the
+ * same handyman twice (`exclude`).
+ *
+ * THE ROUTED-DAY SEAM. The offer chain takes its matcher as a `JobMatcher` (see `OfferChainOptions`).
+ * The routed day (a day of jobs grouped by area, aiming for a £200 day) will be a matcher that wraps
+ * this one and re-orders its candidates by how a job fits each handyman's day, using road distance
+ * from whichever provider is chosen. Nothing here names a maps provider.
+ */
+import { isUuid } from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
+import { and, eq, ne } from 'drizzle-orm';
+import { distanceMiles, type LatLng } from './distance';
+import { normaliseSkill } from './profiles';
+
+const { contractorProfiles, jobs, properties, tasks } = schema;
+
+/** How far ahead his diary is read: the thirty days the date picker shows. */
+export const MATCH_HORIZON_DAYS = 30;
+
+export interface MatchCandidate {
+  contractorPartyId: string;
+  /** The skills the job needs, all of which he has. */
+  skills: string[];
+  /** From his base to the property, in a straight line. Null when either place is unknown. */
+  distanceMiles: number | null;
+  /** The first day his diary could start the job. */
+  firstFreeDay: string;
+  /** How many days in the horizon the job could start on. */
+  freeDays: number;
+}
+
+export interface MatchQuery {
+  jobId: string;
+  /** Handymen not to consider: the ones this job has already been put to. */
+  exclude?: readonly string[];
+}
+
+/** A way of choosing who a job goes to, best first. The offer chain asks one each time it moves on. */
+export type JobMatcher = (scope: BusinessScope, query: MatchQuery, now: Date) => Promise<MatchCandidate[]>;
+
+export class JobNotFoundError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} is not held by this business`);
+    this.name = 'JobNotFoundError';
+  }
+}
+
+/** What a job asks of whoever does it. */
+export interface JobNeeds {
+  skills: string[];
+  accreditations: string[];
+  /** The work in minutes, as estimated so far. */
+  minutes: number;
+  /** Where the work is. Null while the enquiry has not said, or the address has not been placed. */
+  location: LatLng | null;
+}
+
+/** Read what a job needs from its tasks (a cancelled task asks nothing) and its property. */
+export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<JobNeeds> {
+  if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
+  const [job] = await scope.tx
+    .select({ latitude: properties.latitude, longitude: properties.longitude })
+    .from(jobs)
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job) throw new JobNotFoundError(jobId);
+  const work = await scope.tx
+    .select({
+      requiredSkills: tasks.requiredSkills,
+      requiredAccreditations: tasks.requiredAccreditations,
+      estimatedMinutes: tasks.estimatedMinutes,
+    })
+    .from(tasks)
+    .where(
+      and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')),
+    );
+  const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
+  return {
+    skills: distinct(work.flatMap((t) => t.requiredSkills)),
+    accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
+    minutes: work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0),
+    location:
+      job.latitude !== null && job.longitude !== null
+        ? { latitude: job.latitude, longitude: job.longitude }
+        : null,
+  };
+}
+
+/** Nearest first, an unknown distance last; then the soonest free; then a fixed order, so a tie is stable. */
+export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCandidate[] {
+  return [...candidates].sort((a, b) => {
+    if (a.distanceMiles !== null && b.distanceMiles !== null && a.distanceMiles !== b.distanceMiles)
+      return a.distanceMiles - b.distanceMiles;
+    if ((a.distanceMiles === null) !== (b.distanceMiles === null)) return a.distanceMiles === null ? 1 : -1;
+    if (a.firstFreeDay !== b.firstFreeDay) return a.firstFreeDay < b.firstFreeDay ? -1 : 1;
+    return a.contractorPartyId < b.contractorPartyId ? -1 : a.contractorPartyId > b.contractorPartyId ? 1 : 0;
+  });
+}
+
+/**
+ * The handymen a job could go to, best first. Empty when nobody fits, and when the job's tasks name
+ * no skill: a job nobody has scoped cannot be matched to anybody.
+ */
+export const matchJob: JobMatcher = async (scope, query, now) => {
+  const needs = await jobNeeds(scope, query.jobId);
+  if (needs.skills.length === 0) return [];
+  const exclude = new Set(query.exclude ?? []);
+  const today = ukDay(now);
+
+  const profiles = await scope.tx
+    .select()
+    .from(contractorProfiles)
+    .where(eq(contractorProfiles.businessId, scope.businessId));
+  const candidates: MatchCandidate[] = [];
+  for (const profile of profiles) {
+    if (exclude.has(profile.partyId)) continue;
+    // Skills: all of them. Somebody who covers part of a job is not offered it.
+    if (!needs.skills.every((skill) => profile.skills.includes(skill))) continue;
+    if (!needs.accreditations.every((held) => profile.accreditations.includes(held))) continue;
+
+    // Area: inside his radius. Where either place is unknown there is no distance to refuse on.
+    let distance: number | null = null;
+    if (needs.location && profile.baseLatitude !== null && profile.baseLongitude !== null) {
+      distance = distanceMiles(needs.location, {
+        latitude: profile.baseLatitude,
+        longitude: profile.baseLongitude,
+      });
+      if (distance > profile.radiusMiles) continue;
+    }
+
+    // Availability: through the one resolver. It also answers for whether he still works here.
+    if (!(await isEngaged(scope, profile.partyId))) continue;
+    const diary = await capacityOverDays(
+      scope,
+      { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
+      now,
+    );
+    const starts = startDays(diary, Math.max(needs.minutes, 1));
+    const [firstFreeDay] = starts;
+    if (!firstFreeDay) continue;
+
+    candidates.push({
+      contractorPartyId: profile.partyId,
+      skills: needs.skills,
+      distanceMiles: distance,
+      firstFreeDay,
+      freeDays: starts.length,
+    });
+  }
+  return rankCandidates(candidates);
+};

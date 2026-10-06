@@ -1,0 +1,355 @@
+/**
+ * The queue's consumer on a database: work runs when its time comes and once, a timer outlives the
+ * process that set it, a failure is tried again and then reported, and a dead worker's job is taken
+ * up by another.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { QueueJobType } from '@handy-os/contracts';
+import { enqueueJob, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  createWorker,
+  defaultRetryDelayMs,
+  type DeadJob,
+  type QueueHandlers,
+  type QueueWork,
+  type WorkerOptions,
+} from './queue';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const T0 = new Date('2026-10-06T09:00:00Z');
+const after = (ms: number) => new Date(T0.getTime() + ms);
+const MINUTE = 60_000;
+
+/** A clock the test moves. */
+function testClock(start: Date = T0) {
+  let now = start;
+  return { read: () => now, set: (to: Date) => void (now = to) };
+}
+
+/** Handlers that note what they were given; `on` replaces one of them. */
+function recording(on: Partial<QueueHandlers> = {}) {
+  const ran: Array<QueueWork & { at: Date }> = [];
+  const note = (work: QueueWork, at: Date) => {
+    ran.push({ ...work, at });
+    return Promise.resolve();
+  };
+  const handlers: QueueHandlers = {
+    'offer.notify': note,
+    'offer.expire': note,
+    'escalation.notify': note,
+    ...on,
+  };
+  return { ran, handlers };
+}
+
+const queue = (
+  type: QueueJobType,
+  options: { runAt?: Date; maxAttempts?: number; business?: SeededBusiness } = {},
+) => {
+  const offerId = randomUUID();
+  const dedupeKey = `test:${offerId}`;
+  return withBusiness(t.db, options.business ?? seeded.first, async (scope) => {
+    await enqueueJob(
+      scope,
+      type === 'escalation.notify'
+        ? { type, payload: { jobId: offerId, reason: 'no_match' }, dedupeKey, ...options }
+        : { type, payload: { offerId }, dedupeKey, ...options },
+      T0,
+    );
+    return { offerId, dedupeKey };
+  });
+};
+const stateOf = async (dedupeKey: string) =>
+  (
+    await t.admin<{
+      status: string;
+      attempts: number;
+      run_at: Date;
+      locked_until: Date | null;
+      last_error: string | null;
+      finished_at: Date | null;
+    }>(
+      `select status, attempts, run_at, locked_until, last_error, finished_at from queue.jobs where dedupe_key = $1`,
+      [dedupeKey],
+    )
+  )[0]!;
+/** Finish whatever earlier tests left pending, so each test starts from an empty queue. */
+const drain = () => t.admin(`update queue.jobs set status = 'done' where status = 'pending'`);
+const worker = (options: Omit<WorkerOptions, 'db'>) => createWorker({ db: t.db, ...options });
+
+describe('running due work', () => {
+  it('runs a job once its time has come, in its own business, and never again', async () => {
+    await drain();
+    const clock = testClock();
+    const { ran, handlers } = recording();
+    const w = worker({ handlers, clock: clock.read });
+    const now = await queue('offer.notify');
+    const timer = await queue('offer.expire', { runAt: after(30 * MINUTE), business: seeded.second });
+
+    expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(ran).toMatchObject([
+      {
+        businessId: seeded.first.businessId,
+        type: 'offer.notify',
+        payload: { offerId: now.offerId },
+        attempt: 1,
+        at: T0,
+      },
+    ]);
+    expect(await stateOf(now.dedupeKey)).toMatchObject({ status: 'done', attempts: 1, finished_at: T0 });
+
+    // A minute before its time the timer is still waiting; on the minute it runs.
+    clock.set(after(29 * MINUTE));
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    clock.set(after(30 * MINUTE));
+    expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(ran[1]).toMatchObject({
+      businessId: seeded.second.businessId,
+      type: 'offer.expire',
+      payload: { offerId: timer.offerId },
+      attempt: 1,
+    });
+
+    clock.set(after(24 * 60 * MINUTE));
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    expect(ran).toHaveLength(2);
+  });
+
+  it('runs the oldest due work first, and work a handler queues for now in the same run', async () => {
+    await drain();
+    const second = await queue('offer.notify', { runAt: after(2 * MINUTE) });
+    const first = await queue('offer.notify', { runAt: after(1 * MINUTE) });
+    let followUp: string | undefined;
+    const { ran, handlers } = recording();
+    const chained: QueueHandlers = {
+      ...handlers,
+      'offer.notify': async (work, now) => {
+        await handlers['offer.notify'](work, now);
+        if (work.payload.offerId !== first.offerId) return;
+        followUp = (await queue('escalation.notify', { runAt: now })).offerId;
+      },
+    };
+    const w = worker({ handlers: chained, clock: () => after(5 * MINUTE), batchSize: 1 });
+    expect(await w.runDue()).toEqual({ done: 3, retried: 0, dead: 0 });
+    expect(ran.map((r) => r.type)).toEqual(['offer.notify', 'offer.notify', 'escalation.notify']);
+    expect(ran.map((r) => ('offerId' in r.payload ? r.payload.offerId : r.payload.jobId))).toEqual([
+      first.offerId,
+      second.offerId,
+      followUp,
+    ]);
+  });
+});
+
+describe('timers survive a restart', () => {
+  it('a timer set before the process stopped fires in the process that replaces it', async () => {
+    await drain();
+    const timer = await queue('offer.expire', { runAt: after(30 * MINUTE) });
+    // The first process sees nothing due and goes away, taking everything it held in memory with it.
+    const before = recording();
+    expect(await worker({ handlers: before.handlers, clock: () => after(10 * MINUTE) }).runDue()).toEqual({
+      done: 0,
+      retried: 0,
+      dead: 0,
+    });
+
+    const afterRestart = recording();
+    const replacement = worker({ handlers: afterRestart.handlers, clock: () => after(31 * MINUTE) });
+    expect(await replacement.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(before.ran).toEqual([]);
+    expect(afterRestart.ran).toMatchObject([{ type: 'offer.expire', payload: { offerId: timer.offerId } }]);
+  });
+
+  it('a job whose worker died mid-run is taken up by another once its lease lapses, and not before', async () => {
+    await drain();
+    const job = await queue('offer.notify');
+    // A worker that claims the job and never comes back.
+    const died = worker({
+      handlers: recording({ 'offer.notify': () => new Promise<never>(() => undefined) }).handlers,
+      clock: () => T0,
+      leaseMs: 5 * MINUTE,
+    });
+    void died.runDue();
+    await expect.poll(async () => (await stateOf(job.dedupeKey)).attempts).toBe(1);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({
+      status: 'pending',
+      locked_until: after(5 * MINUTE),
+    });
+
+    const survivor = recording();
+    const clock = testClock(after(4 * MINUTE));
+    const w = worker({ handlers: survivor.handlers, clock: clock.read });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    clock.set(after(5 * MINUTE + 1));
+    expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(survivor.ran).toMatchObject([{ payload: { offerId: job.offerId }, attempt: 2 }]);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'done', attempts: 2, locked_until: null });
+  });
+});
+
+describe('work that fails', () => {
+  it('is tried again later, backing off, and finishes when the handler recovers', async () => {
+    await drain();
+    const job = await queue('offer.notify');
+    let failures = 2;
+    const { ran, handlers } = recording({
+      'offer.notify': () => {
+        if (failures-- > 0) return Promise.reject(new Error('the channel is down'));
+        return Promise.resolve();
+      },
+    });
+    const clock = testClock();
+    const w = worker({ handlers, clock: clock.read });
+
+    expect(await w.runDue()).toEqual({ done: 0, retried: 1, dead: 0 });
+    expect(await stateOf(job.dedupeKey)).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      run_at: after(30_000),
+      locked_until: null,
+      last_error: 'Error: the channel is down',
+    });
+    // Not before the wait is over.
+    clock.set(after(29_000));
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    clock.set(after(30_000));
+    expect(await w.runDue()).toEqual({ done: 0, retried: 1, dead: 0 });
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ attempts: 2, run_at: after(30_000 + 60_000) });
+    clock.set(after(90_000));
+    expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'done', attempts: 3, last_error: null });
+    expect(ran).toEqual([]);
+  });
+
+  it('after its last attempt is dead, and somebody is told', async () => {
+    await drain();
+    const job = await queue('offer.notify', { maxAttempts: 2 });
+    const dead: DeadJob[] = [];
+    const { handlers } = recording({ 'offer.notify': () => Promise.reject(new TypeError('no such offer')) });
+    const clock = testClock();
+    const w = worker({
+      handlers,
+      clock: clock.read,
+      retryDelayMs: () => MINUTE,
+      onDead: (j) => dead.push(j),
+    });
+
+    expect(await w.runDue()).toEqual({ done: 0, retried: 1, dead: 0 });
+    expect(dead).toEqual([]);
+    clock.set(after(MINUTE));
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    expect(dead).toMatchObject([
+      {
+        businessId: seeded.first.businessId,
+        type: 'offer.notify',
+        attempts: 2,
+        error: 'TypeError: no such offer',
+      },
+    ]);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({
+      status: 'dead',
+      attempts: 2,
+      finished_at: after(MINUTE),
+    });
+    // Dead is the end: it is not picked up again.
+    clock.set(after(24 * 60 * MINUTE));
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+  });
+
+  it('work the vocabulary does not know is dead at once: it could never succeed', async () => {
+    await drain();
+    const insert = (type: string, payload: object, key: string) =>
+      t.admin(
+        `insert into queue.jobs (business_id, type, payload, dedupe_key, run_at, max_attempts) values ($1, $2, $3, $4, $5, 8)`,
+        [seeded.first.businessId, type, JSON.stringify(payload), key, T0],
+      );
+    const unknown = `test:${randomUUID()}`;
+    const misshapen = `test:${randomUUID()}`;
+    await insert('offer.forget', {}, unknown);
+    await insert('offer.notify', { offerId: 'not-a-uuid' }, misshapen);
+    const dead: DeadJob[] = [];
+    const { ran, handlers } = recording();
+    expect(await worker({ handlers, clock: () => T0, onDead: (j) => dead.push(j) }).runDue()).toEqual({
+      done: 0,
+      retried: 0,
+      dead: 2,
+    });
+    expect(ran).toEqual([]);
+    expect(dead.map((j) => j.error).sort()).toEqual([
+      'Error: offer.forget is not in the queue vocabulary',
+      'Error: the payload is not a offer.notify payload',
+    ]);
+    expect(await stateOf(unknown)).toMatchObject({ status: 'dead', attempts: 1 });
+  });
+
+  it('a job that outlives every worker that takes it is given up on, not run for ever', async () => {
+    await drain();
+    const job = await queue('offer.notify', { maxAttempts: 2 });
+    // Two workers have claimed it and died; their leases have lapsed.
+    await t.admin(`update queue.jobs set attempts = 2, locked_until = $1 where dedupe_key = $2`, [
+      after(MINUTE),
+      job.dedupeKey,
+    ]);
+    const dead: DeadJob[] = [];
+    const { ran, handlers } = recording();
+    const w = worker({ handlers, clock: () => after(2 * MINUTE), onDead: (j) => dead.push(j) });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    expect(ran).toEqual([]);
+    expect(dead).toMatchObject([{ attempts: 3, error: 'Error: no worker survived an attempt at this job' }]);
+  });
+
+  it('waits half a minute, then doubles, to an hour at most', () => {
+    expect([1, 2, 3, 8, 20].map(defaultRetryDelayMs)).toEqual([
+      30_000, 60_000, 120_000, 3_600_000, 3_600_000,
+    ]);
+  });
+});
+
+describe('polling', () => {
+  it('picks up due work by itself until it is stopped', async () => {
+    await drain();
+    const { ran, handlers } = recording();
+    const w = worker({ handlers, clock: () => T0 });
+    w.start(5);
+    w.start(5); // a second start is the same loop, not a second one
+    const first = await queue('offer.notify');
+    await expect.poll(() => ran.length).toBe(1);
+    await w.stop();
+
+    const second = await queue('offer.notify');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(ran.map((r) => 'offerId' in r.payload && r.payload.offerId)).toEqual([first.offerId]);
+    expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
+  it('carries on when a poll fails, and says so', async () => {
+    const errors: unknown[] = [];
+    let polls = 0;
+    const flaky = worker({
+      handlers: recording().handlers,
+      clock: () => {
+        if (polls++ === 0) throw new Error('the database is away');
+        return T0;
+      },
+      onError: (error) => errors.push(error),
+    });
+    flaky.start(5);
+    await expect.poll(() => polls).toBeGreaterThan(2);
+    await flaky.stop();
+    expect(errors).toHaveLength(1);
+  });
+});
