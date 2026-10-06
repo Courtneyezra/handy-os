@@ -975,7 +975,19 @@ export async function decideHeldQuote(
     if (held.status !== 'held')
       throw new StaleQuoteVersionError(held.id, held.status, 'waiting for a decision');
     const by = partyActor(input.byPartyId);
-    const where = and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, held.id));
+    const where = and(
+      eq(quoteVersions.businessId, scope.businessId),
+      eq(quoteVersions.id, held.id),
+      eq(quoteVersions.status, 'held'),
+    );
+    // Held until this transaction ends, and only while it is still held: a withdrawal at completion,
+    // or another decision, that got there first stands.
+    const [still] = await scope.tx
+      .select({ id: quoteVersions.id })
+      .from(quoteVersions)
+      .where(where)
+      .for('update');
+    if (!still) throw new StaleQuoteVersionError(held.id, held.status, 'waiting for a decision');
     const summary = { quoteId: held.quoteId, versionNo: held.versionNo };
 
     if (input.decision === 'decline') {
