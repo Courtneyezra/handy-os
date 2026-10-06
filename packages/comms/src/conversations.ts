@@ -3,7 +3,7 @@ import type { Actor, ConversationControl } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq } from 'drizzle-orm';
 
-const { conversations, parties } = schema;
+const { conversations, events, parties } = schema;
 
 /** The thread an email conversation is on, so a reply stays on it. */
 export interface EmailThread {
@@ -130,4 +130,66 @@ export async function setConversationControl(
     idempotencyKey: `conversation.control_changed:${change.conversationId}:${randomUUID()}`,
   });
   return { changed: true };
+}
+
+/**
+ * Who holds a conversation, and when a person took it. `by` and `since` are the latest change of
+ * control on the event record: null for a conversation nobody has ever taken over.
+ */
+export async function conversationControl(
+  scope: BusinessScope,
+  conversationId: string,
+): Promise<{ control: ConversationControl; by: Actor | null; since: Date | null }> {
+  const [row] = await scope.tx
+    .select({ control: conversations.control })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
+  if (!row) throw new Error(`no conversation ${conversationId} in this business`);
+  const [changed] = await scope.tx
+    .select({ actor: events.actor, occurredAt: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'conversations'),
+        eq(events.subjectId, conversationId),
+        eq(events.type, 'conversation.control_changed'),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  return {
+    control: row.control,
+    by: (changed?.actor as Actor | undefined) ?? null,
+    since: changed?.occurredAt ?? null,
+  };
+}
+
+/**
+ * Tie a conversation to the job it is about: every later turn's event then names the job. A person
+ * has one conversation and it is on one job at a time, so an enquiry after a finished job moves it
+ * to the new one; a conversation already on the job is left alone and nothing is recorded.
+ */
+export async function linkConversationJob(
+  scope: BusinessScope,
+  link: { conversationId: string; jobId: string; by: Actor },
+): Promise<{ linked: boolean }> {
+  const mine = and(eq(conversations.businessId, scope.businessId), eq(conversations.id, link.conversationId));
+  const [row] = await scope.tx
+    .select({ jobId: conversations.jobId })
+    .from(conversations)
+    .where(mine)
+    .for('update');
+  if (!row) throw new Error(`no conversation ${link.conversationId} in this business`);
+  if (row.jobId === link.jobId) return { linked: false };
+  await scope.tx.update(conversations).set({ jobId: link.jobId }).where(mine);
+  await appendEvent(scope, {
+    type: 'conversation.job_linked',
+    actor: link.by,
+    subjectId: link.conversationId,
+    payload: { jobId: link.jobId },
+    idempotencyKey: `conversation.job_linked:${link.conversationId}:${link.jobId}`,
+    jobId: link.jobId,
+  });
+  return { linked: true };
 }

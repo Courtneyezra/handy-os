@@ -1,0 +1,546 @@
+/**
+ * One inbound turn, from the channel layer to the desk and back out through the gate.
+ *
+ * The channel layer (@handy-os/comms) has already recorded the turn: who it is from, on which
+ * conversation, with its photos. What happens here, for the turn the queue hands over:
+ *
+ *   land     the turn is put on the person's open conversation (@handy-os/desk), or one is opened
+ *            for it with the job it is about, and the conversation is saved BEFORE the desk reads
+ *            it. The conversation's turn carries the id of the recorded turn, so the two records
+ *            name the same message.
+ *   wait     a text or a photo on WhatsApp or SMS is answered only once the person has been quiet
+ *            for the quiet window, and everything they sent inside it is answered as one turn
+ *            (rulings 2, 27, 91). The burst is kept on the conversation with who holds it.
+ *   answer   the desk routes, scopes, composes, guards and sends through the gate.
+ *   record   the conversation is saved as the desk left it, with the run that handled the turn.
+ *
+ * If the process dies between the send and the last save, nothing of that run is on the
+ * conversation, and the queue hands the turn over again. The saved burst names exactly the messages
+ * the first attempt answered, so the second attempt asks the gate for the same send under the same
+ * key, and the gate answers from its record with the words and lines that went. Those are what the
+ * conversation records. Nothing is sent twice.
+ *
+ * Two passes never work one conversation at once: a burst that has been handed to the desk is held
+ * until its pass finishes, fails and lets go, or outlives the lease; and a save names the revision
+ * it read, so a pass that lost a race writes nothing and is tried again.
+ *
+ * Not here: a call's transcript and the call bridge (a call is put on the conversation so the desk
+ * knows the person has rung, ruling 259, and is not answered), a message that lands while a reply
+ * is being written (it is its own turn, answered next), and the clock pass.
+ */
+import { randomUUID } from 'node:crypto';
+import { conversationControl, linkConversationJob } from '@handy-os/comms';
+import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  CUSTOMER_TURN_QUIET_MS,
+  NOT_A_CUSTOMER_ROLES,
+  appendTurn,
+  canonical,
+  coveredByReply,
+  createCaseFile,
+  customerTurnOf,
+  hasQuotedOrInvoicedJob,
+  noteScopingBegun,
+  open,
+  openCaseFileOf,
+  openEnquiryJob,
+  partyOf,
+  saveCaseFile,
+  type CaseFile,
+  type DeskLike,
+  type DeskResult,
+  type Party,
+  type Role,
+  type StoredCaseFile,
+  type Turn,
+  type TurnMedia,
+  type TurnWait,
+} from '@handy-os/desk';
+import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+
+const { documents, eventOutbox, events, parties, partyIdentifiers, turns } = schema;
+
+/** The system, putting a recorded turn in front of the desk. The reply itself is the desk's own. */
+export const DESK_INTAKE: Actor = systemActor('desk_intake');
+
+/**
+ * How long a burst handed to the desk is held for the pass that took it. A pass that has not
+ * finished by then is taken to have died, and the next one takes the burst over.
+ */
+export const DESK_PASS_LEASE_MS = 5 * 60 * 1000;
+
+export type IntakeSkip =
+  /** No such inbound turn in this business. */
+  | 'not_an_inbound_turn'
+  /** A turn with nobody on it: a withheld number. */
+  | 'no_party'
+  /** Staff, a handyman or a supplier wrote in: no conversation is opened and nothing is sent. */
+  | 'not_a_customer'
+  /** A call is on the record so the desk knows they rang; answering it is the call bridge's. */
+  | 'call'
+  /** The desk has already handled this turn: in a burst with another, or on an earlier pass. */
+  | 'already_handled';
+
+export type IntakeOutcome =
+  /** The desk read the turn. `result.decision` says what it did: a reply, a hold, or nothing. */
+  | { outcome: 'handled'; caseFileId: string; turnIds: string[]; result: DeskResult }
+  | { outcome: 'skipped'; reason: IntakeSkip }
+  /** Not yet: the person may still be typing, or another pass holds the conversation. */
+  | { outcome: 'waiting'; until: Date };
+
+export interface IntakeDeps {
+  /** The desk of this business: its gate sends for this business and no other (./desk-worker.ts). */
+  desk: DeskLike;
+  now?: () => Date;
+  /** The quiet window. By default the signed eight seconds (ruling 91). */
+  quietMs?: number;
+}
+
+type TurnRow = typeof turns.$inferSelect;
+
+const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => ({
+  go: false,
+  outcome: { outcome: 'skipped', reason },
+});
+
+type Prepared =
+  | { go: false; outcome: IntakeOutcome }
+  | { go: true; held: StoredCaseFile; turnIds: string[]; holder: string };
+
+/** A pass that failed after it took a burst: `cause` is what failed, `holder` the burst it held. */
+export class BurstFailedError extends Error {
+  constructor(
+    readonly holder: string,
+    cause: unknown,
+  ) {
+    super('the desk could not handle the burst it held', { cause });
+    this.name = 'BurstFailedError';
+  }
+}
+
+/**
+ * Hand one recorded inbound turn to the desk. Throws when the database or the desk does: nothing of
+ * the failed pass is kept, the burst is let go, and the caller tries the turn again. A failure after
+ * the burst was taken is thrown as a `BurstFailedError` naming the burst, with the failure as its cause.
+ */
+export async function handleInboundTurn(
+  db: Database,
+  context: BusinessContext,
+  turnId: string,
+  deps: IntakeDeps,
+): Promise<IntakeOutcome> {
+  const now = deps.now ?? (() => new Date());
+  const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
+  const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), quietMs));
+  if (!prepared.go) return prepared.outcome;
+
+  const { held, turnIds, holder } = prepared;
+  const { file } = held;
+  let result: DeskResult;
+  try {
+    const burst = turnIds.map((id) => {
+      const turn = file.turns.find((t) => t.id === id);
+      if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
+      return turn;
+    });
+    result = await deps.desk.handleTurn(file, customerTurnOf(burst));
+    for (const turn of burst) turn.handledBy = result.runId;
+    file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
+    await withBusiness(db, context, async (scope) => {
+      const saved = await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: result.runId, now: now() });
+      await noteScopingBegun(scope, saved, DESK_INTAKE);
+    });
+  } catch (error) {
+    await letGo(db, context, held.partyId, holder).catch(() => undefined);
+    throw new BurstFailedError(holder, error);
+  }
+  // A burst taken over from a pass that died may not hold the turn that was handed over: that one is next.
+  if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
+  return { outcome: 'handled', caseFileId: file.id, turnIds, result };
+}
+
+/** A pass that failed lets its burst go, so the next attempt need not wait out the lease. Only what the first save kept is touched. */
+async function letGo(db: Database, context: BusinessContext, partyId: string, holder: string): Promise<void> {
+  await withBusiness(db, context, async (scope) => {
+    const held = await openCaseFileOf(scope, partyId);
+    const wait = held?.file.waits?.find((w) => w.holder === holder);
+    if (!held || !wait) return;
+    wait.handedAt = null;
+    await saveCaseFile(scope, held, { by: DESK_INTAKE });
+  });
+}
+
+/**
+ * A turn the queue has given up on takes off the conversation the burst its last pass held (`holder`,
+ * when it got that far) and every burst of the person's that a failed pass let go of, so no stale
+ * burst outlives a give-up and the person's next turn is answered on its own. The turn stays on the
+ * conversation, unanswered, for a person to pick up.
+ */
+export async function dropBurstOf(
+  scope: BusinessScope,
+  turnId: string,
+  holder: string | null,
+): Promise<void> {
+  const [from] = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId })
+    .from(turns)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, turns.businessId),
+        eq(partyIdentifiers.id, turns.partyIdentifierId),
+      ),
+    )
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!from) return;
+  const held = await openCaseFileOf(scope, from.partyId);
+  const stale = (w: TurnWait) => w.partyId === from.partyId && (w.holder === holder || !w.handedAt);
+  const waits = held?.file.waits ?? [];
+  if (!held || !waits.some(stale)) return;
+  held.file.waits = waits.filter((w) => !stale(w));
+  await saveCaseFile(scope, held, { by: DESK_INTAKE });
+}
+
+// ---------------------------------------------------------------- landing the turn
+
+async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs: number): Promise<Prepared> {
+  const [row] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!row || row.direction !== 'inbound') return skipped('not_an_inbound_turn');
+  if (!row.partyIdentifierId) return skipped('no_party');
+  const [from] = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(
+      and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, row.partyIdentifierId)),
+    );
+  if (!from) return skipped('no_party');
+  const role = await roleOf(scope, from.partyId);
+  if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
+
+  const standing = await openCaseFileOf(scope, from.partyId);
+  const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
+  // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
+  const leaseEnds = handed?.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
+  if (leaseEnds > now.getTime()) {
+    const until = new Date(Math.min(leaseEnds, now.getTime() + Math.max(quietMs, 1_000)));
+    return { go: false, outcome: { outcome: 'waiting', until } };
+  }
+
+  if (row.channel === 'call') {
+    // The call is the caller's turn on the record. With no conversation open there is nothing to put
+    // it on: one opened later reads that they have rung from the recorded turns (`hasRungBefore`).
+    if (standing && !standing.file.turns.some((t) => t.id === row.id)) {
+      land(standing.file, from.partyId, row, []);
+      await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
+    }
+    return skipped('call');
+  }
+
+  // A burst already handed to the desk is answered as it was handed: a send may have gone for it.
+  if (standing && handed) {
+    const holder = randomUUID();
+    handed.holder = holder;
+    handed.handedAt = now.toISOString();
+    await syncControl(scope, standing.file, from.partyId, row.conversationId, now);
+    const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
+    return { go: true, held, turnIds: handed.turnIds, holder };
+  }
+
+  const done = (t: Turn | undefined) => !!t && (!!t.handledBy || coveredByReply(standing!.file, t));
+  if (done(standing?.file.turns.find((t) => t.id === row.id))) return skipped('already_handled');
+
+  // Everything the person has sent that the desk has not read goes together, once they are quiet.
+  const quiet = row.channel === 'whatsapp' || row.channel === 'sms';
+  const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
+  const burst = (unread.some((t) => t.id === row.id) ? unread : [...unread, row])
+    .filter((t) => !done(standing?.file.turns.find((x) => x.id === t.id)))
+    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+  if (quiet) {
+    const due = burst[burst.length - 1]!.occurredAt.getTime() + quietMs;
+    if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
+  }
+
+  const media = await mediaOf(scope, burst);
+  const [first, ...rest] = burst as [TurnRow, ...TurnRow[]];
+  let file: CaseFile;
+  if (standing) {
+    file = standing.file;
+    // The channel is on the party before its turn lands, so the turn opens that channel's window.
+    await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value);
+    for (const t of burst)
+      if (!file.turns.some((x) => x.id === t.id)) land(file, from.partyId, t, media.get(t.id) ?? []);
+  } else {
+    file = await openFor(scope, { partyId: from.partyId, address: from.value, role, first, media, now });
+    await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value);
+    for (const t of rest) land(file, from.partyId, t, media.get(t.id) ?? []);
+  }
+  await syncControl(scope, file, from.partyId, row.conversationId, now);
+
+  const holder = randomUUID();
+  const wait: TurnWait = {
+    partyId: from.partyId,
+    channel: row.channel,
+    turnIds: burst.map((t) => t.id),
+    dueAt: now.toISOString(),
+    holder,
+    handedAt: now.toISOString(),
+  };
+  (file.waits ??= []).push(wait);
+
+  if (standing) {
+    const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
+    return { go: true, held, turnIds: wait.turnIds, holder };
+  }
+  // A conversation is one per job: opening one opens the job, and every later turn's event names it.
+  const { jobId } = await openEnquiryJob(scope, { customerPartyId: from.partyId, by: DESK_INTAKE });
+  await linkConversationJob(scope, { conversationId: row.conversationId, jobId, by: DESK_INTAKE });
+  const held = await createCaseFile(scope, {
+    file,
+    conversationId: row.conversationId,
+    partyId: from.partyId,
+    jobId,
+    by: DESK_INTAKE,
+  });
+  return { go: true, held, turnIds: wait.turnIds, holder };
+}
+
+/**
+ * Who wrote in, as the desk's record names them. Staff and handymen are asked of `can`, never read
+ * from a role's name; anyone else is a customer, known once a job of theirs has been quoted or invoiced.
+ */
+async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
+  const principal = await loadPrincipal(scope, partyId);
+  if (principal && can(principal, 'desk.view_all')) return 'internal';
+  if (principal && can(principal, 'offers.respond')) return 'contractor';
+  return (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
+}
+
+/** The inbound turns on a channel of a conversation that the desk has not been through yet: the ones still on its queue. */
+async function unreadOn(scope: BusinessScope, conversationId: string, channel: Channel): Promise<TurnRow[]> {
+  const rows = await scope.tx
+    .select({ turn: turns })
+    .from(eventOutbox)
+    .innerJoin(events, and(eq(events.businessId, eventOutbox.businessId), eq(events.id, eventOutbox.eventId)))
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(eventOutbox.businessId, scope.businessId),
+        eq(eventOutbox.topic, DESK_INBOUND_TOPIC),
+        eq(eventOutbox.status, 'pending'),
+        eq(events.type, 'turn.recorded'),
+        eq(turns.conversationId, conversationId),
+        eq(turns.channel, channel),
+        eq(turns.direction, 'inbound'),
+      ),
+    )
+    .orderBy(asc(turns.occurredAt), asc(events.seq));
+  return rows.map((r) => r.turn);
+}
+
+/** Each turn's photos and videos, as the conversation carries them: the documents the channel layer kept. */
+async function mediaOf(scope: BusinessScope, rows: TurnRow[]): Promise<Map<string, TurnMedia[]>> {
+  const idsOf = (row: TurnRow) => (Array.isArray(row.media) ? (row.media as unknown[]) : []).map(String);
+  const ids = rows.flatMap(idsOf);
+  const kept = ids.length
+    ? await scope.tx
+        .select({ id: documents.id, kind: documents.kind, durability: documents.durability })
+        .from(documents)
+        .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, ids)))
+    : [];
+  const byId = new Map(kept.map((d) => [d.id, d]));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      idsOf(row).flatMap((id): TurnMedia[] => {
+        const doc = byId.get(id);
+        if (!doc || (doc.kind !== 'customer_photo' && doc.kind !== 'customer_video')) return [];
+        const kind = doc.kind === 'customer_photo' ? 'image' : 'video';
+        return [
+          {
+            id,
+            kind,
+            mime: `${kind}/*`,
+            path: null,
+            url: null,
+            description: null,
+            stored: doc.durability === 'stored' ? 'durable' : 'local_only',
+          },
+        ];
+      }),
+    ]),
+  );
+}
+
+/** The words of a recorded turn as the desk reads them. A new email's subject is part of what they wrote. */
+function wordsOf(row: TurnRow): string {
+  const subject = row.channel === 'email' ? (row.subject ?? '').trim() : '';
+  return subject && !/^(re|fwd?)\s*:/i.test(subject) ? `${subject}\n\n${row.body}`.trim() : row.body;
+}
+
+const kindOf = (row: TurnRow, media: TurnMedia[]): Turn['kind'] =>
+  row.channel === 'form' ? 'form' : row.channel === 'call' ? 'system' : media.length ? 'media' : 'text';
+
+/** Put a recorded turn on a conversation, under the recorded turn's own id. */
+function land(file: CaseFile, partyId: string, row: TurnRow, media: TurnMedia[]): void {
+  // A conversation's turns are in order. One that reaches it late is dated after what it follows.
+  const last = file.turns[file.turns.length - 1];
+  const at = new Date(Math.max(row.occurredAt.getTime(), last ? Date.parse(last.at) : 0)).toISOString();
+  const landed = appendTurn(file, {
+    id: row.id,
+    at,
+    channel: row.channel,
+    direction: 'inbound',
+    partyId,
+    kind: kindOf(row, media),
+    body: wordsOf(row),
+    media,
+    runId: null,
+    approver: null,
+    ...(row.deliveryId ? { deliveryId: `${row.channel}:${row.deliveryId}` } : {}),
+  });
+  if (!landed.ok)
+    throw new Error(`turn ${row.id} could not be put on conversation ${file.id}: ${landed.reason}`);
+}
+
+/** Open a conversation on a person's first unread turn, with what the record already says of them. */
+async function openFor(
+  scope: BusinessScope,
+  input: {
+    partyId: string;
+    address: string;
+    role: Role;
+    first: TurnRow;
+    media: Map<string, TurnMedia[]>;
+    now: Date;
+  },
+): Promise<CaseFile> {
+  const { partyId, first } = input;
+  const key = canonical(input.address);
+  if (!key) throw new Error(`the address turn ${first.id} arrived from is not in its stored form`);
+  const [person] = await scope.tx
+    .select({ displayName: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
+  const name = person?.displayName.trim();
+  const media = input.media.get(first.id) ?? [];
+  const opened = open(
+    {
+      identity: {
+        ok: true,
+        personId: partyId,
+        customerId: null,
+        role: input.role,
+        isNew: input.role === 'new_person',
+        canonical: key,
+        propertyId: null,
+        landlordId: null,
+        // A party nobody has named yet is kept as "Unknown" (@handy-os/identity), which is not a name.
+        name: name && name !== 'Unknown' ? name : null,
+      },
+      channel: first.channel,
+      address: input.address,
+      firstTurn: {
+        at: first.occurredAt.toISOString(),
+        channel: first.channel,
+        kind: kindOf(first, media),
+        body: wordsOf(first),
+        media,
+        ...(first.deliveryId ? { deliveryId: `${first.channel}:${first.deliveryId}` } : {}),
+      },
+    },
+    {
+      now: () => input.now,
+      // The conversation is a row and its first turn is the recorded one: both ids are uuids of the record.
+      newId: (prefix) =>
+        prefix === 'case' ? randomUUID() : prefix === 'turn' ? first.id : `${prefix}_${randomUUID()}`,
+    },
+  );
+  if (!opened.ok) throw new Error(`no conversation could be opened for turn ${first.id}: ${opened.reason}`);
+  const party = partyOf(opened.value, partyId)!;
+  party.alreadyRung ||= await hasRungBefore(scope, first.conversationId);
+  return opened.value;
+}
+
+/** Whether a call from this person is on the record: they have had the touch point a call offer is for (ruling 259). */
+async function hasRungBefore(scope: BusinessScope, conversationId: string): Promise<boolean> {
+  const [call] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.channel, 'call'),
+        eq(turns.direction, 'inbound'),
+      ),
+    )
+    .limit(1);
+  return !!call;
+}
+
+/** Records that a party can be reached on a channel, once. */
+function carries(party: Party, kind: Channel, address: string, lastInboundAt: string | null = null): void {
+  if (!party.channels.some((c) => c.kind === kind)) party.channels.push({ kind, address, lastInboundAt });
+}
+
+/**
+ * Where a reply can reach the person. The channel they wrote on carries its own reply. A form
+ * cannot, so its reply opens by WhatsApp, else SMS (ruling 250's web-form detail), else email.
+ *
+ * WhatsApp is on the list only where they have written to us on it from that number, which is the
+ * one proof the record holds that the number is on WhatsApp, with the window as their last message
+ * left it. Where that window has shut the gate refuses free text, which never goes by SMS instead
+ * (ruling 34), so the turn is held for a person. The approved template that opens WhatsApp to a
+ * number that has never written is the channel layer's and is not built: until it is, such a lead
+ * is answered by SMS. A WhatsApp address is never made up from a number somebody typed.
+ */
+async function reachOf(scope: BusinessScope, party: Party, channel: Channel, address: string): Promise<void> {
+  carries(party, channel, address);
+  if (channel !== 'form') return;
+  for (const held of await addressesOfParty(scope, party.personId)) {
+    if (held.kind === 'email') carries(party, 'email', held.value);
+    if (held.kind !== 'phone_e164') continue;
+    const [last] = await scope.tx
+      .select({ at: turns.occurredAt })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.partyIdentifierId, held.identifierId),
+          eq(turns.channel, 'whatsapp'),
+          eq(turns.direction, 'inbound'),
+        ),
+      )
+      .orderBy(desc(turns.occurredAt))
+      .limit(1);
+    if (last) carries(party, 'whatsapp', held.value, last.at.toISOString());
+    if (!isUkNonMobile(held.value)) carries(party, 'sms', held.value);
+  }
+}
+
+/** The conversation's copy of who holds the customer, from the channel layer's record: the desk composes nothing while a person does. */
+async function syncControl(
+  scope: BusinessScope,
+  file: CaseFile,
+  partyId: string,
+  conversationId: string,
+  now: Date,
+): Promise<void> {
+  const party = partyOf(file, partyId);
+  if (!party) return;
+  const { control, by, since } = await conversationControl(scope, conversationId);
+  if (control !== 'human') {
+    delete party.control;
+    return;
+  }
+  party.control = {
+    approver: by ?? 'a person',
+    reason: 'taken over at the desk',
+    since: (since ?? now).toISOString(),
+  };
+}

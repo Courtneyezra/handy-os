@@ -181,6 +181,61 @@ describe('a send that goes', () => {
     ).toHaveLength(1);
   });
 
+  it('keeps the words and the fixed lines with the send, and hands back what went when it is retried', async () => {
+    const customer = await whatsappCustomer();
+    const offer = {
+      kind: 'call_offer',
+      text: 'Would a quick call help? I can ring you on Wednesday 7 October at 10:30am.',
+      kbId: null,
+      offer: {
+        nowOffered: false,
+        slots: [
+          {
+            startsAt: '2026-10-07T09:30:00.000Z',
+            endsAt: '2026-10-07T10:00:00.000Z',
+            label: 'Wednesday 7 October, 10:30am',
+          },
+        ],
+      },
+    };
+    const gas = { kind: 'gas', text: 'We do not work on gas.', kbId: 'kb_gas' };
+    const message = reply(customer.partyId, {
+      sender: 'agent.desk',
+      approver: agentActor('desk'),
+      runId: 'run_lines',
+      body: `Thanks for that.\n---\n${gas.text}\n---\n${offer.text}`,
+      lines: [gas, offer],
+    });
+    const first = await send(message);
+    expect(first).toMatchObject({ outcome: 'sent' });
+    expect(first).not.toHaveProperty('body');
+
+    // A retry is written differently, as a caller that died and read the turn again would write it.
+    const again = await send({ ...message, body: 'Something else entirely.', lines: [] });
+    expect(again).toMatchObject({
+      outcome: 'sent',
+      duplicate: true,
+      turnId: (first as { turnId: string }).turnId,
+      body: message.body,
+      lines: [gas, offer],
+    });
+    expect(wires(customer.phone)).toEqual(['whatsapp']);
+    // They are in the turn's own row; the event record carries no words.
+    const [turn] = await t.admin<{ lines: unknown }>(`select lines from turns where id = $1`, [
+      (first as { turnId: string }).turnId,
+    ]);
+    expect(turn!.lines).toEqual([gas, offer]);
+    const events = await eventsOf((first as { turnId: string }).turnId);
+    expect(JSON.stringify(events.map((e) => e.payload))).not.toMatch(/quick call|gas/);
+  });
+
+  it('refuses lines that are not fixed lines, as a caller’s mistake, before anything is recorded', async () => {
+    const customer = await whatsappCustomer();
+    const message = reply(customer.partyId, { lines: [{ kind: '', text: 'x', kbId: null }] });
+    expect(await failure(send(message))).toMatch(/a send's lines are fixed lines/);
+    expect(wires(customer.phone)).toEqual([]);
+  });
+
   it('writes nothing into the other business', async () => {
     const customer = await whatsappCustomer();
     const before = await t.admin(`select count(*)::int as n from events where business_id = $1`, [

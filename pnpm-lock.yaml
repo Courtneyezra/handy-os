@@ -281,22 +281,30 @@ importers:
 
   apps/worker:
     dependencies:
+      '@handy-os/agents':
+        specifier: workspace:*
+        version: link:../../packages/agents
+      '@handy-os/comms':
+        specifier: workspace:*
+        version: link:../../packages/comms
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@handy-os/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@handy-os/desk':
+        specifier: workspace:*
+        version: link:../../packages/desk
+      '@handy-os/identity':
+        specifier: workspace:*
+        version: link:../../packages/identity
       '@handy-os/orchestration':
         specifier: workspace:*
         version: link:../../packages/orchestration
       drizzle-orm:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)
-    devDependencies:
-      '@handy-os/identity':
-        specifier: workspace:*
-        version: link:../../packages/identity
 
   packages/agents:
     dependencies:
@@ -363,6 +371,12 @@ importers:
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@handy-os/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: ^0.45.3
+        version: 0.45.3(@electric-sql/pglite@0.5.8)
       zod:
         specifier: ^4.6.5
         version: 4.6.5
