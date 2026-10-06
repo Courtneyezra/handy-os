@@ -2,25 +2,36 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import { boundaries } from './tools/eslint/boundaries.mjs';
 
-// The one event path: only appendEvent writes the event record or its outbox.
-const EVENT_INSERT = {
-  selector:
-    "CallExpression[callee.property.name='insert']:matches([arguments.0.name=/^(events|eventOutbox)$/], [arguments.0.property.name=/^(events|eventOutbox)$/])",
+const EVENT_PATH = 'packages/db/src/events.ts';
+const GATES = ['packages/comms/src/gate.ts', 'packages/comms/src/providers/**/*.ts'];
+const PRICE_WRITER = 'packages/quoting/src/price-writer.ts';
+const LEDGER_WRITER = 'packages/money/src/ledger.ts';
+const SEED = 'packages/db/src/seed.ts';
+
+/** A call of `.insert(table)` or `.update(table)` on one of the named tables, however the table is reached. */
+const writeTo = (methods, tables) =>
+  `CallExpression[callee.property.name=/^(${methods})$/]:matches([arguments.0.name=/^(${tables})$/], [arguments.0.property.name=/^(${tables})$/])`;
+
+const ONE_EVENT_PATH = {
+  selector: writeTo('insert', 'events|eventOutbox'),
   message:
     'The event record is written only by appendEvent (@handy-os/db). Call it instead of inserting an event.',
 };
-
 // The one gate: only the outbound gate puts a message on a provider's wire.
-const PROVIDER_WIRE = {
+const ONE_GATE = {
   selector: 'CallExpression[callee.property.name=/^(sendWhatsApp|sendSms|sendEmail)$/]',
   message:
     'A message leaves only through the outbound gate (sendMessage in @handy-os/comms). Call it instead of a provider.',
 };
+const ONE_PRICE_WRITER = {
+  selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials'),
+  message:
+    'A price is written only by the one price writer (packages/quoting/src/price-writer.ts). Call draftQuote, approveOrEditQuote or decideHeldQuote instead of writing a quote row.',
+};
 
 // The one ledger: only postEntry writes a ledger entry or a posting.
-const LEDGER_INSERT = {
-  selector:
-    "CallExpression[callee.property.name='insert']:matches([arguments.0.name=/^(ledgerEntries|ledgerPostings)$/], [arguments.0.property.name=/^(ledgerEntries|ledgerPostings)$/])",
+const ONE_LEDGER = {
+  selector: writeTo('insert', 'ledgerEntries|ledgerPostings'),
   message:
     'Money moves only as postings written by postEntry (@handy-os/money). Call it instead of inserting into the ledger.',
 };
@@ -43,26 +54,39 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
     },
   },
+  // Four of the one-path rules are held here, as syntax the lint refuses outside the one file that
+  // may use it. `no-restricted-syntax` is one rule with one list, so each block below states the
+  // whole list that applies to its files.
   {
-    // The one event path, the one gate and the one ledger, everywhere but in their own files.
     files: ['**/*.ts', '**/*.tsx'],
-    rules: { 'no-restricted-syntax': ['error', EVENT_INSERT, PROVIDER_WIRE, LEDGER_INSERT] },
+    ignores: [EVENT_PATH, ...GATES, PRICE_WRITER, LEDGER_WRITER, SEED],
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
   },
   {
-    // appendEvent's own file writes the event record.
-    files: ['packages/db/src/events.ts'],
-    rules: { 'no-restricted-syntax': ['error', PROVIDER_WIRE, LEDGER_INSERT] },
+    // The one event path: only appendEvent writes the event record or its outbox.
+    files: [EVENT_PATH],
+    rules: { 'no-restricted-syntax': ['error', ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
   },
   {
     // The outbound gate asks the providers, and the adapters are the providers.
-    files: ['packages/comms/src/gate.ts', 'packages/comms/src/providers/**/*.ts'],
-    rules: { 'no-restricted-syntax': ['error', EVENT_INSERT, LEDGER_INSERT] },
+    files: GATES,
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_PRICE_WRITER, ONE_LEDGER] },
   },
   {
-    // postEntry's own file writes the ledger. The seed is the one other writer of the ledger, and the
-    // database holds it to the same rules (a balanced, append-only entry).
-    files: ['packages/money/src/ledger.ts', 'packages/db/src/seed.ts'],
-    rules: { 'no-restricted-syntax': ['error', EVENT_INSERT, PROVIDER_WIRE] },
+    // The one price writer.
+    files: [PRICE_WRITER],
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_LEDGER] },
+  },
+  {
+    // postEntry's own file writes the ledger.
+    files: [LEDGER_WRITER],
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER] },
+  },
+  {
+    // The synthetic seed puts a quote and a ledger entry in every test database. The database holds
+    // its ledger entry to the same rules (a balanced, append-only entry).
+    files: [SEED],
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE] },
   },
   {
     files: ['**/*.mjs'],

@@ -197,3 +197,80 @@ export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 /** `dead`: every attempt failed and nothing will try it again without a person. */
 export const QUEUE_JOB_STATUSES = ['pending', 'done', 'dead'] as const;
 export type QueueJobStatus = (typeof QUEUE_JOB_STATUSES)[number];
+
+/**
+ * The one job vocabulary. Every quote line, every SKU and every reference rate is in exactly one of
+ * these; nothing prices, matches or reports on a category that is not here.
+ */
+export const JOB_CATEGORIES = [
+  'general_fixing',
+  'flat_pack',
+  'tv_mounting',
+  'carpentry',
+  'plumbing_minor',
+  'electrical_minor',
+  'painting',
+  'tiling',
+  'plastering',
+  'lock_change',
+  'guttering',
+  'pressure_washing',
+  'fencing',
+  'garden_maintenance',
+  'bathroom_fitting',
+  'kitchen_fitting',
+  'door_fitting',
+  'flooring',
+  'curtain_blinds',
+  'silicone_sealant',
+  'shelving',
+  'furniture_repair',
+  'waste_removal',
+  'other',
+] as const;
+export type JobCategory = (typeof JOB_CATEGORIES)[number];
+
+export const isJobCategory = (value: unknown): value is JobCategory =>
+  (JOB_CATEGORIES as readonly unknown[]).includes(value);
+
+/** What a SKU is: a piece of work with a list price, or a material on the price list at its cost. */
+export const SKU_KINDS = ['service', 'material'] as const;
+export type SkuKind = (typeof SKU_KINDS)[number];
+
+/** How a service SKU is priced: one price, a price per unit, or a price per named tier. */
+export const SKU_SHAPES = ['fixed', 'per_unit', 'tiered'] as const;
+export type SkuShape = (typeof SKU_SHAPES)[number];
+
+/**
+ * Where a quote version stands. `draft` is the engine's own, waiting for the assigned handyman;
+ * `approved` may go to the customer; `held` is outside the envelope and waiting for the operator;
+ * `declined` is a held version the operator refused; `superseded` was replaced by a later version.
+ */
+export const QUOTE_VERSION_STATUSES = ['draft', 'approved', 'held', 'declined', 'superseded'] as const;
+export type QuoteVersionStatus = (typeof QUOTE_VERSION_STATUSES)[number];
+
+/** Whether an edited version sits inside what the assigned handyman may approve himself. */
+export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;
+export type EnvelopeCheck = (typeof ENVELOPE_CHECKS)[number];
+
+/** Why a version is outside the envelope. */
+export const ENVELOPE_BREACH_KINDS = [
+  'time_outside_band',
+  'no_ai_estimate',
+  'total_outside_envelope',
+] as const;
+export type EnvelopeBreachKind = (typeof ENVELOPE_BREACH_KINDS)[number];
+
+/**
+ * How the engine arrived at a line's labour price. Every one of them is the engine: no vocabulary
+ * word exists for a price a person typed, because nobody types one.
+ */
+export const PRICE_BASES = ['model', 'catalogue', 'fixed_tier', 'reference', 'scaled'] as const;
+export type PriceBasis = (typeof PRICE_BASES)[number];
+
+/** Who or what set a line's time. */
+export const TIME_SOURCES = ['history', 'model', 'fallback', 'catalogue', 'handyman', 'operator'] as const;
+export type TimeSource = (typeof TIME_SOURCES)[number];
+
+export const ESTIMATE_CONFIDENCES = ['low', 'medium', 'high'] as const;
+export type EstimateConfidence = (typeof ESTIMATE_CONFIDENCES)[number];

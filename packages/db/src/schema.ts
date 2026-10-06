@@ -47,8 +47,11 @@ import {
   DOMAIN_TABLES,
   E164_PATTERN,
   EMAIL_PATTERN,
+  ENVELOPE_CHECKS,
+  ESTIMATE_CONFIDENCES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
+  JOB_CATEGORIES,
   JOB_COMPLEXITIES,
   JOB_STAGES,
   LEDGER_ACCOUNTS,
@@ -64,12 +67,17 @@ import {
   PAYMENT_OPTIONS,
   PAYOUT_STATUSES,
   POSTING_DIRECTIONS,
+  PRICE_BASES,
+  QUOTE_VERSION_STATUSES,
   RETENTION_CLASSES,
   ROLES,
   SENDER_CHANNELS,
   SETTING_KINDS,
+  SKU_KINDS,
+  SKU_SHAPES,
   TASK_CAPABILITIES,
   TASK_STATUSES,
+  TIME_SOURCES,
   TURN_DIRECTIONS,
   TURN_STATUSES,
   VAT_SCHEMES,
@@ -854,6 +862,326 @@ export const calls = pgTable(
     oneOf('calls_direction_check', t.direction, CALL_DIRECTIONS),
     oneOf('calls_status_check', t.status, CALL_STATUSES),
     check('calls_duration_check', sql`${t.durationSeconds} is null or ${t.durationSeconds} >= 0`),
+  ],
+);
+
+// ---------------------------------------------------------------- the price list and quotes
+
+/** One tier of a tiered service SKU. */
+export interface SkuTier {
+  label: string;
+  pricePence: number;
+  scheduleMinutes: number;
+}
+
+/**
+ * THE ONE SKU TABLE: everything the business has a list price or a list cost for.
+ *
+ * A `service` is a piece of work the engine prices straight from this row (one price, a price per
+ * unit, or a price per tier) and books for the row's minutes. A `material` is an item on the price
+ * list at its trade cost; the engine adds the margin. A quote line's materials can only be rows of
+ * this table, so nobody types a material's price.
+ */
+export const skus = pgTable(
+  'skus',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The business's own code for it, e.g. TAP-MIXER-01. */
+    code: text('code').notNull(),
+    kind: text('kind', { enum: SKU_KINDS }).notNull(),
+    name: text('name').notNull(),
+    category: text('category', { enum: JOB_CATEGORIES }).notNull(),
+    /** What the customer reads under the name. */
+    customerDescription: text('customer_description'),
+    /** What one unit is: a door, a shelf, a tube. */
+    unitLabel: text('unit_label'),
+
+    // A service: how it is priced. Null on a material.
+    shape: text('shape', { enum: SKU_SHAPES }),
+    /** `fixed`: the price and the minutes on site. */
+    pricePence: integer('price_pence'),
+    scheduleMinutes: integer('schedule_minutes'),
+    /** `per_unit`: the price and minutes of one unit, the fewest units charged, and one setup. */
+    pricePerUnitPence: integer('price_per_unit_pence'),
+    minimumUnits: integer('minimum_units'),
+    minutesPerUnit: integer('minutes_per_unit'),
+    setupMinutes: integer('setup_minutes'),
+    /** `tiered`: the tiers to choose between. */
+    tiers: jsonb('tiers').$type<SkuTier[]>(),
+    /** Added once to the price of a Saturday booking. */
+    offPeakWeekendPremiumPence: integer('off_peak_weekend_premium_pence').notNull().default(0),
+
+    // A material: what one unit costs the business, before VAT and before margin. Null on a service.
+    unitCostPence: integer('unit_cost_pence'),
+    supplier: text('supplier'),
+    supplierItemNumber: text('supplier_item_number'),
+
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('skus_code_key').on(t.businessId, t.code),
+    index('skus_kind_idx').on(t.businessId, t.kind, t.category),
+    oneOf('skus_kind_check', t.kind, SKU_KINDS),
+    oneOf('skus_category_check', t.category, JOB_CATEGORIES),
+    oneOf('skus_shape_check', t.shape, SKU_SHAPES),
+    check(
+      'skus_material_check',
+      sql`${t.kind} <> 'material' or (${t.shape} is null and ${t.unitCostPence} is not null and ${t.unitCostPence} >= 0)`,
+    ),
+    check(
+      'skus_service_check',
+      sql`${t.kind} <> 'service' or (${t.unitCostPence} is null and case ${t.shape}
+        when 'fixed' then ${t.pricePence} is not null and ${t.pricePence} >= 0 and ${t.scheduleMinutes} is not null and ${t.scheduleMinutes} >= 0
+        when 'per_unit' then ${t.pricePerUnitPence} is not null and ${t.pricePerUnitPence} >= 0 and ${t.minutesPerUnit} is not null and ${t.minutesPerUnit} >= 0
+        when 'tiered' then ${t.tiers} is not null and jsonb_typeof(${t.tiers}) = 'array' and jsonb_array_length(${t.tiers}) > 0
+        else false end)`,
+    ),
+    check('skus_premium_check', sql`${t.offPeakWeekendPremiumPence} >= 0`),
+  ],
+);
+
+/** A job's quote. Its content is its versions; this row is what they hang from. */
+export const quotes = pgTable(
+  'quotes',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('quotes_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    unique('quotes_job_key').on(t.businessId, t.jobId),
+  ],
+);
+
+/**
+ * One priced state of a quote. A version's prices are never edited: a change of time, materials or
+ * lines is a new version the engine prices, which supersedes this one.
+ *
+ * Written only by the one price writer (packages/quoting/src/price-writer.ts).
+ */
+export const quoteVersions = pgTable(
+  'quote_versions',
+  {
+    id: id(),
+    businessId: businessId(),
+    quoteId: uuid('quote_id').notNull(),
+    /** From 1, in the order the versions were written. */
+    versionNo: integer('version_no').notNull(),
+    status: text('status', { enum: QUOTE_VERSION_STATUSES }).notNull(),
+    /** The version this one was made from by an edit. Null on the engine's own draft. */
+    supersedesVersionId: uuid('supersedes_version_id'),
+    /** The job's scope version this was priced from. */
+    scopeVersion: integer('scope_version').notNull(),
+    /** Who caused this version: the engine's draft names the agent, an edit names the person. */
+    createdBy: text('created_by').notNull(),
+    /** Who stood behind it: the assigned handyman inside the envelope, the operator outside it. Never an agent. */
+    approvedBy: text('approved_by'),
+    approvedAt: at('approved_at'),
+    declinedBy: text('declined_by'),
+    declinedAt: at('declined_at'),
+    /** Null on the engine's own draft; otherwise where the edit sat. */
+    envelopeCheck: text('envelope_check', { enum: ENVELOPE_CHECKS }),
+    /** What was outside, line by line (packages/domain `EnvelopeBreach`). Empty when inside. */
+    envelopeBreaches: jsonb('envelope_breaches').notNull().default([]),
+    /** The total of the engine's own draft: what the job envelope is measured from. */
+    engineTotalPence: integer('engine_total_pence').notNull(),
+    /** Labour before the batch discount. */
+    labourPence: integer('labour_pence').notNull(),
+    batchDiscountPercent: doublePrecision('batch_discount_percent').notNull().default(0),
+    discountPence: integer('discount_pence').notNull().default(0),
+    /** Materials at margin: what the customer pays for them. */
+    materialsPence: integer('materials_pence').notNull().default(0),
+    /** The structural cost buckets added to the total, before the cap and the rounding; 0 when decomposed pricing is off. */
+    structuralPence: integer('structural_pence').notNull().default(0),
+    totalPence: integer('total_pence').notNull(),
+    depositPence: integer('deposit_pence').notNull(),
+    /** What the total would be at the low and the high end of the estimated time. */
+    bandLowPence: integer('band_low_pence'),
+    bandHighPence: integer('band_high_pence'),
+    /** What the engine was asked and what it did: signals, visit and travel, allowances, adjustments. */
+    pricing: jsonb('pricing').notNull().default({}),
+    /** The words the engine wrote for the customer alongside the price. Nothing here is sent by being stored. */
+    messaging: jsonb('messaging'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('quote_versions_quote_fk', [t.businessId, t.quoteId], [quotes.businessId, quotes.id]),
+    within('quote_versions_supersedes_fk', [t.businessId, t.supersedesVersionId], [t.businessId, t.id]),
+    unique('quote_versions_number_key').on(t.businessId, t.quoteId, t.versionNo),
+    // A quote has one current version (the draft, or the approved one), and at most one waiting for the operator.
+    uniqueIndex('quote_versions_current_key')
+      .on(t.businessId, t.quoteId)
+      .where(sql`${t.status} in ('draft', 'approved')`),
+    uniqueIndex('quote_versions_held_key')
+      .on(t.businessId, t.quoteId)
+      .where(sql`${t.status} = 'held'`),
+    oneOf('quote_versions_status_check', t.status, QUOTE_VERSION_STATUSES),
+    oneOf('quote_versions_envelope_check', t.envelopeCheck, ENVELOPE_CHECKS),
+    isActor('quote_versions_created_by_check', t.createdBy),
+    isActor('quote_versions_approved_by_check', t.approvedBy),
+    isActor('quote_versions_declined_by_check', t.declinedBy),
+    check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
+    check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
+    check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
+    // A person approves a price. An agent never does.
+    check('quote_versions_approver_check', sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%'`),
+    check(
+      'quote_versions_status_approver_check',
+      sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held') or ${t.approvedBy} is null)`,
+    ),
+    // What is waiting for the operator is outside the envelope, and says why.
+    check(
+      'quote_versions_held_check',
+      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0)`,
+    ),
+    check(
+      'quote_versions_money_check',
+      sql`${t.labourPence} >= 0 and ${t.discountPence} >= 0 and ${t.materialsPence} >= 0 and ${t.structuralPence} >= 0 and ${t.totalPence} >= 0 and ${t.depositPence} >= 0 and ${t.depositPence} <= ${t.totalPence} and ${t.engineTotalPence} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * One line of a quote version, with the engine's guardrails stored beside its price so the envelope
+ * is auditable from the row. There is no column a typed price could go in: `labour_pence` is what
+ * the engine made of the line's inputs, and `price_basis` says how.
+ */
+export const quoteLines = pgTable(
+  'quote_lines',
+  {
+    id: id(),
+    businessId: businessId(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    position: integer('position').notNull(),
+    /** The line's identity across the versions of one quote. */
+    lineKey: text('line_key').notNull(),
+    description: text('description').notNull(),
+    category: text('category', { enum: JOB_CATEGORIES }).notNull(),
+    priceBasis: text('price_basis', { enum: PRICE_BASES }).notNull(),
+    /** The service SKU the line was priced from, with the units or the tier chosen. */
+    skuId: uuid('sku_id'),
+    unitCount: integer('unit_count'),
+    selectedTier: text('selected_tier'),
+    /** The tier of a fixed-fee category (a van load), when the line is priced by one. */
+    fixedTier: text('fixed_tier'),
+
+    /** Time on site, as it stands on this version. */
+    minutes: integer('minutes').notNull(),
+    /** The AI's time for the line, or the catalogue's: what the handyman's band is measured from. Null on a line with no estimate. */
+    aiMinutes: integer('ai_minutes'),
+    minutesLow: integer('minutes_low'),
+    minutesHigh: integer('minutes_high'),
+    /** This line's share of the job's one setup and one cleanup allowance. */
+    allowanceMinutes: integer('allowance_minutes').notNull().default(0),
+    timeSource: text('time_source', { enum: TIME_SOURCES }).notNull(),
+    confidence: text('confidence', { enum: ESTIMATE_CONFIDENCES }),
+    /** A line someone should look at twice, and why. */
+    checkThis: boolean('check_this').notNull().default(false),
+    checkReason: text('check_reason'),
+    flags: text('flags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    assumptions: jsonb('assumptions').notNull().default([]),
+    notIncluded: jsonb('not_included').notNull().default([]),
+    /** What the estimator could not resolve for this line, for a person to source. */
+    unresolved: text('unresolved'),
+    requiresMaterialCollection: boolean('requires_material_collection').notNull().default(false),
+
+    /** The category's reference price for the line's time. */
+    referencePence: integer('reference_pence').notNull(),
+    /** What went into the guardrails: the model's suggestion, or the rate applied to the time. */
+    suggestedPence: integer('suggested_pence').notNull(),
+    /** The engine's labour at the AI's time: the rate an edited time is priced at. Null where time does not move the price. */
+    aiLabourPence: integer('ai_labour_pence'),
+    /** Labour, after the guardrails. Whole pounds. */
+    labourPence: integer('labour_pence').notNull(),
+    /** The guardrails this line was held to. Null where the catalogue set the price. */
+    floorPence: integer('floor_pence'),
+    ceilingPence: integer('ceiling_pence'),
+    /** Materials at cost, and at margin (what the customer pays). */
+    materialsCostPence: integer('materials_cost_pence').notNull().default(0),
+    materialsPence: integer('materials_pence').notNull().default(0),
+    /**
+     * What the line displays beyond its labour and materials: its share of the structural costs,
+     * less its share of the batch discount, the returning-customer cap and the rounding. The lines'
+     * labour, materials and adjustment add up to the version's total.
+     */
+    adjustmentPence: integer('adjustment_pence').notNull().default(0),
+    /**
+     * The VAT rate the line was priced under, in basis points (2000 is 20%; 0 while the business is
+     * not registered). The price is what the customer pays, so the VAT is inside it. The money
+     * package will take this over when it is built; until then the rate is recorded here.
+     */
+    vatRateBps: integer('vat_rate_bps').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'quote_lines_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within('quote_lines_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
+    unique('quote_lines_position_key').on(t.businessId, t.quoteVersionId, t.position),
+    unique('quote_lines_line_key').on(t.businessId, t.quoteVersionId, t.lineKey),
+    oneOf('quote_lines_category_check', t.category, JOB_CATEGORIES),
+    oneOf('quote_lines_price_basis_check', t.priceBasis, PRICE_BASES),
+    oneOf('quote_lines_time_source_check', t.timeSource, TIME_SOURCES),
+    oneOf('quote_lines_confidence_check', t.confidence, ESTIMATE_CONFIDENCES),
+    check(
+      'quote_lines_minutes_check',
+      sql`${t.minutes} >= 0 and ${t.allowanceMinutes} >= 0 and (${t.aiMinutes} is null or ${t.aiMinutes} >= 0)`,
+    ),
+    check(
+      'quote_lines_money_check',
+      sql`${t.labourPence} >= 0 and ${t.materialsCostPence} >= 0 and ${t.materialsPence} >= 0 and ${t.labourPence} + ${t.materialsPence} + ${t.adjustmentPence} >= 0 and ${t.referencePence} >= 0 and ${t.suggestedPence} >= 0`,
+    ),
+    // The price sits inside the guardrails stored beside it.
+    check(
+      'quote_lines_guardrail_check',
+      sql`(${t.floorPence} is null) = (${t.ceilingPence} is null) and (${t.floorPence} is null or (${t.floorPence} <= ${t.ceilingPence} and ${t.labourPence} between ${t.floorPence} and ${t.ceilingPence}))`,
+    ),
+    check('quote_lines_catalogue_check', sql`${t.priceBasis} <> 'catalogue' or ${t.skuId} is not null`),
+    check('quote_lines_vat_check', sql`${t.vatRateBps} >= 0 and ${t.vatRateBps} <= 10000`),
+  ],
+);
+
+/**
+ * A material on a quote line. It is a row of the price list and nothing else: the reference is not
+ * optional, and the cost is the list's cost on the day the line was priced.
+ */
+export const quoteLineMaterials = pgTable(
+  'quote_line_materials',
+  {
+    id: id(),
+    businessId: businessId(),
+    quoteLineId: uuid('quote_line_id').notNull(),
+    skuId: uuid('sku_id').notNull(),
+    quantity: integer('quantity').notNull(),
+    /** The price list's unit cost when the line was priced. */
+    unitCostPence: integer('unit_cost_pence').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'quote_line_materials_line_fk',
+      [t.businessId, t.quoteLineId],
+      [quoteLines.businessId, quoteLines.id],
+    ),
+    within('quote_line_materials_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
+    unique('quote_line_materials_sku_key').on(t.businessId, t.quoteLineId, t.skuId),
+    check('quote_line_materials_quantity_check', sql`${t.quantity} >= 1 and ${t.quantity} <= 500`),
+    check('quote_line_materials_cost_check', sql`${t.unitCostPence} >= 0`),
   ],
 );
 

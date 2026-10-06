@@ -1,0 +1,89 @@
+# @handy-os/quoting
+
+The pricing engine, the estimator and quote versions. This package owns the one price writer.
+
+## The rules
+
+- **The engine sets the price.** Nobody types one. The engine's request has no field for a price,
+  an edit that carries one is refused before anything else is read, and no table has a column a
+  typed price could go in.
+- **One engine.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
+  and writes nothing: the settings, the price list and the model are handed to it. `reprice` is the
+  same arithmetic for a quote a person has edited; it takes no model, so it cannot call one.
+- **One price writer.** A price is stored only by `src/price-writer.ts`. The lint refuses a write to
+  `quote_versions`, `quote_lines` or `quote_line_materials` from any other file, and the database
+  refuses a quote row written without its event.
+- **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
+  cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
+- **Materials come from the price list.** A quote line's material is a row of `skus`; the reference
+  is not optional and the database enforces it. The engine adds the margin.
+- **The estimator never prices.** Its output has no price field and its belt refuses a submission
+  that carries one, in a field or in words.
+- **A version is never edited.** A change of time, materials or lines is a new version the engine
+  prices, which supersedes the old one.
+
+## From a scoped job to an approved quote
+
+```
+draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, status draft
+approveOrEditQuote        the assigned handyman approves it, or changes the inputs
+decideHeldQuote           the operator approves or declines what was outside the envelope
+```
+
+The model is called between two transactions, never inside one. If the estimator fails, the job
+still gets a draft: every line priced from the reference rate and flagged, with the failure as the
+reason.
+
+## The handyman's envelope
+
+The assigned handyman may change, on his own job's quote:
+
+- a line's **time**
+- a line's **materials**, as items of the price list and quantities
+- the **lines**: remove one, add a piece of work or a service from the catalogue
+- the wording of a line's assumptions and what is not included
+
+The engine recalculates. The result is **inside the envelope**, and approved in his name, when
+
+- every line's time is within `handymanTimeBandPercent` of the estimate it is measured from (25%
+  either way: the captain's decision of 5 Oct 2026), and
+- every line has an estimate to be measured from: the AI's time, or the catalogue's for a service
+  he added from the catalogue (a line of free text he added, or one the estimator could not
+  measure, has none), and
+- the recalculated total is within `jobEnvelopePercent` of the engine's own total, give or take the
+  whole-pound rounding (`src/envelope.ts` in `packages/domain`), so a change made only of times
+  inside the band never takes the total outside.
+
+Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
+while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The
+operator approves it, declines it, or edits the quote, and what the operator approves is approved
+wherever it sits.
+
+The floor and the ceiling the engine held each line to are stored on the line, so the envelope can
+be audited from the rows.
+
+`jobEnvelopePercent` defaults to 25, following the time band. No figure has been decided for it; it
+is a setting per business so one can be.
+
+## Settings
+
+Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
+does not hold a valid value is ignored, its default stands, and the read reports the key.
+
+## VAT
+
+Each quote line records the rate it was priced under (`vat_rate_bps`): the standard rate when the
+business is registered, none when it is not. The price is what the customer pays, so the VAT is
+inside it. `packages/money` takes the accepted quote's lines from here; it prices nothing.
+
+## Tests
+
+Fakes only: `@handy-os/quoting/testing` has a model client and an agent runner that answer from a
+script, and the fixture price list. No test calls a model.
+
+## Not here
+
+The quote page, sending a quote, the deposit, matching a service SKU to free text, the real
+catalogue, and the model client itself (`packages/agents` supplies it).
+
+Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.

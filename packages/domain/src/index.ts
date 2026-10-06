@@ -1,10 +1,41 @@
 /**
  * @handy-os/domain
  *
- * Pure business rules with no IO: the pricing engine, slot composition, the price lock, fees and pay tiers. Imports no workspace package and no node builtin.
- *
- * Nothing is built here yet. The package exists so the boundary it will live inside is enforced from
- * the first line written: see boundaries.config.mjs for what it may import, and AGENTS.md for the
- * one-path rules.
+ * Pure business rules with no IO: the pricing engine's arithmetic (guardrails, structural cost
+ * buckets, materials, the deposit rule, VAT), the job's time allowances and the handyman's envelope.
+ * Slot composition, the price lock, fees and pay tiers are later changes. Imports no workspace
+ * package and no node builtin.
  */
-export {};
+export {
+  allocateBucketsToLines,
+  computeStructuralBuckets,
+  evaluateBracketCeiling,
+  foldDeltaIntoLines,
+  pickTravelFeePence,
+  type CostBucketConfig,
+  type LineBracket,
+  type PriceBuckets,
+  type StructuralBucketInput,
+  type TravelBand,
+} from './cost-buckets';
+export { depositFor } from './deposit';
+export {
+  checkEnvelope,
+  timeBand,
+  type EnvelopeBreach,
+  type EnvelopeInput,
+  type EnvelopeLine,
+  type EnvelopeResult,
+} from './envelope';
+export {
+  applyPerLineGuardrails,
+  EMERGENCY_CEILING_MULTIPLIER,
+  STANDARD_CEILING_MULTIPLIER,
+  type GuardrailInput,
+  type GuardrailOutcome,
+  type Urgency,
+} from './guardrails';
+export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
+export { formatPence, roundToWholePounds } from './money';
+export { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
+export { VAT_STANDARD_RATE_BPS, vatWithin } from './vat';

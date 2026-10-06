@@ -1,0 +1,950 @@
+/**
+ * The one price writer, over two seeded businesses: the engine's draft, the handyman's approve or
+ * edit inside and outside the envelope, the operator's decision, and what is refused. A fake model
+ * and a scripted estimator; an embedded Postgres.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  failure,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { assignRole, PermissionDeniedError } from '@handy-os/identity';
+import { eq, sql } from 'drizzle-orm';
+import type { IntakeLine } from './estimator';
+import {
+  approveOrEditQuote,
+  decideHeldQuote,
+  JobNotFoundError,
+  QuoteEditRejectedError,
+  QuoteVersionNotFoundError,
+  StaleQuoteVersionError,
+} from './price-writer';
+import { listHeldQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
+import { draftQuoteFromIntake } from './route';
+import { loadPricingSettings, pricingSettingKey, type PricingSettings } from './settings';
+import { createFakeModel, createFakeRunner, type FakeModel } from './testing';
+
+const TEST = systemActor('test');
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+/** A fresh job in a business, assigned to its seeded handyman unless told otherwise. */
+async function newJob(business: SeededBusiness, options: { assigned?: boolean } = {}): Promise<string> {
+  return withBusiness(t.db, business, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Tap and shelves',
+      requestedByPartyId: business.parties.customer,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: TEST,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: business.parties.customer,
+      stage: 'scoping',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'scoping' },
+      idempotencyKey: `test:job:${jobId}`,
+      jobId,
+    });
+    if (options.assigned !== false) {
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: TEST,
+        subjectId: assignmentId,
+        payload: { jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+        idempotencyKey: `test:assignment:${assignmentId}`,
+        jobId,
+      });
+    }
+    return jobId;
+  });
+}
+
+/** Another handyman in the business: holds the role, assigned to nothing. */
+async function anotherHandyman(business: SeededBusiness): Promise<string> {
+  return withBusiness(t.db, business, async (scope) => {
+    const partyId = randomUUID();
+    await scope.tx.insert(schema.parties).values({
+      id: partyId,
+      businessId: scope.businessId,
+      kind: 'person',
+      displayName: 'Second Test Handyman',
+      createdFrom: 'seed',
+    });
+    await appendEvent(scope, {
+      type: 'party.created',
+      actor: TEST,
+      subjectId: partyId,
+      payload: { kind: 'person', createdFrom: 'seed' },
+      idempotencyKey: `test:party:${partyId}`,
+    });
+    await assignRole(scope, { partyId, role: 'contractor', by: TEST });
+    return partyId;
+  });
+}
+
+async function setPricingSetting<K extends keyof PricingSettings>(
+  business: SeededBusiness,
+  name: K,
+  value: unknown,
+) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx
+      .insert(schema.settings)
+      .values({ id, businessId: scope.businessId, key: pricingSettingKey(name), value, changedBy: TEST });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: TEST,
+      subjectId: id,
+      payload: { key: pricingSettingKey(name) },
+      idempotencyKey: `test:setting:${id}`,
+    });
+  });
+}
+
+const intake: IntakeLine[] = [
+  {
+    lineId: 'line_1',
+    title: 'Fix the dripping kitchen tap',
+    category: 'plumbing_minor',
+    assumptions: ['isolation valve works'],
+  },
+  { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+];
+const goodRunner = () =>
+  createFakeRunner(async (call) => {
+    await call('submit_build', {
+      lines: [
+        {
+          lineIndex: 0,
+          time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] },
+          materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+        },
+        { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+      ],
+    });
+  });
+const goodModel = () => createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) });
+
+/** A job with the engine's draft on it: tap 90 + shelves 120 labour, 8% off the labour, one cartridge. */
+async function draftedJob(business: SeededBusiness = seeded.first, llm: FakeModel = goodModel()) {
+  const jobId = await newJob(business);
+  const drafted = await draftQuoteFromIntake(
+    t.db,
+    business,
+    { jobId, intakeLines: intake },
+    { llm, runner: goodRunner(), retryDelayMs: 0 },
+  );
+  return { jobId, ...drafted, llm };
+}
+
+const version = (business: SeededBusiness, versionId: string) =>
+  withBusiness(t.db, business, async (scope) => {
+    const view = await loadQuoteVersion(scope, versionId);
+    if (!view) throw new Error(`no version ${versionId}`);
+    return view;
+  });
+const jobQuote = (business: SeededBusiness, jobId: string) =>
+  withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
+const eventsAbout = (subjectId: string) =>
+  t.admin<{ type: string; actor: string }>(
+    `select type, actor from events where subject_id = $1 order by seq`,
+    [subjectId],
+  );
+
+describe('the engine’s draft', () => {
+  it('estimates, prices through the engine and stores the draft with its guardrails, materials and events', async () => {
+    const { jobId, quoteId, versionId, versionNo, created, estimatorFailed, llm } = await draftedJob();
+    expect({ versionNo, created, estimatorFailed }).toEqual({
+      versionNo: 1,
+      created: true,
+      estimatorFailed: null,
+    });
+    // Point, low and high runs of the one engine.
+    expect(llm.callsFor('price_lines')).toHaveLength(3);
+
+    const draft = await version(seeded.first, versionId);
+    expect(draft).toMatchObject({
+      jobId,
+      quoteId,
+      status: 'draft',
+      createdBy: 'agent:pricing-engine',
+      approvedBy: null,
+      envelopeCheck: null,
+      supersedesVersionId: null,
+      labourPence: 21_000,
+      batchDiscountPercent: 8,
+      discountPence: 1_700,
+      materialsPence: 1_100,
+      totalPence: 20_400,
+      engineTotalPence: 20_400,
+      depositPence: 6_900,
+    });
+    expect(draft.messaging).toMatchObject({ requiresHumanReview: false });
+    expect(draft.pricing).toMatchObject({
+      signals: { urgency: 'standard', materialsSupply: 'we_supply' },
+      modelFallback: false,
+    });
+
+    const [tap, shelves] = draft.lines;
+    expect(tap).toMatchObject({
+      lineKey: 'line_1',
+      category: 'plumbing_minor',
+      priceBasis: 'model',
+      minutes: 60,
+      aiMinutes: 60,
+      minutesLow: 45,
+      minutesHigh: 80,
+      allowanceMinutes: 12,
+      timeSource: 'model',
+      labourPence: 9_000,
+      aiLabourPence: 9_000,
+      // The guardrails the engine held the line to, stored beside the price.
+      floorPence: 7_200,
+      ceilingPence: 18_000,
+      materialsCostPence: 899,
+      materialsPence: 1_100,
+      // Its share of the batch discount: the lines add up to the total, VAT inside each.
+      adjustmentPence: -800,
+      vatRateBps: 2000,
+      vatPence: 1_550,
+      linePence: 9_300,
+      assumptions: ['isolation valve works'],
+    });
+    expect(tap?.materials).toEqual([
+      {
+        skuId: seeded.first.skuIds['MAT-TAP-CART-35'],
+        skuCode: 'MAT-TAP-CART-35',
+        name: '35mm ceramic tap cartridge',
+        quantity: 1,
+        unitCostPence: 899,
+      },
+    ]);
+    expect(shelves).toMatchObject({
+      lineKey: 'line_2',
+      labourPence: 12_000,
+      floorPence: 10_800,
+      ceilingPence: 16_500,
+      allowanceMinutes: 18,
+      materials: [],
+    });
+    expect(draft.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(draft.totalPence);
+
+    // Every row was written with its event, by the engine.
+    expect(await eventsAbout(quoteId)).toEqual([{ type: 'quote.opened', actor: 'agent:pricing-engine' }]);
+    expect(await eventsAbout(versionId)).toEqual([
+      { type: 'quote.version_drafted', actor: 'agent:pricing-engine' },
+    ]);
+    for (const line of draft.lines)
+      expect(await eventsAbout(line.id)).toEqual([
+        { type: 'quote.line_priced', actor: 'agent:pricing-engine' },
+      ]);
+    const [payload] = await t.admin<{ payload: unknown }>(
+      `select payload from events where subject_id = $1`,
+      [tap?.id],
+    );
+    expect(payload?.payload).toEqual({
+      quoteVersionId: versionId,
+      position: 0,
+      category: 'plumbing_minor',
+      minutes: 60,
+      labourPence: 9_000,
+      materialsPence: 1_100,
+      floorPence: 7_200,
+      ceilingPence: 18_000,
+      vatRateBps: 2000,
+    });
+  });
+
+  it('makes one draft per scope of a job: asked again it prices nothing; a new scope supersedes the old draft', async () => {
+    const first = await draftedJob();
+    const again = createFakeModel();
+    const repeat = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId: first.jobId, intakeLines: intake },
+      { llm: again, runner: goodRunner() },
+    );
+    expect(repeat).toMatchObject({ versionId: first.versionId, created: false });
+    expect(again.calls).toEqual([]);
+
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.update(schema.jobs).set({ scopeVersion: 2 }).where(eq(schema.jobs.id, first.jobId));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: TEST,
+        subjectId: first.jobId,
+        payload: { from: 'scoping', to: 'scoping' },
+        idempotencyKey: `test:rescope:${first.jobId}`,
+      });
+    });
+    const rescoped = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId: first.jobId, intakeLines: intake },
+      { llm: goodModel(), runner: goodRunner(), retryDelayMs: 0 },
+    );
+    expect(rescoped).toMatchObject({ quoteId: first.quoteId, versionNo: 2, created: true });
+    expect((await version(seeded.first, first.versionId)).status).toBe('superseded');
+    expect((await jobQuote(seeded.first, first.jobId))?.current?.id).toBe(rescoped.versionId);
+  });
+
+  it('still drafts when the estimator fails: reference-rate prices, every line flagged, nothing the handyman can approve himself', async () => {
+    const jobId = await newJob(seeded.first);
+    const llm = createFakeModel();
+    const drafted = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: intake },
+      { llm, runner: createFakeRunner(async () => Promise.reject(new Error('the model is down'))) },
+    );
+    expect(drafted.estimatorFailed).toBe('the model is down');
+    expect(llm.calls).toEqual([]);
+    const draft = await version(seeded.first, drafted.versionId);
+    expect(draft.lines.map((l) => [l.priceBasis, l.aiMinutes, l.checkThis, l.labourPence])).toEqual([
+      ['reference', null, true, 6_000],
+      ['reference', null, true, 6_000],
+    ]);
+    expect(draft.lines[0]?.checkReason).toMatch(/^estimator failed: the model is down/);
+
+    // No line has an AI estimate, so approving it is beyond the handyman: it is held for the operator.
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: seeded.first.parties.contractor,
+    });
+    expect(decision.status).toBe('held');
+    expect(decision.envelope.breaches.map((b) => b.kind)).toEqual(['no_ai_estimate', 'no_ai_estimate']);
+    expect(decision.totalPence).toBe(draft.totalPence);
+  });
+
+  it('refuses a job this business does not have', async () => {
+    const deps = { llm: createFakeModel(), runner: goodRunner() };
+    await expect(
+      draftQuoteFromIntake(t.db, seeded.first, { jobId: randomUUID(), intakeLines: intake }, deps),
+    ).rejects.toBeInstanceOf(JobNotFoundError);
+    const theirs = await newJob(seeded.second);
+    await expect(
+      draftQuoteFromIntake(t.db, seeded.first, { jobId: theirs, intakeLines: intake }, deps),
+    ).rejects.toBeInstanceOf(JobNotFoundError);
+    expect(deps.llm.calls).toEqual([]);
+  });
+});
+
+describe('the handyman approves or edits', () => {
+  const handyman = () => seeded.first.parties.contractor;
+
+  it('approves the draft as it stands, in his own name, without a new version', async () => {
+    const { versionId, quoteId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    expect(decision).toMatchObject({
+      quoteId,
+      versionId,
+      versionNo: 1,
+      status: 'approved',
+      totalPence: 20_400,
+      depositPence: 6_900,
+    });
+    expect(decision.envelope).toEqual({ check: 'inside', breaches: [] });
+    expect(await version(seeded.first, versionId)).toMatchObject({
+      status: 'approved',
+      approvedBy: partyActor(handyman()),
+      envelopeCheck: 'inside',
+    });
+    expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
+      'quote.version_drafted',
+      'quote.version_approved',
+    ]);
+    // There is nothing left to approve.
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() }),
+    ).rejects.toThrow(/already approved/);
+  });
+
+  it('changes a time within 25% and the materials: the engine recalculates, and the result is his to approve', async () => {
+    const { jobId, versionId, llm } = await draftedJob();
+    const asked = llm.calls.length;
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: {
+        lines: [
+          {
+            lineKey: 'line_1',
+            minutes: 70,
+            materials: [
+              { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+              { skuCode: 'MAT-PTFE', quantity: 2 },
+            ],
+            notIncluded: ['making good the tiles'],
+          },
+        ],
+      },
+    });
+    // No model was asked: an edit is the engine's arithmetic and nothing else.
+    expect(llm.calls).toHaveLength(asked);
+    expect(decision).toMatchObject({
+      versionNo: 2,
+      status: 'approved',
+      envelope: { check: 'inside', breaches: [] },
+    });
+    expect(decision.versionId).not.toBe(versionId);
+
+    const edited = await version(seeded.first, decision.versionId);
+    const [tap, shelves] = edited.lines;
+    // 72 engine minutes became 82 at the rate the engine priced them: 90 x 82/72 = 102.50, to the pound.
+    expect(tap).toMatchObject({
+      minutes: 70,
+      aiMinutes: 60,
+      timeSource: 'handyman',
+      priceBasis: 'scaled',
+      suggestedPence: 10_250,
+      labourPence: 10_300,
+      aiLabourPence: 9_000,
+      notIncluded: ['making good the tiles'],
+    });
+    // 8.99 + 2 x 0.99 at 27%, to the pound.
+    expect(tap).toMatchObject({ materialsCostPence: 1_097, materialsPence: 1_400 });
+    expect(tap?.materials.map((m) => [m.skuCode, m.quantity])).toEqual([
+      ['MAT-PTFE', 2],
+      ['MAT-TAP-CART-35', 1],
+    ]);
+    // The line he did not touch is exactly what it was.
+    expect(shelves).toMatchObject({
+      minutes: 90,
+      timeSource: 'model',
+      priceBasis: 'model',
+      labourPence: 12_000,
+    });
+    expect(edited).toMatchObject({
+      status: 'approved',
+      createdBy: partyActor(handyman()),
+      approvedBy: partyActor(handyman()),
+      supersedesVersionId: versionId,
+      envelopeCheck: 'inside',
+      labourPence: 22_300,
+      discountPence: 1_800,
+      materialsPence: 1_400,
+      totalPence: 21_900,
+      engineTotalPence: 20_400,
+    });
+    expect(edited.depositPence).toBe(decision.depositPence);
+
+    // The draft is superseded, not edited: its prices are what the engine drafted.
+    expect(await version(seeded.first, versionId)).toMatchObject({
+      status: 'superseded',
+      totalPence: 20_400,
+    });
+    expect((await jobQuote(seeded.first, jobId))?.current?.id).toBe(decision.versionId);
+    expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
+      'quote.version_drafted',
+      'quote.version_superseded',
+    ]);
+    expect(await eventsAbout(decision.versionId)).toEqual([
+      { type: 'quote.version_approved', actor: partyActor(handyman()) },
+    ]);
+  });
+
+  it('a time beyond 25% is outside the envelope: stored unsent as an exception for the operator, the draft still standing', async () => {
+    const { jobId, versionId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 76 }] },
+    });
+    expect(decision.status).toBe('held');
+    expect(decision.envelope).toEqual({
+      check: 'outside',
+      breaches: [
+        {
+          kind: 'time_outside_band',
+          lineKey: 'line_1',
+          aiMinutes: 60,
+          minutes: 76,
+          allowedLowMinutes: 45,
+          allowedHighMinutes: 75,
+        },
+      ],
+    });
+    const held = await version(seeded.first, decision.versionId);
+    expect(held).toMatchObject({
+      status: 'held',
+      approvedBy: null,
+      envelopeCheck: 'outside',
+      createdBy: partyActor(handyman()),
+    });
+    expect(held.breaches).toEqual(decision.envelope.breaches);
+    expect(await eventsAbout(decision.versionId)).toEqual([
+      { type: 'quote.version_held', actor: partyActor(handyman()) },
+    ]);
+
+    const quote = await jobQuote(seeded.first, jobId);
+    expect(quote?.current).toMatchObject({ id: versionId, status: 'draft' });
+    expect(quote?.held?.id).toBe(decision.versionId);
+    const exceptions = await withBusiness(t.db, seeded.first, listHeldQuoteVersions);
+    expect(exceptions.map((v) => v.id)).toContain(decision.versionId);
+    expect(await withBusiness(t.db, seeded.second, listHeldQuoteVersions)).toEqual([]);
+
+    // He thinks again and comes back inside the band: the held version is withdrawn, the new one approved.
+    const second = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
+    });
+    expect(second).toMatchObject({ status: 'approved', versionNo: 3 });
+    expect((await version(seeded.first, decision.versionId)).status).toBe('superseded');
+  });
+
+  it('a total beyond the job envelope is outside, even with every time inside its band', async () => {
+    const { versionId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_2', materials: [{ skuCode: 'MAT-TV-BRACKET-55', quantity: 4 }] }] },
+    });
+    expect(decision.status).toBe('held');
+    expect(decision.envelope.breaches).toEqual([
+      {
+        kind: 'total_outside_envelope',
+        engineTotalPence: 20_400,
+        totalPence: 30_600,
+        allowedLowPence: 15_050,
+        allowedHighPence: 25_750,
+      },
+    ]);
+  });
+
+  it('adds and removes lines: the engine prices an added line; one of free text goes to the operator because nothing estimated it', async () => {
+    const { versionId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: {
+        lines: [
+          { lineKey: 'line_2', remove: true },
+          {
+            lineKey: 'extra_1',
+            add: { title: 'Ease the sticking back door', category: 'door_fitting', minutes: 60 },
+          },
+          {
+            lineKey: 'extra_2',
+            add: { skuCode: 'SHELF-FIT-01', unitCount: 3 },
+            materials: [{ skuCode: 'MAT-SHELF-BRKT', quantity: 3 }],
+          },
+        ],
+      },
+    });
+    expect(decision.status).toBe('held');
+    // A line nothing estimated, and between them the added lines move the total beyond the job envelope too.
+    expect(decision.envelope.breaches.map((b) => b.kind)).toEqual([
+      'no_ai_estimate',
+      'total_outside_envelope',
+    ]);
+    const held = await version(seeded.first, decision.versionId);
+    expect(
+      held.lines.map((l) => [l.lineKey, l.priceBasis, l.minutes, l.aiMinutes, l.labourPence, l.timeSource]),
+    ).toEqual([
+      ['line_1', 'model', 60, 60, 9_000, 'model'],
+      // An hour at the door-fitting reference rate, raised to the minimum margin an hour.
+      ['extra_1', 'reference', 60, null, 6_000, 'handyman'],
+      // Three shelves from the catalogue: 3 x 35, and 3 x 20 minutes plus 15 of setup.
+      ['extra_2', 'catalogue', 75, 75, 10_500, 'catalogue'],
+    ]);
+    expect(held.lines[1]).toMatchObject({
+      checkThis: true,
+      checkReason: 'added by the handyman, not estimated',
+    });
+    expect(held.lines[2]).toMatchObject({
+      skuId: seeded.first.skuIds['SHELF-FIT-01'],
+      unitCount: 3,
+      floorPence: null,
+    });
+  });
+
+  it('a service the handyman adds from the catalogue is measured from its catalogue time: inside the job envelope he approves it himself', async () => {
+    const { versionId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: {
+        lines: [
+          { lineKey: 'line_2', remove: true },
+          { lineKey: 'extra_1', add: { skuCode: 'SHELF-FIT-01', unitCount: 3 } },
+        ],
+      },
+    });
+    expect(decision).toMatchObject({ status: 'approved', envelope: { check: 'inside', breaches: [] } });
+    const approved = await version(seeded.first, decision.versionId);
+    const added = approved.lines.find((l) => l.lineKey === 'extra_1');
+    expect(added).toMatchObject({ priceBasis: 'catalogue', timeSource: 'catalogue' });
+    expect(added?.aiMinutes).toBe(added?.minutes);
+    expect(approved.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(approved.totalPence);
+  });
+
+  it('a service added in an edit is priced for the job’s date: a Saturday adds its weekend premium, as the engine’s draft would', async () => {
+    const jobId = await newJob(seeded.first);
+    const drafted = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: intake, scheduledDate: '2026-10-10' },
+      { llm: goodModel(), runner: goodRunner(), retryDelayMs: 0 },
+    );
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: handyman(),
+      edit: {
+        lines: [
+          { lineKey: 'line_2', remove: true },
+          { lineKey: 'extra_1', add: { skuCode: 'TV-MOUNT-01' } },
+        ],
+      },
+    });
+    const edited = await version(seeded.first, decision.versionId);
+    // £75 from the catalogue, and £10 for a Saturday.
+    expect(edited.lines.find((l) => l.lineKey === 'extra_1')).toMatchObject({
+      priceBasis: 'catalogue',
+      labourPence: 8_500,
+    });
+  });
+
+  it('never takes a price: a typed price, a material that is not on the price list and a withdrawn item are refused, and nothing is written', async () => {
+    const { versionId, jobId } = await draftedJob();
+    const versions = async () =>
+      (
+        await t.admin(
+          `select 1 from quote_versions v join quotes q on q.id = v.quote_id where q.job_id = $1`,
+          [jobId],
+        )
+      ).length;
+    const attempt = (edit: unknown) =>
+      approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman(), edit });
+
+    for (const edit of [
+      { lines: [{ lineKey: 'line_1', labourPence: 5_000 }] },
+      { lines: [{ lineKey: 'line_1', pricePence: 5_000, minutes: 60 }] },
+      { lines: [{ lineKey: 'line_1', materials: [{ skuCode: 'MAT-PTFE', quantity: 1, unitCostPence: 1 }] }] },
+      { totalPence: 10_000, lines: [] },
+    ]) {
+      const refused = attempt(edit);
+      await expect(refused).rejects.toBeInstanceOf(QuoteEditRejectedError);
+      await expect(refused).rejects.toThrow(/A price is never typed/);
+    }
+    await expect(
+      attempt({ lines: [{ lineKey: 'line_1', materials: [{ skuCode: 'A-BOX-OF-SCREWS', quantity: 1 }] }] }),
+    ).rejects.toThrow(/not on the price list: A-BOX-OF-SCREWS/);
+    await expect(
+      attempt({ lines: [{ lineKey: 'line_1', materials: [{ skuCode: 'MAT-DISCONTINUED', quantity: 1 }] }] }),
+    ).rejects.toBeInstanceOf(QuoteEditRejectedError);
+    await expect(attempt({ lines: [{ lineKey: 'x', add: { skuCode: 'OLD-SERVICE-01' } }] })).rejects.toThrow(
+      /cannot price/,
+    );
+    expect(await versions()).toBe(1);
+    expect((await version(seeded.first, versionId)).status).toBe('draft');
+  });
+
+  it('refuses a version that no longer stands: something replaced it while the screen was open', async () => {
+    const { versionId } = await draftedJob();
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 65 }] },
+    });
+    const stale = approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 70 }] },
+    });
+    await expect(stale).rejects.toBeInstanceOf(StaleQuoteVersionError);
+    await expect(stale).rejects.toThrow(/is superseded, not the version that stands: reload/);
+  });
+
+  it('is his job’s handyman or the operator: nobody else approves, and never across businesses', async () => {
+    const { versionId } = await draftedJob();
+    const other = await anotherHandyman(seeded.first);
+    for (const partyId of [
+      other,
+      seeded.first.parties.customer,
+      seeded.first.parties.tenant,
+      randomUUID(),
+      'not-a-uuid',
+    ]) {
+      await expect(
+        approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: partyId }),
+      ).rejects.toBeInstanceOf(PermissionDeniedError);
+    }
+    // The other business cannot see the version at all, whoever asks.
+    await expect(
+      approveOrEditQuote(t.db, seeded.second, { versionId, byPartyId: seeded.second.parties.operator }),
+    ).rejects.toBeInstanceOf(QuoteVersionNotFoundError);
+    await expect(
+      decideHeldQuote(t.db, seeded.second, {
+        versionId,
+        byPartyId: seeded.second.parties.operator,
+        decision: 'approve',
+      }),
+    ).rejects.toBeInstanceOf(QuoteVersionNotFoundError);
+    expect((await version(seeded.first, versionId)).status).toBe('draft');
+
+    // A job with nobody assigned: the handyman holds the role, but it is not his job.
+    const unassigned = await newJob(seeded.first, { assigned: false });
+    const drafted = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId: unassigned, intakeLines: intake },
+      { llm: goodModel(), runner: goodRunner(), retryDelayMs: 0 },
+    );
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, { versionId: drafted.versionId, byPartyId: handyman() }),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+  });
+
+  it('the time band is the business’s setting, read when the edit is judged', async () => {
+    const { versionId } = await draftedJob(seeded.second);
+    await setPricingSetting(seeded.second, 'handymanTimeBandPercent', 10);
+    await setPricingSetting(seeded.second, 'depositPercent', 'a third');
+    const read = await withBusiness(t.db, seeded.second, loadPricingSettings);
+    expect(read.settings).toMatchObject({ handymanTimeBandPercent: 10, depositPercent: 30 });
+    expect(read.ignored).toEqual(['pricing.deposit_percent']);
+    // The first business's settings are its own.
+    expect(
+      (await withBusiness(t.db, seeded.first, loadPricingSettings)).settings.handymanTimeBandPercent,
+    ).toBe(25);
+
+    const decision = await approveOrEditQuote(t.db, seeded.second, {
+      versionId,
+      byPartyId: seeded.second.parties.contractor,
+      edit: { lines: [{ lineKey: 'line_1', minutes: 70 }] },
+    });
+    expect(decision.status).toBe('held');
+    expect(decision.envelope.breaches).toEqual([
+      {
+        kind: 'time_outside_band',
+        lineKey: 'line_1',
+        aiMinutes: 60,
+        minutes: 70,
+        allowedLowMinutes: 54,
+        allowedHighMinutes: 66,
+      },
+    ]);
+  });
+});
+
+describe('the operator decides', () => {
+  const handyman = () => seeded.first.parties.contractor;
+  const operator = () => seeded.first.parties.operator;
+  const heldJob = async () => {
+    const drafted = await draftedJob();
+    const held = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
+    });
+    expect(held.status).toBe('held');
+    return { ...drafted, heldVersionId: held.versionId };
+  };
+
+  it('keeps the draft’s batch discount: the same lines get the same price however the edits were split', async () => {
+    const swap = [
+      { lineKey: 'line_2', remove: true as const },
+      { lineKey: 'extra_1', add: { skuCode: 'TV-MOUNT-01' } },
+    ];
+    const once = await draftedJob();
+    const together = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: once.versionId,
+      byPartyId: operator(),
+      edit: { lines: swap },
+    });
+
+    const split = await draftedJob();
+    const removed = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: split.versionId,
+      byPartyId: operator(),
+      edit: { lines: [swap[0]] },
+    });
+    expect((await version(seeded.first, removed.versionId)).batchDiscountPercent).toBe(0);
+    const added = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: removed.versionId,
+      byPartyId: operator(),
+      edit: { lines: [swap[1]] },
+    });
+
+    expect((await version(seeded.first, together.versionId)).batchDiscountPercent).toBe(8);
+    expect((await version(seeded.first, added.versionId)).batchDiscountPercent).toBe(8);
+    expect(added.totalPence).toBe(together.totalPence);
+  });
+
+  it('approves a held version in the operator’s name, and it replaces the version that stood', async () => {
+    const { jobId, versionId, heldVersionId } = await heldJob();
+    // The handyman cannot decide his own exception.
+    await expect(
+      decideHeldQuote(t.db, seeded.first, {
+        versionId: heldVersionId,
+        byPartyId: handyman(),
+        decision: 'approve',
+      }),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+    const decision = await decideHeldQuote(t.db, seeded.first, {
+      versionId: heldVersionId,
+      byPartyId: operator(),
+      decision: 'approve',
+    });
+    expect(decision).toMatchObject({ versionId: heldVersionId, status: 'approved' });
+    expect(await version(seeded.first, heldVersionId)).toMatchObject({
+      status: 'approved',
+      approvedBy: partyActor(operator()),
+      envelopeCheck: 'outside',
+    });
+    expect((await version(seeded.first, versionId)).status).toBe('superseded');
+    const quote = await jobQuote(seeded.first, jobId);
+    expect(quote).toMatchObject({ current: { id: heldVersionId }, held: null });
+    expect(await eventsAbout(heldVersionId)).toEqual([
+      { type: 'quote.version_held', actor: partyActor(handyman()) },
+      { type: 'quote.version_approved', actor: partyActor(operator()) },
+    ]);
+    // It is decided: it cannot be decided again.
+    await expect(
+      decideHeldQuote(t.db, seeded.first, {
+        versionId: heldVersionId,
+        byPartyId: operator(),
+        decision: 'decline',
+      }),
+    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
+  });
+
+  it('declines a held version, and the version that stood goes on standing', async () => {
+    const { jobId, versionId, heldVersionId } = await heldJob();
+    const decision = await decideHeldQuote(t.db, seeded.first, {
+      versionId: heldVersionId,
+      byPartyId: operator(),
+      decision: 'decline',
+    });
+    expect(decision.status).toBe('declined');
+    expect(await version(seeded.first, heldVersionId)).toMatchObject({
+      status: 'declined',
+      declinedBy: partyActor(operator()),
+      approvedBy: null,
+    });
+    expect(await jobQuote(seeded.first, jobId)).toMatchObject({
+      current: { id: versionId, status: 'draft' },
+      held: null,
+    });
+  });
+
+  it('adjusts instead: the operator’s own edit is approved wherever it sits, and replaces what was held', async () => {
+    const { versionId, heldVersionId } = await heldJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: operator(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 100 }] },
+    });
+    expect(decision.status).toBe('approved');
+    expect(decision.envelope.check).toBe('outside');
+    const approved = await version(seeded.first, decision.versionId);
+    expect(approved).toMatchObject({
+      status: 'approved',
+      approvedBy: partyActor(operator()),
+      envelopeCheck: 'outside',
+    });
+    expect(approved.lines[0]).toMatchObject({ minutes: 100, timeSource: 'operator' });
+    expect((await version(seeded.first, heldVersionId)).status).toBe('superseded');
+    // Still the engine's price: the operator typed a time, not a figure.
+    expect(approved.lines[0]?.labourPence).toBe(Math.round((9_000 * 112) / 72 / 100) * 100);
+  });
+});
+
+describe('what the database itself refuses', () => {
+  it('a material that is not a row of the price list, a price outside its guardrails, an agent as approver', async () => {
+    const { versionId } = await draftedJob();
+    const draft = await version(seeded.first, versionId);
+    const line = draft.lines[0];
+    const insertMaterial = t.admin(
+      `insert into quote_line_materials (id, business_id, quote_line_id, sku_id, quantity, unit_cost_pence) values ($1, $2, $3, $4, 1, 100)`,
+      [randomUUID(), seeded.first.businessId, line?.id, randomUUID()],
+    );
+    expect(await failure(insertMaterial)).toMatch(/quote_line_materials_sku_fk/);
+    // The other business's price list is not this business's price list.
+    const theirs = t.admin(
+      `insert into quote_line_materials (id, business_id, quote_line_id, sku_id, quantity, unit_cost_pence) values ($1, $2, $3, $4, 1, 100)`,
+      [randomUUID(), seeded.first.businessId, line?.id, seeded.second.skuIds['MAT-PTFE']],
+    );
+    expect(await failure(theirs)).toMatch(/quote_line_materials_sku_fk/);
+    expect(
+      await failure(t.admin(`update quote_lines set labour_pence = 100 where id = $1`, [line?.id])),
+    ).toMatch(/quote_lines_guardrail_check/);
+    expect(
+      await failure(
+        t.admin(
+          `update quote_versions set status = 'approved', approved_by = 'agent:pricing-engine', approved_at = now() where id = $1`,
+          [versionId],
+        ),
+      ),
+    ).toMatch(/quote_versions_approver_check/);
+  });
+
+  it('a price written without its event: the application role cannot change a quote line on the quiet', async () => {
+    const { versionId } = await draftedJob();
+    const draft = await version(seeded.first, versionId);
+    // Raw SQL, as the application role: the lint would refuse the same write made through the schema.
+    const quiet = withBusiness(t.db, seeded.first, ({ tx }) =>
+      tx.execute(sql`update quote_lines set labour_pence = 9900 where id = ${draft.lines[0]?.id ?? ''}`),
+    );
+    expect(await failure(quiet)).toMatch(/no event recorded for UPDATE of quote_lines/);
+    expect((await version(seeded.first, versionId)).lines[0]?.labourPence).toBe(9_000);
+  });
+});
+
+describe('VAT on a line', () => {
+  it('is the standard rate for a business that is registered, and none for one that is not', async () => {
+    const registered = await draftedJob();
+    const draft = await version(seeded.first, registered.versionId);
+    // The price is what the customer pays; a sixth of it is the VAT inside, and the lines add up to the total.
+    expect(draft.lines.map((l) => [l.vatRateBps, l.linePence, l.vatPence])).toEqual([
+      [2000, 9_300, 1_550],
+      [2000, 11_100, 1_850],
+    ]);
+    expect(draft.totalPence).toBe(20_400);
+
+    const unregistered = await draftedJob(seeded.second);
+    expect(
+      (await version(seeded.second, unregistered.versionId)).lines.map((l) => [l.vatRateBps, l.vatPence]),
+    ).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+});

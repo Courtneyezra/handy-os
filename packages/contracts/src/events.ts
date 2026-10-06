@@ -9,7 +9,10 @@ import {
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
   ESCALATION_REASONS,
+  ENVELOPE_BREACH_KINDS,
+  ENVELOPE_CHECKS,
   IDENTIFIER_KINDS,
+  JOB_CATEGORIES,
   JOB_STAGES,
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
@@ -20,6 +23,7 @@ import {
   PARTY_SOURCES,
   SEND_REFUSALS,
   SENDER_CHANNELS,
+  SKU_KINDS,
   TURN_DIRECTIONS,
   WHATSAPP_FAILURES,
 } from './vocabulary';
@@ -84,6 +88,11 @@ export const DOMAIN_TABLES = [
   'contractor_tax_profiles',
   'self_billing_agreements',
   'contractor_agreements',
+  'skus',
+  'quotes',
+  'quote_versions',
+  'quote_lines',
+  'quote_line_materials',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -101,6 +110,8 @@ const none = z.strictObject({});
 const id = z.uuid();
 /** A calendar day in the business's own time zone, as 'YYYY-MM-DD'. */
 const day = z.iso.date();
+const pence = z.number().int().min(0);
+const versionNo = z.number().int().min(1);
 
 export const EVENT_REGISTRY = {
   'business.created': {
@@ -388,6 +399,78 @@ export const EVENT_REGISTRY = {
       partyId: id,
       version: z.number().int().min(1),
       clauses: z.array(z.enum(AGREEMENT_CLAUSES)).min(1),
+    }),
+  },
+  'sku.added': {
+    subject: 'skus',
+    version: 1,
+    payload: z.strictObject({
+      code: z.string().min(1),
+      kind: z.enum(SKU_KINDS),
+      category: z.enum(JOB_CATEGORIES),
+    }),
+  },
+  'quote.opened': { subject: 'quotes', version: 1, payload: z.strictObject({ jobId: id }) },
+  'quote.version_drafted': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
+  },
+  'quote.version_approved': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      depositPence: pence,
+      /** Where the version sat when it was approved: outside means the operator stood behind it. */
+      envelope: z.enum(ENVELOPE_CHECKS),
+    }),
+  },
+  'quote.version_held': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      breaches: z.array(z.enum(ENVELOPE_BREACH_KINDS)).min(1),
+    }),
+  },
+  'quote.version_declined': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo }),
+  },
+  'quote.version_superseded': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo, supersededByVersionId: id }),
+  },
+  'quote.line_priced': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      position: z.number().int().min(0),
+      category: z.enum(JOB_CATEGORIES),
+      minutes: z.number().int().min(0),
+      labourPence: pence,
+      materialsPence: pence,
+      floorPence: pence.nullable(),
+      ceilingPence: pence.nullable(),
+      vatRateBps: z.number().int().min(0),
+    }),
+  },
+  'quote.line_material_priced': {
+    subject: 'quote_line_materials',
+    version: 1,
+    payload: z.strictObject({
+      quoteLineId: id,
+      skuId: id,
+      quantity: z.number().int().min(1),
+      unitCostPence: pence,
     }),
   },
 } as const satisfies Record<string, EventDefinition>;

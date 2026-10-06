@@ -1,10 +1,167 @@
 /**
  * @handy-os/quoting
  *
- * Engine orchestration, the estimator and quote versions. Owns the ONE PRICE WRITER: a price is written only by this package's price-screen service.
+ * The pricing engine, the estimator, and quote versions. Owns the ONE PRICE WRITER: a price is
+ * stored only by price-writer.ts, and every price it stores is one the engine computed.
  *
- * Nothing is built here yet. The package exists so the boundary it will live inside is enforced from
- * the first line written: see boundaries.config.mjs for what it may import, and AGENTS.md for the
- * one-path rules.
+ *   price / reprice          the engine: settings, the price list and the model are handed to it
+ *   runEstimate              the estimator: it measures, and its belt refuses a price
+ *   priceEstimate            an estimate, priced by the engine
+ *   draftQuoteFromIntake     scoped job -> estimate -> engine -> the draft quote
+ *   approveOrEditQuote       the assigned handyman approves, or changes time, materials and lines;
+ *                            the engine recalculates; outside the envelope it is held for the operator
+ *   decideHeldQuote          the operator approves or declines what was held
+ *
+ * See README.md for the rules and docs/pricing-provenance.md for where the engine came from.
  */
-export {};
+export {
+  determineBookingModes,
+  MAX_LINE_MINUTES,
+  MAX_MATERIAL_QUANTITY,
+  price,
+  PricingRequestError,
+  reprice,
+  SkuResolutionError,
+  UnknownMaterialError,
+  type LabourBasis,
+  type PriceDeps,
+  type RepriceLine,
+  type RepriceRequest,
+  type SkuFailure,
+} from './engine';
+export {
+  getLayoutTier,
+  STANDARD_SIGNALS,
+  type BatchDiscount,
+  type BookingMode,
+  type ContextualSignals,
+  type GuardrailSummary,
+  type JobLine,
+  type LayoutTier,
+  type MaterialRequest,
+  type PricedLine,
+  type PricedMaterial,
+  type PricedSku,
+  type PricedTotals,
+  type PriceRequest,
+  type PriceResult,
+  type PricingAdjustmentFactor,
+  type PropertyContext,
+  type QuoteMessaging,
+} from './engine-types';
+export {
+  FALLBACK_MINUTES,
+  isFallbackLine,
+  MODEL_FALLBACK_REASON,
+  priceEstimate,
+  type LineSuggestion,
+  type PricedEstimate,
+  type PriceEstimateInput,
+} from './estimate-pricing';
+export {
+  buildEstimatorBelt,
+  EmptyIntakeError,
+  ESTIMATOR_FAILED_PREFIX,
+  ESTIMATOR_SYSTEM,
+  estimateOrFallback,
+  fallbackEstimate,
+  findMoneyInText,
+  findPriceFields,
+  foldEstimateLines,
+  historyRange,
+  HISTORY_MIN_SAMPLES,
+  runEstimate,
+  toJobCategory,
+  type EstimateDeps,
+  type EstimateJob,
+  type EstimateLine,
+  type EstimateTimeSource,
+  type IntakeLine,
+  type LineSku,
+  type QuoteEstimate,
+} from './estimator';
+export {
+  OutputLimitError,
+  type AgentRunner,
+  type AgentRunRequest,
+  type AgentRunResult,
+  type AgentTool,
+  type ModelClient,
+  type ModelTask,
+  type StructuredRequest,
+} from './model';
+export {
+  approveOrEditQuote,
+  decideHeldQuote,
+  draftQuote,
+  JobNotFoundError,
+  PRICING_ENGINE,
+  QuoteEditRejectedError,
+  QuoteVersionNotFoundError,
+  StaleQuoteVersionError,
+  type ApproveOrEditInput,
+  type DraftQuoteDeps,
+  type DraftQuoteInput,
+  type HeldDecision,
+  type HeldDecisionInput,
+  type QuoteDecision,
+} from './price-writer';
+export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
+export {
+  getCategoriesByModel,
+  getPricingConfig,
+  getPricingModel,
+  PRICING_MODELS,
+  type FixedTier,
+  type PricingModel,
+  type PricingModelConfig,
+} from './pricing-models';
+export {
+  validateQuoteEdit,
+  type AddedLine,
+  type EditValidation,
+  type LineEdit,
+  type QuoteEdit,
+} from './quote-edit';
+export {
+  findEngineDraft,
+  listHeldQuoteVersions,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  type DraftedQuote,
+  type JobQuote,
+  type QuoteLineView,
+  type QuoteVersionView,
+} from './quotes';
+export {
+  CATEGORY_RATES,
+  getAllCategories,
+  getReferencePrice,
+  type CategoryRate,
+  type ReferenceRate,
+} from './reference-rates';
+export {
+  draftQuoteFromIntake,
+  type DraftFromIntake,
+  type DraftFromIntakeDeps,
+  type DraftFromIntakeInput,
+} from './route';
+export {
+  DEFAULT_PRICING_SETTINGS,
+  loadPricingSettings,
+  PRICING_SETTING_NAMES,
+  PRICING_SETTING_PREFIX,
+  pricingSettingKey,
+  resolvePricingSettings,
+  type PricingSettings,
+  type ResolvedPricingSettings,
+} from './settings';
+export {
+  createSkuLookupFrom,
+  loadSkuLookup,
+  resolveServiceSku,
+  type MaterialSku,
+  type ResolvedServiceSku,
+  type ServiceSku,
+  type SkuLookup,
+} from './sku';

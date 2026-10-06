@@ -1,0 +1,835 @@
+/**
+ * THE ONE PRICE WRITER. A price is stored in exactly this file, and every price it stores is one
+ * the engine computed: `draftQuote` stores the engine's own draft, `approveOrEditQuote` stores what
+ * the engine makes of a person's change to the inputs. No command here takes a price, and the lint
+ * refuses a write to the quote tables from anywhere else (eslint.config.mjs).
+ *
+ *   draftQuote            an estimate, priced by the engine, as the quote's draft version
+ *   approveOrEditQuote    the assigned handyman (or the operator) approves a version as it stands,
+ *                         or changes its time, materials or lines; the engine recalculates; inside
+ *                         the envelope the result is approved, outside it is held for the operator
+ *   decideHeldQuote       the operator approves or declines a held version
+ *
+ * A version's prices are never changed: every change is a new version that supersedes. Each row is
+ * written with its event in the same transaction, through the one event path.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  agentActor,
+  isUuid,
+  partyActor,
+  type Actor,
+  type EnvelopeBreachKind,
+  type QuoteVersionStatus,
+} from '@handy-os/contracts';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import { checkEnvelope, depositFor, type EnvelopeResult } from '@handy-os/domain';
+import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { and, eq, inArray, isNull, max } from 'drizzle-orm';
+import { z } from 'zod';
+import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
+import {
+  STANDARD_SIGNALS,
+  type ContextualSignals,
+  type PricedLine,
+  type PricedTotals,
+  type QuoteMessaging,
+} from './engine-types';
+import { priceEstimate, type PricedEstimate } from './estimate-pricing';
+import type { QuoteEstimate } from './estimator';
+import type { ModelClient } from './model';
+import { planEdit, validateQuoteEdit, type BaseLine, type Editor, type LineFacts } from './quote-edit';
+import { findEngineDraft, loadQuoteVersion, type DraftedQuote, type QuoteVersionView } from './quotes';
+import { loadPricingSettings, type PricingSettings } from './settings';
+import { loadSkuLookup } from './sku';
+
+const { assignments, businesses, quotes, quoteVersions, quoteLines, quoteLineMaterials } = schema;
+
+/** The actor a draft names: the engine. It drafts; it never approves. */
+export const PRICING_ENGINE: Actor = agentActor('pricing-engine');
+
+// ---------------------------------------------------------------- what can be refused
+
+export class JobNotFoundError extends Error {
+  constructor(readonly jobId: string) {
+    super(`this business has no job ${jobId}`);
+    this.name = 'JobNotFoundError';
+  }
+}
+
+export class QuoteVersionNotFoundError extends Error {
+  constructor(readonly versionId: string) {
+    super(`this business has no quote version ${versionId}`);
+    this.name = 'QuoteVersionNotFoundError';
+  }
+}
+
+/** The version is not the one that stands any more: something replaced it while the screen was open. Reload. */
+export class StaleQuoteVersionError extends Error {
+  constructor(
+    readonly versionId: string,
+    readonly status: QuoteVersionStatus,
+    expected: string,
+  ) {
+    super(`quote version ${versionId} is ${status}, not ${expected}: reload the quote`);
+    this.name = 'StaleQuoteVersionError';
+  }
+}
+
+/** The edit is not one a person may make. Nothing was priced and nothing was stored. */
+export class QuoteEditRejectedError extends Error {
+  constructor(readonly errors: readonly string[]) {
+    super(`the edit was refused: ${errors.join(' ')}`);
+    this.name = 'QuoteEditRejectedError';
+  }
+}
+
+// ---------------------------------------------------------------- writing a version
+
+/** What a version remembers of how it was priced, so an edit prices under the same conditions. */
+const PricingRecord = z.looseObject({
+  signals: z
+    .object({
+      urgency: z.enum(['standard', 'priority', 'emergency']),
+      materialsSupply: z.enum(['customer_supplied', 'we_supply', 'labor_only']),
+      timeOfService: z.enum(['standard', 'after_hours', 'weekend']),
+      isReturningCustomer: z.boolean(),
+      previousJobCount: z.number(),
+      previousAvgPricePence: z.number(),
+    })
+    .catch(STANDARD_SIGNALS),
+  visitCount: z.number().optional().catch(undefined),
+  travelDistanceMiles: z.number().optional().catch(undefined),
+  batchDiscountPercent: z.number().optional().catch(undefined),
+  batchDiscountReasoning: z.string().optional().catch(undefined),
+  scheduledDate: z.string().optional().catch(undefined),
+});
+
+interface LineToWrite {
+  priced: PricedLine;
+  facts: LineFacts;
+}
+
+interface VersionToWrite {
+  id: string;
+  quoteId: string;
+  jobId: string;
+  versionNo: number;
+  status: 'draft' | 'approved' | 'held';
+  supersedesVersionId: string | null;
+  scopeVersion: number;
+  createdBy: Actor;
+  approvedBy: Actor | null;
+  envelope: EnvelopeResult | null;
+  engineTotalPence: number;
+  totals: PricedTotals;
+  depositPence: number;
+  band: { lowPence: number; highPence: number } | null;
+  pricing: Record<string, unknown>;
+  messaging: QuoteMessaging | null;
+  vatRateBps: number;
+  lines: LineToWrite[];
+  /** The same when the same change is retried. */
+  idempotencyKey: string;
+}
+
+async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
+  const { tx, businessId } = scope;
+  const { totals } = v;
+  await tx.insert(quoteVersions).values({
+    id: v.id,
+    businessId,
+    quoteId: v.quoteId,
+    versionNo: v.versionNo,
+    status: v.status,
+    supersedesVersionId: v.supersedesVersionId,
+    scopeVersion: v.scopeVersion,
+    createdBy: v.createdBy,
+    approvedBy: v.approvedBy,
+    approvedAt: v.approvedBy ? new Date() : null,
+    envelopeCheck: v.envelope?.check ?? null,
+    envelopeBreaches: v.envelope?.breaches ?? [],
+    engineTotalPence: v.engineTotalPence,
+    labourPence: totals.subtotalPence,
+    batchDiscountPercent: totals.batchDiscount.discountPercent,
+    discountPence: totals.batchDiscount.savingsPence,
+    materialsPence: totals.totalMaterialsWithMarginPence,
+    structuralPence: totals.priceBuckets?.totalBucketsPence ?? 0,
+    totalPence: totals.finalPricePence,
+    depositPence: v.depositPence,
+    bandLowPence: v.band?.lowPence ?? null,
+    bandHighPence: v.band?.highPence ?? null,
+    pricing: v.pricing,
+    messaging: v.messaging,
+  });
+  const about = { jobId: v.jobId };
+  const summary = { quoteId: v.quoteId, versionNo: v.versionNo, totalPence: totals.finalPricePence };
+  if (v.status === 'draft') {
+    await appendEvent(scope, {
+      type: 'quote.version_drafted',
+      actor: v.createdBy,
+      subjectId: v.id,
+      payload: { ...summary, depositPence: v.depositPence },
+      idempotencyKey: v.idempotencyKey,
+      ...about,
+    });
+  } else if (v.status === 'approved') {
+    await appendEvent(scope, {
+      type: 'quote.version_approved',
+      actor: v.approvedBy ?? v.createdBy,
+      subjectId: v.id,
+      payload: { ...summary, depositPence: v.depositPence, envelope: v.envelope?.check ?? 'inside' },
+      idempotencyKey: v.idempotencyKey,
+      ...about,
+    });
+  } else {
+    await appendEvent(scope, {
+      type: 'quote.version_held',
+      actor: v.createdBy,
+      subjectId: v.id,
+      payload: { ...summary, breaches: breachKinds(v.envelope) },
+      idempotencyKey: v.idempotencyKey,
+      ...about,
+    });
+  }
+
+  for (const [position, { priced, facts }] of v.lines.entries()) {
+    const lineId = randomUUID();
+    await tx.insert(quoteLines).values({
+      id: lineId,
+      businessId,
+      quoteVersionId: v.id,
+      position,
+      lineKey: facts.lineKey,
+      description: priced.description,
+      category: priced.category,
+      priceBasis: priced.priceBasis,
+      skuId: facts.skuId,
+      unitCount: facts.unitCount,
+      selectedTier: facts.selectedTier,
+      fixedTier: priced.fixedTier,
+      minutes: facts.minutes,
+      aiMinutes: facts.aiMinutes,
+      minutesLow: facts.minutesLow,
+      minutesHigh: facts.minutesHigh,
+      allowanceMinutes: facts.allowanceMinutes,
+      timeSource: facts.timeSource,
+      confidence: facts.confidence,
+      checkThis: facts.checkThis,
+      checkReason: facts.checkReason,
+      flags: facts.flags,
+      assumptions: facts.assumptions,
+      notIncluded: facts.notIncluded,
+      unresolved: facts.unresolved,
+      requiresMaterialCollection: priced.requiresMaterialCollection,
+      referencePence: priced.referencePricePence,
+      suggestedPence: priced.suggestedPricePence,
+      aiLabourPence: facts.aiLabourPence,
+      labourPence: priced.guardedPricePence,
+      floorPence: priced.floorPence,
+      ceilingPence: priced.ceilingPence,
+      materialsCostPence: priced.materialsCostPence,
+      materialsPence: priced.materialsWithMarginPence,
+      adjustmentPence: priced.adjustmentPence,
+      vatRateBps: v.vatRateBps,
+    });
+    await appendEvent(scope, {
+      type: 'quote.line_priced',
+      actor: v.createdBy,
+      subjectId: lineId,
+      payload: {
+        quoteVersionId: v.id,
+        position,
+        category: priced.category,
+        minutes: facts.minutes,
+        labourPence: priced.guardedPricePence,
+        materialsPence: priced.materialsWithMarginPence,
+        floorPence: priced.floorPence,
+        ceilingPence: priced.ceilingPence,
+        vatRateBps: v.vatRateBps,
+      },
+      idempotencyKey: `quote.line_priced:${lineId}`,
+      ...about,
+    });
+    for (const material of priced.materials) {
+      const id = randomUUID();
+      await tx.insert(quoteLineMaterials).values({
+        id,
+        businessId,
+        quoteLineId: lineId,
+        skuId: material.skuId,
+        quantity: material.quantity,
+        unitCostPence: material.unitCostPence,
+      });
+      await appendEvent(scope, {
+        type: 'quote.line_material_priced',
+        actor: v.createdBy,
+        subjectId: id,
+        payload: {
+          quoteLineId: lineId,
+          skuId: material.skuId,
+          quantity: material.quantity,
+          unitCostPence: material.unitCostPence,
+        },
+        idempotencyKey: `quote.line_material_priced:${id}`,
+        ...about,
+      });
+    }
+  }
+}
+
+const breachKinds = (envelope: EnvelopeResult | null): EnvelopeBreachKind[] => [
+  ...new Set((envelope?.breaches ?? []).map((b) => b.kind)),
+];
+
+interface VersionRef {
+  id: string;
+  quoteId: string;
+  versionNo: number;
+}
+
+async function supersede(
+  scope: BusinessScope,
+  version: VersionRef,
+  by: { versionId: string; actor: Actor; jobId: string },
+) {
+  await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'superseded' })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_superseded',
+    actor: by.actor,
+    subjectId: version.id,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo, supersededByVersionId: by.versionId },
+    idempotencyKey: `quote.version_superseded:${version.id}`,
+    jobId: by.jobId,
+  });
+}
+
+/** The quote's live versions: the one that stands (draft or approved) and the one waiting for the operator. */
+async function liveVersions(scope: BusinessScope, quoteId: string) {
+  const rows = await scope.tx
+    .select({
+      id: quoteVersions.id,
+      quoteId: quoteVersions.quoteId,
+      versionNo: quoteVersions.versionNo,
+      status: quoteVersions.status,
+    })
+    .from(quoteVersions)
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.quoteId, quoteId),
+        inArray(quoteVersions.status, ['draft', 'approved', 'held']),
+      ),
+    );
+  return {
+    current: rows.find((r) => r.status === 'draft' || r.status === 'approved') ?? null,
+    held: rows.find((r) => r.status === 'held') ?? null,
+  };
+}
+
+async function nextVersionNo(scope: BusinessScope, quoteId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ last: max(quoteVersions.versionNo) })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quoteId)));
+  return (row?.last ?? 0) + 1;
+}
+
+/** The VAT rate a line is priced under today: the standard rate when the business is registered, none when it is not. */
+async function vatRateFor(scope: BusinessScope, settings: PricingSettings): Promise<number> {
+  const [business] = await scope.tx
+    .select({ vatRegistered: businesses.vatRegistered })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  return business?.vatRegistered ? settings.vatStandardRateBps : 0;
+}
+
+// ---------------------------------------------------------------- the engine's draft
+
+export interface DraftQuoteInput {
+  jobId: string;
+  /** What the estimator measured. It carries no price. */
+  estimate: QuoteEstimate;
+  signals?: Partial<ContextualSignals>;
+  customerContext?: string;
+  visitCount?: number;
+  travelDistanceMiles?: number;
+  scheduledDate?: Date | string | null;
+}
+
+export interface DraftQuoteDeps {
+  llm: ModelClient;
+  retryDelayMs?: number;
+}
+
+const draftKey = (jobId: string, scopeVersion: number) => `quote.draft:${jobId}:scope:${scopeVersion}`;
+
+function draftLines(priced: PricedEstimate, estimate: QuoteEstimate): LineToWrite[] {
+  return priced.lines.map((suggestion) => {
+    const line = suggestion.priced;
+    const measured = estimate.lines.find((l) => l.lineId === suggestion.lineId);
+    const unmeasured = suggestion.basis.timeSource === 'fallback';
+    return {
+      priced: line,
+      facts: {
+        lineKey: suggestion.lineId,
+        skuId: line.sku?.id ?? null,
+        unitCount: line.sku?.unitCount ?? null,
+        selectedTier: line.sku?.selectedTier ?? null,
+        minutes: suggestion.basis.minutes,
+        // A line the estimator could not measure has no AI time: its minutes are a placeholder.
+        aiMinutes: unmeasured ? null : suggestion.basis.minutes,
+        minutesLow: unmeasured ? null : suggestion.basis.minutesLow,
+        minutesHigh: unmeasured ? null : suggestion.basis.minutesHigh,
+        allowanceMinutes: suggestion.basis.allowanceMinutes,
+        timeSource: suggestion.basis.timeSource,
+        confidence: suggestion.basis.confidence,
+        checkThis: suggestion.checkThis,
+        checkReason: suggestion.reason,
+        flags: measured?.flags ?? [],
+        assumptions: measured?.assumptions ?? [],
+        notIncluded: [],
+        unresolved: measured?.unresolved ?? null,
+        // Only a line the model priced by its description moves with its time at the rate it was priced at.
+        aiLabourPence: line.priceBasis === 'model' ? line.guardedPricePence : null,
+      },
+    };
+  });
+}
+
+/**
+ * Price an estimate with the engine and store the result as the job's draft quote, for the
+ * assigned handyman to approve or edit. One draft per scope of a job: asked again for the same
+ * scope it returns the draft it made and prices nothing. A draft for a new scope supersedes what
+ * stood before it.
+ *
+ * The model is called between two transactions, never inside one.
+ */
+export async function draftQuote(
+  db: Database,
+  context: BusinessContext,
+  input: DraftQuoteInput,
+  deps: DraftQuoteDeps,
+): Promise<DraftedQuote> {
+  if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
+  const before = await withBusiness(db, context, async (scope) => {
+    const found = await findEngineDraft(scope, input.jobId);
+    if (!found) throw new JobNotFoundError(input.jobId);
+    if (found.existing) return { existing: found.existing };
+    const { settings } = await loadPricingSettings(scope);
+    return { existing: null, settings, skuLookup: await loadSkuLookup(scope) };
+  });
+  if (before.existing) return before.existing;
+
+  const priced = await priceEstimate(input, {
+    settings: before.settings,
+    skuLookup: before.skuLookup,
+    llm: deps.llm,
+    retryDelayMs: deps.retryDelayMs,
+  });
+
+  return withBusiness(db, context, async (scope) => {
+    const found = await findEngineDraft(scope, input.jobId);
+    if (!found) throw new JobNotFoundError(input.jobId);
+    if (found.existing) return found.existing;
+    const { scopeVersion } = found;
+    const versionId = randomUUID();
+    let [quote] = await scope.tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
+    if (!quote) {
+      quote = { id: randomUUID() };
+      await scope.tx
+        .insert(quotes)
+        .values({ id: quote.id, businessId: scope.businessId, jobId: input.jobId });
+      await appendEvent(scope, {
+        type: 'quote.opened',
+        actor: PRICING_ENGINE,
+        subjectId: quote.id,
+        payload: { jobId: input.jobId },
+        idempotencyKey: `quote.opened:${input.jobId}`,
+        jobId: input.jobId,
+      });
+    }
+    // A new scope replaces whatever stood for the old one.
+    const live = await liveVersions(scope, quote.id);
+    for (const version of [live.current, live.held])
+      if (version) await supersede(scope, version, { versionId, actor: PRICING_ENGINE, jobId: input.jobId });
+
+    const versionNo = await nextVersionNo(scope, quote.id);
+    const { result } = priced;
+    await writeVersion(scope, {
+      id: versionId,
+      quoteId: quote.id,
+      jobId: input.jobId,
+      versionNo,
+      status: 'draft',
+      supersedesVersionId: null,
+      scopeVersion,
+      createdBy: PRICING_ENGINE,
+      approvedBy: null,
+      envelope: null,
+      engineTotalPence: priced.totals.totalPence,
+      totals: result,
+      depositPence: priced.totals.depositPence,
+      band: { lowPence: priced.totals.bandLowPence, highPence: priced.totals.bandHighPence },
+      pricing: {
+        signals: priced.signals,
+        ...(input.visitCount != null ? { visitCount: input.visitCount } : {}),
+        ...(input.travelDistanceMiles != null ? { travelDistanceMiles: input.travelDistanceMiles } : {}),
+        ...(input.scheduledDate
+          ? {
+              scheduledDate:
+                input.scheduledDate instanceof Date ? input.scheduledDate.toISOString() : input.scheduledDate,
+            }
+          : {}),
+        allowance: priced.allowance,
+        batchDiscountPercent: result.batchDiscount.discountPercent,
+        batchDiscountReasoning: result.batchDiscount.reasoning,
+        confidence: result.confidence,
+        modelFallback: result.modelFallback,
+        adjustments: result.guardrails.adjustments,
+        reasoning: result.reasoning,
+        ...(result.priceBuckets ? { priceBuckets: result.priceBuckets } : {}),
+        estimate: {
+          status: input.estimate.status,
+          ...(input.estimate.error ? { error: input.estimate.error } : {}),
+          confidence: input.estimate.confidence,
+          accessNotes: input.estimate.job.accessNotes,
+        },
+      },
+      messaging: result.messaging,
+      vatRateBps: await vatRateFor(scope, before.settings),
+      lines: draftLines(priced, input.estimate),
+      idempotencyKey: draftKey(input.jobId, scopeVersion),
+    });
+    return { quoteId: quote.id, versionId, versionNo, created: true };
+  });
+}
+
+// ---------------------------------------------------------------- the handyman's approve or edit
+
+export interface ApproveOrEditInput {
+  /** The version on the screen. It must still be the one that stands. */
+  versionId: string;
+  /** Who is acting. Their roles are read from the record, not taken on trust. */
+  byPartyId: string;
+  /** The changes to the inputs (`QuoteEdit`), as received. Absent or empty approves the version as it stands. */
+  edit?: unknown;
+}
+
+export interface QuoteDecision {
+  quoteId: string;
+  /** The version that resulted: the same one when it was approved as it stood, a new one otherwise. */
+  versionId: string;
+  versionNo: number;
+  /** `approved` may go to the customer; `held` is waiting for the operator. */
+  status: 'approved' | 'held';
+  envelope: EnvelopeResult;
+  totalPence: number;
+  depositPence: number;
+}
+
+/** Who may approve this job's quote, and as what. The operator's authority covers every job; a handyman's only his own. */
+async function authorise(scope: BusinessScope, partyId: string, jobId: string): Promise<Editor> {
+  const principal = isUuid(partyId) ? await loadPrincipal(scope, partyId) : null;
+  if (!principal) throw new PermissionDeniedError(partyId, 'quotes.approve_within_guardrails');
+  if (can(principal, 'approvals.decide')) return 'operator';
+  if (can(principal, 'quotes.approve_within_guardrails')) {
+    const [lead] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, jobId),
+          eq(assignments.contractorPartyId, partyId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    if (lead) return 'handyman';
+  }
+  throw new PermissionDeniedError(partyId, 'quotes.approve_within_guardrails');
+}
+
+const baseLinesOf = (version: QuoteVersionView): BaseLine[] =>
+  version.lines.map((l) => ({
+    lineKey: l.lineKey,
+    description: l.description,
+    category: l.category,
+    priceBasis: l.priceBasis,
+    skuId: l.skuId,
+    unitCount: l.unitCount,
+    selectedTier: l.selectedTier,
+    fixedTier: l.fixedTier,
+    minutes: l.minutes,
+    aiMinutes: l.aiMinutes,
+    minutesLow: l.minutesLow,
+    minutesHigh: l.minutesHigh,
+    allowanceMinutes: l.allowanceMinutes,
+    timeSource: l.timeSource,
+    confidence: l.confidence,
+    checkThis: l.checkThis,
+    checkReason: l.checkReason,
+    flags: l.flags,
+    assumptions: l.assumptions as string[],
+    notIncluded: l.notIncluded as string[],
+    unresolved: l.unresolved,
+    requiresMaterialCollection: l.requiresMaterialCollection,
+    aiLabourPence: l.aiLabourPence,
+    labourPence: l.labourPence,
+    materials: l.materials,
+  }));
+
+/**
+ * The assigned handyman approves the quote, or changes its inputs and approves the result.
+ *
+ * He may change a line's time, the materials on it (from the price list) and the lines themselves.
+ * The engine recalculates; he never sets a price. Inside the envelope (every time within the band
+ * of the AI's estimate, the total within the job envelope) the result is approved in his name.
+ * Outside it the result is stored unsent as a held version and becomes an exception for the
+ * operator, while the version that stood goes on standing.
+ *
+ * The operator may do the same on any job, and what the operator approves is approved wherever it
+ * sits: the envelope is the limit of what a handyman approves himself, not of what the quote may be.
+ */
+export async function approveOrEditQuote(
+  db: Database,
+  context: BusinessContext,
+  input: ApproveOrEditInput,
+): Promise<QuoteDecision> {
+  return withBusiness(db, context, async (scope) => {
+    const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+    if (!base) throw new QuoteVersionNotFoundError(input.versionId);
+    const editor = await authorise(scope, input.byPartyId, base.jobId);
+    if (base.status !== 'draft' && base.status !== 'approved')
+      throw new StaleQuoteVersionError(base.id, base.status, 'the version that stands');
+    const by = partyActor(input.byPartyId);
+    const { settings } = await loadPricingSettings(scope);
+
+    const baseLines = baseLinesOf(base);
+    const checked = validateQuoteEdit(
+      input.edit,
+      baseLines.map((l) => l.lineKey),
+    );
+    if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
+    const record = PricingRecord.parse(base.pricing);
+    const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
+    const plan = await planEdit(baseLines, checked.edit, {
+      skuLookup: await loadSkuLookup(scope),
+      editor,
+      scheduledDate: record.scheduledDate,
+    }).catch((error: unknown) => {
+      // A material or a service that is not on the price list is the edit's fault, said in its words.
+      if (error instanceof UnknownMaterialError || error instanceof SkuResolutionError)
+        throw new QuoteEditRejectedError([error.message]);
+      throw error;
+    });
+
+    const totals = reprice(
+      {
+        lines: plan.lines.map((l) => l.reprice),
+        signals: record.signals,
+        batchDiscountPercent,
+        ...(record.batchDiscountReasoning ? { batchDiscountReasoning: record.batchDiscountReasoning } : {}),
+        ...(record.visitCount != null ? { visitCount: record.visitCount } : {}),
+        ...(record.travelDistanceMiles != null ? { travelDistanceMiles: record.travelDistanceMiles } : {}),
+      },
+      settings,
+    );
+    const envelope = checkEnvelope({
+      timeBandPercent: settings.handymanTimeBandPercent,
+      jobEnvelopePercent: settings.jobEnvelopePercent,
+      engineTotalPence: base.engineTotalPence,
+      totalPence: plan.changed ? totals.finalPricePence : base.totalPence,
+      lines: plan.lines.map((l) => ({
+        lineKey: l.facts.lineKey,
+        aiMinutes: l.facts.aiMinutes,
+        minutes: l.facts.minutes,
+      })),
+    });
+    const approves = editor === 'operator' || envelope.check === 'inside';
+
+    // Nothing changed and it is his to approve: the version that stands is approved as it stands.
+    if (!plan.changed && approves) {
+      if (base.status === 'approved')
+        throw new QuoteEditRejectedError(['Nothing was changed, and this version is already approved.']);
+      await scope.tx
+        .update(quoteVersions)
+        .set({
+          status: 'approved',
+          approvedBy: by,
+          approvedAt: new Date(),
+          envelopeCheck: envelope.check,
+          envelopeBreaches: envelope.breaches,
+        })
+        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, base.id)));
+      await appendEvent(scope, {
+        type: 'quote.version_approved',
+        actor: by,
+        subjectId: base.id,
+        payload: {
+          quoteId: base.quoteId,
+          versionNo: base.versionNo,
+          totalPence: base.totalPence,
+          depositPence: base.depositPence,
+          envelope: envelope.check,
+        },
+        idempotencyKey: `quote.version_approved:${base.id}`,
+        jobId: base.jobId,
+      });
+      const { held } = await liveVersions(scope, base.quoteId);
+      if (held) await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
+      return {
+        quoteId: base.quoteId,
+        versionId: base.id,
+        versionNo: base.versionNo,
+        status: 'approved',
+        envelope,
+        totalPence: base.totalPence,
+        depositPence: base.depositPence,
+      };
+    }
+
+    // Otherwise the result is a new version: approved, or held for the operator.
+    const versionId = randomUUID();
+    const live = await liveVersions(scope, base.quoteId);
+    // A held version that was waiting is replaced by this one either way; the version that stood is
+    // replaced only by one that is approved.
+    if (live.held) await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId });
+    if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId });
+    const versionNo = await nextVersionNo(scope, base.quoteId);
+    const depositPence = depositFor(
+      totals.finalPricePence,
+      totals.totalMaterialsWithMarginPence,
+      settings.depositPercent,
+    );
+    const priced = new Map(totals.lineItems.map((l) => [l.lineId, l]));
+    await writeVersion(scope, {
+      id: versionId,
+      quoteId: base.quoteId,
+      jobId: base.jobId,
+      versionNo,
+      status: approves ? 'approved' : 'held',
+      supersedesVersionId: base.id,
+      scopeVersion: base.scopeVersion,
+      createdBy: by,
+      approvedBy: approves ? by : null,
+      envelope,
+      engineTotalPence: base.engineTotalPence,
+      totals,
+      depositPence,
+      band: null,
+      pricing: {
+        ...record,
+        batchDiscountPercent,
+        adjustments: totals.guardrails.adjustments,
+        ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
+        editedBy: editor,
+      },
+      messaging: base.messaging as QuoteMessaging | null,
+      vatRateBps: await vatRateFor(scope, settings),
+      lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
+      idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
+    });
+    return {
+      quoteId: base.quoteId,
+      versionId,
+      versionNo,
+      status: approves ? 'approved' : 'held',
+      envelope,
+      totalPence: totals.finalPricePence,
+      depositPence,
+    };
+  });
+}
+
+// ---------------------------------------------------------------- the operator's decision
+
+export interface HeldDecisionInput {
+  /** The held version. */
+  versionId: string;
+  byPartyId: string;
+  decision: 'approve' | 'decline';
+}
+
+export interface HeldDecision {
+  quoteId: string;
+  versionId: string;
+  versionNo: number;
+  status: 'approved' | 'declined';
+}
+
+/**
+ * The operator decides a version that is outside the envelope. Approved, it becomes the quote's
+ * version in the operator's name and replaces the one that stood. Declined, it is closed and the
+ * version that stood goes on standing. To adjust it instead, the operator edits the quote
+ * (`approveOrEditQuote`), which replaces the held version.
+ */
+export async function decideHeldQuote(
+  db: Database,
+  context: BusinessContext,
+  input: HeldDecisionInput,
+): Promise<HeldDecision> {
+  return withBusiness(db, context, async (scope) => {
+    const held = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+    if (!held) throw new QuoteVersionNotFoundError(input.versionId);
+    const principal = isUuid(input.byPartyId) ? await loadPrincipal(scope, input.byPartyId) : null;
+    if (!principal || !can(principal, 'approvals.decide'))
+      throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
+    if (held.status !== 'held')
+      throw new StaleQuoteVersionError(held.id, held.status, 'waiting for a decision');
+    const by = partyActor(input.byPartyId);
+    const where = and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, held.id));
+    const summary = { quoteId: held.quoteId, versionNo: held.versionNo };
+
+    if (input.decision === 'decline') {
+      await scope.tx
+        .update(quoteVersions)
+        .set({ status: 'declined', declinedBy: by, declinedAt: new Date() })
+        .where(where);
+      await appendEvent(scope, {
+        type: 'quote.version_declined',
+        actor: by,
+        subjectId: held.id,
+        payload: summary,
+        idempotencyKey: `quote.version_declined:${held.id}`,
+        jobId: held.jobId,
+      });
+      return { ...summary, versionId: held.id, status: 'declined' };
+    }
+
+    const { current } = await liveVersions(scope, held.quoteId);
+    if (current) await supersede(scope, current, { versionId: held.id, actor: by, jobId: held.jobId });
+    await scope.tx
+      .update(quoteVersions)
+      .set({ status: 'approved', approvedBy: by, approvedAt: new Date() })
+      .where(where);
+    await appendEvent(scope, {
+      type: 'quote.version_approved',
+      actor: by,
+      subjectId: held.id,
+      payload: {
+        ...summary,
+        totalPence: held.totalPence,
+        depositPence: held.depositPence,
+        envelope: 'outside',
+      },
+      idempotencyKey: `quote.version_approved:${held.id}`,
+      jobId: held.jobId,
+    });
+    return { ...summary, versionId: held.id, status: 'approved' };
+  });
+}
