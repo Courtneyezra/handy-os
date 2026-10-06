@@ -1,0 +1,118 @@
+/**
+ * A model call as a span of the desk's trace (./traced.ts): untraced it is the call itself, traced
+ * it carries the prompt, the output, the tokens and the cost.
+ *
+ * Lifted from handyservices-app `server/comms-v2/models/traced.test.ts`.
+ */
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { TraceCollector, withTrace } from '@handy-os/desk';
+import { FakeModelClient } from './clients';
+import { tracedAgentClient, tracedDescribe, tracedModelClient } from './traced';
+
+const schema = z.object({ reply: z.string() });
+const call = {
+  role: 'composer' as const,
+  model: 'claude-sonnet-5',
+  effort: 'medium' as const,
+  system: 'SYSTEM',
+  user: 'USER',
+  schema,
+};
+
+describe('traced model calls', () => {
+  it('untraced, the agent runner is handed back the very client it gave and a structured call is the call', async () => {
+    const client = { messages: { create: async () => ({ content: [] }) } };
+    expect(tracedAgentClient(client)).toBe(client);
+    const inner = new FakeModelClient({ composer: () => ({ reply: 'Hi' }) });
+    const res = await tracedModelClient(inner).structured(call);
+    expect(res.output).toEqual({ reply: 'Hi' });
+    expect(inner.calls).toHaveLength(1);
+  });
+
+  it('traced, a structured call is a model span with the prompt, the output, the tokens and the cost', async () => {
+    const trace = new TraceCollector();
+    const inner = new FakeModelClient({ composer: () => ({ reply: 'Hi' }) });
+    const res = await withTrace(trace, () => tracedModelClient(inner).structured(call));
+    expect(res.output).toEqual({ reply: 'Hi' });
+    const [span] = trace.since();
+    expect(span).toMatchObject({
+      kind: 'model',
+      name: 'composer claude-sonnet-5',
+      input: { system: 'SYSTEM', user: 'USER' },
+      output: { reply: 'Hi' },
+      error: null,
+    });
+    expect(span!.metadata).toMatchObject({
+      role: 'composer',
+      model: 'claude-sonnet-5',
+      inputTokens: 100,
+      outputTokens: 50,
+      refused: false,
+    });
+  });
+
+  it('a call that failed or was declined says so on its span, and the result is returned unchanged', async () => {
+    const trace = new TraceCollector();
+    const failing = new FakeModelClient({ composer: () => ({ error: '529 overloaded' }) });
+    const declining = new FakeModelClient({ composer: () => ({ refused: true }) });
+    const unusable = new FakeModelClient({ composer: () => ({ words: 'not the schema' }) });
+    await withTrace(trace, async () => {
+      expect((await tracedModelClient(failing).structured(call)).failure).toBe('provider');
+      expect((await tracedModelClient(declining).structured(call)).refused).toBe(true);
+      expect((await tracedModelClient(unusable).structured(call)).output).toBeNull();
+    });
+    const [failed, declined, bad] = trace.since();
+    expect(failed!.error).toBe('529 overloaded');
+    expect(declined!.error).toBe('the model declined the request');
+    expect(bad!.error).toMatch(/does not fit the schema/);
+    // What the model wrote is kept where the reading failed, so the span shows it.
+    expect(bad!.output).toEqual({ raw: JSON.stringify({ words: 'not the schema' }) });
+  });
+
+  it("traced, the agent runner's calls and a photo description are model spans too", async () => {
+    const trace = new TraceCollector();
+    const client = {
+      messages: {
+        create: async (body: unknown) => ({
+          content: [{ type: 'text', text: `priced ${String((body as { model?: unknown }).model)}` }],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 10, output_tokens: 4 },
+        }),
+      },
+    };
+    await withTrace(trace, async () => {
+      const traced = tracedAgentClient(client);
+      expect(traced).not.toBe(client);
+      expect(
+        await traced.messages.create({
+          model: 'claude-sonnet-5',
+          system: 'S',
+          messages: [{ role: 'user', content: 'estimate' }],
+        }),
+      ).toMatchObject({ content: [{ type: 'text', text: 'priced claude-sonnet-5' }] });
+      await tracedDescribe(
+        {
+          path: '/tmp/x.jpg',
+          kind: 'image',
+          mimeType: 'image/jpeg',
+          mediaId: 'm1',
+          customerContext: 'the tap',
+        },
+        async () => ({ ok: false, reason: 'the describer is off' }),
+      );
+    });
+    const [agent, describe] = trace.since();
+    expect(agent).toMatchObject({
+      kind: 'model',
+      name: 'agent claude-sonnet-5',
+      metadata: { inputTokens: 10, outputTokens: 4, stopReason: 'end_turn' },
+    });
+    expect(describe).toMatchObject({
+      kind: 'model',
+      name: 'describe image',
+      error: 'the describer is off',
+      input: { mediaId: 'm1' },
+    });
+  });
+});

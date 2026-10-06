@@ -1,10 +1,34 @@
 /**
  * @handy-os/desk
  *
- * Conversations, held items, the inbox service, human and handyman replies, and the control switch. Phase 1.
- *
- * Nothing is built here yet. The package exists so the boundary it will live inside is enforced from
- * the first line written: see boundaries.config.mjs for what it may import, and AGENTS.md for the
- * one-path rules.
+ * The conversation record and everything that keeps a reply safe without calling a model: the case
+ * file (one per job, with every party on it), the store it lives behind, the lexicon, the eleven
+ * guards, the internal-strings census, the fixed lines, the bubble renderer and the call offer.
+ * The model layer, the router, the specialists and the turn loop that use them are @handy-os/agents.
  */
-export {};
+export * from './call-offer';
+export * from './case-file';
+export * from './dashes';
+export * from './desk-types';
+export * from './fixed-lines';
+export * from './guards';
+export * from './hold-reasons';
+export * from './identity';
+export * from './internal-strings';
+export * from './lane-matchers';
+export * from './lane-registry';
+export * from './lexicon';
+export * from './person-context';
+export * from './person-reply';
+export * from './planned-send';
+export * from './record-types';
+export * from './render';
+export { isWrapUp, repeatedSentences, saidSinceLastQuestion, withoutSentences } from './repeat';
+export * from './route-types';
+export * from './sign-off';
+export * from './sms';
+export * from './store';
+export * from './trace';
+export * from './trace-notes';
+export * from './turn-window';
+export * from './uk-clock';

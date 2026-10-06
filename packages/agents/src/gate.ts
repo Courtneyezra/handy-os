@@ -1,0 +1,66 @@
+/**
+ * The desk's side of THE ONE GATE.
+ *
+ * A message leaves the system only through the outbound gate of @handy-os/comms (`sendMessage`).
+ * The desk never reaches a provider: it hands the gate the words and who stands behind them, and
+ * the gate decides everything a send has to pass (the sender registry, the switch, a person in
+ * control, the opt-out ledger, the WhatsApp window), carries it, and records the turn and its event.
+ *
+ * This file is that hand-over as an interface, because the channel layer is landing beside this
+ * package. `GateMessage` is the gate's own `OutboundMessage` narrowed to what the desk sends, and
+ * `GateResult` is its `SendResult` narrowed to what the desk reads, so the adapter is one line:
+ *
+ *     const gate: OutboundGate = { send: (m) => sendMessage(db, context, m, { providers }) };
+ *
+ * Nothing in this package builds one. Whoever runs the desk (apps/worker) does; the tests hand it
+ * a gate that records what it was asked to send (@handy-os/agents/testing).
+ */
+import { agentActor, type Actor } from '@handy-os/contracts';
+import type { ReplyChannel } from '@handy-os/desk';
+
+/** The sender-registry row the desk's own words leave under. */
+export const DESK_SENDER = 'agent.desk' as const;
+
+/** Who stands behind the desk's own words: the one agent that registry row names. */
+export const DESK_APPROVER: Actor = agentActor('desk');
+
+/** WhatsApp copy is written as short bursts; the gate carries each burst between lone `---` lines and joins them for SMS. */
+export const BUBBLE_BREAK = '\n---\n';
+
+export interface GateMessage {
+  sender: typeof DESK_SENDER;
+  approver: Actor;
+  /** The party the words are for. */
+  toPartyId: string;
+  /** The channel the reply was written for: where they wrote. */
+  channel?: ReplyChannel;
+  /** The words, bubbles joined with `BUBBLE_BREAK`. */
+  body: string;
+  /** The same for the same send however often it is retried: the run that wrote it. */
+  idempotencyKey: string;
+  /** The desk run that produced the words. An agent's send is refused without one. */
+  runId: string;
+  jobId?: string;
+}
+
+export type GateResult =
+  /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
+  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: true }
+  /** Refused before any provider was asked: why, in the gate's vocabulary (`window_shut`, `opted_out`, `person_in_control`, ...). */
+  | { outcome: 'refused'; reason: string; detail: string; duplicate?: true }
+  /** No channel carried it. */
+  | { outcome: 'failed'; turnId: string; duplicate?: true }
+  /** A retry that arrived while the first attempt was still with the provider. */
+  | { outcome: 'pending'; turnId: string; duplicate: true };
+
+export interface OutboundGate {
+  send(message: GateMessage): Promise<GateResult>;
+}
+
+/** Why a send did not go, in one line, or null when it went. */
+export function gateRefusal(result: GateResult): string | null {
+  if (result.outcome === 'sent') return null;
+  if (result.outcome === 'refused') return `${result.reason}: ${result.detail}`;
+  if (result.outcome === 'failed') return 'no channel carried it';
+  return 'an earlier attempt of the same send is still with the provider';
+}

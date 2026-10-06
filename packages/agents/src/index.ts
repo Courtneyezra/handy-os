@@ -1,10 +1,52 @@
 /**
  * @handy-os/agents
  *
- * The model layer, router, specialists and tool servers. Imports the other packages' services, never their tables.
+ * Everything that calls a model, and the turn loop that puts it to work: the model layer (one call
+ * shape, one provider layer), the router, the Scoping specialist and its tool servers, the composer
+ * and the desk. It imports the other packages' services, never their tables: the conversation is
+ * handed in through the desk package's store, and a message leaves only through the outbound gate
+ * (./gate.ts).
  *
- * Nothing is built here yet. The package exists so the boundary it will live inside is enforced from
- * the first line written: see boundaries.config.mjs for what it may import, and AGENTS.md for the
- * one-path rules.
+ * Scripted model clients and the stub door the tests drive the desk through are under
+ * `@handy-os/agents/testing`.
  */
-export {};
+export * from './channel-lines';
+export * from './composer';
+export * from './composer-lines';
+export * from './desk';
+export * from './gate';
+export * from './models/balance';
+export * from './models/clients';
+export * from './models/cost';
+export * from './models/gateway';
+export * from './models/gateway-switch';
+export { GatewayFirstClient, keepingRawText, type ModelLayerRoutes } from './models/layer';
+export * from './models/spend-meter';
+export * from './models/traced';
+export * from './router';
+export * from './scoping-specialist';
+export * from './scoping-tools';
+export * from './tools/connection';
+export * from './tools/knowledge';
+export * from './tools/scoping-server';
+export {
+  CONNECTORS,
+  SERVER_NAMES,
+  WRITE_REFUSAL,
+  buildServer,
+  deepFreeze,
+  frozenCopy,
+  isConnector,
+  isServerName,
+  isWriteName,
+  refusalFor,
+  serversFor,
+  type Connector,
+  type ServerName,
+  type ToolInputSchema,
+  type ToolSpec,
+} from './tools/servers';
+export * from './tools/shared-reads';
+export * from './tools/shared-server';
+export * from './trace-views';
+export * from './turn-watch';

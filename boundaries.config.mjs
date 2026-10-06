@@ -81,7 +81,8 @@ export const PACKAGES = {
   },
   desk: {
     dir: 'packages/desk',
-    about: 'Conversations, held items, the inbox service, human and handyman replies. Phase 1.',
+    about:
+      'The conversation record, the lexicon and guards, held items, human and handyman replies. Phase 1.',
     mayImport: service('desk'),
   },
   compliance: {
@@ -91,7 +92,8 @@ export const PACKAGES = {
   },
   agents: {
     dir: 'packages/agents',
-    about: 'Model layer, router, specialists, tool servers. Uses services, never tables. Phase 1.',
+    about:
+      'Model layer, router, specialists, tool servers, the turn loop. Uses services, never tables. Phase 1.',
     mayImport: ['contracts', 'domain', ...SERVICES],
   },
   orchestration: {

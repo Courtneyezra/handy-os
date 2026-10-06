@@ -1,0 +1,659 @@
+/**
+ * The call offer's own rules (rulings 250, 258, 259; call-offer.ts): who is offered and when, the
+ * words, what an answer says, and when the one nudge is due. The desk's use of them is driven
+ * through the turn loop's own tests (@handy-os/agents).
+ *
+ * Lifted from handyservices-app `server/comms-v2/desk/call-offer.test.ts`. The slots are written out
+ * by hand here: working out when anybody is free is the availability resolver's, not this file's.
+ * The cases on when the offer is made were rewritten for ruling 258, which the old file predates.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  CALL_OFFER_NUDGE_AFTER_MS,
+  CALL_OFFER_NUDGE_WITHIN_MS,
+  bookedLineText,
+  hasRung,
+  notTheMoment,
+  nudgeNeverDue,
+  nudgeNotDue,
+  offerLineText,
+  offerTimes,
+  offerableConversation,
+  photosWaitForOffer,
+  pickLineText,
+  pickedSlot,
+  readOfferAnswer,
+  recordOffer,
+  recordSlotBooked,
+  slotsInWords,
+  type CallOfferDeps,
+  type CallSlot,
+  type OfferMoment,
+} from './call-offer';
+import type { CaseFile, Party, Turn } from './case-file';
+
+// Tuesday 29 September 2026, 10:10 BST.
+const TUESDAY = new Date('2026-09-29T09:10:00.000Z');
+// Friday 2 October 2026, 16:40 BST.
+const FRIDAY = new Date('2026-10-02T15:40:00.000Z');
+
+/** One half-hour slot as the availability resolver hands it over: its start, its end and the words a customer reads. */
+const slot = (startsAt: string, label: string): CallSlot => ({
+  startsAt,
+  endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
+  label,
+});
+/** The next three free slots after each instant the tests stand at, as the resolver would read them. */
+const SLOTS: Record<string, CallSlot[]> = {
+  [TUESDAY.toISOString()]: [
+    slot('2026-09-29T09:30:00.000Z', 'Tuesday 29 September, 10:30am'),
+    slot('2026-09-29T10:00:00.000Z', 'Tuesday 29 September, 11:00am'),
+    slot('2026-09-29T10:30:00.000Z', 'Tuesday 29 September, 11:30am'),
+  ],
+  [FRIDAY.toISOString()]: [
+    slot('2026-10-02T16:00:00.000Z', 'Friday 2 October, 5:00pm'),
+    slot('2026-10-02T16:30:00.000Z', 'Friday 2 October, 5:30pm'),
+    slot('2026-10-05T07:00:00.000Z', 'Monday 5 October, 8:00am'),
+  ],
+};
+const slots = (at: Date): CallSlot[] => SLOTS[at.toISOString()] ?? [];
+
+const party: Party = {
+  personId: 'p1',
+  role: 'new_person',
+  name: 'Sam',
+  canonical: 'phone:+447700900942',
+  channels: [{ kind: 'whatsapp', address: '+447700900942', lastInboundAt: TUESDAY.toISOString() }],
+  prefersText: false,
+  alreadyRung: false,
+  callOffered: false,
+};
+const turn = (over: Partial<Turn> = {}): Turn => ({
+  id: 't2',
+  at: TUESDAY.toISOString(),
+  channel: 'whatsapp',
+  direction: 'inbound',
+  partyId: 'p1',
+  kind: 'text',
+  body: 'NG9 2AB',
+  media: [],
+  runId: null,
+  approver: null,
+  ...over,
+});
+const fileWith = (over: Partial<CaseFile> = {}): CaseFile => ({
+  id: 'c1',
+  openedAt: TUESDAY.toISOString(),
+  parties: [party],
+  stage: 'scoping',
+  stageHistory: [],
+  facts: [],
+  ledger: [],
+  held: [],
+  releases: [],
+  flags: [],
+  intent: 'quote_request',
+  intentHistory: [],
+  routes: [],
+  amendments: [],
+  scopingFrom: null,
+  job: { type: 'leaking tap', location: 'NG9 2AB', quoteRef: null, bookingRef: null },
+  sends: [],
+  sentRunIds: [],
+  turns: [
+    {
+      id: 't1',
+      at: '2026-09-29T09:00:00.000Z',
+      channel: 'whatsapp',
+      direction: 'inbound',
+      partyId: 'p1',
+      kind: 'text',
+      body: 'my tap is leaking',
+      media: [],
+      runId: null,
+      approver: null,
+    },
+    {
+      id: 'o1',
+      at: '2026-09-29T09:01:00.000Z',
+      channel: 'whatsapp',
+      direction: 'outbound',
+      partyId: 'p1',
+      kind: 'text',
+      body: 'Where are you based?',
+      media: [],
+      runId: 'run_1',
+      approver: 'agent:desk',
+    },
+  ],
+  ...over,
+});
+const moment: OfferMoment = {
+  jobDescribed: true,
+  scoped: true,
+  stillListing: false,
+  turnKind: 'answer',
+  busy: false,
+};
+
+describe('the words', () => {
+  it('names a day once and drops ":00" from a time on the hour', () => {
+    expect(slotsInWords(slots(TUESDAY))).toBe('Tuesday 29 September at 10:30am, 11am or 11:30am');
+    // Friday late afternoon runs over the weekend into Monday.
+    expect(slotsInWords(slots(FRIDAY))).toBe('Friday 2 October at 5pm or 5:30pm, or Monday 5 October at 8am');
+  });
+
+  it('offers now only when it can ring, and photos always', () => {
+    const s = slots(TUESDAY);
+    expect(offerLineText(true, s)).toBe(
+      "Would a quick call help? I can ring you now, or on Tuesday 29 September at 10:30am, 11am or 11:30am. Or if it's easier, send a few photos here instead.",
+    );
+    expect(offerLineText(false, s)).toBe(
+      "Would a quick call help? I can ring you on Tuesday 29 September at 10:30am, 11am or 11:30am. Or if it's easier, send a few photos here instead.",
+    );
+    expect(pickLineText(s, true)).toBe(
+      'Sorry, that time has just gone. Which time suits you: Tuesday 29 September at 10:30am, 11am or 11:30am?',
+    );
+    expect(bookedLineText(s[1]!)).toBe("Great, I'll ring you on Tuesday 29 September at 11am.");
+  });
+});
+
+describe('who is offered, and when', () => {
+  it('a new job enquiry on WhatsApp or SMS, never a question about an existing job, a web form or someone who prefers text', () => {
+    expect(offerableConversation(fileWith(), party, turn())).toBe(true);
+    expect(offerableConversation(fileWith(), party, turn({ channel: 'sms' }))).toBe(true);
+    expect(offerableConversation(fileWith({ intent: 'booking' }), party, turn())).toBe(false);
+    // A quote drafted for Ben to price is not one the customer has; one sent moves the stage on.
+    expect(
+      offerableConversation(
+        fileWith({ job: { type: 'leaking tap', location: 'NG9 2AB', quoteRef: 'q1', bookingRef: null } }),
+        party,
+        turn(),
+      ),
+    ).toBe(true);
+    expect(
+      offerableConversation(
+        fileWith({ job: { type: 'leaking tap', location: 'NG9 2AB', quoteRef: 'q1', bookingRef: 'b1' } }),
+        party,
+        turn(),
+      ),
+    ).toBe(false);
+    expect(offerableConversation(fileWith({ stage: 'quoted' }), party, turn())).toBe(false);
+    expect(offerableConversation(fileWith(), party, turn({ channel: 'form' }))).toBe(false);
+    expect(offerableConversation(fileWith(), { ...party, prefersText: true }, turn())).toBe(false);
+    expect(offerableConversation(fileWith(), { ...party, alreadyRung: true }, turn())).toBe(false);
+  });
+
+  it('once the job is described, never in the first reply, and not while they are still listing (ruling 258)', () => {
+    expect(notTheMoment(fileWith(), party, turn(), moment)).toBeNull();
+    expect(notTheMoment(fileWith({ turns: [fileWith().turns[0]!] }), party, turn(), moment)).toMatch(
+      /first reply/,
+    );
+    expect(notTheMoment(fileWith(), party, turn(), { ...moment, jobDescribed: false })).toMatch(
+      /not yet described/,
+    );
+    expect(notTheMoment(fileWith(), party, turn(), { ...moment, scoped: false })).toMatch(
+      /Scoping did not read/,
+    );
+    expect(notTheMoment(fileWith(), party, turn(), { ...moment, stillListing: true })).toMatch(
+      /still listing/,
+    );
+    for (const turnKind of ['promise_of_more', 'short_pause', 'not_ready'])
+      expect(notTheMoment(fileWith(), party, turn(), { ...moment, turnKind }), turnKind).toMatch(/wait/);
+    expect(notTheMoment(fileWith(), party, turn(), { ...moment, busy: true })).toMatch(/something else/);
+  });
+
+  it('does not wait for Scoping to run out of questions: the postcode or a job detail still to ask is no reason to withhold it (ruling 258)', () => {
+    // The job is described and the postcode is not on the file yet: the old rule waited here, and the offer never fired live.
+    const noPostcode = fileWith({
+      job: { type: 'leaking tap', location: null, quoteRef: null, bookingRef: null },
+    });
+    expect(notTheMoment(noPostcode, party, turn({ body: 'it drips all night' }), moment)).toBeNull();
+    // A detail of the job still unknown is for the call, or later scoping.
+    expect(notTheMoment(fileWith(), party, turn({ body: 'the kitchen one' }), moment)).toBeNull();
+    expect(notTheMoment(fileWith({ stage: 'ready' }), party, turn(), moment)).toBeNull();
+  });
+
+  it('is never made to a customer who has already rung us: the call is the human touch point, not a scoping tool (ruling 259)', () => {
+    expect(hasRung(fileWith(), party)).toBe(false);
+    expect(hasRung(fileWith(), { ...party, alreadyRung: true })).toBe(true);
+    // A call of theirs on the conversation, however the party was first recorded.
+    const rang = fileWith();
+    rang.turns.push({
+      id: 'call1',
+      at: '2026-09-29T09:05:00.000Z',
+      channel: 'call',
+      direction: 'inbound',
+      partyId: 'p1',
+      kind: 'call_transcript',
+      body: 'Caller: I need a tap looking at.',
+      media: [],
+      runId: null,
+      approver: null,
+    });
+    expect(hasRung(rang, party)).toBe(true);
+    expect(offerableConversation(rang, party, turn())).toBe(false);
+    expect(notTheMoment(rang, party, turn(), moment)).toMatch(/not a new job enquiry/);
+    // Someone else's call on the conversation is not theirs.
+    const other = fileWith();
+    other.turns.push({
+      id: 'call2',
+      at: '2026-09-29T09:05:00.000Z',
+      channel: 'call',
+      direction: 'inbound',
+      partyId: 'p2',
+      kind: 'call_transcript',
+      body: 'Caller: hello.',
+      media: [],
+      runId: null,
+      approver: null,
+    });
+    expect(hasRung(other, party)).toBe(false);
+    // A call we placed to them is not them ringing us.
+    const ours = fileWith();
+    ours.turns.push({
+      id: 'call3',
+      at: '2026-09-29T09:05:00.000Z',
+      channel: 'call',
+      direction: 'outbound',
+      partyId: 'p1',
+      kind: 'call_transcript',
+      body: 'Desk: hello.',
+      media: [],
+      runId: 'run_2',
+      approver: 'agent:desk',
+    });
+    expect(hasRung(ours, party)).toBe(false);
+  });
+
+  it('holds a photo ask back while an offer is still to come or stands unanswered', () => {
+    expect(photosWaitForOffer(fileWith(), party, turn())).toBe(true);
+    expect(photosWaitForOffer(fileWith(), { ...party, alreadyRung: true }, turn())).toBe(false);
+    const offered = fileWith();
+    recordOffer(offered, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    expect(photosWaitForOffer(offered, party, turn())).toBe(true);
+    offered.callOffer!.state = 'declined';
+    expect(photosWaitForOffer(offered, party, turn())).toBe(false);
+  });
+
+  it('once offered, never again on the conversation', () => {
+    const file = fileWith();
+    recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    file.callOffer!.state = 'declined';
+    expect(offerableConversation(file, party, turn())).toBe(false);
+  });
+});
+
+describe('what an answer says', () => {
+  const offer = { slots: slots(TUESDAY), nowOffered: true };
+  it('reads photos or a no as a decline', () => {
+    for (const said of [
+      'Photos are easier',
+      "I'll send some pictures",
+      'no thanks',
+      'Rather just send photos',
+      'no need to call',
+      "don't ring me, I'm at work",
+    ]) {
+      expect(readOfferAnswer(said, offer)?.kind, said).toBe('declined');
+    }
+    expect(readOfferAnswer('here you go', offer, { media: true })?.kind).toBe('declined');
+  });
+
+  it('reads a time, an ordinal or a number as that slot', () => {
+    expect(readOfferAnswer('11am works', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(readOfferAnswer('10.30 please', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 10:30am' },
+    });
+    expect(readOfferAnswer('the last one', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:30am' },
+    });
+    expect(readOfferAnswer('2', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(pickedSlot('at 4', offer.slots)).toBeNull();
+    expect(readOfferAnswer('11am please', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(readOfferAnswer('11am works for me', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(readOfferAnswer('Tuesday at 11 works', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(readOfferAnswer('the first one', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 10:30am' },
+    });
+    expect(readOfferAnswer('call me at 11am', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(readOfferAnswer('ring me at 11:30 please', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:30am' },
+    });
+    for (const said of ['11am would be great', 'Can you do 11am?', 'Speak at 11am?']) {
+      expect(readOfferAnswer(said, offer), said).toMatchObject({
+        kind: 'slot',
+        slot: { label: 'Tuesday 29 September, 11:00am' },
+      });
+    }
+    expect(readOfferAnswer("I'll take the first one", offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 10:30am' },
+    });
+  });
+
+  it('picks a slot only on the day the customer names', () => {
+    for (const said of ['Wednesday at 11am', 'tomorrow at 11am'])
+      expect(readOfferAnswer(said, offer, { now: TUESDAY })?.kind, said).not.toBe('slot');
+    expect(readOfferAnswer('today at 11am', offer, { now: TUESDAY })).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    const friday = FRIDAY;
+    const acrossTheWeekend = { slots: slots(friday), nowOffered: false };
+    expect(readOfferAnswer('Monday at 5pm', acrossTheWeekend, { now: friday })?.kind).not.toBe('slot');
+    expect(readOfferAnswer('Monday at 8am', acrossTheWeekend, { now: friday })).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Monday 5 October, 8:00am' },
+    });
+    // A short pick of a day or time none of the slots fall on is answered with the slots again, never silence.
+    for (const said of [
+      'Thursday at 10:30am works',
+      'Thursday at 1pm',
+      'Wednesday at 11am',
+      'tomorrow at 11am',
+      '4pm please',
+    ]) {
+      expect(readOfferAnswer(said, offer, { now: TUESDAY })?.kind, said).toBe('another_time');
+    }
+    expect(readOfferAnswer('Monday at 5pm', acrossTheWeekend, { now: friday })?.kind).toBe('another_time');
+  });
+
+  it('books no slot and declines nothing from words about the job', () => {
+    for (const said of [
+      "Yes give me a ring, it's the first floor flat",
+      'Call me please, it started last week',
+      'Ring me, the leak started at 11am yesterday',
+      'Call me, the second radiator is cold too',
+    ]) {
+      expect(readOfferAnswer(said, offer)?.kind, said).not.toBe('slot');
+    }
+    for (const said of [
+      "It's the first floor flat",
+      'It started last week',
+      'The leak started at 11am yesterday',
+      'The second radiator is cold too',
+      'Is there no call out charge?',
+      'no callout fee I hope',
+      'Is there no call-out charge?',
+    ]) {
+      expect(readOfferAnswer(said, offer), said).toBeNull();
+    }
+  });
+
+  it('reads now, a yes, and not now', () => {
+    expect(readOfferAnswer('yes please, now is good', offer)?.kind).toBe('now');
+    expect(readOfferAnswer('Yes please', offer)?.kind).toBe('yes');
+    expect(readOfferAnswer('can you ring me', offer, { callRead: true })?.kind).toBe('yes');
+    expect(readOfferAnswer("yes but not now, I'm out", offer)?.kind).toBe('later');
+    expect(readOfferAnswer('It is the kitchen one', offer)).toBeNull();
+    for (const said of ['now', 'Now please', 'now is good', "I'm free now", 'Ok, now'])
+      expect(readOfferAnswer(said, offer)?.kind, said).toBe('now');
+  });
+
+  it('reads neither now nor a yes from words about the job, so nobody is rung on them', () => {
+    for (const said of [
+      "It's leaking right now, water everywhere",
+      "I'm home now",
+      "Ok, it's 12 High Street NG5",
+      "Fine, it's under the sink",
+      "It's been dripping for a long time and now it's pouring",
+      'Fine, the phone socket in the hall is dead',
+      "Ok, it's been like that for a long time",
+    ]) {
+      expect(readOfferAnswer(said, offer), said).toBeNull();
+    }
+    expect(readOfferAnswer('Sent the photos now', offer, { media: true })).toMatchObject({
+      kind: 'declined',
+    });
+    expect(readOfferAnswer('sent these from my phone now', offer, { media: true })).toMatchObject({
+      kind: 'declined',
+    });
+    expect(readOfferAnswer("I'll take a picture on my phone now", offer)).toMatchObject({ kind: 'declined' });
+    for (const said of ["There's a ring of mould on the ceiling", 'the slot on the letterbox is stuck'])
+      expect(readOfferAnswer(said, offer), said).toBeNull();
+    for (const said of [
+      'Sorry, not a good time',
+      "No, it's not a good time for me",
+      'Can you call me after 6?',
+      'Ring me after lunch',
+      "call me when I'm home",
+      "don't ring now, I'm driving",
+    ]) {
+      expect(['later', 'another_time', 'declined'], said).toContain(readOfferAnswer(said, offer)?.kind);
+    }
+    expect(readOfferAnswer('ok go on', offer)?.kind).toBe('yes');
+    expect(readOfferAnswer('give me a ring', offer)?.kind).toBe('yes');
+    expect(readOfferAnswer('yes please', offer, { media: true })).toMatchObject({ kind: 'declined' });
+    expect(readOfferAnswer('here are the photos, but ring me now', offer, { media: true })?.kind).toBe(
+      'later',
+    );
+  });
+
+  it('rings only on an unambiguous yes to a call now: a time, a day or a deferral with the call is answered with the slots, thanks alone or words about the job leave the offer standing', () => {
+    for (const said of [
+      'yes please',
+      'now please',
+      'now is good',
+      'ok go on',
+      'go ahead',
+      'Yes please, now is good',
+      'call me now',
+      'Can you call me now?',
+    ]) {
+      expect(['now', 'yes'], said).toContain(readOfferAnswer(said, offer)?.kind);
+    }
+    for (const said of [
+      'Ring me in an hour',
+      'Can you call me in 10 minutes?',
+      'call me around 3',
+      'call me before 5',
+      'Call me next week',
+      'ring me weds',
+      'Ring me at lunchtime',
+      'call me this eve',
+      "Ring me when my husband's home",
+    ]) {
+      expect(['later', 'another_time'], said).toContain(readOfferAnswer(said, offer)?.kind);
+    }
+    for (const said of [
+      'No worries',
+      'No worries, thanks',
+      'No problem, thanks',
+      'ok no worries',
+      'ok thanks',
+      'Great, thanks',
+      'lovely thank you',
+      'fine',
+      'ok',
+      "The doorbell won't ring",
+      "The phone line isn't working",
+      "Ok, it's not leaking any more",
+      'Can you fix the phone socket tomorrow?',
+      "Great, I'm off tomorrow so any time",
+    ]) {
+      expect(readOfferAnswer(said, offer), said).toBeNull();
+    }
+    for (const said of ['not now', 'yes but later', 'not a good time', 'maybe later'])
+      expect(readOfferAnswer(said, offer)?.kind, said).toBe('later');
+  });
+
+  it('reads a no as a decline only standing alone or with thanks, never "no problem" or "no worries"', () => {
+    for (const said of ['no', 'No.', 'nah', 'nope', 'No thank you', 'no, thanks!', 'not really']) {
+      expect(readOfferAnswer(said, offer)?.kind, said).toBe('declined');
+    }
+    expect(readOfferAnswer('No problem, ring me now', offer)?.kind).toBe('now');
+    expect(readOfferAnswer('No worries, 11am is fine', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(readOfferAnswer('No worries, 4pm is fine', offer, { callRead: true })?.kind).toBe('another_time');
+    expect(readOfferAnswer('No rush, whenever suits', offer)?.kind).not.toBe('declined');
+  });
+
+  it('reads a time or a day not among the slots shown as another time, never a yes to ring now', () => {
+    expect(readOfferAnswer('can you call me at 4?', offer)?.kind).toBe('another_time');
+    expect(readOfferAnswer('ring me tomorrow', offer)?.kind).toBe('another_time');
+    expect(readOfferAnswer('yes, friday please', offer)?.kind).toBe('another_time');
+    expect(readOfferAnswer('the house is at 5 Elm Road', offer)).toBeNull();
+    expect(readOfferAnswer('Yes, go ahead', offer)?.kind).toBe('yes');
+    expect(readOfferAnswer('No worries, go ahead', offer)?.kind).toBe('yes');
+    expect(readOfferAnswer('call me asap', offer)?.kind).toBe('yes');
+  });
+});
+
+describe('the one nudge', () => {
+  it('is due two quiet hours after an unanswered offer, between 8am and 8pm, once', () => {
+    const file = fileWith();
+    recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    expect(nudgeNotDue(file, new Date(TUESDAY.getTime() + CALL_OFFER_NUDGE_AFTER_MS - 60_000))).toMatch(
+      /two quiet hours/,
+    );
+    expect(nudgeNotDue(file, new Date(TUESDAY.getTime() + CALL_OFFER_NUDGE_AFTER_MS))).toBeNull();
+    // 21:10 BST.
+    expect(nudgeNotDue(file, new Date('2026-09-29T20:10:00.000Z'))).toMatch(/8am to 8pm/);
+    file.callOffer!.nudgedAt = TUESDAY.toISOString();
+    expect(nudgeNotDue(file, new Date(TUESDAY.getTime() + 3 * 3_600_000))).toMatch(/already been spent/);
+  });
+
+  it('is not due once the customer has written since the offer', () => {
+    const file = fileWith();
+    recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    file.turns.push({
+      id: 't3',
+      at: new Date(TUESDAY.getTime() + 60_000).toISOString(),
+      channel: 'whatsapp',
+      direction: 'inbound',
+      partyId: 'p1',
+      kind: 'text',
+      body: 'one sec',
+      media: [],
+      runId: null,
+      approver: null,
+    });
+    expect(nudgeNotDue(file, new Date(TUESDAY.getTime() + 3 * 3_600_000))).toMatch(/written since/);
+  });
+});
+
+describe('the one nudge, never', () => {
+  it('never goes on an offer more than a day old', () => {
+    const file = fileWith();
+    recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    // Wednesday 30 September, 10:11 BST: a day and a minute on, within 8am to 8pm.
+    const late = new Date(TUESDAY.getTime() + CALL_OFFER_NUDGE_WITHIN_MS + 60_000);
+    expect(nudgeNotDue(file, late)).toMatch(/more than a day old/);
+    expect(nudgeNeverDue(file, late)).toMatch(/more than a day old/);
+  });
+
+  it('can still be due while the offer stands unanswered and unnudged, and never once it is answered or spent', () => {
+    const at = new Date(TUESDAY.getTime() + 60_000);
+    expect(nudgeNeverDue(fileWith(), at)).toMatch(/no offer stands/);
+    const file = fileWith();
+    recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    expect(nudgeNeverDue(file, at)).toBeNull();
+    file.callOffer!.nudgeNotSent = 'call-first is off';
+    expect(nudgeNeverDue(file, at)).toMatch(/already been spent/);
+    const declined = fileWith();
+    recordOffer(declined, { at: TUESDAY, turnId: 'o2', nowOffered: true, slots: slots(TUESDAY) });
+    declined.callOffer!.state = 'declined';
+    expect(nudgeNeverDue(declined, at)).toMatch(/no offer stands/);
+  });
+});
+
+describe('the times an offer may put to the customer', () => {
+  const deps = (over: Partial<CallOfferDeps['times']> = {}): CallOfferDeps => ({
+    enabled: async () => null,
+    times: {
+      nowCanRing: async () => true,
+      nextSlots: async (at) => ({ ok: true, slots: slots(at) }),
+      ...over,
+    },
+  });
+
+  it('reads now and the free slots from the times it is given, never working them out itself', async () => {
+    expect(await offerTimes(TUESDAY, deps())).toEqual({
+      nowOk: true,
+      slots: slots(TUESDAY),
+      slotsUnread: null,
+    });
+    expect(await offerTimes(TUESDAY, deps({ nowCanRing: async () => false }))).toMatchObject({
+      nowOk: false,
+      slots: slots(TUESDAY),
+    });
+  });
+
+  it('says why when the slots could not be read, and offers none', async () => {
+    const t = await offerTimes(
+      TUESDAY,
+      deps({ nextSlots: async () => ({ ok: false, reason: 'the diary could not be read' }) }),
+    );
+    expect(t).toEqual({ nowOk: true, slots: [], slotsUnread: 'the diary could not be read' });
+  });
+
+  it('records a booked slot by the slot the customer picked', () => {
+    const file = fileWith();
+    const offer = recordOffer(file, { at: TUESDAY, turnId: 'o2', nowOffered: false, slots: slots(TUESDAY) });
+    const picked = slots(TUESDAY)[1]!;
+    recordSlotBooked(offer, TUESDAY, picked, 't2');
+    expect(offer).toMatchObject({ state: 'taken', takenAs: 'slot', slotStartsAt: picked.startsAt });
+    expect(offer.history.at(-1)).toMatchObject({
+      event: 'slot_booked',
+      detail: 'Tuesday 29 September, 11:00am',
+      turnId: 't2',
+    });
+  });
+});
+
+describe('saying when they are free is an answer to the offer (ranked fix 7)', () => {
+  const offer = {
+    nowOffered: false,
+    slots: [
+      {
+        startsAt: '2026-10-07T09:30:00.000Z',
+        endsAt: '2026-10-07T10:00:00.000Z',
+        label: 'Wednesday 7 October, 10:30am',
+      },
+    ],
+  };
+  it('reads "I\'m free this evening" as a time for the call that is not among the slots, never as silence', () => {
+    for (const words of [
+      "I'm free this evening",
+      'Tomorrow morning works for me',
+      'after 5pm is good for me',
+      "I'm around this afternoon",
+    ]) {
+      expect(readOfferAnswer(words, offer), words).toEqual({ kind: 'another_time' });
+    }
+  });
+  it('leaves the offer standing on words about the job that happen to name a day', () => {
+    expect(
+      readOfferAnswer(
+        'The tap has been dripping since Monday and the cupboard underneath is now soaked through',
+        offer,
+      ),
+    ).toBeNull();
+    expect(readOfferAnswer('It is the kitchen one', offer)).toBeNull();
+  });
+});
