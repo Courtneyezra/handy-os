@@ -22,21 +22,23 @@ change.
 
 ## What is here
 
-| File                                              | What it holds                                                                                             |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `ledger.ts`                                       | **The one ledger.** `postEntry` is the only way money moves; `accountBalance` and `trialBalance` read it  |
-| `pence.ts`                                        | Whole pence only, and the one rounding rule (nearest penny, a half going up)                              |
-| `vat.ts`                                          | VAT on a line, on a set of lines, inside a part payment, and what is owed to HMRC under each scheme       |
-| `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                             |
-| `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                               |
-| `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                    |
-| `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings |
-| `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                       |
-| `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement         |
-| `payouts.ts`                                      | `approvePayout` at sign-off; `markPayoutPaid`                                                             |
-| `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                          |
-| `statements.ts`                                   | The same documents, loaded from the database for one handyman                                             |
-| `provider.ts`                                     | The payment-provider seam (Stripe is intended) and its in-memory fake                                     |
+| File                                              | What it holds                                                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ledger.ts`                                       | **The one ledger.** `postEntry` is the only way money moves; `accountBalance` and `trialBalance` read it                                    |
+| `pence.ts`                                        | Whole pence only, and the one rounding rule (nearest penny, a half going up)                                                                |
+| `vat.ts`                                          | VAT on a line, on a set of lines, inside a part payment, and what is owed to HMRC under each scheme                                         |
+| `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                                                               |
+| `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                                                                 |
+| `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                                                      |
+| `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                   |
+| `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                         |
+| `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                           |
+| `payouts.ts`                                      | `approvePayout` at sign-off; `markPayoutPaid`                                                                                               |
+| `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                            |
+| `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                               |
+| `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated |
+| `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
+| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
 
 ## The rules
 
@@ -126,7 +128,8 @@ but not yet done are the accountant's.
   network call. Stripe Connect is a later change.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
-- No refunds, no voiding or reissuing of an invoice, no customer-facing invoice.
+- No refunds, no voiding or reissuing of an invoice, no customer-facing invoice. Money that arrives
+  for a checkout already closed is held unallocated and raised to the desk; deciding on it is a person's.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.
