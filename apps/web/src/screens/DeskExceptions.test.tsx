@@ -13,6 +13,7 @@ const ME = answer('me', meAs('operator', 'Test Operator'));
 const outside: ExceptionItem = {
   id: 'outside_guardrails:quote-1',
   kind: 'outside_guardrails',
+  reason: 'time_outside_band',
   job: job(7, { title: 'Fit a new kitchen worktop' }),
   customerName: 'Test Customer',
   since: minutesAgo(45),
@@ -132,6 +133,35 @@ describe('the exceptions queue', () => {
         .map((li) => li.textContent),
     ).toEqual(["Approve the handyman's time", 'Keep the estimate']);
     expect(document.body).not.toHaveTextContent('£');
+  });
+
+  it('words a quote outside the envelope by why: the price, or work with no estimate, never as a time change', async () => {
+    const priced: ExceptionItem = {
+      ...outside,
+      id: 'outside_guardrails:quote-2',
+      reason: 'total_outside_envelope',
+      estimatedMinutes: 120,
+      proposedMinutes: 120,
+    };
+    const added: ExceptionItem = { ...outside, id: 'outside_guardrails:quote-3', reason: 'no_ai_estimate' };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [priced, added] }) } });
+    const [price, extra] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(price!, 'What happened')).toHaveTextContent(
+      'Test Handyman changed the quote, and its price is now outside what the job allows.',
+    );
+    expect(part(price!, 'Why it stopped')).toHaveTextContent(
+      'He may approve a price only inside the envelope. Beyond that it is yours to approve.',
+    );
+    expect(price).not.toHaveTextContent('the estimate was');
+    expect(within(price!).getByRole('button', { name: "Approve the handyman's change" })).toBeInTheDocument();
+    expect(part(extra!, 'What happened')).toHaveTextContent(
+      'Test Handyman added work the estimate has no time for.',
+    );
+    expect(part(extra!, 'Why it stopped')).toHaveTextContent(
+      'There is no estimate to measure it against, so it is yours to approve.',
+    );
+    expect(extra).not.toHaveTextContent('%');
+    expect(within(extra!).getByRole('button', { name: 'Keep the quote as it was' })).toBeInTheDocument();
   });
 
   it('shows a held item with the reason it was held', async () => {

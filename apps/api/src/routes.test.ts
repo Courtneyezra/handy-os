@@ -464,6 +464,7 @@ describe('GET /v1/desk/exceptions', () => {
       {
         id: 'outside_guardrails:quote-1',
         kind: 'outside_guardrails',
+        reason: 'time_outside_band',
         job,
         customerName: 'Test Customer',
         since: new Date(now.getTime() - 600 * 60_000).toISOString(),

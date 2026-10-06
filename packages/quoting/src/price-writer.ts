@@ -818,8 +818,9 @@ export async function approveOrEditQuote(
       idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
     });
     if (!approves) {
-      const estimatedMinutes = plan.lines.reduce((sum, line) => sum + (line.facts.aiMinutes ?? 0), 0);
-      const proposedMinutes = plan.lines.reduce((sum, line) => sum + line.facts.minutes, 0);
+      const estimated = plan.lines.filter((line) => line.facts.aiMinutes != null);
+      const estimatedMinutes = estimated.reduce((sum, line) => sum + line.facts.aiMinutes!, 0);
+      const proposedMinutes = estimated.reduce((sum, line) => sum + line.facts.minutes, 0);
       await raiseOutsideGuardrails(scope, {
         jobId: base.jobId,
         versionId,
@@ -827,7 +828,7 @@ export async function approveOrEditQuote(
         estimatedMinutes: Math.trunc(estimatedMinutes),
         proposedMinutes: Math.trunc(proposedMinutes),
         bandPercent: settings.handymanTimeBandPercent,
-        reason: envelope.breaches[0]?.kind ?? 'outside_envelope',
+        reason: envelope.breaches[0]!.kind,
         by,
       });
     }

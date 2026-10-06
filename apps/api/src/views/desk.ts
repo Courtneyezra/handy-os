@@ -7,10 +7,12 @@
  * request. Nothing here decides anything.
  */
 import {
+  ENVELOPE_BREACH_KINDS,
   ROLES,
   roleGrants,
   UNASSIGNED_REASONS,
   type DeskJobsView,
+  type EnvelopeBreachKind,
   type ExceptionItem,
   type ExceptionsView,
   type OfferTrail,
@@ -30,6 +32,9 @@ export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<Excep
 
 const isUnassignedReason = (reason: string): reason is UnassignedReason =>
   (UNASSIGNED_REASONS as readonly string[]).includes(reason);
+
+const isBreachKind = (reason: string): reason is EnvelopeBreachKind =>
+  (ENVELOPE_BREACH_KINDS as readonly string[]).includes(reason);
 
 type Handyman = UnassignedException['handymen'][number];
 
@@ -111,6 +116,7 @@ function toItem(
       return {
         ...shared,
         kind: 'outside_guardrails',
+        reason: isBreachKind(row.reason) ? row.reason : 'total_outside_envelope',
         handymanName: names.get(row.context.handymanPartyId) ?? 'A handyman',
         estimatedMinutes: row.context.estimatedMinutes,
         proposedMinutes: row.context.proposedMinutes,

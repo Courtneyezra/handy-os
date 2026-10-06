@@ -63,6 +63,21 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             options: ['Assign a handyman by hand', 'Offer it round again'],
           };
     case 'outside_guardrails': {
+      const options = guardrailChoices(item).map((choice) => choice.label);
+      if (item.reason === 'total_outside_envelope')
+        return {
+          happened: (
+            <p>{item.handymanName} changed the quote, and its price is now outside what the job allows.</p>
+          ),
+          stopped: 'He may approve a price only inside the envelope. Beyond that it is yours to approve.',
+          options,
+        };
+      if (item.reason === 'no_ai_estimate')
+        return {
+          happened: <p>{item.handymanName} added work the estimate has no time for.</p>,
+          stopped: 'There is no estimate to measure it against, so it is yours to approve.',
+          options,
+        };
       const change = item.proposedMinutes - item.estimatedMinutes;
       const percent = item.estimatedMinutes
         ? Math.round((Math.abs(change) / item.estimatedMinutes) * 100)
@@ -76,7 +91,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           </p>
         ),
         stopped: `He may change the time by up to ${item.bandPercent}% himself. Beyond that it is yours to approve.`,
-        options: ["Approve the handyman's time", 'Keep the estimate'],
+        options,
       };
     }
     case 'complaint':
@@ -156,12 +171,20 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
     ];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
-    return [
-      { label: "Approve the handyman's time", key: 'resolveException', body: { resolution: 'approved' } },
-      { label: 'Keep the estimate', key: 'resolveException', body: { resolution: 'declined' } },
-    ];
+    return guardrailChoices(item);
   }
   return [done(item)];
+}
+
+function guardrailChoices(item: Extract<ExceptionItem, { kind: 'outside_guardrails' }>): Action[] {
+  const [approve, keep] =
+    item.reason === 'time_outside_band'
+      ? ["Approve the handyman's time", 'Keep the estimate']
+      : ["Approve the handyman's change", 'Keep the quote as it was'];
+  return [
+    { label: approve, key: 'resolveException', body: { resolution: 'approved' } },
+    { label: keep, key: 'resolveException', body: { resolution: 'declined' } },
+  ];
 }
 
 function done(item: ExceptionItem): Action {

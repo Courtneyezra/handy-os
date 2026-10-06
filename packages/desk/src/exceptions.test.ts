@@ -133,6 +133,13 @@ describe('raiseException', () => {
       [above.id],
     );
     expect(moves[0]!.n).toBe(1);
+    // Back and forth, the same way twice over: each move is its own.
+    for (const to of ['founder', 'desk', 'founder', 'desk'] as const)
+      expect(
+        await inFirst((scope) => reassignException(scope, { key: above.key, to, by: BY })),
+      ).toMatchObject({
+        assignee: to,
+      });
     expect(
       await inFirst((scope) =>
         reassignException(scope, { key: `refund:${randomUUID()}`, to: 'founder', by: BY }),

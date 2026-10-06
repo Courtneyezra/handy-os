@@ -6,6 +6,7 @@ import {
   BRIDGE_STATUSES,
   DIARY_SLOTS,
   DOCUMENT_KINDS,
+  ENVELOPE_BREACH_KINDS,
   JOB_STAGES,
   OFFER_RESPONSES,
   TASK_STATUSES,
@@ -211,8 +212,10 @@ export type UnassignedException = z.infer<typeof UnassignedException>;
 export const OutsideGuardrailsException = z.object({
   ...exception,
   kind: z.literal('outside_guardrails'),
+  /** Why it is outside: his time beyond the band, work with no estimate, or the price beyond the envelope. */
+  reason: z.enum(ENVELOPE_BREACH_KINDS),
   handymanName: z.string(),
-  /** The time the estimate gave, and the time the handyman asked for. */
+  /** The time the estimate gave, and the time the handyman asked for, over the lines it estimated. */
   estimatedMinutes: minutes,
   proposedMinutes: minutes,
   /** The band he may move the time by without asking, as a percentage either way. */

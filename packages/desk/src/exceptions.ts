@@ -17,6 +17,7 @@ import {
   exceptionKey,
   refundAssignee,
   type Actor,
+  type EnvelopeBreachKind,
   type ExceptionAssignee,
   type ExceptionContext,
   type ExceptionKind,
@@ -25,7 +26,7 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 
-const { exceptions } = schema;
+const { events, exceptions } = schema;
 
 interface OpenExceptionOf<K extends ExceptionKind> {
   id: string;
@@ -220,6 +221,16 @@ export async function reassignException(
   if (!open) return null;
   if (open.assignee === input.to) return toOpen(open);
   const at = input.at ?? new Date();
+  const [moves] = await scope.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, open.id),
+        eq(events.type, 'exception.reassigned'),
+      ),
+    );
   await scope.tx
     .update(exceptions)
     .set({ assignee: input.to })
@@ -229,7 +240,7 @@ export async function reassignException(
     actor: input.by,
     subjectId: open.id,
     payload: { from: open.assignee, to: input.to },
-    idempotencyKey: `exception.reassigned:${open.id}:${open.assignee}:${input.to}`,
+    idempotencyKey: `exception.reassigned:${open.id}:${moves?.n ?? 0}`,
     occurredAt: at,
     jobId: open.jobId,
   });
@@ -275,8 +286,8 @@ export const raiseOutsideGuardrails = (
     estimatedMinutes: number;
     proposedMinutes: number;
     bandPercent: number;
-    /** A breach word (`time_outside_band`). Defaults to `outside_envelope`. */
-    reason?: string;
+    /** Why it is outside the envelope: the first breach. */
+    reason: EnvelopeBreachKind;
     by: Actor;
     at?: Date;
   },
@@ -284,7 +295,7 @@ export const raiseOutsideGuardrails = (
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'outside_guardrails',
-    reason: input.reason ?? 'outside_envelope',
+    reason: input.reason,
     context: {
       versionId: input.versionId,
       handymanPartyId: input.handymanPartyId,
