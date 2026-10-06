@@ -6,6 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { depositFor } from './deposit';
 import { checkEnvelope, timeBand } from './envelope';
 import { materialsAtMargin, materialsCostPence } from './materials';
+import {
+  nextReissue,
+  priceLockExpiry,
+  priceLockHours,
+  priceLockState,
+  reissuedTotalPence,
+} from './price-lock';
 import { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
 import { vatWithin } from './vat';
 
@@ -143,5 +150,39 @@ describe('VAT inside a price', () => {
     expect(vatWithin(12_000, 2000)).toBe(2_000);
     expect(vatWithin(9_900, 2000)).toBe(1_650);
     expect(vatWithin(12_000, 0)).toBe(0);
+  });
+});
+
+describe('the price lock', () => {
+  const opened = new Date('2026-10-06T10:00:00Z');
+
+  it('holds a price longer the bigger the job: two days, three days, a week', () => {
+    expect(priceLockHours(24_900)).toBe(48);
+    expect(priceLockHours(25_000)).toBe(72);
+    expect(priceLockHours(99_900)).toBe(72);
+    expect(priceLockHours(100_000)).toBe(168);
+    expect(priceLockExpiry(opened, 15_700).toISOString()).toBe('2026-10-08T10:00:00.000Z');
+  });
+
+  it('runs from the first open: an unopened quote never lapses', () => {
+    const lock = { lockedUntil: priceLockExpiry(opened, 15_700) };
+    expect(priceLockState(null, new Date('2027-01-01T00:00:00Z'))).toBe('unopened');
+    expect(priceLockState(lock, new Date('2026-10-08T09:59:59Z'))).toBe('live');
+    expect(priceLockState(lock, new Date('2026-10-08T10:00:00Z'))).toBe('lapsed');
+  });
+
+  it('reissues once at five per cent, rounded up to the pound, then renews once at that price', () => {
+    expect(nextReissue(null)).toBe('uplift');
+    expect(nextReissue(null, true)).toBe('held');
+    expect(nextReissue('uplift')).toBe('renewal');
+    expect(nextReissue('held')).toBe('renewal');
+    expect(nextReissue('renewal')).toBeNull();
+
+    // 157 + 5% = 164.85, up to 165.
+    expect(reissuedTotalPence(15_700, 'uplift')).toBe(16_500);
+    expect(reissuedTotalPence(10_000, 'uplift')).toBe(10_500);
+    expect(reissuedTotalPence(15_700, 'held')).toBe(15_700);
+    expect(reissuedTotalPence(16_500, 'renewal')).toBe(16_500);
+    expect(() => reissuedTotalPence(10.5, 'uplift')).toThrow(RangeError);
   });
 });

@@ -1,11 +1,14 @@
 /**
- * The API as one app: the routes of the contract under /v1, behind the auth middleware, and Clerk's
- * webhook mounted apart from them.
+ * The API as one app: the routes of the contract under /v1, behind the auth middleware, with Clerk's
+ * webhook and the customer's quote page mounted apart from them.
  *
  * Every /v1 route is in `API_ROUTES` (@handy-os/contracts). A read is served the same way: the request
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * read runs in their business and no other (`withBusiness`), and the answer is held to the route's
  * schema before it leaves. `placeCall` is the one command: it places a bridged call.
+ *
+ * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
+ * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
  */
 import {
   placeAssignedCall,
@@ -22,6 +25,7 @@ import { CORE_EXCEPTION_SOURCES, deskJobs, exceptionsQueue, type ExceptionSource
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
 import { jobSheet } from './views/sheet';
+import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { handleClerkWebhook } from './webhooks';
 
 export interface AppOptions {
@@ -42,6 +46,11 @@ export interface AppOptions {
     publicBaseUrl: string;
     transcriber?: CallTranscriber;
   };
+  /**
+   * The customer's quote page: its payment provider, the webhook's secrets and the two origins. Not
+   * given, the page's routes are not served at all.
+   */
+  quotePage?: Omit<QuotePageDeps, 'db' | 'now'>;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -78,11 +87,19 @@ export function createApp({
   exceptionSources = CORE_EXCEPTION_SOURCES,
   draftQuotes = NO_DRAFT_QUOTES,
   calls,
+  quotePage,
 }: AppOptions): Hono<Env> {
   const app = new Hono<Env>();
 
   // Apart from the routes: authenticated by Clerk's signature over the raw body, not by a session.
   app.all('/webhooks/clerk', (c) => handleClerkWebhook(auth, c.req.raw));
+
+  if (quotePage) {
+    // Apart from the routes too: the link's token is the credential, and the provider's webhook its signature.
+    const quotes = createQuotePageRoutes({ ...quotePage, db: auth.db, now: auth.now });
+    for (const path of ['/public/v1/quotes/*', '/q/*', '/webhooks/payments/*'])
+      app.all(path, (c) => quotes(c.req.raw));
+  }
 
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
     const principal = await authenticateRequest(auth, c.req.raw);

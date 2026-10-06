@@ -296,3 +296,36 @@ export type TimeSource = (typeof TIME_SOURCES)[number];
 
 export const ESTIMATE_CONFIDENCES = ['low', 'medium', 'high'] as const;
 export type EstimateConfidence = (typeof ESTIMATE_CONFIDENCES)[number];
+
+/**
+ * What reissuing a lapsed quote did to its price. `uplift` is the one reissue at five per cent over
+ * what the customer first saw (answer 153); `held` is that same one reissue at the original price,
+ * because our own delay caused the lapse (answer 141); `renewal` is the one renewal after either, at
+ * the price the reissue set (answer 180).
+ */
+export const QUOTE_REISSUE_KINDS = ['uplift', 'held', 'renewal'] as const;
+export type QuoteReissueKind = (typeof QUOTE_REISSUE_KINDS)[number];
+
+/** The part of a working day a booking takes: a morning, an afternoon, or all of it. */
+export const DIARY_SLOTS = ['am', 'pm', 'full_day'] as const;
+export type DiarySlot = (typeof DIARY_SLOTS)[number];
+
+/**
+ * Where a place in a handyman's diary stands. `held` is kept for a customer while they pay and
+ * lapses by itself; `confirmed` is booked; `released` was given up, and says why.
+ */
+export const BOOKING_STATUSES = ['held', 'confirmed', 'released'] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+
+/** Why a place in the diary was given up. */
+export const BOOKING_RELEASE_REASONS = ['replaced', 'payment_failed', 'slot_taken'] as const;
+export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
+
+/**
+ * Where a customer's book-and-pay stands. `open` is waiting for the money; `paid` is the money
+ * received and the invoice issued; `abandoned` was replaced by another choice of date or way to
+ * pay; `failed` is a payment the provider refused; `expired` outlived the price lock it was opened
+ * under; `superseded` was for a quote version that a later one replaced.
+ */
+export const CHECKOUT_STATUSES = ['open', 'paid', 'abandoned', 'failed', 'expired', 'superseded'] as const;
+export type CheckoutStatus = (typeof CHECKOUT_STATUSES)[number];

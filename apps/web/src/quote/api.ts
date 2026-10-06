@@ -1,0 +1,91 @@
+/**
+ * The quote page's reads and its commands, as the web app calls them.
+ *
+ * Nobody is signed in on this page: the token in its address is the whole credential, so a request
+ * carries no session and names no business (the token does). Every answer is held to the contract
+ * before the page sees it (`QuotePageView`, `QuoteCheckoutStarted` in @handy-os/contracts).
+ */
+import {
+  ApiError,
+  QUOTE_PAGE_ROUTES,
+  QuoteCheckoutStarted,
+  QuotePageView,
+  type QuoteCheckoutRequest,
+} from '@handy-os/contracts';
+
+/** A request the API refused, or an answer that was not what the contract promises. */
+export class QuoteFailure extends Error {
+  constructor(
+    /** The HTTP status; 0 when there was no usable answer at all. */
+    readonly status: number,
+    /** The API's word for the refusal: `not_found`, `slot_unavailable`, `quote_expired`. */
+    readonly code: string,
+  ) {
+    super(`the quote page's API answered ${status} ${code}`);
+    this.name = 'QuoteFailure';
+  }
+}
+
+export interface QuoteClient {
+  /** The customer has the page open: the first call starts the price lock. */
+  open(): Promise<QuotePageView>;
+  /** The quote as it stands. Starts nothing. */
+  view(): Promise<QuotePageView>;
+  /** Hold the date and start the one payment. */
+  checkout(request: QuoteCheckoutRequest): Promise<QuoteCheckoutStarted>;
+  /** Ask for the expired quote again, at its refreshed price. */
+  refresh(): Promise<QuotePageView>;
+  /** Cancel the payment in progress, to choose again. */
+  cancel(): Promise<QuotePageView>;
+}
+
+export interface QuoteClientOptions {
+  token: string;
+  /** The API's origin; the web app's own when not given. */
+  baseUrl?: string;
+  fetch?: typeof fetch;
+}
+
+/** What a contract schema does for this client: hold an answer to its shape. */
+interface Shape<T> {
+  safeParse(value: unknown): { success: true; data: T } | { success: false };
+}
+
+export function createQuoteClient({
+  token,
+  baseUrl = '',
+  fetch: request = fetch,
+}: QuoteClientOptions): QuoteClient {
+  const ask = async <T>(
+    route: keyof typeof QUOTE_PAGE_ROUTES,
+    answer: Shape<T>,
+    init: RequestInit = {},
+  ): Promise<T> => {
+    const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token));
+    let response: Response;
+    try {
+      response = await request(`${baseUrl}${path}`, {
+        ...init,
+        headers: { accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+      });
+    } catch {
+      throw new QuoteFailure(0, 'unreachable');
+    }
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const refusal = ApiError.safeParse(body);
+      throw new QuoteFailure(response.status, refusal.success ? refusal.data.error : 'error');
+    }
+    const parsed = answer.safeParse(body);
+    if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
+    return parsed.data;
+  };
+
+  return {
+    open: () => ask('open', QuotePageView, { method: 'POST' }),
+    view: () => ask('view', QuotePageView),
+    checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
+    refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),
+    cancel: () => ask('cancel', QuotePageView, { method: 'POST' }),
+  };
+}

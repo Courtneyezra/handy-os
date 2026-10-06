@@ -12,7 +12,8 @@
  *   5. a bank holiday shuts a day only the standing week would have opened: he works one by typing
  *      the day in;
  *   6. the standing week opens a day only where somebody vouched for it;
- *   7. the window must cover a half day for that half to count.
+ *   7. the window must cover a half day for that half to count;
+ *   8. what is already booked, or held for a customer who is paying, comes off the half it takes.
  */
 import { isEnglandBankHoliday } from './bank-holidays';
 import {
@@ -21,6 +22,7 @@ import {
   timeRangeCoversSlot,
   type DayWindow,
   type HalfDay,
+  type SlotType,
 } from './slot-times';
 import { offerForDay, type DayBasis, type TypedDay } from './standing-availability';
 import { ukDay, ukParts } from './uk-time';
@@ -54,6 +56,8 @@ export interface DayFacts {
   typed?: TypedDay | null;
   /** The window his standing week opens on this weekday, when it is published. */
   standing?: DayWindow | null;
+  /** The minutes of each half already booked, or held for a customer who is paying. */
+  taken?: Readonly<Record<HalfDay, number>> | null;
 }
 
 const NOTHING_FREE: Readonly<Record<HalfDay, number>> = { am: 0, pm: 0 };
@@ -84,9 +88,9 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
   for (const half of HALF_DAYS) {
     if (hour >= cutoff[half]) continue;
     if (!timeRangeCoversSlot(window.startTime, window.endTime, half)) continue;
-    // Booked work, held slots and diary items come off here when those tables exist (plan 3.5).
-    // Nothing can be booked yet, so a half the window covers is wholly free.
-    freeMinutes[half] = SLOT_CAPACITY_MIN[half];
+    // What is booked or held comes off the half it takes. Diary items of his own come off here too
+    // when that table exists (plan 3.5).
+    freeMinutes[half] = Math.max(0, SLOT_CAPACITY_MIN[half] - (facts.taken?.[half] ?? 0));
   }
   return { day, offered: freeMinutes.am + freeMinutes.pm > 0, basis: offer.basis, window, freeMinutes };
 }
@@ -110,22 +114,47 @@ export function dayFits(capacity: DayCapacity, minutes: number): boolean {
 export const MULTI_DAY_SLACK_DAYS = 4;
 
 /**
- * The days a piece of work could start on, from a run of consecutive days' capacities. A job of
- * several days takes his next working days from the start: a day he does not work (a weekend, a
- * bank holiday) is skipped, never required, within a bounded stretch so it cannot drift over a long
- * gap.
+ * The working days a piece of work takes when it starts on the first of a run of consecutive days'
+ * capacities, or null when it cannot start there. A job of several days takes his next working days
+ * from the start: a day he does not work (a weekend, a bank holiday) is skipped, never required,
+ * within a bounded stretch so it cannot drift over a long gap.
  */
-export function startDays(capacities: readonly DayCapacity[], minutes: number): string[] {
+export function workingDaysFrom(capacities: readonly DayCapacity[], minutes: number): string[] | null {
   const required = daysNeeded(minutes);
   const perDay = required > 1 ? SLOT_CAPACITY_MIN.full_day : minutes;
-  const fits = capacities.map((c) => dayFits(c, perDay));
-  const starts: string[] = [];
-  capacities.forEach((capacity, i) => {
-    if (!fits[i]) return;
-    let collected = 1;
-    for (let k = 1; k < required + MULTI_DAY_SLACK_DAYS && collected < required; k++)
-      if (fits[i + k]) collected++;
-    if (collected >= required) starts.push(capacity.day);
-  });
-  return starts;
+  const days: string[] = [];
+  for (let k = 0; k < required + MULTI_DAY_SLACK_DAYS && days.length < required; k++) {
+    const capacity = capacities[k];
+    if (capacity && dayFits(capacity, perDay)) days.push(capacity.day);
+    // The work starts on the day it is said to start on, or not at all.
+    else if (k === 0) return null;
+  }
+  return days.length === required ? days : null;
+}
+
+/** The days a piece of work could start on, from a run of consecutive days' capacities. */
+export function startDays(capacities: readonly DayCapacity[], minutes: number): string[] {
+  return capacities.filter((_, i) => workingDaysFrom(capacities.slice(i), minutes)).map((c) => c.day);
+}
+
+/** A day a customer can pick for a piece of work, and the parts of it they can pick. */
+export interface OpenDay {
+  day: string;
+  slots: SlotType[];
+}
+
+/**
+ * What a customer can pick for a piece of work, from a run of consecutive days' capacities: up to a
+ * half day is offered the morning or the afternoon, whichever has the room; anything longer is
+ * offered whole days to start on.
+ */
+export function openDays(capacities: readonly DayCapacity[], minutes: number): OpenDay[] {
+  if (minutes > SLOT_CAPACITY_MIN.am)
+    return startDays(capacities, minutes).map((day) => ({ day, slots: ['full_day'] }));
+  return capacities
+    .map((c) => ({
+      day: c.day,
+      slots: HALF_DAYS.filter((half): half is HalfDay => c.freeMinutes[half] >= minutes),
+    }))
+    .filter((d) => d.slots.length > 0);
 }

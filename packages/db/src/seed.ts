@@ -81,6 +81,13 @@ export interface SeededBusiness {
   quoteId: string;
   quoteVersionId: string;
   quoteLineIds: [string, string];
+  /** The address the seeded quote is opened at. */
+  quoteLinkId: string;
+  quoteLinkToken: string;
+  quotePriceLockId: string;
+  /** The seeded job's place in the handyman's diary, and the book-and-pay that took its deposit. */
+  bookingId: string;
+  checkoutId: string;
 }
 
 export interface SeededBusinesses {
@@ -1006,8 +1013,108 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       ),
     ];
 
+    // The quote's link, opened once; and the book-and-pay that took the job's deposit and its date.
+    const quoteLinkId = randomUUID();
+    const quoteLinkToken = `seed${businessId.replaceAll('-', '')}`;
+    await tx
+      .insert(s.quoteLinks)
+      .values({ id: quoteLinkId, businessId, quoteId, token: quoteLinkToken, createdBy: SEED });
+    await record('quote.link_created', quoteLinkId, { quoteId }, { jobId });
+
+    const quotePriceLockId = randomUUID();
+    const priceOpenedAt = new Date('2026-10-05T09:50:00Z');
+    const lockedUntil = new Date('2026-10-07T09:50:00Z');
+    await tx
+      .insert(s.quotePriceLocks)
+      .values({ id: quotePriceLockId, businessId, quoteVersionId, openedAt: priceOpenedAt, lockedUntil });
+    await record(
+      'quote.price_locked',
+      quotePriceLockId,
+      { quoteVersionId, lockedUntil: lockedUntil.toISOString() },
+      { jobId },
+    );
+
+    const bookingId = randomUUID();
+    const heldAt = new Date('2026-10-05T10:00:00Z');
+    const paidAt = new Date('2026-10-05T10:05:00Z');
+    await tx.insert(s.bookings).values({
+      id: bookingId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      status: 'held',
+      slot: 'am',
+      days: ['2026-10-07'],
+      firstDay: '2026-10-07',
+      lastDay: '2026-10-07',
+      minutes: 90,
+      heldBy: SEED,
+      heldAt,
+      holdExpiresAt: new Date(heldAt.getTime() + 20 * 60_000),
+    });
+    await record(
+      'booking.held',
+      bookingId,
+      {
+        contractorPartyId: parties.contractor,
+        day: '2026-10-07',
+        slot: 'am',
+        days: 1,
+        holdExpiresAt: new Date(heldAt.getTime() + 20 * 60_000).toISOString(),
+      },
+      { jobId },
+    );
+    await tx
+      .update(s.bookings)
+      .set({ status: 'confirmed', confirmedAt: paidAt })
+      .where(eq(s.bookings.id, bookingId));
+    await record(
+      'booking.confirmed',
+      bookingId,
+      { contractorPartyId: parties.contractor, day: '2026-10-07', slot: 'am', days: 1 },
+      { jobId },
+    );
+
+    const [depositPayment] = await tx
+      .select({ id: s.payments.id })
+      .from(s.payments)
+      .where(eq(s.payments.providerReference, `seed-deposit-${jobId}`));
+    if (!depositPayment) throw new Error('the seed has no deposit payment');
+    const checkoutId = randomUUID();
+    await tx.insert(s.checkouts).values({
+      id: checkoutId,
+      businessId,
+      jobId,
+      quoteVersionId,
+      bookingId,
+      paymentOption: 'deposit_then_balance',
+      lines,
+      terms: { depositMaterialsBps: 10_000, depositLabourBps: 3000, payInFullDiscountBps: 300 },
+      amountPence: 4100,
+      expiresAt: lockedUntil,
+      status: 'paid',
+      provider: 'fake',
+      providerReference: `seed-deposit-${jobId}`,
+      payUrl: `https://pay.example.invalid/seed-deposit-${jobId}`,
+      invoiceId,
+      paymentId: depositPayment.id,
+      paidAt,
+      createdAt: heldAt,
+    });
+    await record(
+      'checkout.opened',
+      checkoutId,
+      { quoteVersionId, bookingId, paymentOption: 'deposit_then_balance', amountPence: 4100 },
+      { jobId },
+    );
+
     return {
       skuIds,
+      quoteLinkId,
+      quoteLinkToken,
+      quotePriceLockId,
+      bookingId,
+      checkoutId,
       quoteId,
       quoteVersionId,
       quoteLineIds,

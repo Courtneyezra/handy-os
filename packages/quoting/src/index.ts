@@ -11,6 +11,9 @@
  *   approveOrEditQuote       the assigned handyman approves, or changes time, materials and lines;
  *                            the engine recalculates; outside the envelope it is held for the operator
  *   decideHeldQuote          the operator approves or declines what was held
+ *   createQuoteLink          the address the customer opens the quote at
+ *   recordQuoteOpened        the first open starts the version's price lock
+ *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
  *
  * See README.md for the rules and docs/pricing-provenance.md for where the engine came from.
  */
@@ -96,8 +99,12 @@ export {
   draftQuote,
   JobNotFoundError,
   PRICING_ENGINE,
+  QuoteAlreadyAcceptedError,
   QuoteEditRejectedError,
+  QuoteNotLapsedError,
   QuoteVersionNotFoundError,
+  reissueQuote,
+  ReissueSpentError,
   StaleQuoteVersionError,
   type ApproveOrEditInput,
   type DraftQuoteDeps,
@@ -105,6 +112,8 @@ export {
   type HeldDecision,
   type HeldDecisionInput,
   type QuoteDecision,
+  type ReissuedQuote,
+  type ReissueInput,
 } from './price-writer';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export {
@@ -117,6 +126,17 @@ export {
   type PricingModelConfig,
 } from './pricing-models';
 export {
+  businessOfQuoteLinkToken,
+  createQuoteLink,
+  findQuoteLink,
+  loadPriceLock,
+  newQuoteLinkToken,
+  QuoteNotFoundError,
+  recordQuoteOpened,
+  type PriceLock,
+  type QuoteLink,
+} from './quote-links';
+export {
   validateQuoteEdit,
   type AddedLine,
   type EditValidation,
@@ -128,6 +148,7 @@ export {
   listHeldQuoteVersions,
   loadQuoteForJob,
   loadQuoteVersion,
+  onSiteMinutes,
   type DraftedQuote,
   type JobQuote,
   type QuoteLineView,

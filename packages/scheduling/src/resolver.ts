@@ -6,17 +6,19 @@
  * vouched for through the ones that skipped a rule.)
  *
  * It loads the facts (whether he still works with the business, the business's blocked dates, his
- * hand-typed days, his standing week) and hands them to the rules in `capacity.ts`.
+ * hand-typed days, his standing week, what is booked and what is held for a customer who is paying)
+ * and hands them to the rules in `capacity.ts`.
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal } from '@handy-os/identity';
-import { and, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, lte, ne, or } from 'drizzle-orm';
 import { resolveDay, type DayCapacity } from './capacity';
+import { SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
-const { availabilityExceptions, availabilityPatterns, blockedDates } = schema;
+const { availabilityExceptions, availabilityPatterns, blockedDates, bookings } = schema;
 
 /** The longest run of days one read answers for. */
 export const MAX_CAPACITY_DAYS = 92;
@@ -64,6 +66,46 @@ export interface CapacityQuery {
   from: string;
   /** How many consecutive days, from that day. */
   days: number;
+  /** A place in the diary to read past: what the days could take if it were not there. */
+  ignoreBookingId?: string;
+}
+
+/**
+ * The minutes of each half of each day that are taken: by confirmed bookings, and by holds that
+ * have not run out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
+ */
+async function takenMinutes(
+  scope: BusinessScope,
+  query: { contractorPartyId: string; from: string; to: string; ignoreBookingId?: string },
+  now: Date,
+): Promise<Map<string, Record<HalfDay, number>>> {
+  const rows = await scope.tx
+    .select({ slot: bookings.slot, days: bookings.days, minutes: bookings.minutes })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.contractorPartyId, query.contractorPartyId),
+        lte(bookings.firstDay, query.to),
+        gte(bookings.lastDay, query.from),
+        or(
+          eq(bookings.status, 'confirmed'),
+          and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
+        ),
+        ...(query.ignoreBookingId ? [ne(bookings.id, query.ignoreBookingId)] : []),
+      ),
+    );
+  const taken = new Map<string, Record<HalfDay, number>>();
+  for (const row of rows)
+    for (const day of row.days) {
+      const halves = taken.get(day) ?? { am: 0, pm: 0 };
+      if (row.slot === 'full_day') {
+        halves.am += SLOT_CAPACITY_MIN.am;
+        halves.pm += SLOT_CAPACITY_MIN.pm;
+      } else halves[row.slot] += row.minutes;
+      taken.set(day, halves);
+    }
+  return taken;
 }
 
 /** What a handyman's diary can take on each of a run of consecutive days. */
@@ -118,6 +160,12 @@ export async function capacityOverDays(
     ).map((r) => [r.day, r]),
   );
 
+  const taken = await takenMinutes(
+    scope,
+    { contractorPartyId, from, to, ignoreBookingId: query.ignoreBookingId },
+    now,
+  );
+
   return Array.from({ length: days }, (_, i) => {
     const day = addDays(from, i);
     return resolveDay(
@@ -127,6 +175,7 @@ export async function capacityOverDays(
         blocked: blocked.has(day),
         typed: typed.get(day) ?? null,
         standing: week.publishableDays.get(weekdayOf(day)) ?? null,
+        taken: taken.get(day) ?? null,
       },
       now,
     );

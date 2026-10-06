@@ -112,7 +112,7 @@ const xml = (body: string): Response =>
 const TWIML_ROUTES = new Set(['voice', 'answer', 'dialled', 'inbound-result', 'notice', 'whisper']);
 
 /** The body as it arrived, or null when it is over the limit. Reading stops at the limit. */
-async function rawBody(request: Request, limit: number): Promise<string | null> {
+export async function rawBody(request: Request, limit: number): Promise<string | null> {
   if (Number(request.headers.get('content-length') ?? 0) > limit) return null;
   const chunks: Uint8Array[] = [];
   let size = 0;

@@ -1,0 +1,328 @@
+/**
+ * A job's place in a handyman's diary: held for a customer while they pay, then booked.
+ *
+ * Every write here goes through the one resolver first: a place is given only where `capacityOverDays`
+ * says the day can take the work, and what is given comes off what the resolver offers the next
+ * person. One handyman's diary is written by one transaction at a time, so two customers cannot be
+ * given the same morning.
+ *
+ * A hold needs no clock to end it. Once `hold_expires_at` has passed the resolver stops counting it,
+ * and the place is anyone's. Paying after that still books the day if nobody has taken it.
+ */
+import { randomUUID } from 'node:crypto';
+import { DIARY_SLOTS, isUuid, type Actor, type BookingReleaseReason } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
+import { capacityOverDays } from './resolver';
+import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
+import { isDay } from './uk-time';
+
+const { bookings } = schema;
+
+/** How long a place is kept for a customer who has pressed pay. */
+export const SLOT_HOLD_MINUTES = 20;
+
+/** The day cannot take the work: it was never open, or somebody else has it now. Pick another. */
+export class SlotUnavailableError extends Error {
+  constructor(
+    readonly day: string,
+    readonly slot: SlotType,
+  ) {
+    super(`${day} (${slot}) cannot take this job`);
+    this.name = 'SlotUnavailableError';
+  }
+}
+
+/** The job already has its date. Moving a booking is not a hold. */
+export class JobAlreadyBookedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} is already booked`);
+    this.name = 'JobAlreadyBookedError';
+  }
+}
+
+export class BookingNotFoundError extends Error {
+  constructor(readonly bookingId: string) {
+    super(`this business has no booking ${bookingId}`);
+    this.name = 'BookingNotFoundError';
+  }
+}
+
+export type BookingRow = typeof bookings.$inferSelect;
+
+/** One handyman's diary is written by one transaction at a time. Held until the transaction ends. */
+async function lockDiary(scope: BusinessScope, contractorPartyId: string): Promise<void> {
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`diary:${scope.businessId}:${contractorPartyId}`}, 0))`,
+  );
+}
+
+/** The days the work takes from `day` in that slot, or null when the diary cannot take it there. */
+function daysFor(capacities: readonly DayCapacity[], slot: SlotType, minutes: number): string[] | null {
+  const first = capacities[0];
+  if (!first) return null;
+  if (slot === 'full_day') return workingDaysFrom(capacities, minutes);
+  return first.freeMinutes[slot] >= minutes ? [first.day] : null;
+}
+
+const holdEndsAt = (input: HoldRequest, now: Date): Date =>
+  new Date(now.getTime() + (input.holdMinutes ?? SLOT_HOLD_MINUTES) * 60_000);
+
+/** The job's place in the diary as it stands: held or confirmed. Null when it has none. */
+export async function loadJobBooking(scope: BusinessScope, jobId: string): Promise<BookingRow | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.jobId, jobId),
+        inArray(bookings.status, ['held', 'confirmed']),
+      ),
+    );
+  return row ?? null;
+}
+
+export interface HoldRequest {
+  jobId: string;
+  contractorPartyId: string;
+  /** The day the work starts, 'YYYY-MM-DD' in UK time. */
+  day: string;
+  slot: SlotType;
+  /** How long the work takes. Up to a half day takes a morning or an afternoon; longer takes whole days. */
+  minutes: number;
+  by: Actor;
+  holdMinutes?: number;
+}
+
+export interface HeldSlot {
+  bookingId: string;
+  days: string[];
+  slot: SlotType;
+  holdExpiresAt: Date;
+  /** False when the job already held exactly this: the same place, its hold kept for no less than asked. */
+  created: boolean;
+}
+
+/**
+ * Hold a place in a handyman's diary for a job while its customer pays. A job holds one place at a
+ * time: choosing again gives up the last choice, and choosing the same keeps the place for the full hold
+ * again. Refused when the diary cannot take the work there.
+ */
+export async function holdSlot(
+  scope: BusinessScope,
+  input: HoldRequest,
+  now: Date = new Date(),
+): Promise<HeldSlot> {
+  const { jobId, contractorPartyId, day, slot, minutes } = input;
+  if (!isUuid(jobId) || !isUuid(contractorPartyId))
+    throw new TypeError('a booking is for a job and a handyman: both are uuids');
+  if (!isDay(day)) throw new TypeError(`a day is written YYYY-MM-DD, not ${JSON.stringify(day)}`);
+  if (!(DIARY_SLOTS as readonly string[]).includes(slot))
+    throw new TypeError(`${JSON.stringify(slot)} is not a part of a day`);
+  if (!Number.isInteger(minutes) || minutes < 1) throw new RangeError('work takes a whole number of minutes');
+  // A job of more than a half day is given whole days; a shorter one a morning or an afternoon.
+  if (minutes > SLOT_CAPACITY_MIN.am !== (slot === 'full_day')) throw new SlotUnavailableError(day, slot);
+
+  await lockDiary(scope, contractorPartyId);
+  const live = await loadJobBooking(scope, jobId);
+  if (live?.status === 'confirmed') throw new JobAlreadyBookedError(jobId);
+  if (live) {
+    const same =
+      live.contractorPartyId === contractorPartyId &&
+      live.firstDay === day &&
+      live.slot === slot &&
+      live.minutes === minutes;
+    if (same && live.holdExpiresAt > now) {
+      const holdExpiresAt = holdEndsAt(input, now);
+      if (live.holdExpiresAt < holdExpiresAt) {
+        await scope.tx
+          .update(bookings)
+          .set({ holdExpiresAt })
+          .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, live.id)));
+        await appendEvent(scope, {
+          type: 'booking.held',
+          actor: input.by,
+          subjectId: live.id,
+          payload: {
+            contractorPartyId,
+            day,
+            slot,
+            days: live.days.length,
+            holdExpiresAt: holdExpiresAt.toISOString(),
+          },
+          idempotencyKey: `booking.held:${live.id}:${holdExpiresAt.toISOString()}`,
+          occurredAt: now,
+          jobId,
+          partyId: contractorPartyId,
+        });
+      }
+      return {
+        bookingId: live.id,
+        days: live.days,
+        slot,
+        holdExpiresAt: live.holdExpiresAt < holdExpiresAt ? holdExpiresAt : live.holdExpiresAt,
+        created: false,
+      };
+    }
+    await release(scope, live, 'replaced', input.by, now);
+  }
+
+  const capacities = await capacityOverDays(
+    scope,
+    { contractorPartyId, from: day, days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS },
+    now,
+  );
+  const days = daysFor(capacities, slot, minutes);
+  if (!days) throw new SlotUnavailableError(day, slot);
+
+  const bookingId = randomUUID();
+  const holdExpiresAt = holdEndsAt(input, now);
+  await scope.tx.insert(bookings).values({
+    id: bookingId,
+    businessId: scope.businessId,
+    jobId,
+    contractorPartyId,
+    status: 'held',
+    slot,
+    days,
+    firstDay: days[0]!,
+    lastDay: days.at(-1)!,
+    minutes,
+    heldBy: input.by,
+    heldAt: now,
+    holdExpiresAt,
+  });
+  await appendEvent(scope, {
+    type: 'booking.held',
+    actor: input.by,
+    subjectId: bookingId,
+    payload: {
+      contractorPartyId,
+      day,
+      slot,
+      days: days.length,
+      holdExpiresAt: holdExpiresAt.toISOString(),
+    },
+    idempotencyKey: `booking.held:${bookingId}`,
+    occurredAt: now,
+    jobId,
+    partyId: contractorPartyId,
+  });
+  return { bookingId, days, slot, holdExpiresAt, created: true };
+}
+
+async function release(
+  scope: BusinessScope,
+  booking: Pick<BookingRow, 'id' | 'jobId' | 'contractorPartyId'>,
+  reason: BookingReleaseReason,
+  by: Actor,
+  now: Date,
+): Promise<void> {
+  await scope.tx
+    .update(bookings)
+    .set({ status: 'released', releasedAt: now, releasedReason: reason })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
+  await appendEvent(scope, {
+    type: 'booking.released',
+    actor: by,
+    subjectId: booking.id,
+    payload: { reason },
+    idempotencyKey: `booking.released:${booking.id}`,
+    occurredAt: now,
+    jobId: booking.jobId,
+    partyId: booking.contractorPartyId,
+  });
+}
+
+async function lockedBooking(scope: BusinessScope, bookingId: string): Promise<BookingRow> {
+  const [row] = isUuid(bookingId)
+    ? await scope.tx
+        .select()
+        .from(bookings)
+        .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, bookingId)))
+        .for('update')
+    : [];
+  if (!row) throw new BookingNotFoundError(bookingId);
+  return row;
+}
+
+/**
+ * Give up a held place: the customer chose again or cancelled their payment, or it failed. A place already given up
+ * stays given up, and a confirmed booking is not a hold: releasing either changes nothing.
+ */
+export async function releaseHold(
+  scope: BusinessScope,
+  input: { bookingId: string; reason: BookingReleaseReason; by: Actor },
+  now: Date = new Date(),
+): Promise<{ released: boolean }> {
+  const booking = await lockedBooking(scope, input.bookingId);
+  if (booking.status !== 'held') return { released: false };
+  await release(scope, booking, input.reason, input.by, now);
+  return { released: true };
+}
+
+export interface ConfirmedBooking {
+  /** False when the place had gone: the hold ran out and somebody else has the day. */
+  booked: boolean;
+  bookingId: string;
+  days: string[];
+  slot: SlotType;
+}
+
+/**
+ * Book a held place: the customer has paid. A hold that has not run out is simply booked. One that
+ * has is booked if the diary can still take the work there; if somebody else has the day by now it
+ * is given up, and the answer says the job has no date.
+ */
+export async function confirmBooking(
+  scope: BusinessScope,
+  input: { bookingId: string; by: Actor },
+  now: Date = new Date(),
+): Promise<ConfirmedBooking> {
+  const booking = await lockedBooking(scope, input.bookingId);
+  const answer = { bookingId: booking.id, days: booking.days, slot: booking.slot };
+  if (booking.status === 'confirmed') return { ...answer, booked: true };
+  if (booking.status === 'released') return { ...answer, booked: false };
+
+  await lockDiary(scope, booking.contractorPartyId);
+  if (booking.holdExpiresAt <= now) {
+    const capacities = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: booking.contractorPartyId,
+        from: booking.firstDay,
+        days: daysNeeded(booking.minutes) + MULTI_DAY_SLACK_DAYS,
+        ignoreBookingId: booking.id,
+      },
+      now,
+    );
+    const days = daysFor(capacities, booking.slot, booking.minutes);
+    // The same days, or none: a paid job is never moved to days its customer did not choose.
+    if (!days || days.join() !== booking.days.join()) {
+      await release(scope, booking, 'slot_taken', input.by, now);
+      return { ...answer, booked: false };
+    }
+  }
+  await scope.tx
+    .update(bookings)
+    .set({ status: 'confirmed', confirmedAt: now })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
+  await appendEvent(scope, {
+    type: 'booking.confirmed',
+    actor: input.by,
+    subjectId: booking.id,
+    payload: {
+      contractorPartyId: booking.contractorPartyId,
+      day: booking.firstDay,
+      slot: booking.slot,
+      days: booking.days.length,
+    },
+    idempotencyKey: `booking.confirmed:${booking.id}`,
+    occurredAt: now,
+    jobId: booking.jobId,
+    partyId: booking.contractorPartyId,
+  });
+  return { ...answer, booked: true };
+}

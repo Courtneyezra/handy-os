@@ -1,14 +1,17 @@
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file, and every price it stores is one
- * the engine computed: `draftQuote` stores the engine's own draft, `approveOrEditQuote` stores what
- * the engine makes of a person's change to the inputs. No command here takes a price, and the lint
- * refuses a write to the quote tables from anywhere else (eslint.config.mjs).
+ * the engine computed, or the reissue rule's fixed step from one: `draftQuote` stores the engine's
+ * own draft, `approveOrEditQuote` stores what the engine makes of a person's change to the inputs,
+ * `reissueQuote` stores a lapsed quote again at the price the rule gives. No command here takes a
+ * price, and the lint refuses a write to the quote tables from anywhere else (eslint.config.mjs).
  *
  *   draftQuote            an estimate, priced by the engine, as the quote's draft version
  *   approveOrEditQuote    the assigned handyman (or the operator) approves a version as it stands,
  *                         or changes its time, materials or lines; the engine recalculates; inside
  *                         the envelope the result is approved, outside it is held for the operator
  *   decideHeldQuote       the operator approves or declines a held version
+ *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
+ *                         once at five per cent more, then once more at that price
  *
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
  * written with its event in the same transaction, through the one event path.
@@ -20,6 +23,8 @@ import {
   partyActor,
   type Actor,
   type EnvelopeBreachKind,
+  type JobStage,
+  type QuoteReissueKind,
   type QuoteVersionStatus,
 } from '@handy-os/contracts';
 import {
@@ -30,8 +35,16 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { checkEnvelope, depositFor, type EnvelopeResult } from '@handy-os/domain';
+import {
+  checkEnvelope,
+  depositFor,
+  foldDeltaIntoLines,
+  nextReissue,
+  reissuedTotalPence,
+  type EnvelopeResult,
+} from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { closeCheckoutsOfVersion } from '@handy-os/money';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -46,11 +59,18 @@ import { priceEstimate, type PricedEstimate } from './estimate-pricing';
 import type { QuoteEstimate } from './estimator';
 import type { ModelClient } from './model';
 import { planEdit, validateQuoteEdit, type BaseLine, type Editor, type LineFacts } from './quote-edit';
-import { findEngineDraft, loadQuoteVersion, type DraftedQuote, type QuoteVersionView } from './quotes';
+import { loadPriceLock } from './quote-links';
+import {
+  findEngineDraft,
+  loadQuoteVersion,
+  type DraftedQuote,
+  type QuoteLineView,
+  type QuoteVersionView,
+} from './quotes';
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 
-const { assignments, businesses, quotes, quoteVersions, quoteLines, quoteLineMaterials } = schema;
+const { assignments, businesses, jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials } = schema;
 
 /** The actor a draft names: the engine. It drafts; it never approves. */
 export const PRICING_ENGINE: Actor = agentActor('pricing-engine');
@@ -298,7 +318,7 @@ interface VersionRef {
 async function supersede(
   scope: BusinessScope,
   version: VersionRef,
-  by: { versionId: string; actor: Actor; jobId: string },
+  by: { versionId: string; actor: Actor; jobId: string; at?: Date },
 ) {
   await scope.tx
     .update(quoteVersions)
@@ -312,6 +332,8 @@ async function supersede(
     idempotencyKey: `quote.version_superseded:${version.id}`,
     jobId: by.jobId,
   });
+  // A customer part way through paying the old price is stopped: that price no longer stands.
+  await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
 }
 
 /** The quote's live versions: the one that stands (draft or approved) and the one waiting for the operator. */
@@ -609,6 +631,7 @@ export async function approveOrEditQuote(
   db: Database,
   context: BusinessContext,
   input: ApproveOrEditInput,
+  now: Date = new Date(),
 ): Promise<QuoteDecision> {
   return withBusiness(db, context, async (scope) => {
     const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
@@ -709,7 +732,7 @@ export async function approveOrEditQuote(
     // A held version that was waiting is replaced by this one either way; the version that stood is
     // replaced only by one that is approved.
     if (live.held) await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId });
-    if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId });
+    if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
     const versionNo = await nextVersionNo(scope, base.quoteId);
     const depositPence = depositFor(
       totals.finalPricePence,
@@ -831,5 +854,222 @@ export async function decideHeldQuote(
       jobId: held.jobId,
     });
     return { ...summary, versionId: held.id, status: 'approved' };
+  });
+}
+
+// ---------------------------------------------------------------- reissuing a lapsed quote
+
+/** The version's price is still held, or nobody has opened it: there is nothing to reissue. */
+export class QuoteNotLapsedError extends Error {
+  constructor(readonly versionId: string) {
+    super(`quote version ${versionId} has not lapsed: its price still stands`);
+    this.name = 'QuoteNotLapsedError';
+  }
+}
+
+/** The quote has had its one reissue and its one renewal. What happens next is a person's call. */
+export class ReissueSpentError extends Error {
+  constructor(readonly versionId: string) {
+    super(`quote version ${versionId} has already been reissued and renewed`);
+    this.name = 'ReissueSpentError';
+  }
+}
+
+/** The customer has accepted and paid: the price they paid stands. */
+export class QuoteAlreadyAcceptedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} is already accepted: its quote is not reissued`);
+    this.name = 'QuoteAlreadyAcceptedError';
+  }
+}
+
+/** The stages at which a job's quote is still an offer. */
+const BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'quoted'];
+
+/**
+ * A line copied onto a new version. The materials are their own rows. The two totals are worked out
+ * from the columns when the line is read, so they are not stored again. The new line takes the
+ * database's moment, not the one it was copied from.
+ */
+function copiedLine(line: QuoteLineView) {
+  const { materials, linePence, vatPence, createdAt, ...row } = line;
+  if (linePence < 0 || vatPence < 0 || Number.isNaN(createdAt.getTime()))
+    throw new RangeError('a copied line has no price');
+  return { materials, row };
+}
+
+export interface ReissueInput {
+  /** The lapsed version. It must still be the one that stands. */
+  versionId: string;
+  /** Who asked for it: the customer refreshing the expired quote on its page, the desk's agent, or a person at the desk. */
+  by: Actor;
+  /** Our own delay caused the lapse (answer 141): the price is held at what it was. */
+  ourDelay?: boolean;
+}
+
+export interface ReissuedQuote {
+  quoteId: string;
+  versionId: string;
+  versionNo: number;
+  kind: QuoteReissueKind;
+  previousTotalPence: number;
+  totalPence: number;
+  depositPence: number;
+}
+
+/**
+ * Issue a lapsed quote again, because someone asked (answer 153): nothing is reissued by itself.
+ * The customer's page asks for the first reissue only; the renewal after it is the desk's. The first reissue is five per cent over the price that lapsed, rounded up to the pound,
+ * or the same price when the lapse was our own delay; the one after it renews at that price
+ * (answer 180); after that there is nothing to give. The new version is approved as the one it
+ * replaces was, and its own price lock starts when the customer next opens it.
+ *
+ * The step is the rule's, not a person's: the command takes no price. The increase is spread over
+ * the lines by what each came to, so the lines still add up to the total.
+ */
+export async function reissueQuote(
+  db: Database,
+  context: BusinessContext,
+  input: ReissueInput,
+  now: Date = new Date(),
+): Promise<ReissuedQuote> {
+  return withBusiness(db, context, async (scope) => {
+    const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+    if (!base) throw new QuoteVersionNotFoundError(input.versionId);
+    if (base.status !== 'approved')
+      throw new StaleQuoteVersionError(base.id, base.status, 'the approved version that stands');
+    const [job] = await scope.tx
+      .select({ stage: jobs.stage })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, base.jobId)));
+    if (!job || !BEFORE_ACCEPTANCE.includes(job.stage)) throw new QuoteAlreadyAcceptedError(base.jobId);
+    if ((await loadPriceLock(scope, base.id, now)).state !== 'lapsed') throw new QuoteNotLapsedError(base.id);
+    const kind = nextReissue(base.reissueKind, input.ourDelay);
+    if (!kind) throw new ReissueSpentError(base.id);
+
+    const { settings } = await loadPricingSettings(scope);
+    const totalPence = reissuedTotalPence(base.totalPence, kind);
+    const depositPence = depositFor(totalPence, base.materialsPence, settings.depositPercent);
+    const shares = foldDeltaIntoLines(
+      totalPence - base.totalPence,
+      base.lines.map((l) => l.linePence),
+    );
+
+    const versionId = randomUUID();
+    const versionNo = await nextVersionNo(scope, base.quoteId);
+    await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId, at: now });
+    const { held } = await liveVersions(scope, base.quoteId);
+    // An edit waiting for the operator was measured against the price that lapsed.
+    if (held) await supersede(scope, held, { versionId, actor: input.by, jobId: base.jobId });
+
+    await scope.tx.insert(quoteVersions).values({
+      id: versionId,
+      businessId: scope.businessId,
+      quoteId: base.quoteId,
+      versionNo,
+      status: 'approved',
+      supersedesVersionId: base.id,
+      scopeVersion: base.scopeVersion,
+      createdBy: input.by,
+      // The person who stood behind the price still does: the step from it is the rule's.
+      approvedBy: base.approvedBy,
+      approvedAt: base.approvedAt,
+      envelopeCheck: base.envelopeCheck,
+      envelopeBreaches: base.envelopeBreaches,
+      engineTotalPence: base.engineTotalPence,
+      labourPence: base.labourPence,
+      batchDiscountPercent: base.batchDiscountPercent,
+      discountPence: base.discountPence,
+      materialsPence: base.materialsPence,
+      structuralPence: base.structuralPence,
+      totalPence,
+      depositPence,
+      bandLowPence: null,
+      bandHighPence: null,
+      pricing: {
+        ...(base.pricing as Record<string, unknown>),
+        reissue: { kind, fromVersionId: base.id, fromTotalPence: base.totalPence },
+      },
+      messaging: base.messaging,
+      reissueKind: kind,
+    });
+    await appendEvent(scope, {
+      type: 'quote.version_reissued',
+      actor: input.by,
+      subjectId: versionId,
+      payload: {
+        quoteId: base.quoteId,
+        versionNo,
+        totalPence,
+        depositPence,
+        kind,
+        reissuedFromVersionId: base.id,
+      },
+      idempotencyKey: `quote.version_reissued:${base.id}`,
+      occurredAt: now,
+      jobId: base.jobId,
+    });
+
+    for (const [index, line] of base.lines.entries()) {
+      const { materials, row } = copiedLine(line);
+      const lineId = randomUUID();
+      await scope.tx.insert(quoteLines).values({
+        ...row,
+        id: lineId,
+        quoteVersionId: versionId,
+        adjustmentPence: row.adjustmentPence + (shares[index] ?? 0),
+      });
+      await appendEvent(scope, {
+        type: 'quote.line_priced',
+        actor: input.by,
+        subjectId: lineId,
+        payload: {
+          quoteVersionId: versionId,
+          position: row.position,
+          category: row.category,
+          minutes: row.minutes,
+          labourPence: row.labourPence,
+          materialsPence: row.materialsPence,
+          floorPence: row.floorPence,
+          ceilingPence: row.ceilingPence,
+          vatRateBps: row.vatRateBps,
+        },
+        idempotencyKey: `quote.line_priced:${lineId}`,
+        jobId: base.jobId,
+      });
+      for (const material of materials) {
+        const id = randomUUID();
+        await scope.tx.insert(quoteLineMaterials).values({
+          id,
+          businessId: scope.businessId,
+          quoteLineId: lineId,
+          skuId: material.skuId,
+          quantity: material.quantity,
+          unitCostPence: material.unitCostPence,
+        });
+        await appendEvent(scope, {
+          type: 'quote.line_material_priced',
+          actor: input.by,
+          subjectId: id,
+          payload: {
+            quoteLineId: lineId,
+            skuId: material.skuId,
+            quantity: material.quantity,
+            unitCostPence: material.unitCostPence,
+          },
+          idempotencyKey: `quote.line_material_priced:${id}`,
+          jobId: base.jobId,
+        });
+      }
+    }
+    return {
+      quoteId: base.quoteId,
+      versionId,
+      versionNo,
+      kind,
+      previousTotalPence: base.totalPence,
+      totalPence,
+      depositPence,
+    };
   });
 }

@@ -52,6 +52,8 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'offer.notify': note,
     'offer.expire': note,
     'escalation.notify': note,
+    'checkout.expire': note,
+    'checkout.cancel_payment': note,
     ...on,
   };
   return { ran, handlers };
@@ -147,11 +149,11 @@ describe('running due work', () => {
     const w = worker({ handlers: chained, clock: () => after(5 * MINUTE), batchSize: 1 });
     expect(await w.runDue()).toEqual({ done: 3, retried: 0, dead: 0 });
     expect(ran.map((r) => r.type)).toEqual(['offer.notify', 'offer.notify', 'escalation.notify']);
-    expect(ran.map((r) => ('offerId' in r.payload ? r.payload.offerId : r.payload.jobId))).toEqual([
-      first.offerId,
-      second.offerId,
-      followUp,
-    ]);
+    expect(
+      ran.map((r) =>
+        'offerId' in r.payload ? r.payload.offerId : 'jobId' in r.payload ? r.payload.jobId : null,
+      ),
+    ).toEqual([first.offerId, second.offerId, followUp]);
   });
 });
 
