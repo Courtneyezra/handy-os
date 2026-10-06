@@ -11,3 +11,5 @@ pnpm check
 and the evals, and the data-protection rules. Start there.
 
 `docs/personas.md` is the persona playbook: who needs what, and the checklist to run a feature against.
+
+`docs/PRD.md` is the V1 product requirements for the front end, with the prototypes in `docs/design/v1-screens.html`.
