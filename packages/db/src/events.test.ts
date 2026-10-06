@@ -172,6 +172,33 @@ describe('appendEvent', () => {
     expect(await t.admin(`select 1 from events where subject_id = $1`, [lost])).toEqual([]);
   });
 
+  it('makes an outbox row due from when its event happened, or from now when it names no time', async () => {
+    const registry: Record<string, EventDefinition> = {
+      'party.created': { subject: 'parties', version: 1, payload: z.strictObject({}), outbox: ['crm'] },
+    };
+    const dueOf = async (occurredAt?: Date) => {
+      const event = await withBusiness(t.db, seeded.first, async (scope) => {
+        const id = await newParty(scope);
+        return appendEventFrom(registry, scope, {
+          ...partyCreated(id),
+          payload: {},
+          ...(occurredAt ? { occurredAt } : {}),
+        } as unknown as NewEvent);
+      });
+      const [row] = await t.admin<{ available_at: Date }>(
+        `select available_at from event_outbox where event_id = $1`,
+        [event.id],
+      );
+      return row!.available_at;
+    };
+    const past = new Date('2020-01-02T03:04:05Z');
+    expect(await dueOf(past)).toEqual(past);
+    const before = Date.now();
+    const due = (await dueOf()).getTime();
+    expect(due).toBeGreaterThanOrEqual(before - 1_000);
+    expect(due).toBeLessThanOrEqual(Date.now() + 1_000);
+  });
+
   it('queues an integration only for the events of a type that feed it', async () => {
     const registry: Record<string, EventDefinition> = {
       'party.created': {

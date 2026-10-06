@@ -40,6 +40,7 @@ import {
   type CallSlot,
   type DeskLike,
   type StoredCaseFile,
+  type TurnWait,
 } from '@handy-os/desk';
 import { DESK_INTAKE, DESK_PASS_LEASE_MS } from './desk-intake';
 import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
@@ -61,7 +62,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 // One clock for the channel layer, the queue, the desk and the gate. Every test moves it on.
-let clock = new Date('2037-10-06T12:00:00Z').getTime();
+let clock = new Date('2026-10-06T12:00:00Z').getTime();
 const now = () => new Date(clock);
 const later = (ms: number) => void (clock += ms);
 
@@ -246,20 +247,20 @@ describe('a WhatsApp lead', () => {
 describe('a worker that stops between the send and the record', () => {
   const SLOTS: CallSlot[] = [
     {
-      startsAt: '2037-10-07T09:30:00.000Z',
-      endsAt: '2037-10-07T10:00:00.000Z',
+      startsAt: '2026-10-07T09:30:00.000Z',
+      endsAt: '2026-10-07T10:00:00.000Z',
       label: 'Wednesday 7 October, 10:30am',
     },
     {
-      startsAt: '2037-10-07T10:00:00.000Z',
-      endsAt: '2037-10-07T10:30:00.000Z',
+      startsAt: '2026-10-07T10:00:00.000Z',
+      endsAt: '2026-10-07T10:30:00.000Z',
       label: 'Wednesday 7 October, 11:00am',
     },
   ];
   const OTHER_DAY: CallSlot[] = [
     {
-      startsAt: '2037-10-08T09:30:00.000Z',
-      endsAt: '2037-10-08T10:00:00.000Z',
+      startsAt: '2026-10-08T09:30:00.000Z',
+      endsAt: '2026-10-08T10:00:00.000Z',
       label: 'Thursday 8 October, 10:30am',
     },
   ];
@@ -457,6 +458,58 @@ describe('a turn the desk cannot handle', () => {
     expect(file.turns.at(-1)).toMatchObject({ direction: 'outbound', answers: [next.turnId] });
     expect(await queueRow(lead.turnId)).toMatchObject({ status: 'failed' });
     expect(await queueRow(next.turnId)).toMatchObject({ status: 'delivered' });
+  });
+
+  it('is still marked failed, and the pass goes on, when its burst cannot be let go of', async () => {
+    const phone = mobile();
+    const other = mobile();
+    const client = tapModels(["Thanks. What's the postcode for the job?"]);
+    const deps = worker(client);
+    const lead = await writesIn(phone, 'My kitchen tap is leaking.');
+    later(QUIET_MS);
+
+    const real = deskFor(t.db, business, deps);
+    let attempt = 0;
+    const broken: DeskLike = {
+      clockPass: (file) => real.clockPass(file),
+      handleTurn: async (file, turn, opts) => {
+        if (file.parties[0]!.personId !== lead.partyId) return real.handleTurn(file, turn, opts);
+        // On the last attempt the conversation is left holding a wait nobody can read.
+        if (++attempt === MAX_ATTEMPTS)
+          await withBusiness(t.db, business, async (scope) => {
+            const held = (await openCaseFileOf(scope, lead.partyId))!;
+            held.file.waits!.push({ partyId: lead.partyId, holder: 'stray' } as unknown as TurnWait);
+            await saveCaseFile(scope, held, { by: DESK_INTAKE });
+          });
+        throw new Error('the desk cannot read this turn');
+      },
+    };
+    const errors: Array<[string, { gaveUp: boolean }]> = [];
+    const pass = () =>
+      runDeskQueue(t.db, business, {
+        desk: broken,
+        now,
+        onError: (error, about) => errors.push([(error as Error).name, about]),
+      });
+    for (let n = 1; n < MAX_ATTEMPTS; n++) {
+      await pass();
+      later(RETRY_BASE_MS * 2 ** (n - 1));
+    }
+    const second = await writesIn(other, 'My bathroom tap is dripping.');
+    later(QUIET_MS);
+
+    const last = await pass();
+    expect(last.turns).toMatchObject([
+      { turnId: lead.turnId, outcome: { outcome: 'failed', gaveUp: true } },
+      { turnId: second.turnId, outcome: { outcome: 'handled' } },
+    ]);
+    expect(errors.slice(-2)).toMatchObject([
+      ['Error', { gaveUp: true }],
+      ['TypeError', { gaveUp: true }],
+    ]);
+    expect(await queueRow(lead.turnId)).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
+    expect(await queueRow(second.turnId)).toMatchObject({ status: 'delivered' });
+    expect(only(wiresTo(other)).body).toMatch(/postcode/);
   });
 });
 

@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
 import { sql } from 'drizzle-orm';
 import {
@@ -59,6 +59,26 @@ async function kept(partyId: string, business: SeededBusiness = seeded.first) {
     });
   }, business);
 }
+
+/** A new enquiry job for the party, at `enquiry`. */
+const enquiryOf = async (partyId: string) =>
+  (await inBusiness((scope) => openEnquiryJob(scope, { customerPartyId: partyId, by: TEST }))).jobId;
+
+/** Move a job to a stage, with its event. */
+const moveJob = async (jobId: string, stage: JobStage) => {
+  const [job] = await t.admin<{ stage: JobStage }>(`select stage from jobs where id = $1`, [jobId]);
+  await inBusiness(async (scope) => {
+    await scope.tx.execute(sql`update jobs set stage = ${stage} where id = ${jobId}`);
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: job!.stage, to: stage },
+      idempotencyKey: `test:${jobId}:${stage}`,
+      jobId,
+    });
+  });
+};
 
 describe('the durable store', () => {
   it('keeps a conversation whole and reads it back, with an event that carries none of its words', async () => {
@@ -136,30 +156,31 @@ describe('the durable store', () => {
     expect(await stage()).toBe('scoping');
   });
 
+  it('still knows a person whose job was quoted and then cancelled or closed', async () => {
+    const partyId = seeded.first.parties.landlordAgent;
+    const known = () => inBusiness((scope) => hasQuotedOrInvoicedJob(scope, partyId));
+    const neverQuoted = await enquiryOf(partyId);
+    await moveJob(neverQuoted, 'scoping');
+    await moveJob(neverQuoted, 'cancelled');
+    expect(await known()).toBe(false);
+
+    const quoted = await enquiryOf(partyId);
+    await moveJob(quoted, 'quoted');
+    await moveJob(quoted, 'closed');
+    expect(await known()).toBe(true);
+  });
+
   it('knows a person as a customer only once a job of theirs has been quoted or invoiced', async () => {
     const partyId = seeded.first.parties.owner;
     const known = () => inBusiness((scope) => hasQuotedOrInvoicedJob(scope, partyId));
-    const { jobId } = await inBusiness((scope) =>
-      openEnquiryJob(scope, { customerPartyId: partyId, by: TEST }),
-    );
-    const moveTo = (stage: string) =>
-      inBusiness(async (scope) => {
-        await scope.tx.execute(sql`update jobs set stage = ${stage} where id = ${jobId}`);
-        await appendEvent(scope, {
-          type: 'job.stage_changed',
-          actor: TEST,
-          subjectId: jobId,
-          payload: { from: 'enquiry', to: stage as 'scoping' },
-          idempotencyKey: `test:${jobId}:${stage}`,
-          jobId,
-        });
-      });
+    const jobId = await enquiryOf(partyId);
+    const moveTo = (stage: JobStage) => moveJob(jobId, stage);
 
-    for (const stage of ['enquiry', 'scoping', 'cancelled', 'closed']) {
+    for (const stage of ['enquiry', 'scoping', 'cancelled', 'closed'] as const) {
       if (stage !== 'enquiry') await moveTo(stage);
       expect(await known()).toBe(false);
     }
-    for (const stage of ['quoted', 'accepted', 'scheduled', 'in_progress', 'verifying', 'done']) {
+    for (const stage of ['quoted', 'accepted', 'scheduled', 'in_progress', 'verifying', 'done'] as const) {
       await moveTo(stage);
       expect(await known()).toBe(true);
     }

@@ -101,8 +101,8 @@ export async function runDeskQueue(
     } catch (error) {
       const attempts = row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
-      await withBusiness(db, context, async (scope) => {
-        await scope.tx
+      await withBusiness(db, context, ({ tx }) =>
+        tx
           .update(eventOutbox)
           .set({
             attempts,
@@ -111,10 +111,13 @@ export async function runDeskQueue(
             // The kind of failure only: an error's message can carry the words of the turn it failed on.
             lastError: error instanceof Error ? error.name : 'Error',
           })
-          .where(mine);
-        if (gaveUp) await dropBurstOf(scope, row.turnId);
-      });
+          .where(mine),
+      );
       deps.onError?.(error, { turnId: row.turnId, attempts, gaveUp });
+      if (gaveUp)
+        await withBusiness(db, context, (scope) => dropBurstOf(scope, row.turnId)).catch((dropped: unknown) =>
+          deps.onError?.(dropped, { turnId: row.turnId, attempts, gaveUp }),
+        );
       pass.turns.push({ turnId: row.turnId, outcome: { outcome: 'failed', gaveUp } });
     }
   }

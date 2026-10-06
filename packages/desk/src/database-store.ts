@@ -18,10 +18,10 @@
  */
 import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, exists, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile } from './case-file';
 
-const { caseFiles, invoices, jobs, objectives } = schema;
+const { caseFiles, events, invoices, jobs, objectives } = schema;
 
 /** A conversation as the store read it, with what a save needs to put it back. */
 export interface StoredCaseFile {
@@ -239,10 +239,11 @@ export async function noteScopingBegun(
 const QUOTED_STAGES = ['quoted', 'accepted', 'scheduled', 'in_progress', 'verifying', 'done'] as const;
 
 /**
- * Whether the person is a customer of a job that has got past scoping (it has been quoted) or that
- * has an invoice on record (a payment is always against an invoice). This is what makes them known
- * rather than new. A job still at enquiry or scoping, or one cancelled or closed without a quote or
- * an invoice, does not count: every first message opens one, a wrong number's included.
+ * Whether the person is a customer of a job that has been quoted (it is at a stage past scoping, or
+ * its event record holds a move to one) or that has an invoice on record (a payment is always against
+ * an invoice). This is what makes them known rather than new. A job quoted and then cancelled or
+ * closed still counts. A job still at enquiry or scoping, or one cancelled or closed without a quote
+ * or an invoice, does not: every first message opens one, a wrong number's included.
  */
 export async function hasQuotedOrInvoicedJob(scope: BusinessScope, partyId: string): Promise<boolean> {
   const [job] = await scope.tx
@@ -254,6 +255,19 @@ export async function hasQuotedOrInvoicedJob(scope: BusinessScope, partyId: stri
         eq(jobs.customerPartyId, partyId),
         or(
           inArray(jobs.stage, QUOTED_STAGES),
+          exists(
+            scope.tx
+              .select({ id: events.id })
+              .from(events)
+              .where(
+                and(
+                  eq(events.businessId, jobs.businessId),
+                  eq(events.subjectId, jobs.id),
+                  eq(events.type, 'job.stage_changed'),
+                  inArray(sql`${events.payload}->>'to'`, QUOTED_STAGES),
+                ),
+              ),
+          ),
           exists(
             scope.tx
               .select({ id: invoices.id })

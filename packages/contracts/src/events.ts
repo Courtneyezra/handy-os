@@ -112,7 +112,8 @@ export interface EventDefinition {
 /**
  * The outbox topic the desk is fed from: one row per inbound turn, written with the turn. The
  * worker consumes it, and a row stays pending until the desk has answered the turn and kept its
- * record, so a turn whose handling died half way is handed over again.
+ * record, so a turn whose handling died half way is handed over again. A row is due from the
+ * moment the turn was recorded as happening (the event's `occurredAt`), by the clock that recorded it.
  */
 export const DESK_INBOUND_TOPIC = 'desk.inbound';
 
