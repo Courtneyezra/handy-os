@@ -616,6 +616,32 @@ describe('the handyman approves or edits', () => {
     expect(approved.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(approved.totalPence);
   });
 
+  it('a service added in an edit is priced for the job’s date: a Saturday adds its weekend premium, as the engine’s draft would', async () => {
+    const jobId = await newJob(seeded.first);
+    const drafted = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: intake, scheduledDate: '2026-10-10' },
+      { llm: goodModel(), runner: goodRunner(), retryDelayMs: 0 },
+    );
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: handyman(),
+      edit: {
+        lines: [
+          { lineKey: 'line_2', remove: true },
+          { lineKey: 'extra_1', add: { skuCode: 'TV-MOUNT-01' } },
+        ],
+      },
+    });
+    const edited = await version(seeded.first, decision.versionId);
+    // £75 from the catalogue, and £10 for a Saturday.
+    expect(edited.lines.find((l) => l.lineKey === 'extra_1')).toMatchObject({
+      priceBasis: 'catalogue',
+      labourPence: 8_500,
+    });
+  });
+
   it('never takes a price: a typed price, a material that is not on the price list and a withdrawn item are refused, and nothing is written', async () => {
     const { versionId, jobId } = await draftedJob();
     const versions = async () =>

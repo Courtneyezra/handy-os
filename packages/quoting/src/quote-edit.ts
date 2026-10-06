@@ -243,9 +243,9 @@ function labourBasisOf(line: BaseLine): LabourBasis {
 export async function planEdit(
   base: readonly BaseLine[],
   edit: QuoteEdit,
-  deps: { skuLookup: SkuLookup; editor: Editor },
+  deps: { skuLookup: SkuLookup; editor: Editor; scheduledDate?: string | undefined },
 ): Promise<EditPlan> {
-  const { skuLookup, editor } = deps;
+  const { skuLookup, editor, scheduledDate } = deps;
   const edits = new Map(edit.lines.map((l) => [l.lineKey, l]));
   const lines: PlannedLine[] = [];
   let changed = false;
@@ -327,7 +327,7 @@ export async function planEdit(
     const common = { lineId: change.lineKey, materials: resolved.get(change.lineKey) ?? [] };
     if ('skuCode' in change.add) {
       const sku = await skuLookup.service(change.add.skuCode);
-      const priced = sku ? resolveServiceSku(sku, change.add) : null;
+      const priced = sku ? resolveServiceSku(sku, { ...change.add, scheduledDate }) : null;
       if (!sku || !priced) {
         throw new SkuResolutionError([
           {

@@ -108,6 +108,7 @@ const PricingRecord = z.looseObject({
   visitCount: z.number().optional().catch(undefined),
   travelDistanceMiles: z.number().optional().catch(undefined),
   batchDiscountReasoning: z.string().optional().catch(undefined),
+  scheduledDate: z.string().optional().catch(undefined),
 });
 
 interface LineToWrite {
@@ -486,6 +487,12 @@ export async function draftQuote(
         signals: priced.signals,
         ...(input.visitCount != null ? { visitCount: input.visitCount } : {}),
         ...(input.travelDistanceMiles != null ? { travelDistanceMiles: input.travelDistanceMiles } : {}),
+        ...(input.scheduledDate
+          ? {
+              scheduledDate:
+                input.scheduledDate instanceof Date ? input.scheduledDate.toISOString() : input.scheduledDate,
+            }
+          : {}),
         allowance: priced.allowance,
         batchDiscountReasoning: result.batchDiscount.reasoning,
         confidence: result.confidence,
@@ -616,9 +623,11 @@ export async function approveOrEditQuote(
       baseLines.map((l) => l.lineKey),
     );
     if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
+    const record = PricingRecord.parse(base.pricing);
     const plan = await planEdit(baseLines, checked.edit, {
       skuLookup: await loadSkuLookup(scope),
       editor,
+      scheduledDate: record.scheduledDate,
     }).catch((error: unknown) => {
       // A material or a service that is not on the price list is the edit's fault, said in its words.
       if (error instanceof UnknownMaterialError || error instanceof SkuResolutionError)
@@ -626,7 +635,6 @@ export async function approveOrEditQuote(
       throw error;
     });
 
-    const record = PricingRecord.parse(base.pricing);
     const totals = reprice(
       {
         lines: plan.lines.map((l) => l.reprice),
