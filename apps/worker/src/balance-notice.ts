@@ -18,7 +18,12 @@
 import { sendMessage, type GateDeps, type OutboundMessage } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { noteBalanceNoticeUnreached, readMoneySetting, type BalanceNotice } from '@handy-os/money';
+import {
+  noteBalanceNoticeUnreached,
+  noticeFallbackKey,
+  readMoneySetting,
+  type BalanceNotice,
+} from '@handy-os/money';
 
 const approverOf = (notice: BalanceNotice) =>
   systemActor(notice.sender === 'system.invoice' ? 'invoice' : 'invoice_reminder');
@@ -76,7 +81,7 @@ async function sendOnChannel(
     await (template
       ? send({
           channel: 'whatsapp',
-          idempotencyKey: `${notice.idempotencyKey}:template`,
+          idempotencyKey: noticeFallbackKey(notice.idempotencyKey, 'template'),
           template: {
             id: template.id,
             variables: Object.fromEntries(
@@ -84,6 +89,6 @@ async function sendOnChannel(
             ),
           },
         })
-      : send({ channel: 'sms', idempotencyKey: `${notice.idempotencyKey}:sms` }));
+      : send({ channel: 'sms', idempotencyKey: noticeFallbackKey(notice.idempotencyKey, 'sms') }));
   }
 }

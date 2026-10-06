@@ -59,7 +59,7 @@ import {
   optOutBarring,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { and, desc, eq, gt, inArray, isNull, like } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { conversationOf, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { senderIdentityFor } from './sender-identities';
@@ -732,11 +732,11 @@ export async function deliveryReported(
 }
 
 /**
- * The status of every send whose idempotency key starts with this prefix, from the record: how a
- * caller that sent one notice on several channels tells whether any of them reached the person.
+ * The status of every recorded send with one of these idempotency keys: how a caller that sent one
+ * notice on several channels tells whether any of them reached the person.
  */
-export async function sendStatuses(scope: BusinessScope, keyPrefix: string): Promise<TurnStatus[]> {
-  const pattern = `${recordedKey(keyPrefix).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+export async function sendStatuses(scope: BusinessScope, keys: readonly string[]): Promise<TurnStatus[]> {
+  if (keys.length === 0) return [];
   const rows = await scope.tx
     .select({ status: turns.status })
     .from(events)
@@ -745,7 +745,10 @@ export async function sendStatuses(scope: BusinessScope, keyPrefix: string): Pro
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'turn.recorded'),
-        like(events.idempotencyKey, pattern),
+        inArray(
+          events.idempotencyKey,
+          keys.map((key) => recordedKey(key.trim())),
+        ),
       ),
     );
   return rows.map((row) => row.status as TurnStatus);

@@ -141,6 +141,21 @@ const noticeKeyPrefix = (invoiceId: string, step: CustomerReminderStep | null): 
 
 const NOTICE_KEY = /^(invoice\.balance:([0-9a-f-]{36}):|invoice\.remind:([0-9a-f-]{36}):\d+:)/;
 
+/** How a WhatsApp notice that did not go as free text is sent again: as a template, or by SMS. */
+export type NoticeFallback = 'template' | 'sms';
+
+/** The idempotency key of a notice's second attempt on the phone. */
+export const noticeFallbackKey = (noticeKey: string, fallback: NoticeFallback): string =>
+  `${noticeKey}:${fallback}`;
+
+/** Every send key one notice can write, whichever channels carry it. */
+const noticeSendKeys = (prefix: string): string[] => [
+  `${prefix}email`,
+  `${prefix}whatsapp`,
+  noticeFallbackKey(`${prefix}whatsapp`, 'template'),
+  noticeFallbackKey(`${prefix}whatsapp`, 'sms'),
+];
+
 const REACHED: readonly TurnStatus[] = ['pending', 'sent', 'delivered'];
 
 export interface PresentedBalance {
@@ -688,9 +703,8 @@ export async function jobsRecordedOnProperty(
 export type BalanceExceptionReason = 'undelivered' | 'do_not_contact' | 'day_30';
 
 /**
- * The invoice or a reminder did not reach the customer: on the phone, neither WhatsApp nor SMS
- * delivered it; by email, the email did not go. Recorded once. A later success does not wipe it:
- * the operator still has the balance to collect.
+ * The invoice or a reminder reached the customer on no channel planned for it. Recorded once. A
+ * later success does not wipe it: the operator still has the balance to collect.
  */
 export async function noteBalanceUndelivered(
   scope: BusinessScope,
@@ -730,7 +744,7 @@ export async function noteBalanceNoticeUnreached(
 ): Promise<{ noted: boolean }> {
   const found = input.idempotencyKey ? NOTICE_KEY.exec(input.idempotencyKey) : null;
   if (!found) return { noted: false };
-  const statuses = await sendStatuses(scope, found[1]!);
+  const statuses = await sendStatuses(scope, noticeSendKeys(found[1]!));
   if (statuses.some((status) => REACHED.includes(status))) return { noted: false };
   return noteBalanceUndelivered(scope, {
     invoiceId: (found[2] ?? found[3])!,
