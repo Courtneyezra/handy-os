@@ -1,10 +1,29 @@
 /**
  * @handy-os/money
  *
- * The double-entry ledger, invoices, payments and payouts. Owns the ONE LEDGER: money moves only through postings written here. Not started: the merchant-of-record question (Handy as seller or as agent marketplace) is open pending tax advice.
+ * Owns the ONE LEDGER: money moves only as balanced postings written by `postEntry` here. Around it:
+ * VAT on every line, the deposit and pay-in-full rules, the Construction Industry Scheme, the
+ * handyman's payout and every document he needs, and the payment-provider seam with its fake.
  *
- * Nothing is built here yet. The package exists so the boundary it will live inside is enforced from
- * the first line written: see boundaries.config.mjs for what it may import, and AGENTS.md for the
- * one-path rules.
+ * Built on the working assumption of 6 Oct 2026, pending a UK tax adviser's confirmation: Handy
+ * sells the job as principal and the handyman is its self-employed subcontractor. README.md has the
+ * assumption, what rests on it, and the agent/marketplace model kept as a documented fallback.
  */
-export {};
+export * from './agreement';
+export * from './cis';
+export * from './contractors';
+export * from './dates';
+export * from './documents';
+export * from './errors';
+export * from './invoices';
+export * from './ledger';
+export * from './payment-terms';
+export * from './payout-rules';
+export * from './payouts';
+export * from './pence';
+export * from './provider';
+export * from './render';
+export * from './settings';
+export * from './statements';
+export * from './threshold-watch';
+export * from './vat';

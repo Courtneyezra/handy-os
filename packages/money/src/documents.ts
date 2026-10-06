@@ -1,0 +1,270 @@
+import type { CisStatus, PostalAddress } from '@handy-os/contracts';
+import { taxMonthOf, taxYearOf, withinSpan, type DateSpan, type TaxYear } from './dates';
+import { MissingDocumentFactError } from './errors';
+import { TODAYS_VAT_RATE_BPS } from './vat';
+
+/**
+ * The handyman's paperwork, as data. The business produces every document he needs, so he raises no
+ * invoice and keeps no ledger of his own for this work. Each builder here is pure: payouts and names
+ * in, a document out. render.ts turns a document into the words he reads.
+ *
+ * Every document is built from the payout rows, whose tax facts were fixed on the day each was
+ * approved, so a statement produced again later says what it said the first time.
+ */
+
+/** The business, as it appears on a document it issues. */
+export interface Issuer {
+  tradingName: string;
+  legalEntity: string | null;
+  vatNumber: string | null;
+  /** Its employer reference with HMRC as a Construction Industry Scheme contractor. */
+  cisEmployerReference: string | null;
+}
+
+/** The handyman, as he appears on a document made out to him. */
+export interface Subcontractor {
+  partyId: string;
+  legalName: string;
+  address: PostalAddress;
+  utr: string | null;
+  vatNumber: string | null;
+  cisVerificationReference: string | null;
+}
+
+/** One payout, as the documents need it. */
+export interface PayoutRecord {
+  payoutId: string;
+  jobId: string;
+  statementNumber: number;
+  labourPence: number;
+  materialsPence: number;
+  cisInScope: boolean;
+  cisStatus: CisStatus;
+  cisDeductionBps: number;
+  cisDeductionPence: number;
+  selfBilled: boolean;
+  vatPence: number;
+  reverseCharge: boolean;
+  reverseChargeVatPence: number;
+  netPence: number;
+  /** The UK date the job was signed off. */
+  signedOffOn: string;
+  /** The UK date he was paid; null while the payout is still due. */
+  paidOn: string | null;
+}
+
+// ---------------------------------------------------------------- the per-job statement
+
+/** The words a self-billed invoice must carry (VAT Notice 700/62). The tax adviser reviews these. */
+export const SELF_BILLED_MARK = 'Self-billed invoice';
+export const SELF_BILLED_OUTPUT_TAX = 'The VAT shown is your output tax due to HMRC.';
+export const REVERSE_CHARGE_WORDING = 'Reverse charge: customer to pay the VAT to HMRC.';
+export const NOT_A_VAT_INVOICE =
+  'This statement is not a VAT invoice. As you are VAT registered, raise your own VAT invoice to us for this job.';
+
+export interface JobStatement {
+  /** A statement of payment, or its self-billed VAT invoice variant for a VAT-registered handyman. */
+  document: 'job_statement' | 'self_billed_invoice';
+  number: number;
+  issuer: Issuer;
+  subcontractor: Subcontractor;
+  jobId: string;
+  /** The date of the statement, and the tax point of a self-billed invoice: the day of sign-off. */
+  date: string;
+  labourPence: number;
+  materialsPence: number;
+  /** Labour and materials, before VAT and before any deduction. */
+  grossPence: number;
+  vatRateBps: number;
+  vatPence: number;
+  reverseCharge: boolean;
+  reverseChargeVatPence: number;
+  cisInScope: boolean;
+  cisDeductionBps: number;
+  cisDeductionPence: number;
+  /** What he is paid. */
+  netPence: number;
+  /** The statements the document must carry, in order. */
+  wording: string[];
+}
+
+/**
+ * The statement for one job, issued at sign-off: his labour, any materials he paid for, what was
+ * withheld under the scheme and what he is paid. For a VAT-registered handyman it is the self-billed
+ * invoice, with the wording that makes it one.
+ */
+export function jobStatement(
+  issuer: Issuer,
+  subcontractor: Subcontractor,
+  payout: PayoutRecord,
+): JobStatement {
+  const wording: string[] = [];
+  if (payout.selfBilled) {
+    if (!subcontractor.vatNumber) throw new MissingDocumentFactError('self-billed invoice', 'his VAT number');
+    if (!issuer.vatNumber)
+      throw new MissingDocumentFactError('self-billed invoice', "the business's VAT number");
+    wording.push(SELF_BILLED_MARK);
+    wording.push(payout.reverseCharge ? REVERSE_CHARGE_WORDING : SELF_BILLED_OUTPUT_TAX);
+  } else if (payout.vatPence > 0) {
+    wording.push(NOT_A_VAT_INVOICE);
+  }
+  return {
+    document: payout.selfBilled ? 'self_billed_invoice' : 'job_statement',
+    number: payout.statementNumber,
+    issuer,
+    subcontractor,
+    jobId: payout.jobId,
+    date: payout.signedOffOn,
+    labourPence: payout.labourPence,
+    materialsPence: payout.materialsPence,
+    grossPence: payout.labourPence + payout.materialsPence,
+    vatRateBps: TODAYS_VAT_RATE_BPS.standard,
+    vatPence: payout.vatPence,
+    reverseCharge: payout.reverseCharge,
+    reverseChargeVatPence: payout.reverseChargeVatPence,
+    cisInScope: payout.cisInScope,
+    cisDeductionBps: payout.cisDeductionBps,
+    cisDeductionPence: payout.cisDeductionPence,
+    netPence: payout.netPence,
+    wording,
+  };
+}
+
+// ---------------------------------------------------------------- the monthly scheme statement
+
+export interface CisStatementPayment {
+  payoutId: string;
+  jobId: string;
+  statementNumber: number;
+  paidOn: string;
+  grossPence: number;
+  materialsPence: number;
+  deductedPence: number;
+}
+
+/**
+ * The Construction Industry Scheme payment and deduction statement for one tax month (the 6th to the
+ * 5th), which a contractor must give each subcontractor it paid under deduction by the 19th. It shows
+ * what CIS 340 para 3.15 requires: the contractor's name and employer reference, the tax month, the
+ * subcontractor's name and taxpayer reference, the gross amount, the cost of materials, the amount
+ * deducted, and the verification number where the higher rate was used.
+ */
+export interface MonthlyCisStatement {
+  document: 'cis_payment_deduction_statement';
+  issuer: Issuer & { cisEmployerReference: string };
+  subcontractor: Subcontractor;
+  taxMonth: DateSpan;
+  /** Everything paid for jobs withinSpan the scheme in the month, before VAT. */
+  grossPence: number;
+  /** The cost of materials inside that: never liable to deduction. */
+  materialsPence: number;
+  /** The labour: the amount the deduction was worked on. */
+  liableToDeductionPence: number;
+  deductedPence: number;
+  /** The gross less the deduction. */
+  payablePence: number;
+  /** The rates deductions were made at in the month. */
+  deductionRatesBps: number[];
+  /** Shown only where a deduction was made at the higher rate, as the guide requires. */
+  verificationReference: string | null;
+  payments: CisStatementPayment[];
+}
+
+const HIGHER_RATE: CisStatus = 'unverified';
+
+/**
+ * The statement for the tax month that `dateInMonth` falls in. Only what was paid in that month for
+ * jobs withinSpan the scheme is on it: a job outside the scheme is not a scheme payment at all.
+ */
+export function monthlyCisStatement(
+  issuer: Issuer,
+  subcontractor: Subcontractor,
+  payouts: readonly PayoutRecord[],
+  dateInMonth: string,
+): MonthlyCisStatement {
+  if (!issuer.cisEmployerReference)
+    throw new MissingDocumentFactError(
+      'payment and deduction statement',
+      "the business's employer reference (setting cis.employer_reference)",
+    );
+  const taxMonth = taxMonthOf(dateInMonth);
+  const paid = payouts
+    .filter((p) => p.cisInScope && p.paidOn !== null && withinSpan(taxMonth, p.paidOn))
+    .sort((a, b) => a.statementNumber - b.statementNumber);
+  const sum = (of: (p: PayoutRecord) => number) => paid.reduce((total, p) => total + of(p), 0);
+  const grossPence = sum((p) => p.labourPence + p.materialsPence);
+  const deductedPence = sum((p) => p.cisDeductionPence);
+  return {
+    document: 'cis_payment_deduction_statement',
+    issuer: { ...issuer, cisEmployerReference: issuer.cisEmployerReference },
+    subcontractor,
+    taxMonth,
+    grossPence,
+    materialsPence: sum((p) => p.materialsPence),
+    liableToDeductionPence: sum((p) => p.labourPence),
+    deductedPence,
+    payablePence: grossPence - deductedPence,
+    deductionRatesBps: [...new Set(paid.map((p) => p.cisDeductionBps))].sort((a, b) => a - b),
+    verificationReference: paid.some((p) => p.cisStatus === HIGHER_RATE)
+      ? subcontractor.cisVerificationReference
+      : null,
+    payments: paid.map((p) => ({
+      payoutId: p.payoutId,
+      jobId: p.jobId,
+      statementNumber: p.statementNumber,
+      paidOn: p.paidOn!,
+      grossPence: p.labourPence + p.materialsPence,
+      materialsPence: p.materialsPence,
+      deductedPence: p.cisDeductionPence,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------- the year summary
+
+/**
+ * A tax year (6 April to 5 April) in one page: the two figures his Self Assessment return asks for,
+ * what he was paid and what was deducted under the scheme, with the materials repaid and the number
+ * of jobs.
+ */
+export interface YearSummary {
+  document: 'year_summary';
+  issuer: Issuer;
+  subcontractor: Subcontractor;
+  taxYear: TaxYear;
+  jobs: number;
+  /** Labour and materials paid in the year, before VAT and deductions: his turnover from the business. */
+  grossPaidPence: number;
+  labourPence: number;
+  materialsPence: number;
+  /** Deducted under the scheme and paid to HMRC on account of his tax. */
+  cisDeductedPence: number;
+  vatPence: number;
+  /** What reached him. */
+  netPaidPence: number;
+}
+
+/** The summary for the tax year that `dateInYear` falls in, over every payout paid in it. */
+export function yearSummary(
+  issuer: Issuer,
+  subcontractor: Subcontractor,
+  payouts: readonly PayoutRecord[],
+  dateInYear: string,
+): YearSummary {
+  const taxYear = taxYearOf(dateInYear);
+  const paid = payouts.filter((p) => p.paidOn !== null && withinSpan(taxYear, p.paidOn));
+  const sum = (of: (p: PayoutRecord) => number) => paid.reduce((total, p) => total + of(p), 0);
+  return {
+    document: 'year_summary',
+    issuer,
+    subcontractor,
+    taxYear,
+    jobs: new Set(paid.map((p) => p.jobId)).size,
+    grossPaidPence: sum((p) => p.labourPence + p.materialsPence),
+    labourPence: sum((p) => p.labourPence),
+    materialsPence: sum((p) => p.materialsPence),
+    cisDeductedPence: sum((p) => p.cisDeductionPence),
+    vatPence: sum((p) => p.vatPence),
+    netPaidPence: sum((p) => p.netPence),
+  };
+}

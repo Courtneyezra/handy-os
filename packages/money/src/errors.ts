@@ -1,0 +1,84 @@
+import type { PayoutBlocker } from './payout-rules';
+
+/** A money rule refused the request. Each rule has its own error so a caller can tell them apart. */
+export class MoneyRuleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
+export class NotFoundError extends MoneyRuleError {
+  constructor(what: string, id: string) {
+    super(`no ${what} ${id} in this business`);
+  }
+}
+
+export class InvalidLinesError extends MoneyRuleError {}
+
+/** The job already has an invoice. A change of scope voids it and issues another; it is never edited. */
+export class InvoiceExistsError extends MoneyRuleError {
+  constructor(jobId: string) {
+    super(`job ${jobId} already has an invoice`);
+  }
+}
+
+export class InvoiceNotOpenError extends MoneyRuleError {
+  constructor(invoiceId: string, status: string) {
+    super(`invoice ${invoiceId} is ${status}: it takes no payment`);
+  }
+}
+
+export class OverpaymentError extends MoneyRuleError {
+  constructor(amountPence: number, outstandingPence: number) {
+    super(`a payment of ${amountPence} pence is more than the ${outstandingPence} pence outstanding`);
+  }
+}
+
+/** The provider's reference was already recorded, for a different invoice or amount. */
+export class PaymentMismatchError extends MoneyRuleError {
+  constructor(provider: string, reference: string) {
+    super(`payment ${provider}:${reference} is already recorded with a different invoice or amount`);
+  }
+}
+
+/** The job is not signed off: the payout waits on completion photos and the customer's balance. */
+export class PayoutNotDueError extends MoneyRuleError {
+  constructor(readonly blockers: readonly PayoutBlocker[]) {
+    super(`the payout is not due yet: ${blockers.join(', ')}`);
+  }
+}
+
+export class NotAssignedError extends MoneyRuleError {
+  constructor(jobId: string, partyId: string) {
+    super(`party ${partyId} was never assigned to job ${jobId}`);
+  }
+}
+
+/** The handyman has no tax standing on record, so what to withhold from him is not known. */
+export class TaxProfileRequiredError extends MoneyRuleError {
+  constructor(partyId: string) {
+    super(`party ${partyId} has no tax profile: verify him with HMRC before paying him`);
+  }
+}
+
+/** The handyman has not accepted an agreement that lets the business produce his paperwork. */
+export class AgreementRequiredError extends MoneyRuleError {
+  constructor(partyId: string, clause: string) {
+    super(`party ${partyId} has not accepted a contractor agreement with the ${clause} clause`);
+  }
+}
+
+/** A self-billed invoice needs a self-billing agreement in force on the day. */
+export class SelfBillingAgreementRequiredError extends MoneyRuleError {
+  constructor(partyId: string, on: string) {
+    super(`party ${partyId} has no self-billing agreement in force on ${on}`);
+  }
+}
+
+/** A document cannot be produced because something it must show is not on record. */
+export class MissingDocumentFactError extends MoneyRuleError {
+  constructor(document: string, fact: string) {
+    super(`the ${document} must show ${fact}, which is not on record`);
+  }
+}

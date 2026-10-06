@@ -71,7 +71,8 @@ export const PACKAGES = {
   },
   money: {
     dir: 'packages/money',
-    about: 'The one ledger (double entry), invoices, payments, payouts. Not started: see AGENTS.md.',
+    about:
+      'The one ledger (double entry), VAT, CIS, invoices, payouts, handyman paperwork. No live provider.',
     mayImport: service('money'),
   },
   comms: {

@@ -10,7 +10,16 @@
  * point is unique within a business, never across them.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor, type EventPayload, type EventType, type NewEvent } from '@handy-os/contracts';
+import {
+  systemActor,
+  type EventPayload,
+  type EventType,
+  type LedgerAccount,
+  type LedgerEntryKind,
+  type NewEvent,
+  type PostingDirection,
+  type PricedLine,
+} from '@handy-os/contracts';
 import { eq } from 'drizzle-orm';
 import { withBusiness, type Database } from './client';
 import { appendEvent } from './events';
@@ -26,6 +35,8 @@ export interface SeededBusiness {
     admin: string;
     operator: string;
     contractor: string;
+    /** A second handyman, VAT registered, with a self-billing agreement. */
+    vatContractor: string;
     customer: string;
     landlordOrg: string;
     landlordAgent: string;
@@ -54,6 +65,8 @@ export interface SeededBusiness {
   customerPhone: string;
   customerEmail: string;
   callId: string;
+  invoiceId: string;
+  payoutId: string;
 }
 
 export interface SeededBusinesses {
@@ -112,6 +125,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       admin: await party('person', 'Test Admin'),
       operator: await party('person', 'Test Operator'),
       contractor: await party('person', 'Test Handyman'),
+      vatContractor: await party('person', 'Test Joiner'),
       customer: await party('person', 'Test Customer'),
       landlordOrg: await party('org', 'Test Lettings Ltd'),
       landlordAgent: await party('person', 'Test Agent'),
@@ -404,6 +418,247 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.customer, channel: 'call' },
     );
 
+    // The job's money as it stands once the job has run its course: invoiced, paid in two parts, and
+    // the handyman's payout due. The business is not VAT registered, so no VAT is charged; the rate is
+    // on each line all the same. A tap repair is outside the Construction Industry Scheme.
+    const entry = async (
+      kind: LedgerEntryKind,
+      occurredAt: Date,
+      postings: Array<[LedgerAccount, PostingDirection, number, string?]>,
+    ) => {
+      const id = randomUUID();
+      await tx.insert(s.ledgerEntries).values({
+        id,
+        businessId,
+        kind,
+        jobId,
+        occurredAt,
+        taxPoint: kind === 'customer_payment' ? occurredAt.toISOString().slice(0, 10) : null,
+        recordedBy: SEED,
+      });
+      await record('ledger.entry_posted', id, { kind, postings: postings.length }, { jobId });
+      for (const [account, direction, amountPence, partyId] of postings) {
+        const postingId = randomUUID();
+        await tx.insert(s.ledgerPostings).values({
+          id: postingId,
+          businessId,
+          entryId: id,
+          account,
+          direction,
+          amountPence,
+          jobId,
+          partyId: partyId ?? null,
+        });
+        await record(
+          'ledger.posting_recorded',
+          postingId,
+          { entryId: id, account, direction, amountPence },
+          { jobId },
+        );
+      }
+      return id;
+    };
+
+    const lines: PricedLine[] = [
+      {
+        category: 'system_small_addition',
+        kind: 'labour',
+        grossPence: 8600,
+        vatRate: 'standard',
+        vatRateBps: 2000,
+      },
+      {
+        category: 'system_small_addition',
+        kind: 'materials',
+        grossPence: 1500,
+        vatRate: 'standard',
+        vatRateBps: 2000,
+      },
+    ];
+    const invoiceId = randomUUID();
+    await tx.insert(s.invoices).values({
+      id: invoiceId,
+      businessId,
+      jobId,
+      customerPartyId: parties.customer,
+      number: 1,
+      lines,
+      paymentOption: 'deposit_then_balance',
+      totalGrossPence: 10100,
+      vatPence: 0,
+      // All of the materials and 30% of the labour, to the pound.
+      dueOnAcceptancePence: 4100,
+      cisInScope: false,
+      issuedAt: new Date('2026-10-05T10:00:00Z'),
+    });
+    await record(
+      'invoice.issued',
+      invoiceId,
+      {
+        jobId,
+        paymentOption: 'deposit_then_balance',
+        totalGrossPence: 10100,
+        vatPence: 0,
+        dueOnAcceptancePence: 4100,
+        cisInScope: false,
+      },
+      { jobId, partyId: parties.customer },
+    );
+
+    const payment = async (kind: 'deposit' | 'balance', amountPence: number, receivedAt: Date) => {
+      const id = randomUUID();
+      const ledgerEntryId = await entry('customer_payment', receivedAt, [
+        ['provider_clearing', 'debit', amountPence],
+        ['sales', 'credit', amountPence],
+      ]);
+      const taxPoint = receivedAt.toISOString().slice(0, 10);
+      await tx.insert(s.payments).values({
+        id,
+        businessId,
+        invoiceId,
+        jobId,
+        kind,
+        amountPence,
+        taxPoint,
+        vatPence: 0,
+        vatDuePence: 0,
+        vatScheme: 'not_registered',
+        provider: 'fake',
+        providerReference: `seed-${kind}-${jobId}`,
+        ledgerEntryId,
+        receivedAt,
+      });
+      await record(
+        'payment.received',
+        id,
+        { invoiceId, kind, amountPence, taxPoint, vatDuePence: 0 },
+        { jobId, partyId: parties.customer },
+      );
+    };
+    await payment('deposit', 4100, new Date('2026-10-05T10:05:00Z'));
+    await payment('balance', 6000, new Date('2026-10-07T16:00:00Z'));
+    await tx.update(s.invoices).set({ status: 'paid' }).where(eq(s.invoices.id, invoiceId));
+    await record('invoice.paid', invoiceId, {}, { jobId, partyId: parties.customer });
+
+    const taxProfile = async (
+      partyId: string,
+      values: Partial<typeof s.contractorTaxProfiles.$inferInsert>,
+    ) => {
+      const id = randomUUID();
+      const row = {
+        id,
+        businessId,
+        partyId,
+        legalName: 'Test Handyman',
+        address: { line1: '2 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+        updatedBy: SEED,
+        ...values,
+      };
+      await tx.insert(s.contractorTaxProfiles).values(row);
+      await record(
+        'contractor.tax_profile_set',
+        id,
+        {
+          partyId,
+          cisStatus: row.cisStatus ?? 'unverified',
+          vatRegistered: row.vatRegistered ?? false,
+        },
+        { partyId },
+      );
+    };
+    // Invented references: no taxpayer holds a reference of all zeros.
+    await taxProfile(parties.contractor, {
+      utr: '0000000000',
+      cisStatus: 'registered_net',
+      cisVerificationReference: 'V0000000000',
+      cisVerifiedAt: new Date('2026-10-01T09:00:00Z'),
+    });
+    await taxProfile(parties.vatContractor, {
+      legalName: 'Test Joiner',
+      utr: '0000000001',
+      cisStatus: 'registered_gross',
+      cisVerificationReference: 'V0000000001',
+      cisVerifiedAt: new Date('2026-10-01T09:00:00Z'),
+      vatRegistered: true,
+      vatNumber: 'GB000000000',
+    });
+
+    for (const partyId of [parties.contractor, parties.vatContractor]) {
+      const id = randomUUID();
+      await tx.insert(s.contractorAgreements).values({
+        id,
+        businessId,
+        partyId,
+        version: 1,
+        clauses: ['statements', 'self_billing', 'substitute_or_helper'],
+        acceptedAt: new Date('2026-10-01T09:00:00Z'),
+        reviewDueOn: '2027-10-01',
+      });
+      await record(
+        'contractor.agreement_accepted',
+        id,
+        { partyId, version: 1, clauses: ['statements', 'self_billing', 'substitute_or_helper'] },
+        { partyId },
+      );
+    }
+
+    const selfBillingAgreementId = randomUUID();
+    await tx.insert(s.selfBillingAgreements).values({
+      id: selfBillingAgreementId,
+      businessId,
+      partyId: parties.vatContractor,
+      startsOn: '2026-10-01',
+      reviewDueOn: '2027-10-01',
+      agreedAt: new Date('2026-10-01T09:00:00Z'),
+    });
+    await record(
+      'contractor.self_billing_agreed',
+      selfBillingAgreementId,
+      { partyId: parties.vatContractor, startsOn: '2026-10-01', reviewDueOn: '2027-10-01' },
+      { partyId: parties.vatContractor },
+    );
+
+    const signedOffAt = new Date('2026-10-07T16:05:00Z');
+    const payoutId = randomUUID();
+    const dueEntryId = await entry('contractor_payout_due', signedOffAt, [
+      ['subcontract_labour', 'debit', 5000],
+      ['contractor_payable', 'credit', 5000, parties.contractor],
+    ]);
+    await tx.insert(s.payouts).values({
+      id: payoutId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      statementNumber: 1,
+      labourPence: 5000,
+      materialsPence: 0,
+      cisInScope: false,
+      cisStatus: 'registered_net',
+      cisDeductionBps: 2000,
+      cisDeductionPence: 0,
+      selfBilled: false,
+      vatPence: 0,
+      reverseCharge: false,
+      reverseChargeVatPence: 0,
+      netPence: 5000,
+      signedOffAt,
+      dueEntryId,
+    });
+    await record(
+      'payout.approved',
+      payoutId,
+      {
+        jobId,
+        contractorPartyId: parties.contractor,
+        labourPence: 5000,
+        materialsPence: 0,
+        cisDeductionPence: 0,
+        vatPence: 0,
+        netPence: 5000,
+      },
+      { jobId, partyId: parties.contractor },
+    );
+
     return {
       businessPhone,
       businessEmail,
@@ -428,6 +683,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       consentId,
       documentId,
       settingId,
+      invoiceId,
+      payoutId,
     };
   });
 }
