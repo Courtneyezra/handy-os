@@ -46,6 +46,7 @@ import {
   partyActor,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
+  QuoteExtraWorkAnswer,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
@@ -57,12 +58,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raisePaidWithoutDate, resolveException } from '@handy-os/desk';
-import {
-  acceptExtraWork,
-  declineExtraWork,
-  JobCommandError,
-  pendingExtraWork,
-} from '@handy-os/orchestration';
+import { acceptExtraWork, declineExtraWork, pendingExtraWork } from '@handy-os/orchestration';
 import {
   cancelCheckout,
   failCheckout,
@@ -118,6 +114,7 @@ import {
   ukDay,
 } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
+import { commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -268,6 +265,7 @@ async function extraWorkOnPage(scope: BusinessScope, jobId: string): Promise<Quo
   const offer = await pendingExtraWork(scope, jobId);
   return offer
     ? {
+        extraWorkId: offer.extraWorkId,
         title: offer.title,
         pricePence: offer.pricePence,
         otherWorkChanged: offer.otherWorkChanged,
@@ -780,7 +778,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * The customer answers the extra work found on site. The link is the credential: they answer as
    * the job's customer, through the same accept and decline the desk uses. Answers the page.
    */
-  async function answerExtraWork(token: string, decision: 'accept' | 'decline'): Promise<Response> {
+  async function answerExtraWork(
+    token: string,
+    decision: 'accept' | 'decline',
+    request: Request,
+  ): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteExtraWorkAnswer.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+
     const businessId = businessOfQuoteLinkToken(token);
     const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
@@ -789,12 +803,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       await answer(
         deps.db,
         { businessId },
-        { jobId: standing.jobId, byPartyId: standing.customerPartyId },
+        { jobId: standing.jobId, byPartyId: standing.customerPartyId, extraWorkId: parsed.data.extraWorkId },
         deps.notices,
       );
     } catch (error) {
-      if (error instanceof JobCommandError)
-        return json(error.code === 'notices_not_configured' ? 503 : 409, { error: error.code }, cors);
+      const refused = commandFailure(error);
+      if (refused) return json(refused.status, await refused.json(), cors);
       throw error;
     }
     return view(token, false);
@@ -913,7 +927,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.acceptExtraWork.test(pathname) || ROUTES.declineExtraWork.test(pathname)) {
           const decision = ROUTES.acceptExtraWork.test(pathname) ? 'accept' : 'decline';
           name = `quotes/extra-work/${decision}`;
-          return await answerExtraWork(token, decision);
+          return await answerExtraWork(token, decision, request);
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
         return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);

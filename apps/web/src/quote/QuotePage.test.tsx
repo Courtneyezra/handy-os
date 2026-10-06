@@ -60,6 +60,8 @@ const OPEN = QuotePageView.parse({
 });
 
 /** The open quote, with a field replaced. Parsed, so a test cannot invent a shape the API would never send. */
+const EXTRA_ID = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+
 function view(over: Partial<View> = {}): View {
   return QuotePageView.parse({ ...OPEN, ...over });
 }
@@ -144,12 +146,12 @@ function renderQuote(
       harness.cancels += 1;
       return next();
     },
-    acceptExtraWork: async () => {
-      harness.answers.push('accept');
+    acceptExtraWork: async ({ extraWorkId }) => {
+      harness.answers.push(`accept:${extraWorkId}`);
       return next();
     },
-    declineExtraWork: async () => {
-      harness.answers.push('decline');
+    declineExtraWork: async ({ extraWorkId }) => {
+      harness.answers.push(`decline:${extraWorkId}`);
       return next();
     },
   };
@@ -414,13 +416,20 @@ describe('the customer’s quote', () => {
 
   it('puts extra work found on site to the customer, and takes their answer', async () => {
     const user = userEvent.setup();
-    const booking = { days: ['2026-10-07'], slot: 'am' as const, paidPence: 6900, balancePence: 13500 };
+    const booking = {
+      days: ['2026-10-07'],
+      slot: 'am' as const,
+      paidPence: 6900,
+      balancePence: 13500,
+      invoiceUrl: null,
+    };
     const asked = view({
       state: 'accepted',
       dates: [],
       checkout: null,
       booking,
       extraWork: {
+        extraWorkId: EXTRA_ID,
         title: 'Board over the hole',
         pricePence: 12_000,
         otherWorkChanged: true,
@@ -449,7 +458,7 @@ describe('the customer’s quote', () => {
     expect(extra).toHaveTextContent('New job total £400');
     await user.click(screen.getByRole('button', { name: 'Accept the extra work' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Extra work' })).not.toBeInTheDocument());
-    expect(harness.answers).toEqual(['accept']);
+    expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
   });
 
   it('says when the quote is being updated, and when it is not registered for VAT', async () => {

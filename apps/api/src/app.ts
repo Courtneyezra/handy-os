@@ -369,8 +369,12 @@ export function createApp({
   command('jobPhoto', (principal, jobId, request) => postPhoto(commands, principal, jobId, request));
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
-  command('jobExtraWorkAccept', (principal, jobId) => postExtraAccept(commands, principal, jobId));
-  command('jobExtraWorkDecline', (principal, jobId) => postExtraDecline(commands, principal, jobId));
+  command('jobExtraWorkAccept', (principal, jobId, request) =>
+    postExtraAccept(commands, principal, jobId, request),
+  );
+  command('jobExtraWorkDecline', (principal, jobId, request) =>
+    postExtraDecline(commands, principal, jobId, request),
+  );
 
   app.notFound(() => refuse(404, 'not_found'));
   app.onError((error) => {

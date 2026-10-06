@@ -4,6 +4,7 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  ExtraWorkAnswerRequest,
   ExtraWorkRequest,
   isUuid,
   JobCompleteRequest,
@@ -159,20 +160,44 @@ export async function postExtraWork(
   );
 }
 
-export async function postExtraAccept(deps: CommandDeps, principal: Principal, jobId: string) {
+/** The proposal an answer names, when it names one. An empty body names none. */
+async function answered(request: Request): Promise<{ extraWorkId?: string }> {
+  const text = await request.text();
+  if (!text.trim()) return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new JobCommandError('invalid');
+  }
+  const { extraWorkId } = ExtraWorkAnswerRequest.parse(raw);
+  return extraWorkId ? { extraWorkId } : {};
+}
+
+export async function postExtraAccept(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
   return acceptExtraWork(
     deps.db,
     principal,
-    { jobId: jobOf(jobId), byPartyId: principal.partyId },
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },
     deps.notices,
   );
 }
 
-export async function postExtraDecline(deps: CommandDeps, principal: Principal, jobId: string) {
+export async function postExtraDecline(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
   return declineExtraWork(
     deps.db,
     principal,
-    { jobId: jobOf(jobId), byPartyId: principal.partyId },
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },
     deps.notices,
   );
 }

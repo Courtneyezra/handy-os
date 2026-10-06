@@ -719,7 +719,9 @@ function ExtraWork({
   const queries = useQueryClient();
   const answer = useMutation({
     mutationFn: (decision: 'accept' | 'decline') =>
-      decision === 'accept' ? client.acceptExtraWork() : client.declineExtraWork(),
+      decision === 'accept'
+        ? client.acceptExtraWork({ extraWorkId: extra.extraWorkId })
+        : client.declineExtraWork({ extraWorkId: extra.extraWorkId }),
     onSuccess: (next) => queries.setQueryData(['quote'], next),
     onError: onChanged,
   });

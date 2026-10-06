@@ -11,6 +11,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   type QuoteCheckoutRequest,
+  type QuoteExtraWorkAnswer,
 } from '@handy-os/contracts';
 
 /** A request the API refused, or an answer that was not what the contract promises. */
@@ -37,10 +38,10 @@ export interface QuoteClient {
   refresh(): Promise<QuotePageView>;
   /** Cancel the payment in progress, to choose again. */
   cancel(): Promise<QuotePageView>;
-  /** Accept the extra work the handyman found on site. */
-  acceptExtraWork(): Promise<QuotePageView>;
-  /** Decline the extra work the handyman found on site. */
-  declineExtraWork(): Promise<QuotePageView>;
+  /** Accept the extra work the handyman found on site: the one the page showed. */
+  acceptExtraWork(answer: QuoteExtraWorkAnswer): Promise<QuotePageView>;
+  /** Decline the extra work the handyman found on site: the one the page showed. */
+  declineExtraWork(answer: QuoteExtraWorkAnswer): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -91,7 +92,9 @@ export function createQuoteClient({
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
     refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),
     cancel: () => ask('cancel', QuotePageView, { method: 'POST' }),
-    acceptExtraWork: () => ask('acceptExtraWork', QuotePageView, { method: 'POST' }),
-    declineExtraWork: () => ask('declineExtraWork', QuotePageView, { method: 'POST' }),
+    acceptExtraWork: (body) =>
+      ask('acceptExtraWork', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    declineExtraWork: (body) =>
+      ask('declineExtraWork', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
   };
 }

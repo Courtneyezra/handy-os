@@ -122,11 +122,20 @@ describe('the quote page’s client', () => {
   it('answers the extra work found on site with a post, and answers the page as it then stands', async () => {
     const api = answering(() => Response.json(VIEW));
     const client = clientFor(api.fetch);
-    expect(await client.acceptExtraWork()).toEqual(VIEW);
-    expect(await client.declineExtraWork()).toEqual(VIEW);
-    expect(api.calls.map((call) => [call.url, call.method])).toEqual([
-      [`https://api.example.invalid${QUOTE_PAGE_ROUTES.acceptExtraWork.replace(':token', TOKEN)}`, 'POST'],
-      [`https://api.example.invalid${QUOTE_PAGE_ROUTES.declineExtraWork.replace(':token', TOKEN)}`, 'POST'],
+    const extraWorkId = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+    expect(await client.acceptExtraWork({ extraWorkId })).toEqual(VIEW);
+    expect(await client.declineExtraWork({ extraWorkId })).toEqual(VIEW);
+    expect(api.calls.map((call) => [call.url, call.method, call.body])).toEqual([
+      [
+        `https://api.example.invalid${QUOTE_PAGE_ROUTES.acceptExtraWork.replace(':token', TOKEN)}`,
+        'POST',
+        JSON.stringify({ extraWorkId }),
+      ],
+      [
+        `https://api.example.invalid${QUOTE_PAGE_ROUTES.declineExtraWork.replace(':token', TOKEN)}`,
+        'POST',
+        JSON.stringify({ extraWorkId }),
+      ],
     ]);
   });
 

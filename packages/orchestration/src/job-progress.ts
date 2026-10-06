@@ -780,12 +780,18 @@ export async function decideHeldExtraWork(
   return askCustomer(db, context, input.jobId, offered, notices);
 }
 
-async function latestExtra(scope: BusinessScope, jobId: string) {
-  return scope.tx
+/**
+ * The job's extra work, latest first. An answer that names a proposal is for that one only: when the
+ * latest is another, it is refused, so a customer never answers work they were not shown.
+ */
+async function latestExtra(scope: BusinessScope, jobId: string, named: string | undefined) {
+  const rows = await scope.tx
     .select()
     .from(extraWork)
     .where(and(eq(extraWork.businessId, scope.businessId), eq(extraWork.jobId, jobId)))
     .orderBy(desc(extraWork.createdAt));
+  if (named !== undefined && rows[0]?.id !== named) throw new JobCommandError('out_of_order');
+  return rows;
 }
 
 /**
@@ -813,12 +819,12 @@ async function authoriseCustomer(scope: BusinessScope, partyId: string, jobId: s
 export async function acceptExtraWork(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string },
+  input: { jobId: string; byPartyId: string; extraWorkId?: string },
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
   const plan = await withBusiness(db, context, async (scope) => {
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
-    const rows = await latestExtra(scope, input.jobId);
+    const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
     const accepted = rows[0]?.status === 'accepted' ? rows[0] : null;
     if (accepted?.taskId) {
@@ -948,12 +954,12 @@ export async function acceptExtraWork(
 export async function declineExtraWork(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string },
+  input: { jobId: string; byPartyId: string; extraWorkId?: string },
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
   const plan = await withBusiness(db, context, async (scope) => {
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
-    const rows = await latestExtra(scope, input.jobId);
+    const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
     const declined = rows[0]?.status === 'declined' ? rows[0] : null;
     if (open?.status === 'held') throw new JobCommandError('waiting_for_operator');

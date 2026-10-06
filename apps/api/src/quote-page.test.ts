@@ -4,6 +4,7 @@
  * refresh of a lapsed quote, a payment for a checkout that no longer stands, and the link's preview. An embedded Postgres, a fake model and the fake payment provider: no keys, no
  * network.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -1151,8 +1152,14 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(asked?.body).toMatch(/Board over the hole/);
     expect(asked?.body.endsWith(`Accept or decline it here: ${API}${quoteLinkPath(token)}`)).toBe(true);
 
-    const answerAt = (route: 'acceptExtraWork' | 'declineExtraWork') =>
-      telling(new Request(`${API}${path(route, token)}`, { method: 'POST' }));
+    const answerAt = (route: 'acceptExtraWork' | 'declineExtraWork', extraWorkId: string, at = token) =>
+      telling(
+        new Request(`${API}${path(route, at)}`, {
+          method: 'POST',
+          body: JSON.stringify({ extraWorkId }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
     const before = QuotePageView.parse(
       await (await telling(new Request(`${API}${path('view', token)}`))).json(),
     );
@@ -1160,8 +1167,16 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(before.extraWork).toMatchObject({ title: 'Board over the hole', otherWorkChanged: false });
     expect(before.extraWork?.lines.map((line) => line.description)).toContain('Board over the hole');
     expect(before.extraWork?.pricePence).toBeGreaterThan(0);
+    expect(before.extraWork?.extraWorkId).toBe(proposed.extraWorkId);
 
-    const accepted = await answerAt('acceptExtraWork');
+    // An answer for another proposal than the one waiting is refused, and changes nothing.
+    const other = await answerAt('acceptExtraWork', randomUUID());
+    expect([other.status, await other.json()]).toEqual([409, { error: 'out_of_order' }]);
+    expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+
+    const accepted = await answerAt('acceptExtraWork', proposed.extraWorkId);
     expect(accepted.status).toBe(200);
     expect(QuotePageView.parse(await accepted.json()).extraWork).toBeNull();
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
@@ -1173,17 +1188,18 @@ describe('extra work found on site, answered on the quote page', () => {
         'Board over the hole',
       ]),
     ).toEqual({ n: 1 });
-    // Nothing is waiting now: a second answer is refused, and changes nothing.
-    const again = await answerAt('declineExtraWork');
-    expect([again.status, await again.json()]).toEqual([409, { error: 'not_found' }]);
+    // The same answer again is the same answer; a decline of it now is refused, and changes nothing.
+    expect((await answerAt('acceptExtraWork', proposed.extraWorkId)).status).toBe(200);
+    const again = await answerAt('declineExtraWork', proposed.extraWorkId);
+    expect([again.status, await again.json()]).toEqual([404, { error: 'not_found' }]);
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
     // A token that is not this quote's answers nothing.
-    const stranger = await telling(
-      new Request(`${API}${path('acceptExtraWork', newQuoteLinkToken(seeded.first.businessId))}`, {
-        method: 'POST',
-      }),
+    const stranger = await answerAt(
+      'acceptExtraWork',
+      proposed.extraWorkId,
+      newQuoteLinkToken(seeded.first.businessId),
     );
     expect(stranger.status).toBe(404);
     expect(errors).toEqual([]);

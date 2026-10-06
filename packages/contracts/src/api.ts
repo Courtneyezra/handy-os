@@ -448,6 +448,8 @@ export const QuotePageView = z.object({
    */
   extraWork: z
     .object({
+      /** Which proposal this is: the page's answer names it, so a later one is never answered for it. */
+      extraWorkId: z.uuid(),
       title: z.string(),
       pricePence: pence,
       otherWorkChanged: z.boolean(),
@@ -457,6 +459,10 @@ export const QuotePageView = z.object({
     .nullable(),
 });
 export type QuotePageView = z.infer<typeof QuotePageView>;
+
+/** The customer's answer to the extra work the page showed them, named by its id. */
+export const QuoteExtraWorkAnswer = z.strictObject({ extraWorkId: z.uuid() });
+export type QuoteExtraWorkAnswer = z.infer<typeof QuoteExtraWorkAnswer>;
 
 /** Book and pay in one step: the date, the part of the day, and the deposit or all of it. */
 export const QuoteCheckoutRequest = z.strictObject({
@@ -501,9 +507,9 @@ export const QUOTE_PAGE_ROUTES = {
   refresh: '/public/v1/quotes/:token/refresh',
   /** POST: the customer cancels the payment in progress, to choose again. Answers the view. */
   cancel: '/public/v1/quotes/:token/cancel',
-  /** POST: the customer accepts the extra work waiting on the page. Answers the view. */
+  /** POST a `QuoteExtraWorkAnswer`: the customer accepts the extra work the page showed. Answers the view. */
   acceptExtraWork: '/public/v1/quotes/:token/extra-work/accept',
-  /** POST: the customer declines the extra work waiting on the page. Answers the view. */
+  /** POST a `QuoteExtraWorkAnswer`: the customer declines the extra work the page showed. Answers the view. */
   declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
 } as const;
 
@@ -772,6 +778,10 @@ export const ExtraWorkRequest = z.strictObject({
     .optional(),
 });
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
+
+/** Accept or decline extra work. Naming it refuses the answer when another proposal is the open one. */
+export const ExtraWorkAnswerRequest = z.strictObject({ extraWorkId: id.optional() });
+export type ExtraWorkAnswerRequest = z.infer<typeof ExtraWorkAnswerRequest>;
 
 const ProgressResponse = z.object({
   step: z.enum(['on_my_way', 'arrived']),
