@@ -11,6 +11,7 @@
  *   - due 14 days after presentation (`BALANCE_DUE_DAYS`);
  *   - reminders on days 7, 14 and 21, and a day-30 escalation that sends nothing
  *     (`INVOICE_REMINDER_STEPS`, `CUSTOMER_REMINDER_STEPS`, `BALANCE_ESCALATION_STEP`);
+ *   - day 14 says the balance is due today; overdue wording starts after that date;
  *   - which channel, after a stop (`invoiceDeliveryPlan`);
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
@@ -49,8 +50,10 @@ import {
   BALANCE_DUE_DAYS,
   invoiceNumberLabel,
   renderBalanceInvoicePdf,
+  type InvoicePdfClaims,
   type InvoicePdfParty,
 } from './invoice-pdf';
+import { readMoneySetting } from './settings';
 import { recordCustomerPayment, type RecordedPayment } from './invoices';
 import { formatPounds } from './pence';
 import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
@@ -80,8 +83,8 @@ const READY_TO_FINISH = [
 
 const REMINDER_LEAD: Record<CustomerReminderStep, string> = {
   7: 'Friendly reminder',
-  14: 'Overdue',
-  21: 'Final notice',
+  14: 'Due today',
+  21: 'Overdue. Final notice',
 };
 
 export interface BalanceNotice {
@@ -178,6 +181,29 @@ async function deliveryFor(scope: BusinessScope, customerPartyId: string, send: 
     },
     strongestOptOut(optedOut.map((optOut) => optOut.scope)),
   );
+}
+
+/** The claims the business has actually set. An unset one is absent, so the invoice does not invent it. */
+async function invoiceClaims(scope: BusinessScope): Promise<InvoicePdfClaims> {
+  const text = async (
+    key:
+      | 'invoice.public_liability'
+      | 'invoice.review_summary'
+      | 'invoice.dbs'
+      | 'invoice.insured'
+      | 'invoice.next_day_slots',
+  ) => readMoneySetting(scope, key);
+  const [liability, review, dbs, insured, nextDay] = await Promise.all([
+    text('invoice.public_liability'),
+    text('invoice.review_summary'),
+    text('invoice.dbs'),
+    text('invoice.insured'),
+    text('invoice.next_day_slots'),
+  ]);
+  return {
+    badges: [liability, review, dbs, insured].filter((claim): claim is string => claim !== undefined),
+    footer: [nextDay, insured].filter((claim): claim is string => claim !== undefined),
+  };
 }
 
 const invoiceBody = (view: BalanceInvoiceView, label: string): string => {
@@ -316,6 +342,7 @@ async function presentBalance(
     party,
     issuedOn: ukDate(view.presentedAt),
     producedAt: view.presentedAt,
+    claims: await invoiceClaims(scope),
   });
   if (presenting) {
     const documentId = randomUUID();
@@ -555,7 +582,38 @@ export async function jobsRecordedOnProperty(
   return rows.flatMap((row) => (row.closedAt ? [{ jobId: row.jobId, closedAt: row.closedAt }] : []));
 }
 
-export type BalanceExceptionReason = 'do_not_contact' | 'day_30';
+export type BalanceExceptionReason = 'undelivered' | 'do_not_contact' | 'day_30';
+
+/**
+ * The invoice or a reminder reached the customer on neither WhatsApp nor SMS. Recorded once. A
+ * later success does not wipe it: the operator still has the balance to collect.
+ */
+export async function noteBalanceUndelivered(
+  scope: BusinessScope,
+  input: { invoiceId: string; by: Actor; at: Date },
+): Promise<{ noted: boolean }> {
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)))
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice', input.invoiceId);
+  if (invoice.balanceUndeliveredAt) return { noted: false };
+  await scope.tx
+    .update(invoices)
+    .set({ balanceUndeliveredAt: input.at })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.notice_undelivered',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: { jobId: invoice.jobId },
+    idempotencyKey: `invoice.notice_undelivered:${invoice.id}`,
+    occurredAt: input.at,
+    jobId: invoice.jobId,
+  });
+  return { noted: true };
+}
 
 export interface BalanceException {
   invoiceId: string;
@@ -567,9 +625,10 @@ export interface BalanceException {
 }
 
 /**
- * Unpaid balances a person should see. A do-not-contact is here from the first reminder day, because
- * the reminders were not sent. Everyone else is here from day 30, when the cadence stops writing to
- * the customer. Names are not on this list.
+ * Unpaid balances a person should see. One that reached the customer on neither WhatsApp nor SMS is
+ * here at once. A do-not-contact is here from the first reminder day, because the reminders were not
+ * sent. Everyone else is here from day 30, when the cadence stops writing to the customer. Names are
+ * not on this list.
  */
 export async function balanceExceptions(scope: BusinessScope, now: Date): Promise<BalanceException[]> {
   const open = await scope.tx
@@ -590,8 +649,9 @@ export async function balanceExceptions(scope: BusinessScope, now: Date): Promis
     const daysSincePresented = Math.floor((now.getTime() - view.presentedAt.getTime()) / DAY_MS);
     const optedOut = await optOutsOfParty(scope, invoice.customerPartyId);
     const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));
-    const reason: BalanceExceptionReason | null =
-      stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
+    const reason: BalanceExceptionReason | null = invoice.balanceUndeliveredAt
+      ? 'undelivered'
+      : stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
         ? 'do_not_contact'
         : daysSincePresented >= BALANCE_ESCALATION_STEP
           ? 'day_30'

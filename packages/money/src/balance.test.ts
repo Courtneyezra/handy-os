@@ -3,6 +3,8 @@
  * branded PDF, the provider's payment, and sign-off recording the job on the property with the
  * handyman's statement.
  */
+import { inflateSync } from 'node:zlib';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -19,9 +21,12 @@ import {
   completeJob,
   createFakePaymentProvider,
   jobsRecordedOnProperty,
+  noteBalanceUndelivered,
+  renderBalanceInvoicePdf,
   runInvoiceReminder,
   settleBalancePayment,
   signOffJob,
+  type BalanceInvoiceView,
   type BalanceNotice,
   type PaymentProvider,
 } from './index';
@@ -398,8 +403,10 @@ describe('paying the balance and reminding', () => {
     expect(await remind(7, new Date(at.getTime() + 7 * DAY))).toMatchObject({
       result: { sent: 1, skipped: null },
     });
-    expect((await remind(14, new Date(at.getTime() + 14 * DAY))).notices[0]?.body).toContain('Overdue');
-    expect((await remind(21, new Date(at.getTime() + 21 * DAY))).notices[0]?.body).toContain('Final notice');
+    const dueToday = await remind(14, new Date(at.getTime() + 14 * DAY));
+    expect(dueToday.notices[0]?.body).toContain('Due today');
+    expect(dueToday.notices[0]?.body).not.toContain('Overdue');
+    expect((await remind(21, new Date(at.getTime() + 21 * DAY))).notices[0]?.body).toContain('Overdue');
     expect(await remind(30, new Date(at.getTime() + 30 * DAY))).toEqual({
       result: { sent: 0, skipped: 'escalation' },
       notices: [],
@@ -540,5 +547,146 @@ describe('sign-off', () => {
     });
     expect(signed.payout.cisInScope).toBe(false);
     expect(signed.statement).toContain('nothing is deducted');
+  });
+
+  it('lists an invoice at once when neither phone channel delivered it', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider: createFakePaymentProvider(), deliver: async () => {}, at },
+    );
+    await first((scope) => noteBalanceUndelivered(scope, { invoiceId: presented.invoiceId, by: TEST, at }));
+    await first(async (scope) => {
+      const listed = await balanceExceptions(scope, at);
+      expect(listed.find((row) => row.invoiceId === presented.invoiceId)).toEqual(
+        expect.objectContaining({
+          invoiceId: presented.invoiceId,
+          jobId: prepared.jobId,
+          balancePence: 6000,
+          reason: 'undelivered',
+          daysSincePresented: 0,
+        }),
+      );
+      expect(await noteBalanceUndelivered(scope, { invoiceId: presented.invoiceId, by: TEST, at })).toEqual({
+        noted: false,
+      });
+    });
+  });
+});
+
+const sampleParty = {
+  tradingName: 'Handy Services',
+  vatNumber: 'GB000000009',
+  phone: '+441632960000',
+  email: 'accounts@handy.example.invalid',
+  customerName: 'Łukasz 🔧',
+  addressLines: ['1 Test Street', 'Nottingham', 'NG1 1AA'],
+};
+
+function sampleView(count: number): BalanceInvoiceView {
+  const lines = Array.from({ length: count }, () => ({
+    category: 'general_repairs' as const,
+    kind: 'labour' as const,
+    grossPence: 1200,
+    netPence: 1000,
+    vatPence: 200,
+    vatRate: 'standard' as const,
+    vatRateBps: 2000,
+  }));
+  return {
+    invoiceId: '00000000-0000-4000-8000-000000000001',
+    jobId: '00000000-0000-4000-8000-000000000002',
+    customerPartyId: '00000000-0000-4000-8000-000000000003',
+    number: 1,
+    status: 'open',
+    lines,
+    byRate: [],
+    totalGrossPence: 1200 * count,
+    totalNetPence: 1000 * count,
+    totalVatPence: 200 * count,
+    paidPence: 0,
+    dueOnAcceptancePence: 0,
+    balancePence: 1200 * count,
+    balanceVatPence: 200 * count,
+    cisInScope: true,
+    presentedAt: new Date('2026-10-06T12:00:00Z'),
+    dueOn: '2026-10-20',
+    payUrl: 'https://pay.example.invalid/balance',
+  };
+}
+
+/** A PDF hex or literal string, as the bytes the page content drew. */
+const pdfString = (token: string): string => {
+  if (token.startsWith('<')) {
+    const hex = token.slice(1, -1).replace(/\s/g, '');
+    const bytes = hex.match(/[0-9A-Fa-f]{2}/g) ?? [];
+    return Buffer.from(bytes.map((byte) => Number.parseInt(byte, 16))).toString('latin1');
+  }
+  return token.slice(1, -1).replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, (_match, code: string) => {
+    if (code === 'n') return '\n';
+    if (code === 'r') return '\r';
+    if (code === 't') return '\t';
+    if (code === 'b') return '\b';
+    if (code === 'f') return '\f';
+    if (/^[0-7]+$/.test(code)) return String.fromCharCode(Number.parseInt(code, 8));
+    return code;
+  });
+};
+
+/** The words drawn on the invoice, including those Flate-compressed in the page streams. */
+const pdfWords = (pdf: Uint8Array): string => {
+  const raw = Buffer.from(pdf).toString('latin1');
+  const contents: string[] = [];
+  for (const match of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    const stream = match[1];
+    if (!stream) continue;
+    try {
+      contents.push(inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'));
+    } catch {
+      contents.push(stream);
+    }
+  }
+  const drawn: string[] = [];
+  for (const content of contents) {
+    for (const token of content.matchAll(/<[0-9A-Fa-f\s]+>|\((?:\\.|[^\\)])*\)/g)) {
+      const word = token[0];
+      if (word) drawn.push(pdfString(word));
+    }
+  }
+  return drawn.join('\n');
+};
+
+describe('the invoice PDF', () => {
+  const input = {
+    view: sampleView(2),
+    party: sampleParty,
+    issuedOn: '2026-10-06',
+    producedAt: new Date('2026-10-06T12:00:00Z'),
+  };
+
+  it('draws a name the font cannot encode, and prints no claim the business has not set', async () => {
+    const pdf = await renderBalanceInvoicePdf(input);
+    expect(pdf[0]).toBe(0x25);
+    const text = pdfWords(pdf);
+    expect(text).toContain('?ukasz ?');
+    expect(text).not.toContain('Public Liability');
+    expect(text).not.toContain('DBS Checked');
+    expect(text).not.toContain('Next-day slots');
+    const again = await renderBalanceInvoicePdf(input);
+    expect(Buffer.from(again).equals(Buffer.from(pdf))).toBe(true);
+  });
+
+  it('prints a claim only when the business has set it, and continues onto another page', async () => {
+    const claimed = await renderBalanceInvoicePdf({
+      ...input,
+      claims: { badges: ['DBS Checked'], footer: ['Next-day slots'] },
+    });
+    const claimedText = pdfWords(claimed);
+    expect(claimedText).toContain('DBS Checked');
+    expect(claimedText).toContain('Next-day slots');
+    const long = await renderBalanceInvoicePdf({ ...input, view: sampleView(40) });
+    expect((await PDFDocument.load(long)).getPageCount()).toBeGreaterThan(1);
   });
 });

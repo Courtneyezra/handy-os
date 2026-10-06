@@ -1604,6 +1604,11 @@ export const invoices = pgTable(
     balanceProvider: text('balance_provider'),
     balanceProviderReference: text('balance_provider_reference'),
     balancePayUrl: text('balance_pay_url'),
+    /**
+     * When the invoice or a reminder reached the customer on neither WhatsApp nor SMS. It stays
+     * while the balance is unpaid, so the operator keeps seeing it.
+     */
+    balanceUndeliveredAt: at('balance_undelivered_at'),
     createdAt: createdAt(),
   },
   (t) => [

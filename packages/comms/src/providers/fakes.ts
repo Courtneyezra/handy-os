@@ -23,7 +23,7 @@ export interface FakeMessagingProvider extends MessagingProvider {
   failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
 }
 
-export function createFakeMessagingProvider(): FakeMessagingProvider {
+export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvider {
   const sent: FakeMessagingProvider['sent'] = [];
   const failures = new Map<string, number | null>();
   let n = 0;
@@ -38,13 +38,13 @@ export function createFakeMessagingProvider(): FakeMessagingProvider {
     failNext: (channel, to, code) => void failures.set(`${channel}:${to}`, code),
     async sendWhatsApp(message) {
       refuse('whatsapp', message.to);
-      const id = `SMfake${String(++n).padStart(4, '0')}`;
+      const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
       sent.push({ channel: 'whatsapp', ...message, id });
       return { id };
     },
     async sendSms(message) {
       refuse('sms', message.to);
-      const id = `SMfake${String(++n).padStart(4, '0')}`;
+      const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
       sent.push({ channel: 'sms', ...message, id });
       return { id };
     },
@@ -60,7 +60,7 @@ export interface FakeEmailProvider extends EmailProvider {
   unreadable: boolean;
 }
 
-export function createFakeEmailProvider(): FakeEmailProvider {
+export function createFakeEmailProvider(idPrefix = ''): FakeEmailProvider {
   const sent: FakeEmailProvider['sent'] = [];
   const inbox = new Map<string, ReceivedEmail>();
   const failures = new Set<string>();
@@ -72,7 +72,7 @@ export function createFakeEmailProvider(): FakeEmailProvider {
     failNext: (to) => void failures.add(to),
     async sendEmail(message) {
       if (failures.has(message.to)) throw new ProviderSendError('fake email refused', null, 422);
-      const id = `email-fake-${String(++n).padStart(4, '0')}`;
+      const id = `email-fake${idPrefix}-${String(++n).padStart(4, '0')}`;
       sent.push({ ...message, id });
       return { id };
     },
@@ -89,7 +89,8 @@ export interface FakeProviders extends Providers {
   email: FakeEmailProvider;
 }
 
-export const createFakeProviders = (): FakeProviders => ({
-  messaging: createFakeMessagingProvider(),
-  email: createFakeEmailProvider(),
+/** `idPrefix` keeps two fakes in one business from reusing the same delivery id. */
+export const createFakeProviders = (idPrefix = ''): FakeProviders => ({
+  messaging: createFakeMessagingProvider(idPrefix),
+  email: createFakeEmailProvider(idPrefix),
 });

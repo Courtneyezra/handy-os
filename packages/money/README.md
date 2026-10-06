@@ -133,6 +133,9 @@ but not yet done are the accountant's.
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
 - No refunds, and no voiding or reissuing of an invoice. Money that arrives for a checkout already
   closed is held unallocated and raised to the desk; deciding on it is a person's.
+- No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
+  later change.
+- No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.
 
 ## The balance invoice
 
@@ -141,21 +144,27 @@ outstanding: presented, not issued again.
 
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry.
-- Reminders go on days 7, 14 and 21. Day 30 tells the operator and sends the customer nothing
+- Reminders go on days 7, 14 and 21. Day 14 says the balance is due today. Overdue wording starts
+  only after that date. Day 30 tells the operator and sends the customer nothing
   (`INVOICE_REMINDER_STEPS`).
 - After a plain STOP the invoice and its three reminders go on one channel: email where there is
   one, otherwise WhatsApp (rulings 213 and 227). A do-not-contact still gets the invoice once, on
   that one channel, and gets no reminder; the unpaid invoice is on the operator's list from day 7
   (ruling 214).
+- Outside the 24-hour WhatsApp window the invoice and each reminder go as an approved template,
+  named by `invoice.whatsapp_template` and `invoice.reminder_whatsapp_template`. Both are unset
+  until the captain submits the templates. With no template, or when WhatsApp refuses, the same
+  words go by SMS. When neither phone channel delivered, the invoice is on the operator's list.
+  Other senders still do not turn free text into SMS when the window is shut.
 - The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
   and no bank account. The phone and mailbox on it are the business's own sender identities.
-  Standard PDF fonts stand in for Poppins, which this repository does not carry.
+  Standard PDF fonts stand in for Poppins, which this repository does not carry. A character those
+  fonts cannot draw is replaced, so a name cannot stop the invoice being presented. Insurance,
+  review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
+  `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set.
 - The amount asked of the provider is fixed when the balance is presented.
 - The handyman's pay is an input at sign-off. Pay tiers are not built.
 - Signing off sets the job's stage to `closed`. That is the record of the job on its property.
-- No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
-  later change.
-- No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.
 
 ## The fallback: the agent/marketplace model
 
