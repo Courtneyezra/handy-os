@@ -2,11 +2,17 @@
  * The API as one app: the routes of the contract under /v1, behind the auth middleware, and Clerk's
  * webhook mounted apart from them.
  *
- * Every /v1 route is in `API_ROUTES` (@handy-os/contracts), and is served the same way: the request
+ * Every /v1 route is in `API_ROUTES` (@handy-os/contracts). A read is served the same way: the request
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * read runs in their business and no other (`withBusiness`), and the answer is held to the route's
- * schema before it leaves. Every route reads; none changes anything.
+ * schema before it leaves. `placeCall` is the one command: it places a bridged call.
  */
+import {
+  placeAssignedCall,
+  type CallTranscriber,
+  type PlaceCallRefusal,
+  type VoiceProvider,
+} from '@handy-os/comms';
 import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
@@ -27,6 +33,15 @@ export interface AppOptions {
   exceptionSources?: readonly ExceptionSource[];
   /** Which of a handyman's jobs have a draft quote waiting for him. None when not given: the pricing lane's. */
   draftQuotes?: DraftQuoteSource;
+  /**
+   * What places a bridged call. Absent, `placeCall` answers 503: the host has not handed a voice
+   * provider in, and nothing is dialled.
+   */
+  calls?: {
+    voice: VoiceProvider;
+    publicBaseUrl: string;
+    transcriber?: CallTranscriber;
+  };
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -39,12 +54,30 @@ interface Ask {
 
 type Env = { Variables: { principal: Principal } };
 
-const refuse = (status: 403 | 404 | 500, error: string) => Response.json({ error }, { status });
+const refuse = (status: 400 | 403 | 404 | 409 | 422 | 500 | 502 | 503, error: string) =>
+  Response.json({ error }, { status });
+
+const PLACE_STATUS: Record<PlaceCallRefusal, 403 | 404 | 409 | 422 | 502 | 503> = {
+  forbidden: 403,
+  not_found: 404,
+  unassigned: 409,
+  assignee_busy: 409,
+  no_customer_phone: 422,
+  no_assignee_phone: 422,
+  do_not_contact: 422,
+  switched_off: 503,
+  no_business_number: 503,
+  dial_failed: 502,
+};
+
+/** A caller's idempotency key, when they send one. Absent, the bridge mints its own. */
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export function createApp({
   auth,
   exceptionSources = CORE_EXCEPTION_SOURCES,
   draftQuotes = NO_DRAFT_QUOTES,
+  calls,
 }: AppOptions): Hono<Env> {
   const app = new Hono<Env>();
 
@@ -85,6 +118,31 @@ export function createApp({
   serve('jobSheet', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobSheet(scope, principal, jobId, now) : null;
+  });
+
+  const place = API_ROUTES.placeCall;
+  app.post(place.path, async (c) => {
+    const principal = c.get('principal');
+    if (place.anyOf.length && !place.anyOf.some((capability) => can(principal, capability)))
+      return refuse(403, 'forbidden');
+    if (!calls) return refuse(503, 'not_configured');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const key = c.req.header('idempotency-key');
+    if (key !== undefined && !RUN_ID.test(key)) return refuse(400, 'invalid_idempotency_key');
+    const result = await placeAssignedCall(
+      auth.db,
+      principal,
+      { jobId, ...(key ? { runId: key } : {}) },
+      {
+        voice: calls.voice,
+        publicBaseUrl: calls.publicBaseUrl,
+        ...(calls.transcriber ? { transcriber: calls.transcriber } : {}),
+        ...(auth.now ? { now: auth.now } : {}),
+      },
+    );
+    if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
+    return c.json(place.response.parse({ bridgeId: result.bridgeId, status: result.status }));
   });
 
   app.notFound(() => refuse(404, 'not_found'));

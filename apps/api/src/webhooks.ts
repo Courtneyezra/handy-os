@@ -5,6 +5,8 @@
  *   POST /webhooks/twilio/:businessId/message-status     what became of a message we sent
  *   POST /webhooks/twilio/:businessId/voice-status       a call changed state
  *   POST /webhooks/twilio/:businessId/recording-status   a call's recording is ready
+ *   POST /webhooks/twilio/:businessId/voice              an inbound call to the business number
+ *   POST /webhooks/twilio/:businessId/bridge/:bridgeId/… one leg of a bridged call
  *   POST /webhooks/resend/:businessId/inbound-email      an email arrived
  *   POST /v1/forms/:businessId/enquiry                   the web form
  *
@@ -34,7 +36,17 @@
  * the raw body and is authenticated by its signature, not by a session.
  */
 import {
+  beginInboundCall,
   deliveryReported,
+  HANGUP_TWIML,
+  noteBridgeRecording,
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  onBridgeNotice,
+  onBridgeWhisper,
+  onCustomerAnswered,
+  onCustomerDialEnded,
+  onInboundDialEnded,
   receiveEmail,
   receiveForm,
   receiveMessage,
@@ -42,6 +54,7 @@ import {
   recordCallStatus,
   verifySvixSignature,
   verifyTwilioSignature,
+  type CallTranscriber,
   type InboundMedia,
   type Providers,
 } from '@handy-os/comms';
@@ -72,6 +85,8 @@ export interface ChannelRouteDeps {
   /** The business's providers: what a failed WhatsApp falls back through, and where a received email is read. */
   providersFor(businessId: string): Providers;
   now?: () => Date;
+  /** Turns a stored recording into words on the job. Absent, the recording is kept without a transcript. */
+  transcriber?: CallTranscriber;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
 }
@@ -89,6 +104,12 @@ const twiml = (): Response =>
     status: 200,
     headers: { 'content-type': 'text/xml' },
   });
+/** A TwiML document the bridge built. */
+const xml = (body: string): Response =>
+  new Response(body, { status: 200, headers: { 'content-type': 'text/xml' } });
+
+/** A voice route whose answer is TwiML. A throw hangs up, so Twilio does not retry into a connect. */
+const TWIML_ROUTES = new Set(['voice', 'answer', 'dialled', 'inbound-result', 'notice', 'whisper']);
 
 /** The body as it arrived, or null when it is over the limit. Reading stops at the limit. */
 async function rawBody(request: Request, limit: number): Promise<string | null> {
@@ -151,12 +172,8 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
   const base = deps.publicBaseUrl.replace(/\/+$/, '');
   const inbound = { now: deps.now };
 
-  async function twilio(
-    route: TwilioRoute,
-    businessId: string,
-    request: Request,
-    url: URL,
-  ): Promise<Response> {
+  /** The signed form, or the refusal. Nothing in the body is read until the signature verifies. */
+  async function twilioFields(businessId: string, request: Request, url: URL): Promise<Fields | Response> {
     const body = await rawBody(request, MAX_WEBHOOK_BYTES);
     if (body === null) return json(413, { error: 'too large' });
     const secrets = await deps.secretsFor(businessId);
@@ -169,8 +186,127 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       signature: request.headers.get('x-twilio-signature'),
     });
     if (!signed) return json(403, { error: 'signature does not verify' });
+    return new URLSearchParams(body);
+  }
 
-    const fields = new URLSearchParams(body);
+  function bridgeDeps(businessId: string) {
+    return {
+      publicBaseUrl: base,
+      ...(deps.now ? { now: deps.now } : {}),
+      providers: deps.providersFor(businessId),
+      ...(deps.transcriber ? { transcriber: deps.transcriber } : {}),
+    };
+  }
+
+  function seconds(fields: Fields, name: string): number | null {
+    const raw = field(fields, name);
+    if (!raw) return null;
+    const value = Number(raw);
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  }
+
+  async function handleBridge(
+    route: string,
+    businessId: string,
+    bridgeId: string,
+    fields: Fields,
+    url: URL,
+  ): Promise<Response> {
+    const context = { businessId };
+    const callDeps = bridgeDeps(businessId);
+    if (route === 'voice') {
+      return xml(
+        await beginInboundCall(
+          deps.db,
+          context,
+          { callSid: field(fields, 'CallSid'), from: field(fields, 'From'), to: field(fields, 'To') },
+          callDeps,
+        ),
+      );
+    }
+    if (route === 'answer') {
+      return xml(
+        await onAssigneeAnswered(
+          deps.db,
+          context,
+          bridgeId,
+          { answeredBy: field(fields, 'AnsweredBy') || null, callSid: field(fields, 'CallSid') || null },
+          callDeps,
+        ),
+      );
+    }
+    if (route === 'status') {
+      await onAssigneeStatus(
+        deps.db,
+        context,
+        bridgeId,
+        {
+          callStatus: field(fields, 'CallStatus'),
+          callSid: field(fields, 'CallSid') || null,
+          durationSeconds: seconds(fields, 'CallDuration'),
+        },
+        callDeps,
+      );
+      return empty();
+    }
+    if (route === 'customer') {
+      await onCustomerAnswered(
+        deps.db,
+        context,
+        bridgeId,
+        {
+          callStatus: field(fields, 'CallStatus'),
+          callSid: field(fields, 'CallSid') || null,
+          durationSeconds: seconds(fields, 'CallDuration'),
+        },
+        callDeps,
+      );
+      return empty();
+    }
+    if (route === 'dialled') {
+      return xml(
+        await onCustomerDialEnded(
+          deps.db,
+          context,
+          bridgeId,
+          {
+            dialStatus: field(fields, 'DialCallStatus'),
+            dialCallSid: field(fields, 'DialCallSid') || null,
+            durationSeconds: seconds(fields, 'DialCallDuration'),
+          },
+          callDeps,
+        ),
+      );
+    }
+    if (route === 'inbound-result') {
+      return xml(
+        await onInboundDialEnded(
+          deps.db,
+          context,
+          bridgeId,
+          url.searchParams.get('leg') ?? '',
+          {
+            dialStatus: field(fields, 'DialCallStatus'),
+            dialCallSid: field(fields, 'DialCallSid') || null,
+            durationSeconds: seconds(fields, 'DialCallDuration'),
+          },
+          callDeps,
+        ),
+      );
+    }
+    if (route === 'notice') return xml(await onBridgeNotice(deps.db, context, bridgeId));
+    return xml(await onBridgeWhisper(deps.db, context, bridgeId));
+  }
+
+  async function twilio(
+    route: TwilioRoute,
+    businessId: string,
+    request: Request,
+    url: URL,
+  ): Promise<Response> {
+    const parsed = await twilioFields(businessId, request, url);
+    if (parsed instanceof Response) return parsed;
+    const fields = parsed;
     const context = { businessId };
     if (route === 'messages') {
       const messageSid = field(fields, 'MessageSid');
@@ -243,7 +379,9 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (field(fields, 'RecordingStatus').toLowerCase() !== 'completed') return empty();
     const result = await recordCallRecording(deps.db, context, { providerCallId, recordingId });
     // A recording for a call we have no record of: said plainly, so it shows in the provider's log.
-    return result.outcome === 'refused' ? json(409, { error: result.reason }) : empty();
+    if (result.outcome === 'refused') return json(409, { error: result.reason });
+    await noteBridgeRecording(deps.db, context, providerCallId, bridgeDeps(businessId));
+    return empty();
   }
 
   async function resendInboundEmail(businessId: string, request: Request): Promise<Response> {
@@ -319,6 +457,27 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
 
   return async (request) => {
     const url = new URL(request.url);
+    const bridge =
+      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper)$/.exec(
+        url.pathname,
+      );
+    const voice = /^\/webhooks\/twilio\/([^/]+)\/voice$/.exec(url.pathname);
+    if (bridge || voice) {
+      const businessId = (bridge ?? voice)![1]!;
+      const bridgeId = bridge?.[2];
+      if (!isUuid(businessId) || (bridgeId !== undefined && !isUuid(bridgeId)))
+        return json(404, { error: 'not found' });
+      if (request.method !== 'POST') return json(405, { error: 'POST only' });
+      const route = voice ? 'voice' : bridge![3]!;
+      try {
+        const fields = await twilioFields(businessId, request, url);
+        if (fields instanceof Response) return fields;
+        return await handleBridge(route, businessId, bridgeId ?? '', fields, url);
+      } catch (error) {
+        deps.onError?.(error, `twilio/${route}`);
+        return TWIML_ROUTES.has(route) ? xml(HANGUP_TWIML) : json(500, { error: 'internal error' });
+      }
+    }
     const match =
       /^\/webhooks\/(twilio)\/([^/]+)\/(messages|message-status|voice-status|recording-status)$/.exec(
         url.pathname,

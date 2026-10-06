@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
-import { DOCUMENT_KINDS, JOB_STAGES, OFFER_RESPONSES, TASK_STATUSES } from './vocabulary';
+import { BRIDGE_STATUSES, DOCUMENT_KINDS, JOB_STAGES, OFFER_RESPONSES, TASK_STATUSES } from './vocabulary';
 
 /**
  * The API's contract: every route under /v1, what it answers, and who may ask.
@@ -11,6 +11,8 @@ import { DOCUMENT_KINDS, JOB_STAGES, OFFER_RESPONSES, TASK_STATUSES } from './vo
  *
  * The schemas are open (`z.object`, not strict): a lane that adds a field to an answer does not break
  * a web build that has not learnt it yet.
+ *
+ * A route with no method is a GET. `placeCall` is the one POST: it places a bridged call.
  */
 
 /** The header a request names its business in: the business's id. A claim, checked against the login's links. */
@@ -250,12 +252,21 @@ export type DeskJobsView = z.infer<typeof DeskJobsView>;
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
   readonly path: string;
+  /** Absent means GET. `placeCall` is POST. */
+  readonly method?: 'GET' | 'POST';
   /** The capabilities that open the route: holding any one is enough. The API asks `can` for each. */
   readonly anyOf: readonly Capability[];
   readonly response: z.ZodType;
 }
 
-/** Every route is a GET: this slice reads, and changes nothing. */
+/** The call a handyman or the desk has just placed. */
+export const PlaceCallView = z.object({
+  bridgeId: id,
+  status: z.enum(BRIDGE_STATUSES),
+});
+export type PlaceCallView = z.infer<typeof PlaceCallView>;
+
+/** A route with no method is a GET and only reads. `placeCall` is a POST: it places a bridged call. */
 export const API_ROUTES = {
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
@@ -270,6 +281,12 @@ export const API_ROUTES = {
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
+  placeCall: {
+    path: '/v1/jobs/:jobId/calls',
+    method: 'POST',
+    anyOf: ['customers.contact_assigned', 'desk.reply'],
+    response: PlaceCallView,
+  },
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

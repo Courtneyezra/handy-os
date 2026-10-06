@@ -7,4 +7,10 @@ export {
   type FakeMessagingProvider,
   type FakeProviders,
 } from './providers/fakes';
+export {
+  createFakeTranscriber,
+  createFakeVoiceProvider,
+  type FakeTranscriber,
+  type FakeVoiceProvider,
+} from './providers/voice-fakes';
 export { signSvix, signTwilio } from './webhook-signatures';

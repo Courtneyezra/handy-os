@@ -1,0 +1,811 @@
+/**
+ * Calls through the business number, over two seeded businesses and in-memory providers.
+ * Each open bridge is finished before the next one starts: a handyman has one.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { systemActor, type BridgeStatus } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { liftOptOut, recordOptOut, type Principal } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
+import {
+  beginInboundCall,
+  noteBridgeRecording,
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  onBridgeNotice,
+  onCustomerAnswered,
+  onCustomerDialEnded,
+  onInboundDialEnded,
+  placeAssignedCall,
+  type BridgeDeps,
+  type PlaceCallResult,
+} from './call-bridge';
+import { DEFAULT_MISSED_CALL_TEXT, DEFAULT_RECORDING_NOTICE } from './call-settings';
+import { setConversationControl } from './conversations';
+import { recordCallRecording } from './inbound';
+import { createFakeProviders, type FakeProviders } from './providers/fakes';
+import {
+  createFakeTranscriber,
+  createFakeVoiceProvider,
+  type FakeTranscriber,
+  type FakeVoiceProvider,
+} from './providers/voice-fakes';
+
+const TEST = systemActor('test');
+const BASE = 'https://api.handy.example.invalid';
+const HOUR = 60 * 60 * 1000;
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let providers: FakeProviders;
+let voice: FakeVoiceProvider;
+let transcriber: FakeTranscriber;
+let now = new Date('2026-10-06T02:30:00Z');
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  providers = createFakeProviders();
+  voice = createFakeVoiceProvider();
+  transcriber = createFakeTranscriber('[Handyman]: On my way.');
+});
+afterAll(() => t.close());
+
+const principal = (business: SeededBusiness, partyId: string, roles: Principal['roles']): Principal => ({
+  businessId: business.businessId,
+  partyId,
+  roles,
+});
+
+const deps = (over: Partial<BridgeDeps> = {}): BridgeDeps => ({
+  publicBaseUrl: BASE,
+  now: () => now,
+  providers,
+  voice,
+  transcriber,
+  ...over,
+});
+
+const handyman = () => principal(seeded.first, seeded.first.parties.contractor, ['contractor']);
+const texts = (phone: string) =>
+  providers.messaging.sent.filter((message) => message.to === phone && message.channel === 'sms');
+const said = (twiml: string) =>
+  [...twiml.matchAll(/<Say[^>]*>([^<]*)<\/Say>/g)].map((match) => match[1] ?? '').join(' ');
+
+async function parentSid(id: string): Promise<string> {
+  const [bridge] = await t.admin<{ parent_call_sid: string }>(
+    `select parent_call_sid from bridge_calls where id = $1`,
+    [id],
+  );
+  return bridge!.parent_call_sid;
+}
+
+async function row(id: string) {
+  const [bridge] = await t.admin<{
+    status: BridgeStatus;
+    error: string | null;
+    recording: string | null;
+    call_id: string | null;
+    customer_party_id: string | null;
+  }>(`select status, error, recording, call_id, customer_party_id from bridge_calls where id = $1`, [id]);
+  return bridge!;
+}
+
+function placed(result: PlaceCallResult): Extract<PlaceCallResult, { ok: true }> {
+  if (!result.ok) throw new Error(`the call was refused: ${result.reason}`);
+  return result;
+}
+
+async function miss(bridgeId: string, business: SeededBusiness = seeded.first) {
+  await onAssigneeStatus(
+    t.db,
+    business,
+    bridgeId,
+    { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+    deps(),
+  );
+}
+
+async function setSetting(business: SeededBusiness, key: string, value: unknown, kind: 'switch' | 'value') {
+  await withBusiness(t.db, business, async (scope) => {
+    const [existing] = await scope.tx
+      .select({ id: schema.settings.id })
+      .from(schema.settings)
+      .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)))
+      .limit(1);
+    const id = existing?.id ?? randomUUID();
+    if (existing) {
+      await scope.tx
+        .update(schema.settings)
+        .set({ value, kind, changedBy: TEST })
+        .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
+    } else {
+      await scope.tx.insert(schema.settings).values({
+        id,
+        businessId: scope.businessId,
+        key,
+        kind,
+        value,
+        changedBy: TEST,
+      });
+    }
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: TEST,
+      subjectId: id,
+      payload: { key },
+      idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
+    });
+  });
+}
+
+describe('a handyman calling the customer', () => {
+  it('rings him from the business number at any hour, and a person answering reaches the customer', async () => {
+    now = new Date('2026-10-06T02:30:00Z');
+    transcriber.text = '[Handyman]: On my way.';
+    const before = voice.placed.length;
+    const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    expect(call.status).toBe('ringing_assignee');
+    expect(voice.placed[before]).toMatchObject({
+      to: seeded.first.contractorPhone,
+      from: seeded.first.businessPhone,
+      machineDetection: true,
+    });
+    expect(voice.placed[before]?.answerUrl).toContain(`/bridge/${call.bridgeId}/answer`);
+
+    const twiml = await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { answeredBy: 'human', callSid: await parentSid(call.bridgeId) },
+      deps(),
+    );
+    expect(twiml).toContain(`callerId="${seeded.first.businessPhone}"`);
+    expect(twiml).toContain(seeded.first.customerPhone);
+    expect(twiml).toContain('record="record-from-answer-dual"');
+    expect(said(twiml)).toContain(DEFAULT_RECORDING_NOTICE);
+    expect(said(twiml)).toContain('Test Customer');
+    expect(said(twiml)).not.toContain('+');
+
+    await onCustomerAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { callStatus: 'in-progress', callSid: 'CAcustomer0001', durationSeconds: null },
+      deps(),
+    );
+    expect(
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { dialStatus: 'completed', dialCallSid: 'CAcustomer0001', durationSeconds: 40 },
+        deps(),
+      ),
+    ).toContain('<Hangup/>');
+
+    const done = await row(call.bridgeId);
+    expect(done).toMatchObject({ status: 'completed', recording: 'transcribed' });
+    const [turn] = await t.admin<{ body: string; channel: string; direction: string }>(
+      `select body, channel, direction from turns where delivery_id = $1`,
+      [`bridge:${call.bridgeId}`],
+    );
+    expect(turn).toEqual({ body: '[Handyman]: On my way.', channel: 'call', direction: 'inbound' });
+    const [attached] = await t.admin<{ payload: { turnId: string; documentId?: string } }>(
+      `select payload from events where type = 'call.transcript_attached' and subject_id = $1`,
+      [done.call_id],
+    );
+    expect(attached?.payload.documentId).toEqual(expect.any(String));
+    expect(transcriber.calls.at(-1)?.speakers).toEqual(['Handyman', 'Customer']);
+  });
+
+  it('rebuilds the dial when the answer is delivered again, and does not apply a later do-not-contact', async () => {
+    const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    const consentId = (
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordOptOut(scope, {
+          identifierId: seeded.first.customerPhoneIdentifierId,
+          partyId: seeded.first.parties.customer,
+          scope: 'all',
+          by: TEST,
+        }),
+      )
+    ).consentId;
+    try {
+      const twiml = await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: null },
+        deps(),
+      );
+      expect(twiml).toContain(seeded.first.customerPhone);
+      expect((await row(call.bridgeId)).status).toBe('connecting');
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) => liftOptOut(scope, { consentId, by: TEST }));
+    }
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 5 },
+      deps(),
+    );
+  });
+
+  it('texts the customer once when they do not answer, and a machine never rings them', async () => {
+    const quiet = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    const before = texts(seeded.first.customerPhone).length;
+    const noAnswer = await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      quiet.bridgeId,
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      deps(),
+    );
+    // The customer is not being dialled until a person answers, so this end is a hangup.
+    expect(noAnswer).toContain('<Hangup/>');
+    await miss(quiet.bridgeId);
+    expect((await row(quiet.bridgeId)).status).toBe('assignee_missed');
+    expect(texts(seeded.first.customerPhone)).toHaveLength(before);
+
+    const missed = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      missed.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    const spoken = await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      missed.bridgeId,
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      deps(),
+    );
+    expect(spoken).toContain('No answer.');
+    expect(texts(seeded.first.customerPhone)).toHaveLength(before + 1);
+    expect(texts(seeded.first.customerPhone).at(-1)?.body).toBe(DEFAULT_MISSED_CALL_TEXT);
+    const again = await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      missed.bridgeId,
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      deps(),
+    );
+    expect(again).toContain('No answer.');
+    expect(texts(seeded.first.customerPhone)).toHaveLength(before + 1);
+    expect((await row(missed.bridgeId)).status).toBe('customer_missed');
+
+    const machine = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    const answered = await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      machine.bridgeId,
+      { answeredBy: 'machine_start', callSid: null },
+      deps(),
+    );
+    expect(answered).toContain('<Hangup/>');
+    expect(answered).not.toContain(seeded.first.customerPhone);
+    expect(await row(machine.bridgeId)).toMatchObject({ status: 'assignee_missed', error: 'machine' });
+    expect(texts(seeded.first.customerPhone)).toHaveLength(before + 1);
+    const unread = await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps())).bridgeId,
+      { answeredBy: null, callSid: null },
+      deps(),
+    );
+    expect(unread).toContain('<Hangup/>');
+  });
+
+  it('keeps a refused text as a code on the bridge, and sends nothing', async () => {
+    const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: seeded.first.conversationId,
+        control: 'human',
+        by: TEST,
+      }),
+    );
+    const before = texts(seeded.first.customerPhone).length;
+    try {
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { dialStatus: 'busy', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(await row(call.bridgeId)).toMatchObject({
+        status: 'customer_missed',
+        error: 'person_in_control',
+      });
+      expect(texts(seeded.first.customerPhone)).toHaveLength(before);
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setConversationControl(scope, {
+          conversationId: seeded.first.conversationId,
+          control: 'desk',
+          by: TEST,
+        }),
+      );
+    }
+  });
+
+  it('fails the bridge when the provider will not dial, and the same run dials once', async () => {
+    const before = voice.placed.length;
+    voice.failNext();
+    const failed = await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps());
+    expect(failed.ok).toBe(false);
+    if (failed.ok) return;
+    expect(failed.reason).toBe('dial_failed');
+    expect(voice.placed).toHaveLength(before);
+    const [broken] = await t.admin<{ status: string; error: string }>(
+      `select status, error from bridge_calls where business_id = $1 and error = 'dial_failed' order by created_at desc limit 1`,
+      [seeded.first.businessId],
+    );
+    expect(broken).toEqual({ status: 'failed', error: 'dial_failed' });
+
+    const runId = `run-${randomUUID()}`;
+    const first = placed(
+      await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId, runId }, deps()),
+    );
+    const second = placed(
+      await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId, runId }, deps()),
+    );
+    expect(second).toMatchObject({ duplicate: true, bridgeId: first.bridgeId });
+    expect(voice.placed).toHaveLength(before + 1);
+    await miss(first.bridgeId);
+  });
+
+  it('holds one open bridge, and a lost one is closed so the next call can start', async () => {
+    const open = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    const busy = await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps());
+    expect(busy).toEqual({ ok: false, reason: 'assignee_busy' });
+    await miss(open.bridgeId);
+
+    const connected = placed(
+      await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()),
+    );
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      connected.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    await onCustomerAnswered(
+      t.db,
+      seeded.first,
+      connected.bridgeId,
+      { callStatus: 'answered', callSid: 'CAheld', durationSeconds: null },
+      deps(),
+    );
+    now = new Date(now.getTime() + 5 * HOUR);
+    const next = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    expect(await row(connected.bridgeId)).toMatchObject({ status: 'failed', error: 'stale' });
+    await miss(next.bridgeId);
+  });
+
+  it('refuses a customer, a do-not-contact, and a job with nobody assigned, and the desk still rings the assignee', async () => {
+    const before = voice.placed.length;
+    const customer = await placeAssignedCall(
+      t.db,
+      principal(seeded.first, seeded.first.parties.customer, ['customer']),
+      { jobId: seeded.first.jobId },
+      deps(),
+    );
+    expect(customer).toEqual({ ok: false, reason: 'forbidden' });
+
+    const consentId = (
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordOptOut(scope, {
+          identifierId: seeded.first.customerPhoneIdentifierId,
+          partyId: seeded.first.parties.customer,
+          scope: 'all',
+          by: TEST,
+        }),
+      )
+    ).consentId;
+    try {
+      const barred = await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps());
+      expect(barred).toEqual({ ok: false, reason: 'do_not_contact' });
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) => liftOptOut(scope, { consentId, by: TEST }));
+    }
+
+    const jobId = await withBusiness(t.db, seeded.first, async (scope) => {
+      const objectiveId = randomUUID();
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'Unassigned shelves',
+        requestedByPartyId: seeded.first.parties.customer,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: TEST,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `test:objective:${objectiveId}`,
+      });
+      const id = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id,
+        businessId: scope.businessId,
+        objectiveId,
+        customerPartyId: seeded.first.parties.customer,
+        stage: 'scoping',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: id,
+        payload: { objectiveId, stage: 'scoping' },
+        idempotencyKey: `test:job:${id}`,
+        jobId: id,
+      });
+      return id;
+    });
+    const unassigned = await placeAssignedCall(t.db, handyman(), { jobId }, deps());
+    expect(unassigned).toEqual({ ok: false, reason: 'unassigned' });
+    expect(voice.placed).toHaveLength(before);
+
+    const desk = placed(
+      await placeAssignedCall(
+        t.db,
+        principal(seeded.first, seeded.first.parties.operator, ['operator']),
+        { jobId: seeded.first.jobId },
+        deps(),
+      ),
+    );
+    expect(voice.placed.at(-1)?.to).toBe(seeded.first.contractorPhone);
+    await miss(desk.bridgeId);
+  });
+
+  it('reads the notice when it is spoken, and keeps a call unrecorded when the switch is off', async () => {
+    await setSetting(seeded.first, 'call.recording_notice', 'Calls are kept on the job.', 'value');
+    try {
+      const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+      const twiml = await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: null },
+        deps(),
+      );
+      expect(said(twiml)).toContain('Calls are kept on the job.');
+      await setSetting(seeded.first, 'call.recording_notice', 'A different notice.', 'value');
+      await setSetting(seeded.first, 'call.recording', false, 'switch');
+      const notice = await onBridgeNotice(t.db, seeded.first, call.bridgeId);
+      expect(notice).toContain('A different notice.');
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 3 },
+        deps(),
+      );
+    } finally {
+      await setSetting(seeded.first, 'call.recording', true, 'switch');
+      await setSetting(seeded.first, 'call.recording_notice', DEFAULT_RECORDING_NOTICE, 'value');
+    }
+
+    await setSetting(seeded.first, 'call.recording', false, 'switch');
+    try {
+      const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+      const twiml = await onAssigneeAnswered(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: null },
+        deps(),
+      );
+      expect(twiml).not.toContain('record=');
+      expect(await onBridgeNotice(t.db, seeded.first, call.bridgeId)).toBe(
+        '<?xml version="1.0" encoding="UTF-8"?><Response/>',
+      );
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 2 },
+        deps(),
+      );
+      expect((await row(call.bridgeId)).recording).toBeNull();
+    } finally {
+      await setSetting(seeded.first, 'call.recording', true, 'switch');
+    }
+  });
+
+  it('fills an empty turn once the recording can be read', async () => {
+    transcriber.text = null;
+    const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    const sid = await parentSid(call.bridgeId);
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { answeredBy: 'human', callSid: sid },
+      deps(),
+    );
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { dialStatus: 'completed', dialCallSid: 'CAlatecust', durationSeconds: 8 },
+      deps(),
+    );
+    expect(await row(call.bridgeId)).toMatchObject({ status: 'completed', recording: 'untranscribed' });
+    const [empty] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
+      `bridge:${call.bridgeId}`,
+    ]);
+    expect(empty?.body).toBe('');
+    await recordCallRecording(t.db, seeded.first, {
+      providerCallId: sid,
+      recordingId: 'RElate0001',
+    });
+    transcriber.text = '[Handyman]: The tap is done.';
+    await noteBridgeRecording(t.db, seeded.first, sid, deps());
+    const [filled] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
+      `bridge:${call.bridgeId}`,
+    ]);
+    expect(filled?.body).toBe('[Handyman]: The tap is done.');
+    expect((await row(call.bridgeId)).recording).toBe('transcribed');
+    transcriber.text = '[Handyman]: On my way.';
+  });
+});
+
+describe('an inbound call to the business number', () => {
+  const business = () => seeded.second;
+  const sid = () => `CA${randomUUID().replaceAll('-', '')}`;
+
+  it('rings the assignee, then texts once, and a replay does not text again', async () => {
+    const callSid = sid();
+    const first = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: business().customerPhone, to: business().businessPhone },
+      deps(),
+    );
+    expect(first).toContain(business().contractorPhone);
+    expect(first).toContain(`callerId="${business().businessPhone}"`);
+    expect(said(first)).not.toContain('+');
+    const [bridge] = await t.admin<{ id: string; status: string }>(
+      `select id, status from bridge_calls where parent_call_sid = $1`,
+      [callSid],
+    );
+    expect(bridge?.status).toBe('ringing_assignee');
+    const replay = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: business().customerPhone, to: business().businessPhone },
+      deps(),
+    );
+    expect(replay).toBe(first);
+
+    const before = texts(business().customerPhone).length;
+    const missed = await onInboundDialEnded(
+      t.db,
+      business(),
+      bridge!.id,
+      'assignee',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      deps(),
+    );
+    expect(missed).toContain('sent you a text');
+    expect(texts(business().customerPhone)).toHaveLength(before + 1);
+    const again = await onInboundDialEnded(
+      t.db,
+      business(),
+      bridge!.id,
+      'assignee',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      deps(),
+    );
+    expect(again).toContain('sent you a text');
+    expect(texts(business().customerPhone)).toHaveLength(before + 1);
+    expect((await row(bridge!.id)).status).toBe('missed');
+  });
+
+  it('rings the office handset after the assignee, and never the number the customer called', async () => {
+    await setSetting(business(), 'call.business_fallback_e164', business().businessPhone, 'value');
+    try {
+      const skipped = await beginInboundCall(
+        t.db,
+        business(),
+        { callSid: sid(), from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      expect(skipped).toContain(business().contractorPhone);
+      const [open] = await t.admin<{ id: string }>(
+        `select id from bridge_calls where business_id = $1 and status = 'ringing_assignee'`,
+        [business().businessId],
+      );
+      const before = texts(business().customerPhone).length;
+      const missed = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'busy', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(missed).not.toContain(business().businessPhone);
+      expect(missed).toContain('sent you a text');
+      expect(texts(business().customerPhone)).toHaveLength(before + 1);
+    } finally {
+      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+    }
+
+    const office = '+441632960010';
+    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    try {
+      const callSid = sid();
+      await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        callSid,
+      ]);
+      const next = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(next).toContain(office);
+      expect(next).toContain('leg=business');
+      const before = texts(business().customerPhone).length;
+      const missed = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'business',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(missed).toContain('sent you a text');
+      expect(texts(business().customerPhone)).toHaveLength(before + 1);
+    } finally {
+      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+    }
+  });
+
+  it('texts nobody for a withheld number, hangs up a loop, and records a switched-off call', async () => {
+    const before = providers.messaging.sent.length;
+    const withheld = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid: sid(), from: 'anonymous', to: business().businessPhone },
+      deps(),
+    );
+    expect(withheld).toContain('Sorry we missed you.');
+    expect(withheld).not.toContain('sent you a text');
+    expect(providers.messaging.sent).toHaveLength(before);
+
+    const bridges = async () =>
+      (
+        await t.admin<{ n: number }>(`select count(*)::int as n from bridge_calls where business_id = $1`, [
+          business().businessId,
+        ])
+      )[0]!.n;
+    const count = await bridges();
+    const loop = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid: sid(), from: business().businessPhone, to: business().businessPhone },
+      deps(),
+    );
+    expect(loop).toContain('<Hangup/>');
+    expect(await bridges()).toBe(count);
+
+    await setSetting(business(), 'call.bridge_enabled', false, 'switch');
+    try {
+      const callSid = sid();
+      const off = await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      expect(off).toContain('<Hangup/>');
+      const [failed] = await t.admin<{ status: string; error: string }>(
+        `select status, error from bridge_calls where parent_call_sid = $1`,
+        [callSid],
+      );
+      expect(failed).toEqual({ status: 'failed', error: 'switched_off' });
+    } finally {
+      await setSetting(business(), 'call.bridge_enabled', true, 'switch');
+    }
+  });
+
+  it('follows the customer’s newest open job, and another business’s bridge is invisible', async () => {
+    const hangup = await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      seeded.second.bridgeCallId,
+      'assignee',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      deps(),
+    );
+    expect(hangup).toContain('<Hangup/>');
+    expect((await row(seeded.second.bridgeCallId)).status).toBe('completed');
+
+    await withBusiness(t.db, business(), async (scope) => {
+      const objectiveId = randomUUID();
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'A newer unassigned job',
+        requestedByPartyId: business().parties.customer,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: TEST,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `test:objective:${objectiveId}`,
+      });
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId,
+        customerPartyId: business().parties.customer,
+        stage: 'scoping',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { objectiveId, stage: 'scoping' },
+        idempotencyKey: `test:job:${jobId}`,
+        jobId,
+      });
+    });
+    const callSid = sid();
+    const twiml = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: business().customerPhone, to: business().businessPhone },
+      deps(),
+    );
+    expect(twiml).not.toContain('<Dial');
+    expect(twiml).toContain('sent you a text');
+    const [bridge] = await t.admin<{ status: string; contractor_party_id: string | null }>(
+      `select status, contractor_party_id from bridge_calls where parent_call_sid = $1`,
+      [callSid],
+    );
+    expect(bridge).toEqual({ status: 'missed', contractor_party_id: null });
+  });
+});

@@ -22,6 +22,8 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
+import { onAssigneeStatus } from '@handy-os/comms';
+import { createFakeVoiceProvider, type FakeVoiceProvider } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { createApp } from './app';
 import type { Auth } from './auth';
@@ -529,6 +531,86 @@ describe('the readers of what a lane will shape', () => {
     expect(areaOf({ ...address, town: null })).toBe('NG1');
     expect(areaOf({ ...address, postcode: null })).toBe('Nottingham');
     expect(areaOf({ line1: null, line2: null, town: null, postcode: null })).toBeNull();
+  });
+});
+
+describe('POST /v1/jobs/:jobId/calls', () => {
+  let voice: FakeVoiceProvider;
+  beforeAll(() => {
+    voice = createFakeVoiceProvider();
+  });
+
+  const post = (
+    jobId: string,
+    { as, key, configured = true }: Asking & { key?: string; configured?: boolean } = {},
+  ) =>
+    createApp({
+      auth,
+      ...(configured ? { calls: { voice, publicBaseUrl: ORIGIN } } : {}),
+    }).request(`${ORIGIN}/v1/jobs/${jobId}/calls`, {
+      method: 'POST',
+      headers: {
+        ...(as ? { authorization: `Bearer ${as}` } : {}),
+        [BUSINESS_HEADER]: seeded.first.businessId,
+        ...(key !== undefined ? { 'idempotency-key': key } : {}),
+      },
+    });
+
+  const release = (bridgeId: string) =>
+    onAssigneeStatus(
+      t.db,
+      seeded.first,
+      bridgeId,
+      { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+      { publicBaseUrl: ORIGIN, now: () => NOW },
+    );
+
+  it('is still 401 when nobody asks, including with GET', async () => {
+    expect((await ask(`/v1/jobs/${seeded.first.jobId}/calls`)).status).toBe(401);
+    expect((await post(seeded.first.jobId)).status).toBe(401);
+  });
+
+  it('lets the assigned handyman place the call, and the desk rings that handyman too', async () => {
+    expect((await post(seeded.first.jobId, { as: 'customer' })).status).toBe(403);
+    expect((await post(seeded.first.jobId, { as: 'operator', configured: false })).status).toBe(503);
+    expect(await (await post(seeded.first.jobId, { as: 'operator', configured: false })).json()).toEqual({
+      error: 'not_configured',
+    });
+
+    const handyman = await post(seeded.first.jobId, { as: 'handyman' });
+    expect(handyman.status).toBe(200);
+    expect(handyman.headers.get('cache-control')).toBe('no-store');
+    const body = (await handyman.json()) as { bridgeId: string; status: string };
+    expect(body.status).toBe('ringing_assignee');
+    expect(voice.placed.at(-1)).toMatchObject({
+      to: seeded.first.contractorPhone,
+      from: seeded.first.businessPhone,
+    });
+    await release(body.bridgeId);
+
+    const before = voice.placed.length;
+    const operator = await post(seeded.first.jobId, { as: 'operator' });
+    expect(operator.status).toBe(200);
+    expect(voice.placed).toHaveLength(before + 1);
+    expect(voice.placed.at(-1)?.to).toBe(seeded.first.contractorPhone);
+    await release(((await operator.json()) as { bridgeId: string }).bridgeId);
+  });
+
+  it('dials once for one idempotency key, and refuses a key it cannot keep', async () => {
+    const before = voice.placed.length;
+    const key = 'place-once';
+    const first = await post(seeded.first.jobId, { as: 'handyman', key });
+    const again = await post(seeded.first.jobId, { as: 'handyman', key });
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(200);
+    const firstBody = (await first.json()) as { bridgeId: string; status: string };
+    expect(await again.json()).toMatchObject(firstBody);
+    expect(voice.placed).toHaveLength(before + 1);
+    await release(firstBody.bridgeId);
+
+    expect((await post(seeded.first.jobId, { as: 'handyman', key: 'has a space' })).status).toBe(400);
+    expect(voice.placed).toHaveLength(before + 1);
+    expect((await post('not-a-job', { as: 'operator' })).status).toBe(404);
   });
 });
 

@@ -71,6 +71,8 @@ export interface SeededBusiness {
   customerPhone: string;
   customerEmail: string;
   callId: string;
+  /** A finished bridged call, so the seed does not hold the handyman's one open bridge. */
+  bridgeCallId: string;
   invoiceId: string;
   payoutId: string;
   /** The fixture catalogue (sku-fixtures.ts), by code. */
@@ -576,6 +578,30 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.customer, channel: 'call' },
     );
 
+    // Finished, so it does not occupy the one open bridge a handyman may have.
+    const bridgeCallId = randomUUID();
+    await tx.insert(s.bridgeCalls).values({
+      id: bridgeCallId,
+      businessId,
+      jobId,
+      conversationId,
+      customerPartyId: parties.customer,
+      contractorPartyId: parties.contractor,
+      direction: 'outbound',
+      status: 'completed',
+      parentCallSid: `CAbridge${businessId.replaceAll('-', '').slice(0, 24)}`,
+      whisper: `${spec.tradingName} call. Test Customer, Fix the dripping kitchen tap. Connecting you now.`,
+      assigneeTried: true,
+      durationSeconds: 0,
+      endedAt: new Date('2026-10-05T12:00:00Z'),
+    });
+    await record(
+      'bridge.opened',
+      bridgeCallId,
+      { direction: 'outbound', status: 'completed' },
+      { jobId, partyId: parties.customer, channel: 'call' },
+    );
+
     // The job's money as it stands once the job has run its course: invoiced, paid in two parts, and
     // the handyman's payout due. A registered business accounts on the standard basis (no scheme is
     // set), so the VAT inside each line is a sixth of it; an unregistered one charges none, though the
@@ -990,6 +1016,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       customerPhone,
       customerEmail,
       callId,
+      bridgeCallId,
       businessId,
       slug: spec.slug,
       parties,
