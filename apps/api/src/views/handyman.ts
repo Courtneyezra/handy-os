@@ -80,11 +80,14 @@ export async function handymanWork(
   const held = await scope.tx
     .select({ jobId: assignments.jobId, assignedAt: assignments.assignedAt })
     .from(assignments)
+    .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
     .where(
       and(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.contractorPartyId, partyId),
         isNull(assignments.releasedAt),
+        isNull(jobs.closedAt),
+        inArray(jobs.stage, OPEN_STAGES),
       ),
     )
     .orderBy(asc(assignments.assignedAt));
