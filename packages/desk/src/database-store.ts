@@ -1,0 +1,246 @@
+/**
+ * The durable store: conversations kept in the database (`case_files`), one row each, behind the
+ * business scope like every other row.
+ *
+ * It is not the in-process `CaseFileStore` (store.ts): a read here is a query, so every call takes
+ * the transaction it runs in and answers a promise. The rules are the same ones. A person has one
+ * open conversation at a time, which the table itself holds to (its unique index on the open row
+ * of a party), and a conversation is changed in place by whoever holds it and then saved whole.
+ *
+ * A save names the revision it read. Where the row has moved on since, the save is refused
+ * (`CaseFileConflictError`) and nothing is written: whoever lost reads the conversation again and
+ * does its work on what is there now, so two passes over one conversation never overwrite each
+ * other. Every write is a row change with its event, and the event says only that the record was
+ * opened or changed: the words are in the row.
+ *
+ * A stored row is read through `upgradeCaseFile`, so a record written in an older shape is read in
+ * the current one and no row is migrated.
+ */
+import { isUuid, type Actor } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, desc, eq } from 'drizzle-orm';
+import { isClosed, snapshot, upgradeCaseFile, type CaseFile } from './case-file';
+
+const { caseFiles, jobs, objectives } = schema;
+
+/** A conversation as the store read it, with what a save needs to put it back. */
+export interface StoredCaseFile {
+  file: CaseFile;
+  /** The revision it was read at. A save is refused once the row has moved past it. */
+  revision: number;
+  conversationId: string;
+  /** The party it was opened for. */
+  partyId: string;
+  jobId: string | null;
+}
+
+/** The conversation changed in the database between the read and the save. Nothing was written. */
+export class CaseFileConflictError extends Error {
+  constructor(readonly caseFileId: string) {
+    super(`conversation ${caseFileId} was changed by another pass since it was read`);
+    this.name = 'CaseFileConflictError';
+  }
+}
+
+type Row = typeof caseFiles.$inferSelect;
+
+const stored = (row: Row): StoredCaseFile => ({
+  file: upgradeCaseFile(row.record as unknown as CaseFile),
+  revision: row.revision,
+  conversationId: row.conversationId,
+  partyId: row.partyId,
+  jobId: row.jobId,
+});
+
+export async function loadCaseFile(scope: BusinessScope, id: string): Promise<StoredCaseFile | null> {
+  if (!isUuid(id)) return null;
+  const [row] = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, id)));
+  return row ? stored(row) : null;
+}
+
+/** The open conversation (not booked or done) a person's next turn lands on, or null when they have none. */
+export async function openCaseFileOf(scope: BusinessScope, partyId: string): Promise<StoredCaseFile | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        eq(caseFiles.partyId, partyId),
+        eq(caseFiles.isOpen, true),
+      ),
+    )
+    .orderBy(desc(caseFiles.openedAt))
+    .limit(1);
+  return row ? stored(row) : null;
+}
+
+export interface NewCaseFile {
+  /** The conversation as `open` made it. Its id is the row's, so it is a uuid. */
+  file: CaseFile;
+  conversationId: string;
+  partyId: string;
+  jobId: string | null;
+  by: Actor;
+}
+
+/** Keep a conversation that has just been opened. Refused by the database when the person already has an open one. */
+export async function createCaseFile(scope: BusinessScope, opened: NewCaseFile): Promise<StoredCaseFile> {
+  const { file } = opened;
+  if (!isUuid(file.id)) throw new TypeError('a stored conversation is a row: its id must be a uuid');
+  await scope.tx.insert(caseFiles).values({
+    id: file.id,
+    businessId: scope.businessId,
+    conversationId: opened.conversationId,
+    partyId: opened.partyId,
+    jobId: opened.jobId,
+    stage: file.stage,
+    isOpen: !isClosed(file.stage),
+    record: snapshot(file) as unknown as Record<string, unknown>,
+    openedAt: new Date(file.openedAt),
+  });
+  await appendEvent(scope, {
+    type: 'casefile.opened',
+    actor: opened.by,
+    subjectId: file.id,
+    payload: { conversationId: opened.conversationId, partyId: opened.partyId },
+    idempotencyKey: `casefile.opened:${file.id}`,
+    partyId: opened.partyId,
+    ...(opened.jobId ? { jobId: opened.jobId } : {}),
+  });
+  return {
+    file,
+    revision: 1,
+    conversationId: opened.conversationId,
+    partyId: opened.partyId,
+    jobId: opened.jobId,
+  };
+}
+
+/**
+ * Put a conversation back as it now stands. `runId` is the desk run that changed it, when one did.
+ * Throws `CaseFileConflictError`, having written nothing, when the row has moved past the revision
+ * that was read.
+ */
+export async function saveCaseFile(
+  scope: BusinessScope,
+  held: StoredCaseFile,
+  about: { by: Actor; runId?: string; now?: Date },
+): Promise<StoredCaseFile> {
+  const { file } = held;
+  const revision = held.revision + 1;
+  const open = !isClosed(file.stage);
+  const written = await scope.tx
+    .update(caseFiles)
+    .set({
+      record: snapshot(file) as unknown as Record<string, unknown>,
+      stage: file.stage,
+      isOpen: open,
+      revision,
+      updatedAt: about.now ?? new Date(),
+    })
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        eq(caseFiles.id, file.id),
+        eq(caseFiles.revision, held.revision),
+      ),
+    )
+    .returning({ id: caseFiles.id });
+  if (!written.length) throw new CaseFileConflictError(file.id);
+  await appendEvent(scope, {
+    type: 'casefile.recorded',
+    actor: about.by,
+    subjectId: file.id,
+    payload: { revision, stage: file.stage, open },
+    idempotencyKey: `casefile.recorded:${file.id}:${revision}`,
+    partyId: held.partyId,
+    ...(held.jobId ? { jobId: held.jobId } : {}),
+    ...(about.runId ? { runId: about.runId } : {}),
+  });
+  return { ...held, revision };
+}
+
+// ---------------------------------------------------------------- the job a conversation is about
+
+/**
+ * Open the job an enquiry is about: an objective of one job, at `enquiry`, for the person who
+ * wrote in. A conversation is one per job, so this is called once, when the conversation is opened.
+ * The title is a placeholder until the job is described; what the job is lives on the conversation.
+ */
+export async function openEnquiryJob(
+  scope: BusinessScope,
+  enquiry: { customerPartyId: string; by: Actor },
+): Promise<{ jobId: string; objectiveId: string }> {
+  const [objective] = await scope.tx
+    .insert(objectives)
+    .values({
+      businessId: scope.businessId,
+      title: 'New enquiry',
+      requestedByPartyId: enquiry.customerPartyId,
+    })
+    .returning({ id: objectives.id });
+  const objectiveId = objective!.id;
+  await appendEvent(scope, {
+    type: 'objective.created',
+    actor: enquiry.by,
+    subjectId: objectiveId,
+    payload: {},
+    idempotencyKey: `objective.created:${objectiveId}`,
+    partyId: enquiry.customerPartyId,
+  });
+  const [job] = await scope.tx
+    .insert(jobs)
+    .values({ businessId: scope.businessId, objectiveId, customerPartyId: enquiry.customerPartyId })
+    .returning({ id: jobs.id });
+  const jobId = job!.id;
+  await appendEvent(scope, {
+    type: 'job.created',
+    actor: enquiry.by,
+    subjectId: jobId,
+    payload: { objectiveId, stage: 'enquiry' },
+    idempotencyKey: `job.created:${jobId}`,
+    jobId,
+    partyId: enquiry.customerPartyId,
+  });
+  return { jobId, objectiveId };
+}
+
+/**
+ * Keep the job's stage in step with its conversation, for the one move the Scoping lane owns: an
+ * enquiry whose conversation has got past first contact is being scoped. Every later stage is moved
+ * by the lane that owns it (a quote sent, a date booked), never from here.
+ */
+export async function noteScopingBegun(
+  scope: BusinessScope,
+  held: StoredCaseFile,
+  by: Actor,
+): Promise<{ moved: boolean }> {
+  if (!held.jobId || held.file.stage === 'first_contact') return { moved: false };
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId));
+  const [job] = await scope.tx.select({ stage: jobs.stage }).from(jobs).where(mine).for('update');
+  if (job?.stage !== 'enquiry') return { moved: false };
+  await scope.tx.update(jobs).set({ stage: 'scoping' }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.stage_changed',
+    actor: by,
+    subjectId: held.jobId,
+    payload: { from: 'enquiry', to: 'scoping' },
+    idempotencyKey: `job.stage_changed:${held.jobId}:scoping`,
+    jobId: held.jobId,
+  });
+  return { moved: true };
+}
+
+/** Whether the person is already a customer of a job on record, which is what makes them known rather than new. */
+export async function hasJobOnRecord(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, partyId)))
+    .limit(1);
+  return !!job;
+}

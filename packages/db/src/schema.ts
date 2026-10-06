@@ -85,6 +85,7 @@ import {
   type DocumentSubcontractor,
   type PostalAddress,
   type PricedLine,
+  type SendLine,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -727,6 +728,8 @@ export const turns = pgTable(
     body: text('body').notNull(),
     /** Ids of the documents sent with it. */
     media: jsonb('media').notNull().default([]),
+    /** The business's fixed lines an outbound turn's words carry, kept by the gate with the send. */
+    lines: jsonb('lines').$type<SendLine[]>().notNull().default([]),
     /** Who stood behind an outbound turn. Nothing leaves without one. */
     approver: text('approver'),
     runId: text('run_id'),
@@ -762,6 +765,53 @@ export const turns = pgTable(
     oneOf('turns_retention_class_check', t.retentionClass, RETENTION_CLASSES),
     isActor('turns_approver_check', t.approver),
     check('turns_outbound_approver_check', sql`${t.direction} = 'inbound' or ${t.approver} is not null`),
+  ],
+);
+
+/**
+ * The desk's record of one conversation about one job (@handy-os/desk, `CaseFile`): the turns as the
+ * desk read them, the facts with their sources, the ask ledger, the held items, every run and every
+ * send. One is open per person at a time; a booked or finished job closes it and the person's next
+ * message opens another. Written only by the desk's store, whole, under its revision.
+ */
+export const caseFiles = pgTable(
+  'case_files',
+  {
+    id: id(),
+    businessId: businessId(),
+    conversationId: uuid('conversation_id').notNull(),
+    /** The party it was opened for. */
+    partyId: uuid('party_id').notNull(),
+    jobId: uuid('job_id'),
+    /** The desk's stage, as the record carries it. */
+    stage: text('stage').notNull(),
+    /** False once the job is booked or done. */
+    isOpen: boolean('is_open').notNull().default(true),
+    /** The record itself. It holds the customer's words, so it is erased with the conversation. */
+    record: jsonb('record').$type<Record<string, unknown>>().notNull(),
+    /** One more on every write. A write that read an older one is refused, so two never overwrite each other. */
+    revision: integer('revision').notNull().default(1),
+    retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull().default('conversation'),
+    openedAt: at('opened_at').notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'case_files_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    within('case_files_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('case_files_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    // A person has one open record at a time: two turns arriving at once open one, not two.
+    uniqueIndex('case_files_open_party_key')
+      .on(t.businessId, t.partyId)
+      .where(sql`${t.isOpen}`),
+    index('case_files_conversation_idx').on(t.businessId, t.conversationId),
+    oneOf('case_files_retention_class_check', t.retentionClass, RETENTION_CLASSES),
+    check('case_files_revision_check', sql`${t.revision} >= 1`),
   ],
 );
 

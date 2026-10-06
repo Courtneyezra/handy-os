@@ -83,7 +83,7 @@ export async function appendEventFrom(
     .returning({ id: events.id, seq: events.seq, recordedAt: events.recordedAt });
   if (!row) throw new DuplicateEventError(event.type, event.idempotencyKey);
 
-  const topics = definition.outbox ?? [];
+  const topics = definition.outboxIf && !definition.outboxIf(payload.data) ? [] : (definition.outbox ?? []);
   if (topics.length) {
     await scope.tx
       .insert(eventOutbox)

@@ -4,9 +4,14 @@
  * The only process that consumes the queue and runs clocks, chases and agents. `createWorker` is the
  * consumer; `queueHandlers` is what it runs for each kind of work.
  *
- * There is no process entry point yet: starting one needs the production database connection and
- * the outbound gate's notifier, which land with hosting and the channels work. Until then the
- * worker is driven in tests, on the embedded database with a clock the test sets.
+ * The desk's queue is built too: an inbound turn the channel layer recorded is handed to the desk
+ * (./desk-queue.ts, ./desk-intake.ts), which answers it through the one outbound gate
+ * (./desk-gate.ts).
+ *
+ * There is no process entry point yet: starting one needs the production database connection, and
+ * calling `workDeskQueue` on a schedule for each business is hosting, which is not built. Until then
+ * the worker is driven in tests, on the embedded database with a clock the test sets. See
+ * boundaries.config.mjs for what this package may import, and AGENTS.md for the one-path rules.
  */
 export { queueHandlers, type HandlerDependencies } from './handlers';
 export {
@@ -22,3 +27,21 @@ export {
   type Worker,
   type WorkerOptions,
 } from './queue';
+export { createDeskGate } from './desk-gate';
+export {
+  DESK_INTAKE,
+  DESK_PASS_LEASE_MS,
+  handleInboundTurn,
+  type IntakeDeps,
+  type IntakeOutcome,
+  type IntakeSkip,
+} from './desk-intake';
+export {
+  MAX_ATTEMPTS,
+  PASS_LIMIT,
+  RETRY_BASE_MS,
+  runDeskQueue,
+  type QueueDeps,
+  type QueuePass,
+} from './desk-queue';
+export { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';

@@ -7,8 +7,10 @@
  * and the webhook signers are under `@handy-os/comms/testing`.
  */
 export {
+  conversationControl,
   conversationOf,
   ensureConversation,
+  linkConversationJob,
   setConversationControl,
   type Conversation,
   type EmailThread,

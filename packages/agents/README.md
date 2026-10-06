@@ -20,13 +20,13 @@ packages' services and never a table.
 
 ## What runs, and what does not yet
 
-A customer turn handed to `Desk.handleTurn` is routed, scoped, answered and recorded. Nothing in
-this repository starts a desk yet: the worker that takes an inbound turn from the channel layer and
-hands it over is not built, nor is the adapter from `OutboundGate` to `sendMessage`. That adapter is
-more than a pass-through: `sendMessage` answers a retried send from its record with no words and
-keeps no fixed lines, so until the gate stores and returns them the desk records a duplicate with
-what the result carries; and `sendMessage` takes the database and the business, which this package
-never opens, so the adapter lives with whoever runs the desk (apps/worker). `gate.ts` says the same.
+A customer turn handed to `Desk.handleTurn` is routed, scoped, answered and recorded. The worker
+(`apps/worker`) is what hands one over: it takes each inbound turn the channel layer recorded off
+the desk's queue, puts it on the person's conversation, and runs the desk with the real gate behind
+it. The adapter from `OutboundGate` to `sendMessage` lives there too, because `sendMessage` takes
+the database and the business, which this package never opens. The gate keeps a send's words and
+fixed lines and hands them back on a retry, so a turn handed over again records the reply that went.
+`gate.ts` says the same. Nothing hosts the worker yet, so nothing runs outside a test.
 
 Not built here: the Quoting, Scheduling and Service lanes (a subject for one is held for a person,
 named for the lane), the providers behind a photo description and a transcription (handed to the

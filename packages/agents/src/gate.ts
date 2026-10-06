@@ -6,14 +6,15 @@
  * the gate decides everything a send has to pass (the sender registry, the switch, a person in
  * control, the opt-out ledger, the WhatsApp window), carries it, and records the turn and its event.
  *
- * This file is that hand-over as an interface. The adapter from `OutboundGate` to `sendMessage` is
- * not built, and it is more than a pass-through:
+ * This file is that hand-over as an interface. `sendMessage` takes the database and the business,
+ * and this package opens no table, so the adapter from `OutboundGate` to it lives with whoever runs
+ * the desk (apps/worker, `createDeskGate`).
  *
- *   - `sendMessage` answers a retried send from its record with no words and keeps no fixed lines.
- *     Until the gate stores and returns them, a duplicate carries only what the result carries,
- *     and the desk records the reply as gone with that (`body` and `lines` are optional below).
- *   - `sendMessage` takes the database and the business, and this package opens no table, so the
- *     adapter lives with whoever runs the desk (apps/worker).
+ * The gate keeps a send's words and its fixed lines on the outbound turn, and answers a retried
+ * send from that record with both. So a turn handed to the desk again, after a worker died between
+ * the send and the conversation's save, records the reply that went. `body` and `lines` stay
+ * optional on a duplicate below: the desk still records a reply as gone, with its offer as made,
+ * when a gate hands back neither.
  *
  * The tests hand the desk a gate that records what it was asked to send (@handy-os/agents/testing).
  */
@@ -56,7 +57,7 @@ export interface GateMessage {
 export type GateResult =
   /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
   | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: undefined }
-  /** A retry of a send that went: answered from the record, with the words and fixed lines that went where the gate keeps them. */
+  /** A retry of a send that went: answered from the record, with the words and fixed lines that went. */
   | {
       outcome: 'sent';
       turnId: string;

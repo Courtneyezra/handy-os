@@ -17,24 +17,24 @@ versions, and the first two dashboards, which read and change nothing. No live p
 A pnpm monorepo. The map is data in `boundaries.config.mjs`, and the lint fails an import it does not
 allow.
 
-| Package                  | What it is for                                                                                                                                  | State                                                               |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event and queue vocabularies, the API's routes | built                                                               |
-| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`), `enqueueJob`                | built                                                               |
-| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity           | roles, logins, Clerk adapter, addresses                             |
-| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                                     | spec and guard built; no runner                                     |
-| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                       | pricing rules and the envelope                                      |
-| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                                      | built; no quote page or send                                        |
-| `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Bookings to come                                   | resolver built; no bookings                                         |
-| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                           | built; no live provider                                             |
-| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                           | gate and inbound built                                              |
-| `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies                                  | record and guards; no store yet                                     |
-| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                                     | empty                                                               |
-| `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                                  | Scoping lane; nothing starts it                                     |
-| `packages/orchestration` | Matching and the offer chain: the next handyman, then the operator. Task graph and re-planning are phase 4                                      | matching and offers built                                           |
-| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                         | read routes, auth middleware, Clerk and channel webhooks; no server |
-| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                             | queue consumer; no entry point                                      |
-| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                              | two read-only dashboards                                            |
+| Package                  | What it is for                                                                                                                                  | State                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event and queue vocabularies, the API's routes | built                                                                     |
+| `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`), `enqueueJob`                | built                                                                     |
+| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity           | roles, logins, Clerk adapter, addresses                                   |
+| `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                                     | spec and guard built; no runner                                           |
+| `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                       | pricing rules and the envelope                                            |
+| `packages/quoting`       | Engine orchestration, estimator, quote versions. Owns the one price writer                                                                      | built; no quote page or send                                              |
+| `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Bookings to come                                   | resolver built; no bookings                                               |
+| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                           | built; no live provider                                                   |
+| `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                           | gate and inbound built                                                    |
+| `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies                                  | record, guards and the durable store                                      |
+| `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                                     | empty                                                                     |
+| `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                                  | Scoping lane; run by the worker's queue                                   |
+| `packages/orchestration` | Matching and the offer chain: the next handyman, then the operator. Task graph and re-planning are phase 4                                      | matching and offers built                                                 |
+| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                         | read routes, auth middleware, Clerk and channel webhooks; no server       |
+| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                             | queue consumer and the desk's queue with its gate adapter; no entry point |
+| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                              | two read-only dashboards                                                  |
 
 The dependency rule:
 
@@ -71,7 +71,8 @@ Each of these things happens in exactly one place. Do not add a second.
   table without an event, in the same transaction, whose subject is that row. A write that skips
   `appendEvent` fails.
 - The lint refuses an insert into `events` or `event_outbox` anywhere but `appendEvent`'s own file.
-- Integrations are fed from `event_outbox`, written with the event. Nothing consumes it yet.
+- Integrations are fed from `event_outbox`, written with the event. The worker consumes the desk's
+  topic (every inbound turn); nothing consumes any other yet.
 - An event payload carries ids and state, never contact details or words a person wrote. The event
   record cannot be erased, so personal data stays in the row the event points at.
 
@@ -134,7 +135,8 @@ pnpm evals:list     # check every journey and the rulings record, and list them
 ```
 
 That plays nothing and spends nothing. There is no live run yet: the model layer is built
-(`packages/agents`), nothing starts it, and no check calls a model. When a runner is built it starts
+(`packages/agents`), only the worker's queue starts it and nothing hosts the worker, and no check
+calls a model. When a runner is built it starts
 through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
 a time. See `packages/evals/README.md`.
 
