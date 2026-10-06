@@ -27,13 +27,16 @@
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
  * event, the provider is asked outside the transaction, and the outcome is written with its own
  * event. A refusal is an event too. A send retried with the same idempotency key is answered from
- * the record and never sent twice. The one gap this leaves is a process that dies between the
- * provider's answer and the second write: the turn stays `pending`, which a later sweep can find.
+ * the record and never sent twice: the answer carries the words that went and the fixed lines they
+ * carried, which are kept on the turn, so a caller that died before it recorded the send records
+ * what went. The one gap this leaves is a process that dies between the provider's answer and the
+ * second write: the turn stays `pending`, which a later sweep can find.
  */
 import { randomUUID } from 'node:crypto';
 import {
   Actor,
   isUuid,
+  SendLine,
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
@@ -127,6 +130,12 @@ export interface OutboundMessage {
   subject?: string;
   /** An approved WhatsApp template, which may go outside the 24-hour window. */
   template?: TemplateRef;
+  /**
+   * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
+   * with the send and handed back on a retry; they are on the record, never on the wire apart from
+   * the words themselves.
+   */
+  lines?: SendLine[];
   /** The same for the same send however often it is retried: it is sent once. */
   idempotencyKey: string;
   /** The agent run that produced it. Required of an agent sender, which is refused without one. */
@@ -155,8 +164,21 @@ export type SendResult =
       /** Why it did not go as WhatsApp, when it was meant to. */
       whatsappFailure?: WhatsAppFailure;
       attempts: SendAttempt[];
-      /** This send was already on the record; nothing was sent again. */
-      duplicate?: true;
+      duplicate?: undefined;
+    }
+  /** This send was already on the record; nothing was sent again. What went is handed back from the record. */
+  | {
+      outcome: 'sent';
+      turnId: string;
+      channel: MessageChannel;
+      deliveryId: string | null;
+      fellBack: false;
+      attempts: [];
+      duplicate: true;
+      /** The words that went, bursts still split on their lone `---` lines. */
+      body: string;
+      /** The fixed lines they carried. */
+      lines: SendLine[];
     }
   | { outcome: 'refused'; reason: SendRefusal; detail: string; duplicate?: true }
   | {
@@ -234,6 +256,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     throw new TypeError('a send needs an approver: party:<uuid>, agent:<name> or system:<name>');
   const who = approver.data as Actor;
   const key = message.idempotencyKey.trim();
+  const lines = SendLine.array().safeParse(message.lines ?? []);
+  if (!lines.success)
+    throw new TypeError("a send's lines are fixed lines: a kind, the words, the row they came from");
 
   const prior = await priorResult(scope, key);
   if (prior) return { go: false, result: prior };
@@ -369,6 +394,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     status: 'pending',
     subject,
     body,
+    lines: lines.data,
     approver: who,
     runId: message.runId ?? null,
     templateId: message.template?.id ?? null,
@@ -428,7 +454,13 @@ async function priorResult(scope: BusinessScope, key: string): Promise<SendResul
     return { outcome: 'refused', reason, detail: 'this send was already refused', duplicate: true };
   }
   const [turn] = await scope.tx
-    .select({ status: turns.status, channel: turns.channel, deliveryId: turns.deliveryId })
+    .select({
+      status: turns.status,
+      channel: turns.channel,
+      deliveryId: turns.deliveryId,
+      body: turns.body,
+      lines: turns.lines,
+    })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, prior.subjectId)));
   if (!turn)
@@ -444,6 +476,8 @@ async function priorResult(scope: BusinessScope, key: string): Promise<SendResul
     fellBack: false,
     attempts: [],
     duplicate: true,
+    body: turn.body,
+    lines: turn.lines,
   };
 }
 

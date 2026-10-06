@@ -29,12 +29,12 @@ allow.
 | `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Holds a slot while the customer pays, then books it | resolver and bookings built                                                 |
 | `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                            | built; no live provider                                                     |
 | `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                            | gate and inbound built                                                      |
-| `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies                                   | record and guards; no store yet                                             |
+| `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies                                   | record, guards and the durable store                                        |
 | `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                                      | empty                                                                       |
-| `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                                   | Scoping lane; nothing starts it                                             |
+| `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                                   | Scoping lane; run by the worker's queue                                     |
 | `packages/orchestration` | Matching and the offer chain: the next handyman, then the operator. Task graph and re-planning are phase 4                                       | matching and offers built                                                   |
 | `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                          | read routes, the quote page, Clerk, channel and payment webhooks; no server |
-| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                              | queue consumer; no entry point                                              |
+| `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                              | queue consumer and the desk's queue with its gate adapter; no entry point   |
 | `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                               | two read-only dashboards, and the customer's quote page                     |
 
 The dependency rule:
@@ -72,7 +72,8 @@ Each of these things happens in exactly one place. Do not add a second.
   table without an event, in the same transaction, whose subject is that row. A write that skips
   `appendEvent` fails.
 - The lint refuses an insert into `events` or `event_outbox` anywhere but `appendEvent`'s own file.
-- Integrations are fed from `event_outbox`, written with the event. Nothing consumes it yet.
+- Integrations are fed from `event_outbox`, written with the event. The worker consumes the desk's
+  topic (every inbound turn); nothing consumes any other yet.
 - An event payload carries ids and state, never contact details or words a person wrote. The event
   record cannot be erased, so personal data stays in the row the event points at.
 
@@ -135,7 +136,8 @@ pnpm evals:list     # check every journey and the rulings record, and list them
 ```
 
 That plays nothing and spends nothing. There is no live run yet: the model layer is built
-(`packages/agents`), nothing starts it, and no check calls a model. When a runner is built it starts
+(`packages/agents`), only the worker's queue starts it and nothing hosts the worker, and no check
+calls a model. When a runner is built it starts
 through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
 a time. See `packages/evals/README.md`.
 

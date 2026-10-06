@@ -2,13 +2,15 @@
  * @handy-os/desk
  *
  * The conversation record and everything that keeps a reply safe without calling a model: the case
- * file (one per job, with every party on it), the store it lives behind, the lexicon, the eleven
+ * file (one per job, with every party on it), the stores it lives behind (in memory, and the durable
+ * one over the database), the lexicon, the eleven
  * guards, the internal-strings census, the fixed lines, the bubble renderer and the call offer.
  * The model layer, the router, the specialists and the turn loop that use them are @handy-os/agents.
  */
 export * from './call-offer';
 export * from './case-file';
 export * from './dashes';
+export * from './database-store';
 export * from './desk-types';
 export * from './fixed-lines';
 export * from './guards';

@@ -171,6 +171,69 @@ describe('appendEvent', () => {
     ).rejects.toThrow('the command failed after its event');
     expect(await t.admin(`select 1 from events where subject_id = $1`, [lost])).toEqual([]);
   });
+
+  it('makes an outbox row due from when its event happened, or from now when it names no time', async () => {
+    const registry: Record<string, EventDefinition> = {
+      'party.created': { subject: 'parties', version: 1, payload: z.strictObject({}), outbox: ['crm'] },
+    };
+    const dueOf = async (occurredAt?: Date) => {
+      const event = await withBusiness(t.db, seeded.first, async (scope) => {
+        const id = await newParty(scope);
+        return appendEventFrom(registry, scope, {
+          ...partyCreated(id),
+          payload: {},
+          ...(occurredAt ? { occurredAt } : {}),
+        } as unknown as NewEvent);
+      });
+      const [row] = await t.admin<{ available_at: Date }>(
+        `select available_at from event_outbox where event_id = $1`,
+        [event.id],
+      );
+      return row!.available_at;
+    };
+    const past = new Date('2020-01-02T03:04:05Z');
+    expect(await dueOf(past)).toEqual(past);
+    const before = Date.now();
+    const due = (await dueOf()).getTime();
+    expect(due).toBeGreaterThanOrEqual(before - 1_000);
+    expect(due).toBeLessThanOrEqual(Date.now() + 1_000);
+  });
+
+  it('queues an integration only for the events of a type that feed it', async () => {
+    const registry: Record<string, EventDefinition> = {
+      'party.created': {
+        subject: 'parties',
+        version: 1,
+        payload: z.strictObject({ kind: z.enum(['person', 'org']) }),
+        outbox: ['crm'],
+        outboxIf: (payload) => (payload as { kind: string }).kind === 'org',
+      },
+    };
+    const queuedFor = async (kind: 'person' | 'org') => {
+      const event = await withBusiness(t.db, seeded.first, async (scope) => {
+        const id = await newParty(scope);
+        return appendEventFrom(registry, scope, {
+          ...partyCreated(id),
+          payload: { kind },
+        } as unknown as NewEvent);
+      });
+      return t.admin(`select topic from event_outbox where event_id = $1`, [event.id]);
+    };
+    expect(await queuedFor('person')).toEqual([]);
+    expect(await queuedFor('org')).toEqual([{ topic: 'crm' }]);
+  });
+
+  it('puts every inbound turn on the desk’s queue, and no outbound one', async () => {
+    const queued = await t.admin<{ direction: string; n: number }>(
+      `select e.payload->>'direction' as direction, count(o.id)::int as n
+       from events e left join event_outbox o on o.event_id = e.id and o.topic = 'desk.inbound'
+       where e.type = 'turn.recorded' group by 1 order by 1`,
+    );
+    expect(queued).toEqual([
+      { direction: 'inbound', n: 2 },
+      { direction: 'outbound', n: 0 },
+    ]);
+  });
 });
 
 describe('no state change without an event', () => {

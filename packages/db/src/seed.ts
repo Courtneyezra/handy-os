@@ -58,6 +58,7 @@ export interface SeededBusiness {
   availabilityExceptionId: string;
   blockedDateId: string;
   conversationId: string;
+  caseFileId: string;
   inboundTurnId: string;
   outboundTurnId: string;
   consentId: string;
@@ -432,6 +433,82 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     const outboundTurnId = await turn(
       'outbound',
       'Thanks for getting in touch. Is it dripping from the spout or the base?',
+    );
+
+    // The seeded turn is history the desk has been through, so it is not left on the desk's queue.
+    await tx
+      .update(s.eventOutbox)
+      .set({ status: 'delivered', deliveredAt: new Date() })
+      .where(eq(s.eventOutbox.businessId, businessId));
+
+    // The desk's record of that conversation, as it stands once the job is done: closed, so the
+    // customer's next message opens a new one.
+    const caseFileId = randomUUID();
+    const openedAt = '2026-10-05T08:55:00.000Z';
+    await tx.insert(s.caseFiles).values({
+      id: caseFileId,
+      businessId,
+      conversationId,
+      partyId: parties.customer,
+      jobId,
+      stage: 'done',
+      isOpen: false,
+      openedAt: new Date(openedAt),
+      record: {
+        id: caseFileId,
+        openedAt,
+        parties: [
+          {
+            personId: parties.customer,
+            role: 'known_customer',
+            name: 'Test Customer',
+            canonical: `phone:${customerPhone}`,
+            channels: [{ kind: 'whatsapp', address: customerPhone, lastInboundAt: openedAt }],
+            prefersText: false,
+            alreadyRung: false,
+            callOffered: false,
+          },
+        ],
+        turns: [
+          {
+            id: inboundTurnId,
+            at: openedAt,
+            channel: 'whatsapp',
+            direction: 'inbound',
+            partyId: parties.customer,
+            kind: 'text',
+            body: 'Hi, my kitchen tap is dripping. Can you take a look?',
+            media: [],
+            runId: null,
+            approver: null,
+          },
+        ],
+        stage: 'done',
+        stageHistory: [
+          { from: null, to: 'first_contact', at: openedAt, why: 'opened' },
+          { from: 'first_contact', to: 'done', at: '2026-10-05T16:00:00.000Z', why: 'the job is done' },
+        ],
+        facts: [],
+        ledger: [],
+        held: [],
+        releases: [],
+        flags: [],
+        intent: null,
+        intentHistory: [],
+        routes: [],
+        amendments: [],
+        scopingFrom: null,
+        job: { type: 'dripping kitchen tap', location: 'NG1 1AA', quoteRef: null, bookingRef: null },
+        sends: [],
+        sentRunIds: [],
+        runs: [],
+      },
+    });
+    await record(
+      'casefile.opened',
+      caseFileId,
+      { conversationId, partyId: parties.customer },
+      { jobId, partyId: parties.customer },
     );
 
     const consentId = randomUUID();
@@ -919,11 +996,11 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     await record('quote.link_created', quoteLinkId, { quoteId }, { jobId });
 
     const quotePriceLockId = randomUUID();
-    const openedAt = new Date('2026-10-05T09:50:00Z');
+    const priceOpenedAt = new Date('2026-10-05T09:50:00Z');
     const lockedUntil = new Date('2026-10-07T09:50:00Z');
     await tx
       .insert(s.quotePriceLocks)
-      .values({ id: quotePriceLockId, businessId, quoteVersionId, openedAt, lockedUntil });
+      .values({ id: quotePriceLockId, businessId, quoteVersionId, openedAt: priceOpenedAt, lockedUntil });
     await record(
       'quote.price_locked',
       quotePriceLockId,
@@ -1036,6 +1113,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       availabilityExceptionId,
       blockedDateId,
       conversationId,
+      caseFileId,
       inboundTurnId,
       outboundTurnId,
       consentId,

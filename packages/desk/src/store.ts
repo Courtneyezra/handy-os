@@ -1,8 +1,8 @@
 /**
- * Where case files live. The sandbox door runs the desk in process, so its store is a Map; the
- * live intake's store is the durable one over the database (database-store.ts), behind the same
- * interface (Ben's kanban reads the in-process one through its own sandbox door for now,
- * server/comms-v2/api/store.ts). The one cross-file rule lives here: a person with an open file
+ * Where case files live in process. The stub door runs the desk in process, so its store is a Map.
+ * The worker's store is the durable one over the database (database-store.ts): a read there is a
+ * query in a business's transaction, so it is its own set of calls and not this interface, and it
+ * keeps the same rules. The one cross-file rule lives here: a person with an open file
  * has their turn appended there, never a second file opened: a further job while a conversation is
  * open joins it (Contract 2). A file is open until its job is booked or done (case-file.ts
  * CLOSED_STAGES); after that the person's next turn opens a new file, with no job type, location or

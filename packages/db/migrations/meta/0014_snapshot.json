@@ -1,6 +1,6 @@
 {
-  "id": "ca06cfe8-dc82-43ab-918c-a0fcc237a456",
-  "prevId": "6a92e5c1-b552-4b62-b0e9-9738300919bd",
+  "id": "5e3f2c0d-9b98-44f6-a661-d8f9bc29146f",
+  "prevId": "c209c1f4-3a7e-45ba-9b94-aae25ca3fa5f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -573,268 +573,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.bookings": {
-      "name": "bookings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "job_id": {
-          "name": "job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contractor_party_id": {
-          "name": "contractor_party_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slot": {
-          "name": "slot",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "days": {
-          "name": "days",
-          "type": "date[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_day": {
-          "name": "first_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_day": {
-          "name": "last_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "minutes": {
-          "name": "minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "held_by": {
-          "name": "held_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "held_at": {
-          "name": "held_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hold_expires_at": {
-          "name": "hold_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "released_at": {
-          "name": "released_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "released_reason": {
-          "name": "released_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "bookings_live_job_key": {
-          "name": "bookings_live_job_key",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"bookings\".\"status\" in ('held', 'confirmed')",
-          "concurrently": false
-        },
-        "bookings_contractor_idx": {
-          "name": "bookings_contractor_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "contractor_party_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "first_day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "last_day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "bookings_business_id_businesses_id_fk": {
-          "name": "bookings_business_id_businesses_id_fk",
-          "tableFrom": "bookings",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "tableTo": "businesses",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bookings_job_fk": {
-          "name": "bookings_job_fk",
-          "tableFrom": "bookings",
-          "columnsFrom": [
-            "business_id",
-            "job_id"
-          ],
-          "tableTo": "jobs",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bookings_contractor_party_fk": {
-          "name": "bookings_contractor_party_fk",
-          "tableFrom": "bookings",
-          "columnsFrom": [
-            "business_id",
-            "contractor_party_id"
-          ],
-          "tableTo": "parties",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "bookings_business_id_id_pk": {
-          "name": "bookings_business_id_id_pk",
-          "columns": [
-            "business_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "bookings_status_check": {
-          "name": "bookings_status_check",
-          "value": "\"bookings\".\"status\" in ('held', 'confirmed', 'released')"
-        },
-        "bookings_slot_check": {
-          "name": "bookings_slot_check",
-          "value": "\"bookings\".\"slot\" in ('am', 'pm', 'full_day')"
-        },
-        "bookings_released_reason_check": {
-          "name": "bookings_released_reason_check",
-          "value": "\"bookings\".\"released_reason\" in ('replaced', 'payment_failed', 'slot_taken')"
-        },
-        "bookings_held_by_check": {
-          "name": "bookings_held_by_check",
-          "value": "\"bookings\".\"held_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
-        },
-        "bookings_days_check": {
-          "name": "bookings_days_check",
-          "value": "cardinality(\"bookings\".\"days\") >= 1 and \"bookings\".\"first_day\" = \"bookings\".\"days\"[1] and \"bookings\".\"last_day\" = \"bookings\".\"days\"[cardinality(\"bookings\".\"days\")] and \"bookings\".\"first_day\" <= \"bookings\".\"last_day\""
-        },
-        "bookings_minutes_check": {
-          "name": "bookings_minutes_check",
-          "value": "\"bookings\".\"minutes\" > 0"
-        },
-        "bookings_hold_check": {
-          "name": "bookings_hold_check",
-          "value": "\"bookings\".\"hold_expires_at\" > \"bookings\".\"held_at\""
-        },
-        "bookings_confirmed_check": {
-          "name": "bookings_confirmed_check",
-          "value": "(\"bookings\".\"status\" = 'confirmed') = (\"bookings\".\"confirmed_at\" is not null)"
-        },
-        "bookings_released_check": {
-          "name": "bookings_released_check",
-          "value": "(\"bookings\".\"status\" = 'released') = (\"bookings\".\"released_at\" is not null) and (\"bookings\".\"released_at\" is null) = (\"bookings\".\"released_reason\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.businesses": {
       "name": "businesses",
       "schema": "",
@@ -1126,8 +864,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.checkouts": {
-      "name": "checkouts",
+    "public.case_files": {
+      "name": "case_files",
       "schema": "",
       "columns": {
         "id": {
@@ -1143,96 +881,69 @@
           "primaryKey": false,
           "notNull": true
         },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "party_id": {
+          "name": "party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "job_id": {
           "name": "job_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "quote_version_id": {
-          "name": "quote_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "booking_id": {
-          "name": "booking_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payment_option": {
-          "name": "payment_option",
+        "stage": {
+          "name": "stage",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "lines": {
-          "name": "lines",
+        "is_open": {
+          "name": "is_open",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "record": {
+          "name": "record",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
         },
-        "terms": {
-          "name": "terms",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_pence": {
-          "name": "amount_pence",
+        "revision": {
+          "name": "revision",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 1
         },
-        "status": {
-          "name": "status",
+        "retention_class": {
+          "name": "retention_class",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'open'"
+          "default": "'conversation'"
         },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_reference": {
-          "name": "provider_reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pay_url": {
-          "name": "pay_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_at": {
-          "name": "paid_at",
+        "opened_at": {
+          "name": "opened_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "closed_at": {
-          "name": "closed_at",
+        "updated_at": {
+          "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",
@@ -1243,8 +954,8 @@
         }
       },
       "indexes": {
-        "checkouts_open_job_key": {
-          "name": "checkouts_open_job_key",
+        "case_files_open_party_key": {
+          "name": "case_files_open_party_key",
           "columns": [
             {
               "expression": "business_id",
@@ -1253,7 +964,7 @@
               "nulls": "last"
             },
             {
-              "expression": "job_id",
+              "expression": "party_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1262,11 +973,11 @@
           "isUnique": true,
           "with": {},
           "method": "btree",
-          "where": "\"checkouts\".\"status\" = 'open'",
+          "where": "\"case_files\".\"is_open\"",
           "concurrently": false
         },
-        "checkouts_provider_reference_key": {
-          "name": "checkouts_provider_reference_key",
+        "case_files_conversation_idx": {
+          "name": "case_files_conversation_idx",
           "columns": [
             {
               "expression": "business_id",
@@ -1275,29 +986,22 @@
               "nulls": "last"
             },
             {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_reference",
+              "expression": "conversation_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "with": {},
           "method": "btree",
-          "where": "\"checkouts\".\"provider_reference\" is not null",
           "concurrently": false
         }
       },
       "foreignKeys": {
-        "checkouts_business_id_businesses_id_fk": {
-          "name": "checkouts_business_id_businesses_id_fk",
-          "tableFrom": "checkouts",
+        "case_files_business_id_businesses_id_fk": {
+          "name": "case_files_business_id_businesses_id_fk",
+          "tableFrom": "case_files",
           "columnsFrom": [
             "business_id"
           ],
@@ -1308,9 +1012,39 @@
           "onUpdate": "no action",
           "onDelete": "no action"
         },
-        "checkouts_job_fk": {
-          "name": "checkouts_job_fk",
-          "tableFrom": "checkouts",
+        "case_files_conversation_fk": {
+          "name": "case_files_conversation_fk",
+          "tableFrom": "case_files",
+          "columnsFrom": [
+            "business_id",
+            "conversation_id"
+          ],
+          "tableTo": "conversations",
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "case_files_party_fk": {
+          "name": "case_files_party_fk",
+          "tableFrom": "case_files",
+          "columnsFrom": [
+            "business_id",
+            "party_id"
+          ],
+          "tableTo": "parties",
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "case_files_job_fk": {
+          "name": "case_files_job_fk",
+          "tableFrom": "case_files",
           "columnsFrom": [
             "business_id",
             "job_id"
@@ -1322,71 +1056,11 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
-        },
-        "checkouts_quote_version_fk": {
-          "name": "checkouts_quote_version_fk",
-          "tableFrom": "checkouts",
-          "columnsFrom": [
-            "business_id",
-            "quote_version_id"
-          ],
-          "tableTo": "quote_versions",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "checkouts_booking_fk": {
-          "name": "checkouts_booking_fk",
-          "tableFrom": "checkouts",
-          "columnsFrom": [
-            "business_id",
-            "booking_id"
-          ],
-          "tableTo": "bookings",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "checkouts_invoice_fk": {
-          "name": "checkouts_invoice_fk",
-          "tableFrom": "checkouts",
-          "columnsFrom": [
-            "business_id",
-            "invoice_id"
-          ],
-          "tableTo": "invoices",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "checkouts_payment_fk": {
-          "name": "checkouts_payment_fk",
-          "tableFrom": "checkouts",
-          "columnsFrom": [
-            "business_id",
-            "payment_id"
-          ],
-          "tableTo": "payments",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "checkouts_business_id_id_pk": {
-          "name": "checkouts_business_id_id_pk",
+        "case_files_business_id_id_pk": {
+          "name": "case_files_business_id_id_pk",
           "columns": [
             "business_id",
             "id"
@@ -1396,29 +1070,13 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "checkouts_payment_option_check": {
-          "name": "checkouts_payment_option_check",
-          "value": "\"checkouts\".\"payment_option\" in ('deposit_then_balance', 'pay_in_full')"
+        "case_files_retention_class_check": {
+          "name": "case_files_retention_class_check",
+          "value": "\"case_files\".\"retention_class\" in ('financial_record', 'job_record', 'conversation', 'call_recording', 'transient')"
         },
-        "checkouts_status_check": {
-          "name": "checkouts_status_check",
-          "value": "\"checkouts\".\"status\" in ('open', 'paid', 'abandoned', 'failed')"
-        },
-        "checkouts_amount_check": {
-          "name": "checkouts_amount_check",
-          "value": "\"checkouts\".\"amount_pence\" > 0"
-        },
-        "checkouts_provider_check": {
-          "name": "checkouts_provider_check",
-          "value": "(\"checkouts\".\"provider\" is null) = (\"checkouts\".\"provider_reference\" is null) and (\"checkouts\".\"provider\" is null) = (\"checkouts\".\"pay_url\" is null)"
-        },
-        "checkouts_paid_check": {
-          "name": "checkouts_paid_check",
-          "value": "(\"checkouts\".\"status\" = 'paid') = (\"checkouts\".\"paid_at\" is not null) and (\"checkouts\".\"paid_at\" is null) = (\"checkouts\".\"invoice_id\" is null) and (\"checkouts\".\"paid_at\" is null) = (\"checkouts\".\"payment_id\" is null)"
-        },
-        "checkouts_closed_check": {
-          "name": "checkouts_closed_check",
-          "value": "(\"checkouts\".\"status\" in ('abandoned', 'failed')) = (\"checkouts\".\"closed_at\" is not null)"
+        "case_files_revision_check": {
+          "name": "case_files_revision_check",
+          "value": "\"case_files\".\"revision\" >= 1"
         }
       },
       "isRLSEnabled": false
@@ -2732,7 +2390,7 @@
       "checkConstraints": {
         "events_subject_table_check": {
           "name": "events_subject_table_check",
-          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'availability_patterns', 'availability_exceptions', 'blocked_dates', 'settings', 'consents', 'documents', 'conversations', 'turns', 'sender_identities', 'calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts')"
+          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'availability_patterns', 'availability_exceptions', 'blocked_dates', 'settings', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'sender_identities', 'calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials')"
         },
         "events_channel_check": {
           "name": "events_channel_check",
@@ -5609,222 +5267,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.quote_links": {
-      "name": "quote_links",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quote_id": {
-          "name": "quote_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token": {
-          "name": "token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "quote_links_business_id_businesses_id_fk": {
-          "name": "quote_links_business_id_businesses_id_fk",
-          "tableFrom": "quote_links",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "tableTo": "businesses",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "quote_links_quote_fk": {
-          "name": "quote_links_quote_fk",
-          "tableFrom": "quote_links",
-          "columnsFrom": [
-            "business_id",
-            "quote_id"
-          ],
-          "tableTo": "quotes",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "quote_links_business_id_id_pk": {
-          "name": "quote_links_business_id_id_pk",
-          "columns": [
-            "business_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "quote_links_quote_key": {
-          "name": "quote_links_quote_key",
-          "columns": [
-            "business_id",
-            "quote_id"
-          ],
-          "nullsNotDistinct": false
-        },
-        "quote_links_token_key": {
-          "name": "quote_links_token_key",
-          "columns": [
-            "business_id",
-            "token"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "quote_links_created_by_check": {
-          "name": "quote_links_created_by_check",
-          "value": "\"quote_links\".\"created_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
-        },
-        "quote_links_token_check": {
-          "name": "quote_links_token_check",
-          "value": "length(\"quote_links\".\"token\") >= 32"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.quote_price_locks": {
-      "name": "quote_price_locks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quote_version_id": {
-          "name": "quote_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "opened_at": {
-          "name": "opened_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "locked_until": {
-          "name": "locked_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "quote_price_locks_business_id_businesses_id_fk": {
-          "name": "quote_price_locks_business_id_businesses_id_fk",
-          "tableFrom": "quote_price_locks",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "tableTo": "businesses",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "quote_price_locks_version_fk": {
-          "name": "quote_price_locks_version_fk",
-          "tableFrom": "quote_price_locks",
-          "columnsFrom": [
-            "business_id",
-            "quote_version_id"
-          ],
-          "tableTo": "quote_versions",
-          "columnsTo": [
-            "business_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "quote_price_locks_business_id_id_pk": {
-          "name": "quote_price_locks_business_id_id_pk",
-          "columns": [
-            "business_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "quote_price_locks_version_key": {
-          "name": "quote_price_locks_version_key",
-          "columns": [
-            "business_id",
-            "quote_version_id"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "quote_price_locks_window_check": {
-          "name": "quote_price_locks_window_check",
-          "value": "\"quote_price_locks\".\"locked_until\" > \"quote_price_locks\".\"opened_at\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.quote_versions": {
       "name": "quote_versions",
       "schema": "",
@@ -5992,12 +5434,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reissue_kind": {
-          "name": "reissue_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6126,14 +5562,6 @@
         "quote_versions_envelope_check": {
           "name": "quote_versions_envelope_check",
           "value": "\"quote_versions\".\"envelope_check\" in ('inside', 'outside')"
-        },
-        "quote_versions_reissue_kind_check": {
-          "name": "quote_versions_reissue_kind_check",
-          "value": "\"quote_versions\".\"reissue_kind\" in ('uplift', 'held', 'renewal')"
-        },
-        "quote_versions_reissue_check": {
-          "name": "quote_versions_reissue_check",
-          "value": "\"quote_versions\".\"reissue_kind\" is null or (\"quote_versions\".\"supersedes_version_id\" is not null and \"quote_versions\".\"status\" in ('approved', 'superseded'))"
         },
         "quote_versions_created_by_check": {
           "name": "quote_versions_created_by_check",
@@ -7342,6 +6770,13 @@
         },
         "media": {
           "name": "media",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "lines": {
+          "name": "lines",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

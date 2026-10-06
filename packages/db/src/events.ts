@@ -83,11 +83,18 @@ export async function appendEventFrom(
     .returning({ id: events.id, seq: events.seq, recordedAt: events.recordedAt });
   if (!row) throw new DuplicateEventError(event.type, event.idempotencyKey);
 
-  const topics = definition.outbox ?? [];
+  // An integration is fed from the moment the event happened: an event that names when it happened
+  // is due on the outbox from then, by the same clock that dated it, and one that does not from now.
+  const topics = definition.outboxIf && !definition.outboxIf(payload.data) ? [] : (definition.outbox ?? []);
   if (topics.length) {
-    await scope.tx
-      .insert(eventOutbox)
-      .values(topics.map((topic) => ({ businessId: scope.businessId, eventId: row.id, topic })));
+    await scope.tx.insert(eventOutbox).values(
+      topics.map((topic) => ({
+        businessId: scope.businessId,
+        eventId: row.id,
+        topic,
+        ...(event.occurredAt ? { availableAt: event.occurredAt } : {}),
+      })),
+    );
   }
   return { ...row, type: event.type };
 }

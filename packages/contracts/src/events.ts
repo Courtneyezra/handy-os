@@ -82,6 +82,7 @@ export const DOMAIN_TABLES = [
   'documents',
   'conversations',
   'turns',
+  'case_files',
   'sender_identities',
   'calls',
   'ledger_entries',
@@ -112,7 +113,17 @@ export interface EventDefinition {
   readonly payload: z.ZodType;
   /** Integrations to feed from this event, each a row in the outbox written with it. */
   readonly outbox?: readonly string[];
+  /** Which events of the type feed `outbox`, read from the checked payload. Absent, every one does. */
+  readonly outboxIf?: (payload: unknown) => boolean;
 }
+
+/**
+ * The outbox topic the desk is fed from: one row per inbound turn, written with the turn. The
+ * worker consumes it, and a row stays pending until the desk has answered the turn and kept its
+ * record, so a turn whose handling died half way is handed over again. A row is due from the
+ * moment the turn was recorded as happening (the event's `occurredAt`), by the clock that recorded it.
+ */
+export const DESK_INBOUND_TOPIC = 'desk.inbound';
 
 const none = z.strictObject({});
 const id = z.uuid();
@@ -260,6 +271,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ channel: z.enum(CHANNELS) }),
   },
+  /** The conversation was tied to the job it is about. */
+  'conversation.job_linked': { subject: 'conversations', version: 1, payload: z.strictObject({ jobId: id }) },
   'turn.recorded': {
     subject: 'turns',
     version: 2,
@@ -269,6 +282,25 @@ export const EVENT_REGISTRY = {
       channel: z.enum(CHANNELS),
       /** The sender-registry row an outbound turn left under (@handy-os/comms). */
       sender: z.string().min(1).optional(),
+    }),
+    // Every inbound turn is handed to the desk; an outbound one is the desk's own, or a person's.
+    outbox: [DESK_INBOUND_TOPIC],
+    outboxIf: (payload) => (payload as { direction: string }).direction === 'inbound',
+  },
+  // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
+  // words, is in the row; these say only that it was opened and that it changed.
+  'casefile.opened': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({ conversationId: id, partyId: id }),
+  },
+  'casefile.recorded': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({
+      revision: z.number().int().min(2),
+      stage: z.string().min(1),
+      open: z.boolean(),
     }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
