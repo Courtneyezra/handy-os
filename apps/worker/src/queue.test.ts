@@ -4,7 +4,7 @@
  * up by another.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { QueueJobType } from '@handy-os/contracts';
 import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
@@ -366,5 +366,16 @@ describe('polling', () => {
     await expect.poll(() => polls).toBeGreaterThan(2);
     await flaky.stop();
     expect(errors).toHaveLength(1);
+  });
+});
+
+describe('starting the worker', () => {
+  it('refuses a routing table that is not ours', () => {
+    vi.stubEnv('HANDY_OSRM_URL', 'https://api.tomtom.com');
+    try {
+      expect(() => worker({ handlers: recording().handlers })).toThrow(/HANDY_OSRM_ALLOWED_HOSTS/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

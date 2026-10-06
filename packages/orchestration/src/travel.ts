@@ -32,8 +32,11 @@ export const routingDeadline = (): AbortSignal => AbortSignal.timeout(OSRM_TIMEO
 const ROUTING = systemActor('routing');
 
 export class OutsideRoutingError extends Error {
-  constructor(readonly host: string) {
-    super(`routing host ${host} is not ours; a customer's location is not sent there`);
+  constructor(
+    readonly host: string,
+    message = `routing host ${host} is not ours; a customer's location is not sent there`,
+  ) {
+    super(message);
     this.name = 'OutsideRoutingError';
   }
 }
@@ -145,14 +148,13 @@ const tableUrl = (baseUrl: string, points: readonly LatLng[]): string => {
 };
 
 /**
- * A self-hosted OSRM table. A host that is not ours is refused here, when it is configured, and
- * again on every call. `fetchImpl` is the tests' fake; production uses the platform fetch.
+ * A self-hosted OSRM table. A host that is not ours is refused on every call, before any request.
+ * `fetchImpl` is the tests' fake; production uses the platform fetch.
  */
 export function osrmTravelTime(
   baseUrl: string,
   fetchImpl: TravelFetch = globalThis.fetch,
 ): TravelTimeProvider {
-  assertSelfHosted(baseUrl);
   return {
     source: 'osrm',
     async legs(points, deadline) {
@@ -174,6 +176,24 @@ export function osrmTravelTime(
       );
     },
   };
+}
+
+/**
+ * Checked once when a process starts: a `HANDY_OSRM_URL` that is not ours stops the api or the
+ * worker from starting at all, rather than leaving every drive to the estimate unnoticed.
+ */
+export function assertRoutingConfigured(): void {
+  const base = process.env.HANDY_OSRM_URL?.trim();
+  if (!base) return;
+  try {
+    assertSelfHosted(base);
+  } catch (error) {
+    if (!(error instanceof OutsideRoutingError)) throw error;
+    throw new OutsideRoutingError(
+      error.host,
+      `HANDY_OSRM_URL names ${error.host}, which is not a routing table of ours: use localhost, a private network address, or a host listed in HANDY_OSRM_ALLOWED_HOSTS`,
+    );
+  }
 }
 
 /** `HANDY_OSRM_URL` when it is set, otherwise the local estimate. Nothing is asked until a drive is. */
@@ -211,7 +231,7 @@ const canStore = (leg: TravelLeg): boolean =>
 
 /**
  * Directed minutes between the places, from the cache, then a provider, then a same-district
- * assumption. A provider that fails, or a `deadline` that has passed, leaves the drive to the
+ * assumption. A provider that fails or is refused, or a `deadline` that has passed, leaves the drive to the
  * estimate. `persist` writes a pair the
  * self-hosted table measured that was not already cached; an estimate is never stored, so it never
  * stands in for a measured drive. A read passes false.

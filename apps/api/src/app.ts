@@ -19,6 +19,7 @@ import {
 import { API_ROUTES, isUuid, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
+import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { Hono } from 'hono';
 import {
   DeskActionError,
@@ -96,6 +97,7 @@ export function createApp({
   calls,
   quotePage,
 }: AppOptions): Hono<Env> {
+  assertRoutingConfigured();
   const app = new Hono<Env>();
 
   // Apart from the routes: authenticated by Clerk's signature over the raw body, not by a session.

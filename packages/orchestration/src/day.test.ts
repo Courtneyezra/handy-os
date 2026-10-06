@@ -3,7 +3,7 @@
  * closest to £200, and a grouped day offered before an empty one. Fakes only. No network.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -336,6 +336,28 @@ describe('a routing table that does not answer', () => {
     );
     expect(ranked.map((candidate) => candidate.contractorPartyId).sort()).toEqual([first, second].sort());
     expect(asked).toBe(1);
+  });
+});
+
+describe('a routing table that is not ours', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is never asked, and the offer and the dates go ahead on the estimate', async () => {
+    vi.stubEnv('HANDY_OSRM_URL', 'https://osrm.handy.example');
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const skill = newSkill();
+    const first = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+    const second = await handyman({ skills: [skill], base: milesNorth(2), radiusMiles: 15 });
+    await lead(await job({ skills: [skill], minutes: 120, location: milesNorth(3) }), first);
+    await lead(await job({ skills: [skill], minutes: 120, location: milesNorth(4) }), second);
+    const jobId = await job({ skills: [skill], minutes: 60 });
+
+    const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
+    expect(step).toMatchObject({ outcome: 'offered' });
+    expect((await inFirst((scope) => suggestedDates(scope, jobId, NOW))).length).toBeGreaterThan(0);
+    expect((await inFirst((scope) => suggestedDay(scope, first, NOW))).stops.length).toBeGreaterThan(0);
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
   });
 });
 

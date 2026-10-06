@@ -3,7 +3,7 @@
  * stand-in login provider. No keys and no network.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
@@ -894,6 +894,18 @@ describe('GET /v1/jobs/:jobId/dates', () => {
     expect(response.status).toBe(200);
     const own = (await response.json()) as { jobId: string; days: Array<Record<string, unknown>> };
     expect(own.days).toEqual(desk.days.map(({ day }) => ({ day })));
+  });
+});
+
+describe('starting the api', () => {
+  it('refuses a routing table that is not ours', () => {
+    vi.stubEnv('HANDY_OSRM_URL', 'https://routing.openstreetmap.de/routed-car');
+    try {
+      expect(() => createApp({ auth })).toThrow(/HANDY_OSRM_ALLOWED_HOSTS/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(() => createApp({ auth })).not.toThrow();
   });
 });
 

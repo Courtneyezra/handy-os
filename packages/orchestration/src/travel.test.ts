@@ -3,7 +3,7 @@
  * and reads it. No network.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertSelfHosted, osrmTravelTime, OutsideRoutingError } from './travel';
+import { assertRoutingConfigured, assertSelfHosted, osrmTravelTime, OutsideRoutingError } from './travel';
 
 const HERE = { latitude: 52.95, longitude: -1.16 };
 const THERE = { latitude: 53.05, longitude: -1.2 };
@@ -37,12 +37,23 @@ const OURS = [
 describe('a self-hosted routing table', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('refuses any host that is not ours when it is configured, before any request', () => {
+  it('refuses any host that is not ours, before any request', async () => {
     for (const base of REFUSED) {
       const fetch = vi.fn();
-      expect(() => osrmTravelTime(base, fetch), base).toThrow(OutsideRoutingError);
+      await expect(osrmTravelTime(base, fetch).legs([HERE, THERE]), base).rejects.toBeInstanceOf(
+        OutsideRoutingError,
+      );
       expect(fetch, base).not.toHaveBeenCalled();
     }
+  });
+
+  it('stops a process starting with a routing table that is not ours, and names the fix', () => {
+    expect(() => assertRoutingConfigured()).not.toThrow();
+    vi.stubEnv('HANDY_OSRM_URL', 'http://10.0.0.8:5000');
+    expect(() => assertRoutingConfigured()).not.toThrow();
+    vi.stubEnv('HANDY_OSRM_URL', 'https://routing.openstreetmap.de/routed-car');
+    expect(() => assertRoutingConfigured()).toThrow(/HANDY_OSRM_ALLOWED_HOSTS/);
+    expect(() => assertRoutingConfigured()).toThrow(OutsideRoutingError);
   });
 
   it('allows this machine and a private network, and a host the operator names', () => {
