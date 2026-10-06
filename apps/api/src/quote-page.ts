@@ -372,6 +372,21 @@ async function startCheckout(
   // Pressing pay is an open, if nothing else was: the price is held from here.
   const lock = await recordQuoteOpened(scope, version, now);
   if (lock.state !== 'live' || !lock.lockedUntil) throw new CheckoutRefused('quote_expired');
+  const by = partyActor(standing.customerPartyId);
+
+  // A payment in progress keeps its window: the same choice is that payment, any other is refused.
+  const inProgress = await loadOpenCheckout(scope, standing.jobId);
+  if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    const booking = await loadJobBooking(scope, standing.jobId);
+    const same =
+      booking?.id === inProgress.bookingId &&
+      booking.firstDay === request.day &&
+      booking.slot === request.slot &&
+      inProgress.quoteVersionId === version.id &&
+      inProgress.paymentOption === request.paymentOption;
+    if (!same) throw new CheckoutRefused('payment_in_progress');
+    return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
+  }
 
   // The payment window: the date is held while the customer pays, for no less than the provider's
   // shortest session, and never beyond the price lock.
@@ -379,7 +394,6 @@ async function startCheckout(
     now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000,
     lock.lockedUntil.getTime(),
   );
-  const by = partyActor(standing.customerPartyId);
   try {
     const held = await holdSlot(
       scope,
@@ -408,7 +422,7 @@ async function startCheckout(
       },
       now,
     );
-    return { standing, held, checkout: opened.checkout, by };
+    return { standing, checkout: opened.checkout, holdExpiresAt: held.holdExpiresAt, by };
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new CheckoutRefused('slot_unavailable');
     if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
@@ -524,7 +538,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       throw error;
     }
     if (!started) return json(404, NOT_FOUND, cors);
-    const { standing, held, by } = started;
+    const { standing, holdExpiresAt, by } = started;
     let { checkout: row } = started;
     const businessId = businessOfQuoteLinkToken(token)!;
 
@@ -559,7 +573,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const answer: QuoteCheckoutStarted = {
       payUrl: row.payUrl!,
       amountPence: row.amountPence,
-      holdExpiresAt: held.holdExpiresAt.toISOString(),
+      holdExpiresAt: holdExpiresAt.toISOString(),
     };
     return json(200, answer, cors);
   }

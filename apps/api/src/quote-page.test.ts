@@ -435,6 +435,12 @@ describe('book and pay in one step', () => {
       const refused = await post(path('checkout', token), choice);
       expect([refused.status, await refused.json()]).toEqual([409, { error: 'payment_in_progress' }]);
     }
+    // The same choice again, late in the window, is the same payment: its date is held no longer.
+    now = minutesOn(15);
+    expect(await checkout(token, DEPOSIT)).toEqual(first);
+    expect(await one(`select hold_expires_at from bookings where job_id = $1`, [jobId])).toEqual({
+      hold_expires_at: new Date(first.holdExpiresAt),
+    });
     // Nothing moved: the first payment and its morning stand.
     expect(await payments.getPayment(referenceOf(first.payUrl))).toMatchObject({ status: 'pending' });
     expect(
@@ -448,7 +454,7 @@ describe('book and pay in one step', () => {
     payments.failPayment(referenceOf(first.payUrl));
     expect(await (await webhook(referenceOf(first.payUrl))).json()).toEqual({ ok: true, outcome: 'failed' });
     const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
-    expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(23).toISOString() });
+    expect(second).toMatchObject({ amountPence: 19_788, holdExpiresAt: minutesOn(35).toISOString() });
     expect(second.payUrl).not.toBe(first.payUrl);
   });
 
