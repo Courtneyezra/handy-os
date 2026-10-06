@@ -536,6 +536,13 @@ describe('from booked to done', () => {
       notices(),
     );
     expect(approved).toMatchObject({ extraWorkId: proposed.extraWorkId, status: 'proposed' });
+    // Held, it was on Ben's queue; approved, it leaves it.
+    expect(
+      await t.admin(`select resolution from exceptions where job_id = $1 and reason = $2`, [
+        jobId,
+        'time_outside_band',
+      ]),
+    ).toEqual([{ resolution: 'approved' }]);
     const stillStanding = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
     expect(stillStanding?.current).toMatchObject({ id: versionId, status: 'approved' });
     const offer = await offerOf(proposed.extraWorkId);

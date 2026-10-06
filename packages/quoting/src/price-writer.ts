@@ -903,7 +903,7 @@ export async function approveOrEditQuote(
       lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
       idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
     });
-    if (!approves) {
+    if (written === 'held') {
       const breach = envelope.breaches[0]!;
       const estimated = plan.lines.filter((line) => line.facts.aiMinutes != null);
       const [estimatedMinutes, proposedMinutes] =
@@ -1033,6 +1033,11 @@ export async function decideHeldQuote(
           jobId: held.jobId,
         });
       }
+      await resolveException(scope, {
+        key: exceptionKey.outsideGuardrails(held.id),
+        resolution: 'approved',
+        by,
+      });
       return { ...summary, versionId: held.id, status: 'offered' };
     }
 
