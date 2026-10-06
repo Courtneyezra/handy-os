@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bridgeWhisper, dialTwiml, spokenTwiml } from './call-twiml';
+import { bridgeScreen, bridgeWhisper, dialTwiml, screenTwiml, spokenTwiml } from './call-twiml';
 
 describe('the whisper', () => {
   const job = 'Fix the dripping kitchen tap';
@@ -16,6 +16,21 @@ describe('the whisper', () => {
     expect(
       bridgeWhisper({ businessName: 'Handy Services', customerName: '+447700900201', jobTitle: null }),
     ).toBe('Handy Services call. A customer. Connecting you now.');
+  });
+});
+
+describe('the screen', () => {
+  it('names where the job is, or what it is, and asks for a 1; silence hangs up', () => {
+    expect(
+      bridgeScreen({ businessName: 'Handy Services', area: 'Nottingham NG1', jobTitle: 'Fix a tap' }),
+    ).toBe('Handy Services call about Nottingham NG1, press 1 to accept.');
+    expect(bridgeScreen({ businessName: 'Handy Services', area: null, jobTitle: 'Fix a tap' })).toBe(
+      'Handy Services call about Fix a tap, press 1 to accept.',
+    );
+    const twiml = screenTwiml('Polly.Amy-Neural', 'Press 1.', 'https://x.invalid/accept?a=1&b=2');
+    expect(twiml).toContain('numDigits="1"');
+    expect(twiml).toContain('action="https://x.invalid/accept?a=1&amp;b=2"');
+    expect(twiml.indexOf('<Hangup/>')).toBeGreaterThan(twiml.indexOf('</Gather>'));
   });
 });
 

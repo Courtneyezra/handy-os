@@ -9,7 +9,9 @@
  *   call.business_fallback_e164   the office handset an inbound call rings after the assignee.
  *                                 Unset, that leg is skipped. The number the customer already
  *                                 dialled is never used here.
- *   call.missed_call_text         the one text when a call does not connect.
+ *   call.missed_call_text         the one text when an inbound call does not connect.
+ *   call.customer_missed_text     the one text when the customer does not answer a call the
+ *                                 handyman placed.
  *   call.voice                    the text-to-speech voice for the notice and the whisper.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -22,6 +24,9 @@ export const DEFAULT_RECORDING_NOTICE = 'This call is recorded so it can be kept
 /** The same words as the desk's missed-call line, until a row replaces them. */
 export const DEFAULT_MISSED_CALL_TEXT =
   'Sorry we missed your call, this is Handy Services. We will call you back.';
+/** The same words as the desk's line for a customer who missed a bridged call, until a row replaces them. */
+export const DEFAULT_CUSTOMER_MISSED_TEXT =
+  'Sorry we missed you, when suits for a call? Or you can send photos here.';
 export const DEFAULT_CALL_VOICE = 'Polly.Amy-Neural';
 
 export interface CallSettings {
@@ -33,6 +38,7 @@ export interface CallSettings {
   /** The office handset, E.164, or null when that leg does not exist. */
   businessFallback: string | null;
   missedCallText: string;
+  customerMissedText: string;
   voice: string;
 }
 
@@ -42,6 +48,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   recordingNotice: DEFAULT_RECORDING_NOTICE,
   businessFallback: null,
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
+  customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
 };
 
@@ -51,6 +58,7 @@ const KEYS = {
   recordingNotice: 'call.recording_notice',
   businessFallback: 'call.business_fallback_e164',
   missedCallText: 'call.missed_call_text',
+  customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
 } as const;
 
@@ -78,6 +86,7 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
     recordingNotice: text(stored.get(KEYS.recordingNotice), DEFAULT_RECORDING_NOTICE, 240),
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
     missedCallText: text(stored.get(KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
+    customerMissedText: text(stored.get(KEYS.customerMissedText), DEFAULT_CUSTOMER_MISSED_TEXT, 480),
     voice: typeof voice === 'string' && VOICE.test(voice) ? voice : DEFAULT_CALL_VOICE,
   };
 }

@@ -8,6 +8,8 @@
 export const ASSIGNEE_RING_SECONDS = 25;
 /** How long the customer's phone rings once the assignee is on the line. */
 export const CUSTOMER_RING_SECONDS = 30;
+/** How long the assignee has to press 1 on an inbound call before his leg is a miss. */
+export const SCREEN_SECONDS = 8;
 
 /** What the assignee hears when the customer does not answer. */
 export const NO_ANSWER_LINE = 'No answer.';
@@ -72,6 +74,18 @@ export interface DialTwiml {
   statusCallbackUrl: string | null;
 }
 
+/**
+ * The screen on the assignee's inbound leg: the line, then one key. Only a press of 1 reaches
+ * `actionUrl`; silence, as from a voicemail, hangs his leg up and the call is a miss.
+ */
+export function screenTwiml(voice: string, line: string, actionUrl: string): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response>` +
+    `<Gather input="dtmf" numDigits="1" timeout="${SCREEN_SECONDS}" action="${xmlEscape(actionUrl)}" method="POST">` +
+    `<Say voice="${xmlEscape(voice)}">${xmlEscape(line)}</Say></Gather><Hangup/></Response>`
+  );
+}
+
 /** Dial one number from the business number, saying `before` on the leg already open. */
 export function dialTwiml(dial: DialTwiml): string {
   const said = dial.before
@@ -106,6 +120,19 @@ export function bridgeWhisper(input: {
   const job = input.jobTitle?.trim().slice(0, 60) || null;
   const who = job ? `${name}, ${job}` : name;
   return `${input.businessName} call. ${who}. Connecting you now.`;
+}
+
+/**
+ * What the assignee hears on an inbound call before he accepts it: the business and where the job
+ * is. A job with no area is named by its title. No phone number is spoken.
+ */
+export function bridgeScreen(input: {
+  businessName: string;
+  area: string | null;
+  jobTitle: string | null;
+}): string {
+  const about = input.area?.trim().slice(0, 60) || input.jobTitle?.trim().slice(0, 60) || 'a job';
+  return `${input.businessName} call about ${about}, press 1 to accept.`;
 }
 
 /**

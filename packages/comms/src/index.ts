@@ -12,6 +12,7 @@ export {
   noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
+  onBridgeAccepted,
   onBridgeNotice,
   onBridgeWhisper,
   onCustomerAnswered,
@@ -28,6 +29,7 @@ export {
 export {
   DEFAULT_CALL_SETTINGS,
   DEFAULT_CALL_VOICE,
+  DEFAULT_CUSTOMER_MISSED_TEXT,
   DEFAULT_MISSED_CALL_TEXT,
   DEFAULT_RECORDING_NOTICE,
   loadCallSettings,

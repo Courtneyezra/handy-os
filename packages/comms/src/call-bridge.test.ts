@@ -20,7 +20,9 @@ import {
   noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
+  onBridgeAccepted,
   onBridgeNotice,
+  onBridgeWhisper,
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,
@@ -28,7 +30,11 @@ import {
   type BridgeDeps,
   type PlaceCallResult,
 } from './call-bridge';
-import { DEFAULT_MISSED_CALL_TEXT, DEFAULT_RECORDING_NOTICE } from './call-settings';
+import {
+  DEFAULT_CUSTOMER_MISSED_TEXT,
+  DEFAULT_MISSED_CALL_TEXT,
+  DEFAULT_RECORDING_NOTICE,
+} from './call-settings';
 import { setConversationControl } from './conversations';
 import { recordCallRecording } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
@@ -97,6 +103,16 @@ async function row(id: string) {
     customer_party_id: string | null;
   }>(`select status, error, recording, call_id, customer_party_id from bridge_calls where id = $1`, [id]);
   return bridge!;
+}
+
+/** The provider leg's call row: its status, and whether it has ended. */
+async function callOf(bridgeId: string) {
+  const [call] = await t.admin<{ status: string; ended: boolean }>(
+    `select c.status, c.ended_at is not null as ended from calls c
+       join bridge_calls b on b.business_id = c.business_id and b.call_id = c.id where b.id = $1`,
+    [bridgeId],
+  );
+  return call;
 }
 
 function placed(result: PlaceCallResult): Extract<PlaceCallResult, { ok: true }> {
@@ -281,7 +297,8 @@ describe('a handyman calling the customer', () => {
     );
     expect(spoken).toContain('No answer.');
     expect(texts(seeded.first.customerPhone)).toHaveLength(before + 1);
-    expect(texts(seeded.first.customerPhone).at(-1)?.body).toBe(DEFAULT_MISSED_CALL_TEXT);
+    expect(texts(seeded.first.customerPhone).at(-1)?.body).toBe(DEFAULT_CUSTOMER_MISSED_TEXT);
+    expect(await callOf(missed.bridgeId)).toEqual({ status: 'no_answer', ended: true });
     const again = await onCustomerDialEnded(
       t.db,
       seeded.first,
@@ -313,6 +330,56 @@ describe('a handyman calling the customer', () => {
       deps(),
     );
     expect(unread).toContain('<Hangup/>');
+
+    const gone = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      gone.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    const hungUp = await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      gone.bridgeId,
+      { dialStatus: 'no-answer', callStatus: 'completed', dialCallSid: null, durationSeconds: 0 },
+      deps(),
+    );
+    expect(hungUp).toContain('<Hangup/>');
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      gone.bridgeId,
+      { callStatus: 'completed', callSid: null, durationSeconds: 4 },
+      deps(),
+    );
+    expect(await row(gone.bridgeId)).toMatchObject({ status: 'customer_missed', error: 'assignee_hung_up' });
+
+    const first = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps(),
+    );
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { callStatus: 'completed', callSid: null, durationSeconds: 4 },
+      deps(),
+    );
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      first.bridgeId,
+      { dialStatus: 'no-answer', callStatus: 'completed', dialCallSid: null, durationSeconds: 0 },
+      deps(),
+    );
+    expect(await row(first.bridgeId)).toMatchObject({ status: 'customer_missed', error: 'assignee_hung_up' });
+    expect(texts(seeded.first.customerPhone)).toHaveLength(before + 1);
   });
 
   it('keeps a refused text as a code on the bridge, and sends nothing', async () => {
@@ -629,7 +696,122 @@ describe('an inbound call to the business number', () => {
     );
     expect(again).toContain('sent you a text');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
+    expect(texts(business().customerPhone).at(-1)?.body).toBe(DEFAULT_MISSED_CALL_TEXT);
     expect((await row(bridge!.id)).status).toBe('missed');
+    expect(await callOf(bridge!.id)).toEqual({ status: 'no_answer', ended: true });
+  });
+
+  it('screens the assignee: his voicemail is a miss, and he is free once the office is rung', async () => {
+    const office = '+441632960011';
+    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    try {
+      const callSid = sid();
+      await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        callSid,
+      ]);
+      const screen = await onBridgeWhisper(t.db, business(), open!.id, deps());
+      expect(screen).toContain('<Gather');
+      expect(said(screen)).toContain('press 1 to accept');
+      expect(said(screen)).not.toContain('+');
+      expect(await onBridgeAccepted(t.db, business(), open!.id, '', deps())).toContain('<Hangup/>');
+      expect((await row(open!.id)).status).toBe('ringing_assignee');
+
+      // His voicemail answered and heard the screen out: the provider calls the dial completed.
+      const next = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 20 },
+        deps(),
+      );
+      expect(next).toContain(office);
+      const [moved] = await t.admin<{ status: string; contractor_party_id: string | null }>(
+        `select status, contractor_party_id from bridge_calls where id = $1`,
+        [open!.id],
+      );
+      expect(moved).toEqual({ status: 'ringing_business', contractor_party_id: null });
+
+      const callBack = placed(
+        await placeAssignedCall(
+          t.db,
+          principal(business(), business().parties.contractor, ['contractor']),
+          { jobId: business().jobId },
+          deps(),
+        ),
+      );
+      await miss(callBack.bridgeId, business());
+
+      await onCustomerAnswered(
+        t.db,
+        business(),
+        open!.id,
+        { callStatus: 'in-progress', callSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect((await row(open!.id)).status).toBe('connected');
+      const before = texts(business().customerPhone).length;
+      const done = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'business',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 40 },
+        deps(),
+      );
+      expect(done).toContain('<Hangup/>');
+      expect((await row(open!.id)).status).toBe('completed');
+      expect(texts(business().customerPhone)).toHaveLength(before);
+    } finally {
+      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+    }
+  });
+
+  it('connects the assignee on a press of 1, holds him as on a call, and the transcript lands', async () => {
+    const callSid = sid();
+    await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: business().customerPhone, to: business().businessPhone },
+      deps(),
+    );
+    const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+      callSid,
+    ]);
+    const accepted = await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
+    expect(said(accepted)).toBe(DEFAULT_RECORDING_NOTICE);
+    expect((await row(open!.id)).status).toBe('connected');
+
+    now = new Date(now.getTime() + 2 * HOUR);
+    const busy = await placeAssignedCall(
+      t.db,
+      principal(business(), business().parties.contractor, ['contractor']),
+      { jobId: business().jobId },
+      deps(),
+    );
+    expect(busy).toEqual({ ok: false, reason: 'assignee_busy' });
+
+    const done = await onInboundDialEnded(
+      t.db,
+      business(),
+      open!.id,
+      'assignee',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 7200 },
+      deps(),
+    );
+    expect(done).toContain('<Hangup/>');
+    expect((await row(open!.id)).status).toBe('completed');
+    const [event] = await t.admin<{ payload: { documentId?: string } }>(
+      `select payload from events where type = 'bridge.transcribed' and subject_id = $1`,
+      [open!.id],
+    );
+    expect(event?.payload.documentId).toEqual(expect.any(String));
   });
 
   it('rings the office handset after the assignee, and never the number the customer called', async () => {

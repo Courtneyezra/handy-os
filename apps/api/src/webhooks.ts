@@ -42,6 +42,7 @@ import {
   noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
+  onBridgeAccepted,
   onBridgeNotice,
   onBridgeWhisper,
   onCustomerAnswered,
@@ -109,7 +110,7 @@ const xml = (body: string): Response =>
   new Response(body, { status: 200, headers: { 'content-type': 'text/xml' } });
 
 /** A voice route whose answer is TwiML. A throw hangs up, so Twilio does not retry into a connect. */
-const TWIML_ROUTES = new Set(['voice', 'answer', 'dialled', 'inbound-result', 'notice', 'whisper']);
+const TWIML_ROUTES = new Set(['voice', 'answer', 'dialled', 'inbound-result', 'notice', 'whisper', 'accept']);
 
 /** The body as it arrived, or null when it is over the limit. Reading stops at the limit. */
 export async function rawBody(request: Request, limit: number): Promise<string | null> {
@@ -271,6 +272,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
           bridgeId,
           {
             dialStatus: field(fields, 'DialCallStatus'),
+            callStatus: field(fields, 'CallStatus') || null,
             dialCallSid: field(fields, 'DialCallSid') || null,
             durationSeconds: seconds(fields, 'DialCallDuration'),
           },
@@ -295,7 +297,9 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       );
     }
     if (route === 'notice') return xml(await onBridgeNotice(deps.db, context, bridgeId));
-    return xml(await onBridgeWhisper(deps.db, context, bridgeId));
+    if (route === 'accept')
+      return xml(await onBridgeAccepted(deps.db, context, bridgeId, field(fields, 'Digits'), callDeps));
+    return xml(await onBridgeWhisper(deps.db, context, bridgeId, callDeps));
   }
 
   async function twilio(
@@ -458,7 +462,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
   return async (request) => {
     const url = new URL(request.url);
     const bridge =
-      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper)$/.exec(
+      /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper|accept)$/.exec(
         url.pathname,
       );
     const voice = /^\/webhooks\/twilio\/([^/]+)\/voice$/.exec(url.pathname);

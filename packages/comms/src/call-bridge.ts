@@ -8,16 +8,22 @@
  * The rules that are settings, read from `call.*` (`loadCallSettings`): recording is on unless
  * `call.recording` is false, and the notice wording is `call.recording_notice`. The office handset
  * is `call.business_fallback_e164`, unset until configured, and the number the customer already
- * called is never used as that leg. The one text is `call.missed_call_text`. `call.bridge_enabled`
+ * called is never used as that leg. The one text is `call.missed_call_text` for an inbound call and
+ * `call.customer_missed_text` for a call the handyman placed. `call.bridge_enabled`
  * defaults on. The voice is `call.voice`.
  *
  * The rules that are one named behaviour: a handyman-placed call and an inbound call are not limited
  * to office hours. One open bridge per assigned handyman; a lost callback older than an hour (four
  * hours once connected) is closed as failed. Only an answer the provider marks human connects the
- * customer; a machine, a fax, or no reading is a miss and the customer is not rung. The missed-call
- * text is one SMS through `sendMessage`, and a do-not-contact stops the call and the text. The
- * inbound assignee is the live lead of the customer's latest job that is not done, closed, or
- * cancelled. A withheld caller cannot be texted. The whisper never includes a phone number.
+ * customer; a machine, a fax, or no reading is a miss and the customer is not rung. On an inbound
+ * call the assignee hears where the job is and presses 1 to accept; anything else, his voicemail
+ * included, is a miss and the call goes on to the office handset. Once the call has moved past him,
+ * he is not held busy by it. The missed-call text is one SMS through `sendMessage`, and a
+ * do-not-contact stops the call and the text. A customer who does not answer a call the handyman
+ * placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
+ * answer, nothing is sent. The inbound assignee is the live lead of the customer's latest job that
+ * is not done, closed, or cancelled. A withheld caller cannot be texted. The whisper never includes
+ * a phone number.
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor, type BridgeRecording, type BridgeStatus, type CallStatus } from '@handy-os/contracts';
@@ -48,12 +54,13 @@ import {
   MISSED_LINE,
   NO_ANSWER_LINE,
   REFUSED_LINE,
+  bridgeScreen,
   bridgeWhisper,
   dialTwiml,
   emptyTwiml,
   sayThenHangup,
   sayTwiml,
-  spokenTwiml,
+  screenTwiml,
 } from './call-twiml';
 import { ensureConversation, linkConversationJob } from './conversations';
 import { sendMessage } from './gate';
@@ -62,7 +69,18 @@ import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
 import { senderIdentityFor } from './sender-identities';
 
-const { assignments, bridgeCalls, businesses, calls, documents, jobs, objectives, parties, turns } = schema;
+const {
+  assignments,
+  bridgeCalls,
+  businesses,
+  calls,
+  documents,
+  jobs,
+  objectives,
+  parties,
+  properties,
+  turns,
+} = schema;
 
 const BRIDGE = systemActor('call_bridge');
 const OPEN: readonly BridgeStatus[] = ['ringing_assignee', 'ringing_business', 'connecting', 'connected'];
@@ -80,6 +98,9 @@ const OPEN_STALE_MS = 60 * 60 * 1000;
 /** A connected bridge with no callback for this long is closed the same way. */
 const CONNECTED_STALE_MS = 4 * 60 * 60 * 1000;
 const UNANSWERED = new Set(['no-answer', 'busy', 'failed', 'canceled', 'completed']);
+const ENDED_CALL: readonly CallStatus[] = ['completed', 'busy', 'no_answer', 'failed', 'canceled'];
+/** The handyman hung up while the customer's phone was still ringing: a miss with no text. */
+const ASSIGNEE_HUNG_UP = 'assignee_hung_up';
 const DIAL_CONNECTED = new Set(['completed', 'answered']);
 const CODE = /^[a-z0-9_]{1,40}$/;
 
@@ -127,6 +148,8 @@ export interface BridgeLegStatus {
 
 export interface CustomerDialEnd {
   dialStatus: string;
+  /** The status of the leg that dialled, as the provider names it. `completed` is that leg gone. */
+  callStatus?: string | null;
   dialCallSid: string | null;
   durationSeconds: number | null;
 }
@@ -142,6 +165,7 @@ export function bridgeUrls(baseUrl: string, businessId: string, bridgeId: string
     status: `${root}/status`,
     customer: `${root}/customer`,
     dialled: `${root}/dialled`,
+    accept: `${root}/accept`,
     inboundResult: `${root}/inbound-result`,
     notice: `${root}/notice`,
     whisper: `${root}/whisper`,
@@ -258,6 +282,7 @@ interface Patch {
   missedTextTurnId?: string | null;
   customerCallSid?: string | null;
   conversationId?: string | null;
+  contractorPartyId?: string | null;
   assigneeTried?: boolean;
   businessTried?: boolean;
   durationSeconds?: number | null;
@@ -280,6 +305,8 @@ async function advance(
     ...(TERMINAL.includes(to) ? { endedAt: now } : {}),
   };
   await scope.tx.update(bridgeCalls).set(next).where(own(scope, row.id));
+  const ended = endedCall(to, patch.error ?? row.error);
+  if (ended) await closeCall(scope, row, ended, now);
   await appendEvent(scope, {
     type: 'bridge.advanced',
     actor: BRIDGE,
@@ -292,6 +319,46 @@ async function advance(
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
   return { ...row, ...next };
+}
+
+/** What the provider leg became when the bridge ended without a conversation. */
+function endedCall(to: BridgeStatus, error: string | null): CallStatus | null {
+  if (to === 'assignee_missed' && (error === 'busy' || error === 'failed' || error === 'canceled'))
+    return error;
+  if (to === 'assignee_missed' || to === 'customer_missed' || to === 'missed') return 'no_answer';
+  if (to === 'refused') return 'canceled';
+  if (to === 'failed') return 'failed';
+  return null;
+}
+
+/** End the provider leg's call row. A row already ended is left as it is. */
+async function closeCall(
+  scope: BusinessScope,
+  row: Pick<Bridge, 'callId'>,
+  status: CallStatus,
+  now: Date,
+): Promise<void> {
+  if (!row.callId) return;
+  const [call] = await scope.tx
+    .select({ status: calls.status })
+    .from(calls)
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, row.callId)))
+    .for('update')
+    .limit(1);
+  if (!call || ENDED_CALL.includes(call.status)) return;
+  await scope.tx
+    .update(calls)
+    .set({ status, endedAt: now })
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, row.callId)));
+  await appendEvent(scope, {
+    type: 'call.status_changed',
+    actor: BRIDGE,
+    subjectId: row.callId,
+    payload: { from: call.status, to: status },
+    idempotencyKey: `call.status_changed:${row.callId}:${status}`,
+    occurredAt: now,
+    channel: 'call',
+  });
 }
 
 async function note(scope: BusinessScope, row: Bridge, patch: Patch, key: string, now: Date): Promise<void> {
@@ -580,8 +647,8 @@ export async function onAssigneeAnswered(
 
 /**
  * The leg we placed changed state. Unanswered, the customer is not rung and not texted. Once the
- * customer was being dialled, the parent ending is their miss; once they were on the line, it is
- * the end of the call.
+ * customer was being dialled, the parent ending is the handyman hanging up before they answered, and
+ * they are not texted; once they were on the line, it is the end of the call.
  */
 export async function onAssigneeStatus(
   db: Database,
@@ -603,18 +670,17 @@ export async function onAssigneeStatus(
       return null;
     }
     if (row.status === 'connecting' && callStatus === 'completed') {
-      await advance(scope, row, ['connecting'], 'customer_missed', {}, now);
-      return 'text' as const;
+      await advance(scope, row, ['connecting'], 'customer_missed', { error: ASSIGNEE_HUNG_UP }, now);
+      return null;
     }
     if (row.status === 'connected' && callStatus === 'completed') return 'finish' as const;
     return null;
   });
-  if (follow === 'text') await ensureMissedText(db, context, bridgeId, deps);
   if (follow === 'finish')
     await finishConnected(db, context, bridgeId, ['connected'], status.durationSeconds, deps);
 }
 
-/** The customer's phone was answered. */
+/** The dialled phone was answered: the customer's on a call we placed, the office's on an inbound one. */
 export async function onCustomerAnswered(
   db: Database,
   context: BusinessContext,
@@ -631,15 +697,18 @@ export async function onCustomerAnswered(
     await advance(
       scope,
       row,
-      ['connecting'],
+      row.direction === 'outbound' ? ['connecting'] : ['ringing_business'],
       'connected',
-      status.callSid ? { customerCallSid: status.callSid } : {},
+      row.direction === 'outbound' && status.callSid ? { customerCallSid: status.callSid } : {},
       now,
     );
   });
 }
 
-/** The dial to the customer ended. No answer is said to the assignee, and the customer is texted once. */
+/**
+ * The dial to the customer ended. No answer is said to the assignee, and the customer is texted
+ * once. When the assignee had already hung up, the customer is not texted.
+ */
 export async function onCustomerDialEnded(
   db: Database,
   context: BusinessContext,
@@ -668,8 +737,18 @@ export async function onCustomerDialEnded(
       return { kind: 'finish' as const, voice: settings.voice };
     }
     if (row.status === 'connecting') {
-      await advance(scope, row, ['connecting'], 'customer_missed', {}, now);
-      return { kind: 'no-answer' as const, voice: settings.voice };
+      const gone = ended.callStatus?.toLowerCase() === 'completed';
+      await advance(
+        scope,
+        row,
+        ['connecting'],
+        'customer_missed',
+        gone ? { error: ASSIGNEE_HUNG_UP } : {},
+        now,
+      );
+      return gone
+        ? { kind: 'hangup' as const, voice: settings.voice }
+        : { kind: 'no-answer' as const, voice: settings.voice };
     }
     return { kind: 'hangup' as const, voice: settings.voice };
   });
@@ -792,18 +871,27 @@ async function rememberTranscript(
         ? 'transcribed'
         : 'untranscribed'
     : null;
-  await note(
-    scope,
-    row,
-    {
+  await scope.tx
+    .update(bridgeCalls)
+    .set({
       ...(conversationId && conversationId !== row.conversationId ? { conversationId } : {}),
       ...(turnId && turnId !== row.turnId ? { turnId } : {}),
       ...(documentId && documentId !== row.transcriptDocumentId ? { transcriptDocumentId: documentId } : {}),
       ...(recording !== row.recording ? { recording } : {}),
-    },
-    `bridge.transcribed:${row.id}${said ? '' : ':empty'}`,
-    now,
-  );
+      updatedAt: now,
+    })
+    .where(own(scope, row.id));
+  await appendEvent(scope, {
+    type: 'bridge.transcribed',
+    actor: BRIDGE,
+    subjectId: row.id,
+    payload: documentId ? { documentId } : {},
+    idempotencyKey: `bridge.transcribed:${row.id}${said ? '' : ':empty'}`,
+    occurredAt: now,
+    channel: 'call',
+    ...(row.jobId ? { jobId: row.jobId } : {}),
+    ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
+  });
 }
 
 async function pointCallAtTurn(
@@ -899,7 +987,10 @@ async function finishConnected(
   });
 }
 
-/** The one text after a call did not connect. A retry finds it and does not send it again. */
+/**
+ * The one text after a call did not connect: the missed-call text for an inbound call, the
+ * customer-missed text for a call the handyman placed. A retry finds it and does not send it again.
+ */
 async function ensureMissedText(
   db: Database,
   context: BusinessContext,
@@ -918,7 +1009,7 @@ async function ensureMissedText(
       send: true as const,
       partyId: row.customerPartyId,
       jobId: row.jobId,
-      body: settings.missedCallText,
+      body: row.direction === 'outbound' ? settings.customerMissedText : settings.missedCallText,
     };
   });
   if (!cue.send) return cue.sent;
@@ -989,7 +1080,7 @@ async function inboundDial(
     recordingStatusUrl: recorded ? urls.recordingStatus : null,
     to,
     numberUrl: leg === 'assignee' ? urls.whisper : recorded ? urls.notice : null,
-    statusCallbackUrl: null,
+    statusCallbackUrl: leg === 'business' ? urls.customer : null,
   });
 }
 
@@ -1039,7 +1130,7 @@ export async function beginInboundCall(
         settings: { ...settings, recording: false },
         line,
         customerPartyId: null,
-        customerName: null,
+        area: null,
         jobId: null,
         jobTitle: null,
         contractorPartyId: null,
@@ -1053,7 +1144,6 @@ export async function beginInboundCall(
     }
 
     let customerPartyId: string | null = null;
-    let customerName: string | null = null;
     if (from) {
       const arrived = await partyArrivedFrom(scope, {
         address: { kind: 'phone_e164', value: from },
@@ -1070,7 +1160,7 @@ export async function beginInboundCall(
           settings,
           line,
           customerPartyId,
-          customerName: null,
+          area: null,
           jobId: null,
           jobTitle: null,
           contractorPartyId: null,
@@ -1082,21 +1172,24 @@ export async function beginInboundCall(
         });
         return { kind: 'hangup' as const };
       }
-      const [party] = await scope.tx
-        .select({ displayName: parties.displayName })
-        .from(parties)
-        .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, customerPartyId)))
-        .limit(1);
-      customerName = party?.displayName ?? null;
     }
 
     const [job] = customerPartyId
       ? await scope.tx
-          .select({ id: jobs.id, title: objectives.title })
+          .select({
+            id: jobs.id,
+            title: objectives.title,
+            address: properties.address,
+            postcode: properties.postcode,
+          })
           .from(jobs)
           .innerJoin(
             objectives,
             and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+          )
+          .leftJoin(
+            properties,
+            and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
           )
           .where(
             and(
@@ -1136,7 +1229,7 @@ export async function beginInboundCall(
       settings,
       line,
       customerPartyId,
-      customerName,
+      area: job ? areaOf(job.address, job.postcode) : null,
       jobId: job?.id ?? null,
       jobTitle: job?.title ?? null,
       contractorPartyId: leg === 'assignee' ? contractorPartyId : null,
@@ -1166,13 +1259,20 @@ export async function beginInboundCall(
   return begun.kind === 'twiml' ? begun.twiml : HANGUP_TWIML;
 }
 
+/** Where a job is, coarsely: the town and the outward half of the postcode. Never the door. */
+function areaOf(address: unknown, postcode: string | null): string | null {
+  const town = address && typeof address === 'object' ? (address as { town?: unknown }).town : null;
+  const outward = postcode?.trim().split(/\s+/)[0] ?? null;
+  return [typeof town === 'string' ? town.trim() : null, outward].filter(Boolean).join(' ') || null;
+}
+
 interface OpenInbound {
   callSid: string;
   now: Date;
   settings: CallSettings;
   line: { number: string; name: string };
   customerPartyId: string | null;
-  customerName: string | null;
+  area: string | null;
   jobId: string | null;
   jobTitle: string | null;
   contractorPartyId: string | null;
@@ -1187,11 +1287,7 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
   if (!open.callSid) return null;
   const bridgeId = randomUUID();
   const callId = randomUUID();
-  const whisper = bridgeWhisper({
-    businessName: open.line.name,
-    customerName: open.customerName,
-    jobTitle: open.jobTitle,
-  });
+  const whisper = bridgeScreen({ businessName: open.line.name, area: open.area, jobTitle: open.jobTitle });
   const [known] = await scope.tx
     .select({ id: calls.id })
     .from(calls)
@@ -1242,6 +1338,8 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
     updatedAt: open.now,
     ...(TERMINAL.includes(open.status) ? { endedAt: open.now } : {}),
   });
+  const ended = endedCall(open.status, open.error);
+  if (ended) await closeCall(scope, { callId: recordedCallId }, ended, open.now);
   await appendEvent(scope, {
     type: 'bridge.opened',
     actor: BRIDGE,
@@ -1256,9 +1354,19 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
   return bridgeId;
 }
 
+/** The inbound leg a bridge is on: the one ringing, or the one connected. */
+function inboundLeg(row: Bridge): 'assignee' | 'business' | null {
+  if (row.direction !== 'inbound') return null;
+  if (row.status === 'ringing_assignee') return 'assignee';
+  if (row.status === 'ringing_business') return 'business';
+  if (row.status === 'connected') return row.contractorPartyId ? 'assignee' : 'business';
+  return null;
+}
+
 /**
- * One inbound leg ended. A result for a leg we have already left returns the current instruction,
- * so a retried callback cannot skip a leg or send the text twice.
+ * One inbound leg ended. The assignee's leg connected only if he pressed 1; the office's, once it
+ * was answered. A result for a leg we have already left returns the current instruction, so a
+ * retried callback cannot skip a leg or send the text twice.
  */
 export async function onInboundDialEnded(
   db: Database,
@@ -1273,15 +1381,17 @@ export async function onInboundDialEnded(
     const row = await lockBridge(scope, bridgeId);
     const settings = await loadCallSettings(scope);
     if (!row) return { kind: 'hangup' as const, voice: settings.voice };
-    const expected =
-      row.status === 'ringing_assignee' ? 'assignee' : row.status === 'ringing_business' ? 'business' : null;
+    const expected = inboundLeg(row);
     if (expected === null || leg !== expected) {
       const instruction = await inboundNow(scope, row, deps);
       return instruction === 'miss'
         ? { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice }
         : { kind: 'twiml' as const, twiml: instruction, voice: settings.voice };
     }
-    if (DIAL_CONNECTED.has(ended.dialStatus.toLowerCase()))
+    if (
+      row.status === 'connected' ||
+      (row.status === 'ringing_business' && DIAL_CONNECTED.has(ended.dialStatus.toLowerCase()))
+    )
       return { kind: 'finish' as const, voice: settings.voice };
     const tried = {
       assignee: row.assigneeTried || leg === 'assignee',
@@ -1298,7 +1408,7 @@ export async function onInboundDialEnded(
         row,
         [row.status],
         'ringing_business',
-        { assigneeTried: tried.assignee, businessTried: false },
+        { assigneeTried: tried.assignee, businessTried: false, contractorPartyId: null },
         now,
       );
       const twiml = await inboundDial(scope, moved, 'business', settings.businessFallback, deps);
@@ -1321,7 +1431,7 @@ export async function onInboundDialEnded(
       db,
       context,
       bridgeId,
-      ['ringing_assignee', 'ringing_business'],
+      ['ringing_business', 'connected'],
       ended.durationSeconds,
       deps,
     );
@@ -1348,20 +1458,46 @@ export async function onBridgeNotice(
   });
 }
 
-/** The whisper on the assignee's leg: the notice when the call is recorded, then who is calling. */
+/**
+ * The screen on the assignee's inbound leg: where the job is, and press 1 to accept. A leg the call
+ * has already left is hung up.
+ */
 export async function onBridgeWhisper(
   db: Database,
   context: BusinessContext,
   bridgeId: string,
+  deps: Pick<BridgeDeps, 'publicBaseUrl'>,
 ): Promise<string> {
   return withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
     if (!row) return emptyTwiml();
+    if (row.direction !== 'inbound' || row.status !== 'ringing_assignee') return HANGUP_TWIML;
     const settings = await loadCallSettings(scope);
-    return spokenTwiml(
-      settings.voice,
-      recordingOn(row) ? [settings.recordingNotice, row.whisper] : [row.whisper],
-    );
+    const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
+    return screenTwiml(settings.voice, row.whisper, urls.accept);
+  });
+}
+
+/**
+ * The assignee pressed a key on the screen. A 1 connects him, with the notice when the call is
+ * recorded; anything else hangs his leg up, and the call goes on down the ladder.
+ */
+export async function onBridgeAccepted(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  digits: string,
+  deps: Pick<BridgeDeps, 'now'>,
+): Promise<string> {
+  const now = clock(deps);
+  return withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    if (!row || row.direction !== 'inbound' || digits.trim() !== '1') return HANGUP_TWIML;
+    if (row.status !== 'ringing_assignee' && !(row.status === 'connected' && row.contractorPartyId))
+      return HANGUP_TWIML;
+    await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
+    const settings = await loadCallSettings(scope);
+    return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
   });
 }
 

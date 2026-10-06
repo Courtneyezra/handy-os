@@ -572,4 +572,32 @@ describe('the call bridge webhooks', () => {
     const foreign = await twilio(`bridge/${bridge!.id}/whisper`, {}, { business: seeded.first });
     expect(await foreign.text()).toBe('<?xml version="1.0" encoding="UTF-8"?><Response/>');
   });
+
+  it('screens the assignee, and only his press of 1 connects the call', async () => {
+    const callSid = sid('CA');
+    await twilio('voice', voiceFields(callSid), { business: seeded.second });
+    const [bridge] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+      callSid,
+    ]);
+    const screen = await (
+      await twilio(`bridge/${bridge!.id}/whisper`, {}, { business: seeded.second })
+    ).text();
+    expect(screen).toContain(`/bridge/${bridge!.id}/accept`);
+    const wrong = await twilio(`bridge/${bridge!.id}/accept`, { Digits: '2' }, { business: seeded.second });
+    expect(await wrong.text()).toContain('<Hangup/>');
+    const accepted = await twilio(
+      `bridge/${bridge!.id}/accept`,
+      { Digits: '1' },
+      { business: seeded.second },
+    );
+    expect(await accepted.text()).not.toContain('<Hangup/>');
+    await twilio(
+      `bridge/${bridge!.id}/inbound-result`,
+      { DialCallStatus: 'completed', DialCallDuration: '30' },
+      { business: seeded.second, search: '?leg=assignee' },
+    );
+    expect(await t.admin(`select status from bridge_calls where id = $1`, [bridge!.id])).toEqual([
+      { status: 'completed' },
+    ]);
+  });
 });
