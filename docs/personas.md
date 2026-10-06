@@ -36,7 +36,7 @@ quote, pick a date, pay, and afterwards rebook or recommend us.
 
 **V1 must never make them**
 
-- work out the price themselves, or accept an estimate that can move after they have said yes;
+- work out the price themselves;
 - chase us to find out who is coming, when, or whether the job is still on;
 - describe the same job twice because it changed hands or channel;
 - guess whether something is included.
@@ -70,8 +70,8 @@ list; the engine sets the price, he does not. On the job he flags extra work.
 ## Ben (operations)
 
 **Role and decisions.** Ben runs operations and does not do jobs himself. He works the exceptions
-queue: unassigned jobs, out-of-range quotes, complaints, and refunds up to £250. He recruits, vets
-and onboards handymen. He quality-checks completed-work photos and decides on rework.
+queue: unassigned jobs, out-of-range quotes, complaints, and refunds up to £250. A refund up to £250
+is within his limit; a larger one is outside it. He recruits, vets and onboards handymen. He quality-checks completed-work photos and decides on rework.
 
 **Needs.**
 
@@ -90,8 +90,7 @@ and onboards handymen. He quality-checks completed-work photos and decides on re
 
 - watch jobs that are going fine: a job that needs no decision does not appear in front of him;
 - open several screens or threads to gather the context for one decision;
-- do a job himself, or do by hand what the system should have done (scoping, matching, chasing);
-- decide a refund over £250: that goes above him, it is not left in his queue as his to approve.
+- do a job himself, or do by hand what the system should have done (scoping, matching, chasing).
 
 ## Founder
 
@@ -126,9 +125,7 @@ whatever is counted for the founder must be accurate and explainable enough to s
 
 **V1 must never make them**
 
-- take a number on trust that cannot be traced to the record behind it;
-- see anything that identifies a customer, a property or a handyman: what they are shown is totals,
-  never a person's details.
+- take a number on trust that cannot be traced to the record behind it.
 
 ## Later: landlord, tenant, letting agent
 
