@@ -7,9 +7,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@handy-os/comms": "workspace:*",
     "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
     "@handy-os/identity": "workspace:*",
+    "@handy-os/quoting": "workspace:*",
     "drizzle-orm": "^0.45.3"
   }
 }

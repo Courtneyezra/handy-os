@@ -1159,6 +1159,33 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    // A finished sign-off and a declined extra, so both tables have a row. The seed job stays in
+    // scoping: these rows are not its live progress.
+    const completionId = randomUUID();
+    await tx.insert(s.jobCompletions).values({
+      id: completionId,
+      businessId,
+      jobId,
+      verdict: 'happy',
+      nothingToReport: true,
+      completedBy: SEED,
+      completedAt: paidAt,
+    });
+    await record('job.completed', completionId, { jobId, signOff: 'happy' }, { jobId });
+
+    const extraWorkId = randomUUID();
+    await tx.insert(s.extraWork).values({
+      id: extraWorkId,
+      businessId,
+      jobId,
+      quoteVersionId,
+      status: 'declined',
+      lineKey: 'seed-extra',
+      minutes: 15,
+      bookedMinutes: 90,
+    });
+    await record('extra.work_declined', extraWorkId, { quoteVersionId }, { jobId });
+
     return {
       skuIds,
       quoteLinkId,

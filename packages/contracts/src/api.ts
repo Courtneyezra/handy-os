@@ -7,8 +7,11 @@ import {
   DIARY_SLOTS,
   DOCUMENT_KINDS,
   ENVELOPE_BREACH_KINDS,
+  JOB_CATEGORIES,
   JOB_STAGES,
   OFFER_RESPONSES,
+  PROGRESS_STEPS,
+  SIGN_OFF_VERDICTS,
   TASK_STATUSES,
 } from './vocabulary';
 
@@ -22,7 +25,7 @@ import {
  * The schemas are open (`z.object`, not strict): a lane that adds a field to an answer does not break
  * a web build that has not learnt it yet.
  *
- * A route with no method is a GET. `placeCall` is the one POST: it places a bridged call.
+ * A route with no method is a GET. `placeCall` and the job commands are POSTs.
  */
 
 /** The header a request names its business in: the business's id. A claim, checked against the login's links. */
@@ -149,11 +152,23 @@ export const JobSheet = z.object({
       unit: z.string().nullable(),
     }),
   ),
-  /** The job's photos. `url` is null until the file store is wired: the row is on record, the file is not served yet. */
-  photos: z.array(z.object({ documentId: id, kind: z.enum(DOCUMENT_KINDS), url: z.string().nullable() })),
   /**
-   * Who and where. Null for a handyman who has only been offered the job, and for its handyman once
-   * it is done, closed or cancelled.
+   * The job's photos. `url` is null when this process's store does not know the file. `taskId` is
+   * set when the photo is of one task.
+   */
+  photos: z.array(
+    z.object({
+      documentId: id,
+      kind: z.enum(DOCUMENT_KINDS),
+      url: z.string().nullable(),
+      taskId: id.optional(),
+    }),
+  ),
+  /** The handyman's last tap, and the day he is booked. Omitted for a handyman who has only been offered the job. */
+  progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
+  /**
+   * Who and where. The desk always sees it. The assigned handyman sees it only once the job is
+   * booked (scheduled, in progress, or being checked) and still open. Offered, he never does.
    */
   visit: z
     .object({
@@ -425,8 +440,29 @@ export const QuotePageView = z.object({
       invoiceUrl: z.string().nullable(),
     })
     .nullable(),
+  /**
+   * Extra work the handyman found on site, waiting for the customer to accept or decline before he
+   * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the
+   * time of work already booked; `lines` and `totalPence` are the job as it would then stand. Null
+   * when nothing is waiting for them.
+   */
+  extraWork: z
+    .object({
+      /** Which proposal this is: the page's answer names it, so a later one is never answered for it. */
+      extraWorkId: z.uuid(),
+      title: z.string(),
+      pricePence: pence,
+      otherWorkChanged: z.boolean(),
+      lines: z.array(QuotePageLine),
+      totalPence: pence,
+    })
+    .nullable(),
 });
 export type QuotePageView = z.infer<typeof QuotePageView>;
+
+/** The customer's answer to the extra work the page showed them, named by its id. */
+export const QuoteExtraWorkAnswer = z.strictObject({ extraWorkId: z.uuid() });
+export type QuoteExtraWorkAnswer = z.infer<typeof QuoteExtraWorkAnswer>;
 
 /** Book and pay in one step: the date, the part of the day, and the deposit or all of it. */
 export const QuoteCheckoutRequest = z.strictObject({
@@ -471,6 +507,10 @@ export const QUOTE_PAGE_ROUTES = {
   refresh: '/public/v1/quotes/:token/refresh',
   /** POST: the customer cancels the payment in progress, to choose again. Answers the view. */
   cancel: '/public/v1/quotes/:token/cancel',
+  /** POST a `QuoteExtraWorkAnswer`: the customer accepts the extra work the page showed. Answers the view. */
+  acceptExtraWork: '/public/v1/quotes/:token/extra-work/accept',
+  /** POST a `QuoteExtraWorkAnswer`: the customer declines the extra work the page showed. Answers the view. */
+  declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
@@ -678,9 +718,101 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
+/** A photo the handyman took, as base64. Images only; the API refuses anything over 8MB decoded. */
+export const JobPhotoRequest = z.strictObject({
+  taskId: id.nullable().optional(),
+  phase: z.enum(['before', 'after']),
+  contentType: z.string(),
+  bytesBase64: z.string(),
+});
+export type JobPhotoRequest = z.infer<typeof JobPhotoRequest>;
+
+/** On my way, or arrived. Complete is its own request: it carries the sign-off. */
+export const JobProgressRequest = z.strictObject({
+  step: z.enum(['on_my_way', 'arrived']),
+});
+export type JobProgressRequest = z.infer<typeof JobProgressRequest>;
+
+/** The completion gate: a signature or a verdict, the leftover report, and the photos already stored. */
+export const JobCompleteRequest = z.strictObject({
+  verdict: z.enum(SIGN_OFF_VERDICTS).nullable().optional(),
+  reason: z.string().max(2000).nullable().optional(),
+  signature: z
+    .strictObject({
+      contentType: z.string(),
+      bytesBase64: z.string(),
+    })
+    .optional(),
+  nothingToReport: z.boolean(),
+  snags: z.string().max(2000).nullable().optional(),
+  extras: z.string().max(2000).nullable().optional(),
+  accessNotes: z.string().max(2000).nullable().optional(),
+});
+export type JobCompleteRequest = z.infer<typeof JobCompleteRequest>;
+
+/**
+ * Extra work found on site. A price field is refused: the engine prices the line. `changes` moves
+ * an existing line's time; outside his band the offer is held for the operator.
+ */
+export const ExtraWorkRequest = z.strictObject({
+  title: z.string().trim().min(1).max(160),
+  category: z.enum(JOB_CATEGORIES),
+  minutes: z.number().int().min(1).max(6000),
+  materials: z
+    .array(
+      z.strictObject({
+        skuCode: z.string().trim().min(1).max(80),
+        quantity: z.number().int().min(1),
+      }),
+    )
+    .max(60)
+    .optional(),
+  changes: z
+    .array(
+      z.strictObject({
+        lineKey: z.string().trim().min(1).max(80),
+        minutes: z.number().int().min(1).max(6000),
+      }),
+    )
+    .max(40)
+    .optional(),
+});
+export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
+
+/** Accept or decline extra work. Naming it refuses the answer when another proposal is the open one. */
+export const ExtraWorkAnswerRequest = z.strictObject({ extraWorkId: id.optional() });
+export type ExtraWorkAnswerRequest = z.infer<typeof ExtraWorkAnswerRequest>;
+
+const ProgressResponse = z.object({
+  step: z.enum(['on_my_way', 'arrived']),
+  words: z.string(),
+});
+const PhotoResponse = z.object({ documentId: id, url: z.string().nullable() });
+const CompleteResponse = z.object({ step: z.literal('complete'), words: z.string() });
+const ExtraProposedResponse = z.object({
+  extraWorkId: id,
+  status: z.enum(['proposed', 'held']),
+  lineKey: z.string(),
+});
+const ExtraAcceptedResponse = z.object({
+  extraWorkId: id,
+  status: z.literal('accepted'),
+  taskId: id,
+  lineKey: z.string(),
+  day: z.iso.date(),
+  dateChanged: z.boolean(),
+});
+const ExtraDeclinedResponse = z.object({
+  extraWorkId: id,
+  status: z.literal('declined'),
+  lineKey: z.string(),
+});
+
 /**
  * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
- * message leaves through the one outbound gate. Ben's routing of a held message sends nothing.
+ * message leaves through the one outbound gate. Ben's routing of a held message sends nothing. The
+ * job's progress, photos, completion and extra work are the handyman's taps and the customer's
+ * answer to extra work.
  */
 export const API_ROUTES = {
   me: { path: '/v1/me', anyOf: [], response: MeView },
@@ -776,6 +908,42 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['approvals.decide'],
     response: RouteHeldTurnResult,
+  },
+  jobProgress: {
+    path: '/v1/jobs/:jobId/progress',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: ProgressResponse,
+  },
+  jobPhoto: {
+    path: '/v1/jobs/:jobId/photos',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: PhotoResponse,
+  },
+  jobComplete: {
+    path: '/v1/jobs/:jobId/complete',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: CompleteResponse,
+  },
+  jobExtraWork: {
+    path: '/v1/jobs/:jobId/extra-work',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails'],
+    response: ExtraProposedResponse,
+  },
+  jobExtraWorkAccept: {
+    path: '/v1/jobs/:jobId/extra-work/accept',
+    method: 'POST',
+    anyOf: ['quotes.accept', 'approvals.decide'],
+    response: ExtraAcceptedResponse,
+  },
+  jobExtraWorkDecline: {
+    path: '/v1/jobs/:jobId/extra-work/decline',
+    method: 'POST',
+    anyOf: ['quotes.accept', 'approvals.decide'],
+    response: ExtraDeclinedResponse,
   },
 } as const satisfies Record<string, ApiRoute>;
 

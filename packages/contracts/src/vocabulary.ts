@@ -62,6 +62,29 @@ export type JobComplexity = (typeof JOB_COMPLEXITIES)[number];
 export const TASK_STATUSES = ['pending', 'blocked', 'in_progress', 'done', 'verified', 'cancelled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+/**
+ * The handyman's taps once a job is booked, in the only order they happen: he sets off, he arrives,
+ * the work is signed off. Completion is the last and is refused until the completion gate passes.
+ */
+export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'complete'] as const;
+export type ProgressStep = (typeof PROGRESS_STEPS)[number];
+
+/**
+ * Extra work found on site. `proposed` is inside the handyman's time steps and waiting for the
+ * customer; `held` is outside those steps and waiting for the operator, who passes it on to the
+ * customer or declines it. The customer accepts or declines a proposal before that work is done.
+ * `withdrawn` was closed without their answer: a later version replaced it, or the job was finished.
+ */
+export const EXTRA_WORK_STATUSES = ['proposed', 'held', 'accepted', 'declined', 'withdrawn'] as const;
+export type ExtraWorkStatus = (typeof EXTRA_WORK_STATUSES)[number];
+
+/**
+ * The customer's word on finished work. `not_happy` still completes the job; the reason stays on the
+ * completion row, never on the event record.
+ */
+export const SIGN_OFF_VERDICTS = ['happy', 'not_happy'] as const;
+export type SignOffVerdict = (typeof SIGN_OFF_VERDICTS)[number];
+
 /** Who or what can carry out a task. */
 export const TASK_CAPABILITIES = ['ai_agent', 'human', 'software'] as const;
 export type TaskCapability = (typeof TASK_CAPABILITIES)[number];
@@ -269,10 +292,18 @@ export type SkuShape = (typeof SKU_SHAPES)[number];
 
 /**
  * Where a quote version stands. `draft` is the engine's own, waiting for the assigned handyman;
- * `approved` may go to the customer; `held` is outside the envelope and waiting for the operator;
- * `declined` is a held version the operator refused; `superseded` was replaced by a later version.
+ * `offered` is extra work he found on site, inside his time steps, waiting for the customer to accept
+ * before it replaces the quote; `approved` may go to the customer; `held` is outside the envelope and
+ * waiting for the operator; `declined` was refused; `superseded` was replaced by a later version.
  */
-export const QUOTE_VERSION_STATUSES = ['draft', 'approved', 'held', 'declined', 'superseded'] as const;
+export const QUOTE_VERSION_STATUSES = [
+  'draft',
+  'offered',
+  'approved',
+  'held',
+  'declined',
+  'superseded',
+] as const;
 export type QuoteVersionStatus = (typeof QUOTE_VERSION_STATUSES)[number];
 
 /** Whether an edited version sits inside what the assigned handyman may approve himself. */

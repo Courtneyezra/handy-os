@@ -1,19 +1,24 @@
 /**
  * The job sheet: one job with its scope, tasks, materials and photos, cut to who is asking.
  *
- * Staff see all of it. The job's handyman sees the work, and while the job is open the customer's
- * name and the door; once it is done, closed or cancelled, the work and his own record only. A
- * handyman who has only been offered the job sees the work and the area, and nothing that says
- * whose home it is. Anyone else is told there is no such job.
+ * Staff see all of it, including the door. The job's handyman sees the work, and the customer's
+ * name and the door only once the job is booked (scheduled, in progress, or being checked) and
+ * still open. Once it is done, closed or cancelled, the work and his own record only. A handyman
+ * who has only been offered the job sees the work and the area, and nothing that says whose home
+ * it is. Anyone else is told there is no such job.
  */
-import type { EventActorKind, JobSheet, JobViewer } from '@handy-os/contracts';
+import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
+import type { ObjectStore } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, documents, events, offers, parties, tasks } = schema;
+const { assignments, bookings, documents, events, jobs, offers, parties, tasks } = schema;
+
+/** The door is on the sheet only while the booked job is still open. */
+const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying']);
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -74,6 +79,7 @@ export async function jobSheet(
   principal: Principal,
   jobId: string,
   now: Date,
+  store: ObjectStore | null = null,
 ): Promise<JobSheet | null> {
   const viewer = await viewerOf(scope, principal, jobId, now);
   if (!viewer) return null;
@@ -93,7 +99,12 @@ export async function jobSheet(
     .orderBy(recordedOrder(tasks, 'tasks'));
 
   const pictures = await scope.tx
-    .select({ documentId: documents.id, kind: documents.kind })
+    .select({
+      documentId: documents.id,
+      kind: documents.kind,
+      taskId: documents.taskId,
+      storageKey: documents.storageKey,
+    })
     .from(documents)
     .where(
       and(
@@ -120,23 +131,47 @@ export async function jobSheet(
       ),
     );
 
+  const [progressRow] = await scope.tx
+    .select({ step: jobs.progressStep })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const [booked] = await scope.tx
+    .select({ day: bookings.firstDay })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.jobId, jobId),
+        eq(bookings.status, 'confirmed'),
+      ),
+    );
+  const showDoor =
+    viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
+  const step = progressRow?.step;
+  const progress =
+    viewer !== 'offered' && step && booked ? { step: step as ProgressStep, day: booked.day } : undefined;
+
   const sheet: JobSheet = {
     job: record.card,
     viewer,
     scope: { summary: record.scopeSummary, version: record.scopeVersion },
     tasks: work,
     materials: record.materials,
-    // The file store is not wired, so no photo has an address to load it from yet.
-    photos: pictures.map((picture) => ({ ...picture, url: null })),
-    visit:
-      viewer === 'desk' || (viewer === 'assigned' && record.open)
-        ? {
-            customerName: record.customerName,
-            address: record.address,
-            accessNotes: record.accessNotes,
-            parkingNotes: record.parkingNotes,
-          }
-        : null,
+    photos: pictures.map((picture) => ({
+      documentId: picture.documentId,
+      kind: picture.kind,
+      url: store?.readUrl(picture.storageKey) ?? null,
+      ...(picture.taskId ? { taskId: picture.taskId } : {}),
+    })),
+    ...(progress ? { progress } : {}),
+    visit: showDoor
+      ? {
+          customerName: record.customerName,
+          address: record.address,
+          accessNotes: record.accessNotes,
+          parkingNotes: record.parkingNotes,
+        }
+      : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
     offers: [],
     timeline: [],

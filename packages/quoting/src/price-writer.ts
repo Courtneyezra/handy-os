@@ -9,8 +9,12 @@
  *   approveOrEditQuote    the assigned handyman (or the operator) approves a version as it stands,
  *                         or changes its time, materials or lines; the engine recalculates; inside
  *                         the envelope the result is approved, outside it is held for the operator
- *                         and raised on Ben's queue
+ *                         and raised on Ben's queue. Extra work (`kind: 'extra_work'`) is offered to
+ *                         the customer instead, and does not replace the quote that stands until
+ *                         they accept it
  *   decideHeldQuote       the operator approves or declines a held version, and closes that exception
+ *   acceptOfferedQuote    the customer accepts extra work; that version then replaces the one that stood
+ *   declineOfferedQuote   the customer declines extra work; the quote that stood is untouched
  *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
  *                         once at five per cent more, then once more at that price
  *
@@ -74,7 +78,8 @@ import {
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 
-const { assignments, businesses, jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials } = schema;
+const { assignments, businesses, extraWork, jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials } =
+  schema;
 
 /** The actor a draft names: the engine. It drafts; it never approves. */
 export const PRICING_ENGINE: Actor = agentActor('pricing-engine');
@@ -146,7 +151,7 @@ interface VersionToWrite {
   quoteId: string;
   jobId: string;
   versionNo: number;
-  status: 'draft' | 'approved' | 'held';
+  status: 'draft' | 'offered' | 'approved' | 'held';
   supersedesVersionId: string | null;
   scopeVersion: number;
   createdBy: Actor;
@@ -210,6 +215,16 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       actor: v.approvedBy ?? v.createdBy,
       subjectId: v.id,
       payload: { ...summary, depositPence: v.depositPence, envelope: v.envelope?.check ?? 'inside' },
+      idempotencyKey: v.idempotencyKey,
+      ...about,
+    });
+  } else if (v.status === 'offered') {
+    // Extra work inside his time steps. Offered, not approved: the customer accepts it first.
+    await appendEvent(scope, {
+      type: 'quote.version_offered',
+      actor: v.createdBy,
+      subjectId: v.id,
+      payload: { ...summary, depositPence: v.depositPence },
       idempotencyKey: v.idempotencyKey,
       ...about,
     });
@@ -320,10 +335,43 @@ interface VersionRef {
   status: string;
 }
 
+/**
+ * Extra work still waiting on this version is closed with it: `withdrawn` when the version was
+ * replaced or the job finished, `declined` when the operator refused it.
+ */
+async function closeExtraWorkOf(
+  scope: BusinessScope,
+  versionId: string,
+  status: 'withdrawn' | 'declined',
+  by: { actor: Actor; jobId: string },
+) {
+  const closed = await scope.tx
+    .update(extraWork)
+    .set({ status })
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.quoteVersionId, versionId),
+        inArray(extraWork.status, ['proposed', 'held']),
+      ),
+    )
+    .returning({ id: extraWork.id });
+  for (const row of closed) {
+    await appendEvent(scope, {
+      type: status === 'declined' ? 'extra.work_declined' : 'extra.work_withdrawn',
+      actor: by.actor,
+      subjectId: row.id,
+      payload: { quoteVersionId: versionId },
+      idempotencyKey: `extra.work_${status}:${row.id}`,
+      jobId: by.jobId,
+    });
+  }
+}
+
 async function supersede(
   scope: BusinessScope,
   version: VersionRef,
-  by: { versionId: string; actor: Actor; jobId: string; at?: Date },
+  by: { versionId: string; actor: Actor; jobId: string; at?: Date; acceptedByCustomer?: boolean },
 ) {
   await scope.tx
     .update(quoteVersions)
@@ -337,10 +385,12 @@ async function supersede(
     idempotencyKey: `quote.version_superseded:${version.id}`,
     jobId: by.jobId,
   });
+  await closeExtraWorkOf(scope, version.id, 'withdrawn', by);
   // A customer part way through paying the old price is stopped: that price no longer stands.
   await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
-  // A checkout already paid for this version keeps that price. Ben settles the difference.
-  await noteReplacedPaidVersion(scope, version.id, by.actor, by.at);
+  // A checkout already paid for this version keeps that price. Ben settles the difference, unless
+  // the customer accepted the new version themselves: the balance at completion collects it.
+  if (!by.acceptedByCustomer) await noteReplacedPaidVersion(scope, version.id, by.actor, by.at);
   // A held version that a later one replaces leaves Ben's queue.
   if (version.status === 'held')
     await resolveException(scope, {
@@ -367,7 +417,10 @@ async function liveLeadPartyId(scope: BusinessScope, jobId: string): Promise<str
   return lead?.contractorPartyId ?? null;
 }
 
-/** The quote's live versions: the one that stands (draft or approved) and the one waiting for the operator. */
+/**
+ * The quote's live versions: the one that stands (draft or approved), one waiting for the operator,
+ * and one extra-work offer waiting for the customer.
+ */
 async function liveVersions(scope: BusinessScope, quoteId: string) {
   const rows = await scope.tx
     .select({
@@ -381,12 +434,13 @@ async function liveVersions(scope: BusinessScope, quoteId: string) {
       and(
         eq(quoteVersions.businessId, scope.businessId),
         eq(quoteVersions.quoteId, quoteId),
-        inArray(quoteVersions.status, ['draft', 'approved', 'held']),
+        inArray(quoteVersions.status, ['draft', 'offered', 'approved', 'held']),
       ),
     );
   return {
     current: rows.find((r) => r.status === 'draft' || r.status === 'approved') ?? null,
     held: rows.find((r) => r.status === 'held') ?? null,
+    offered: rows.find((r) => r.status === 'offered') ?? null,
   };
 }
 
@@ -595,6 +649,15 @@ export interface ApproveOrEditInput {
   byPartyId: string;
   /** The changes to the inputs (`QuoteEdit`), as received. Absent or empty approves the version as it stands. */
   edit?: unknown;
+  /**
+   * `extra_work`: a line found on site. Inside his time steps it is offered for the customer to
+   * accept, and the quote that stands is not replaced. Outside those steps it is held for the
+   * operator, and the customer is not asked. Absent, an edit approves or holds as before.
+   *
+   * EXTRA_WORK: a new on-site line is measured from the minutes he stepped. The job-total envelope
+   * does not apply. An existing line still uses the time band.
+   */
+  kind?: 'quote_edit' | 'extra_work';
 }
 
 export interface QuoteDecision {
@@ -602,8 +665,8 @@ export interface QuoteDecision {
   /** The version that resulted: the same one when it was approved as it stood, a new one otherwise. */
   versionId: string;
   versionNo: number;
-  /** `approved` may go to the customer; `held` is waiting for the operator. */
-  status: 'approved' | 'held';
+  /** `approved` may go to the customer; `offered` is extra work waiting for them; `held` waits for the operator. */
+  status: 'approved' | 'held' | 'offered';
   envelope: EnvelopeResult;
   totalPence: number;
   depositPence: number;
@@ -707,6 +770,18 @@ export async function approveOrEditQuote(
       throw error;
     });
 
+    // Extra work found on site needs the line that was found. Approving the quote as it stands is the other path.
+    const extra = input.kind === 'extra_work';
+    if (extra && !plan.changed)
+      throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
+    // A new on-site line has no AI estimate. It is measured from the minutes he stepped, so the time
+    // band holds it by construction. An existing line keeps the estimate it was priced from.
+    if (extra) {
+      for (const line of plan.lines) {
+        if (line.facts.aiMinutes == null) line.facts.aiMinutes = line.facts.minutes;
+      }
+    }
+
     const totals = reprice(
       {
         lines: plan.lines.map((l) => l.reprice),
@@ -728,8 +803,18 @@ export async function approveOrEditQuote(
         aiMinutes: l.facts.aiMinutes,
         minutes: l.facts.minutes,
       })),
+      // Extra scope is a new price the customer accepts, not a tweak of the engine's total.
+      ...(extra ? { enforceTotalEnvelope: false } : {}),
     });
-    const approves = editor === 'operator' || envelope.check === 'inside';
+    // Extra work never replaces the quote that stands, not even when the operator proposes it.
+    const approves = !extra && (editor === 'operator' || envelope.check === 'inside');
+    const written: 'approved' | 'held' | 'offered' = extra
+      ? envelope.check === 'inside'
+        ? 'offered'
+        : 'held'
+      : approves
+        ? 'approved'
+        : 'held';
 
     // Nothing changed and it is his to approve: the version that stands is approved as it stands.
     if (!plan.changed && approves) {
@@ -774,14 +859,14 @@ export async function approveOrEditQuote(
       };
     }
 
-    // Otherwise the result is a new version: approved, or held for the operator.
+    // Otherwise the result is a new version: approved, offered to the customer, or held for the operator.
     const versionId = randomUUID();
     const live = await liveVersions(scope, base.quoteId);
-    // A held version that was waiting is replaced by this one either way; the version that stood is
-    // replaced only by one that is approved.
-    if (live.held) {
-      await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId, at: now });
-    }
+    // A held version or an offer that was waiting is replaced by this one. The version that stood is
+    // replaced only by one that is approved. Extra work leaves it standing until the customer accepts.
+    if (live.held) await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId, at: now });
+    if (live.offered)
+      await supersede(scope, live.offered, { versionId, actor: by, jobId: base.jobId, at: now });
     if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
     const versionNo = await nextVersionNo(scope, base.quoteId);
     const depositPence = depositFor(
@@ -795,11 +880,12 @@ export async function approveOrEditQuote(
       quoteId: base.quoteId,
       jobId: base.jobId,
       versionNo,
-      status: approves ? 'approved' : 'held',
+      status: written,
       supersedesVersionId: base.id,
       scopeVersion: base.scopeVersion,
       createdBy: by,
-      approvedBy: approves ? by : null,
+      // He stood behind an offer. A held version has nobody behind it until the operator decides.
+      approvedBy: written === 'held' ? null : by,
       envelope,
       engineTotalPence: base.engineTotalPence,
       totals,
@@ -811,13 +897,14 @@ export async function approveOrEditQuote(
         adjustments: totals.guardrails.adjustments,
         ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
         editedBy: editor,
+        extraWork: extra,
       },
       messaging: base.messaging as QuoteMessaging | null,
       vatRateBps: await vatRateFor(scope, settings),
       lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
       idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
     });
-    if (!approves) {
+    if (written === 'held') {
       const breach = envelope.breaches[0]!;
       const estimated = plan.lines.filter((line) => line.facts.aiMinutes != null);
       const [estimatedMinutes, proposedMinutes] =
@@ -842,7 +929,7 @@ export async function approveOrEditQuote(
       quoteId: base.quoteId,
       versionId,
       versionNo,
-      status: approves ? 'approved' : 'held',
+      status: written,
       envelope,
       totalPence: totals.finalPricePence,
       depositPence,
@@ -863,12 +950,14 @@ export interface HeldDecision {
   quoteId: string;
   versionId: string;
   versionNo: number;
-  status: 'approved' | 'declined';
+  /** `offered` is held extra work the operator approved: it goes to the customer to accept. */
+  status: 'approved' | 'offered' | 'declined';
 }
 
 /**
  * The operator decides a version that is outside the envelope. Approved, it becomes the quote's
- * version in the operator's name and replaces the one that stood. Declined, it is closed and the
+ * version in the operator's name and replaces the one that stood; extra work is offered to the
+ * customer instead, and replaces nothing until they accept it. Declined, it is closed and the
  * version that stood goes on standing. To adjust it instead, the operator edits the quote
  * (`approveOrEditQuote`), which replaces the held version.
  */
@@ -886,7 +975,19 @@ export async function decideHeldQuote(
     if (held.status !== 'held')
       throw new StaleQuoteVersionError(held.id, held.status, 'waiting for a decision');
     const by = partyActor(input.byPartyId);
-    const where = and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, held.id));
+    const where = and(
+      eq(quoteVersions.businessId, scope.businessId),
+      eq(quoteVersions.id, held.id),
+      eq(quoteVersions.status, 'held'),
+    );
+    // Held until this transaction ends, and only while it is still held: a withdrawal at completion,
+    // or another decision, that got there first stands.
+    const [still] = await scope.tx
+      .select({ id: quoteVersions.id })
+      .from(quoteVersions)
+      .where(where)
+      .for('update');
+    if (!still) throw new StaleQuoteVersionError(held.id, held.status, 'waiting for a decision');
     const summary = { quoteId: held.quoteId, versionNo: held.versionNo };
 
     if (input.decision === 'decline') {
@@ -907,7 +1008,50 @@ export async function decideHeldQuote(
         resolution: 'declined',
         by,
       });
+      await closeExtraWorkOf(scope, held.id, 'declined', { actor: by, jobId: held.jobId });
       return { ...summary, versionId: held.id, status: 'declined' };
+    }
+
+    if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
+      await scope.tx
+        .update(quoteVersions)
+        .set({ status: 'offered', approvedBy: by, approvedAt: new Date() })
+        .where(where);
+      await appendEvent(scope, {
+        type: 'quote.version_offered',
+        actor: by,
+        subjectId: held.id,
+        payload: { ...summary, totalPence: held.totalPence, depositPence: held.depositPence },
+        idempotencyKey: `quote.version_offered:${held.id}`,
+        jobId: held.jobId,
+      });
+      const offered = await scope.tx
+        .update(extraWork)
+        .set({ status: 'proposed' })
+        .where(
+          and(
+            eq(extraWork.businessId, scope.businessId),
+            eq(extraWork.quoteVersionId, held.id),
+            eq(extraWork.status, 'held'),
+          ),
+        )
+        .returning({ id: extraWork.id });
+      for (const row of offered) {
+        await appendEvent(scope, {
+          type: 'extra.work_proposed',
+          actor: by,
+          subjectId: row.id,
+          payload: { jobId: held.jobId, quoteVersionId: held.id, standing: 'proposed' },
+          idempotencyKey: `extra.work_proposed:${row.id}:offered`,
+          jobId: held.jobId,
+        });
+      }
+      await resolveException(scope, {
+        key: exceptionKey.outsideGuardrails(held.id),
+        resolution: 'approved',
+        by,
+      });
+      return { ...summary, versionId: held.id, status: 'offered' };
     }
 
     const { current } = await liveVersions(scope, held.quoteId);
@@ -936,6 +1080,213 @@ export async function decideHeldQuote(
     });
     return { ...summary, versionId: held.id, status: 'approved' };
   });
+}
+
+// ---------------------------------------------------------------- extra work the customer decides
+
+export interface OfferedDecisionInput {
+  /** The offered version. */
+  versionId: string;
+  /** The customer, or an operator deciding in their place. */
+  byPartyId: string;
+}
+
+export interface OfferedDecision {
+  quoteId: string;
+  versionId: string;
+  versionNo: number;
+  status: 'approved' | 'declined';
+  totalPence: number;
+  depositPence: number;
+}
+
+/**
+ * Who may accept or decline extra work: the job's customer, or an operator. A handyman proposes it;
+ * he does not accept it for the customer. The customer is who the job names, not a role: they
+ * answer on their quote page and hold no login.
+ */
+async function authoriseOffered(scope: BusinessScope, partyId: string, jobId: string): Promise<Actor> {
+  const principal = isUuid(partyId) ? await loadPrincipal(scope, partyId) : null;
+  if (!principal) throw new PermissionDeniedError(partyId, 'quotes.accept');
+  if (can(principal, 'approvals.decide')) return partyActor(partyId);
+  const [job] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (job?.customerPartyId === partyId) return partyActor(partyId);
+  throw new PermissionDeniedError(partyId, 'quotes.accept');
+}
+
+const offeredDecision = (version: QuoteVersionView, status: 'approved' | 'declined'): OfferedDecision => ({
+  quoteId: version.quoteId,
+  versionId: version.id,
+  versionNo: version.versionNo,
+  status,
+  totalPence: version.totalPence,
+  depositPence: version.depositPence,
+});
+
+/**
+ * The customer accepts extra work that was inside the handyman's time steps. The offered version
+ * becomes the quote that stands, and the one that stood is superseded. `approvedBy` stays the
+ * handyman who stood behind the inputs: the customer accepts, they do not reprice it.
+ *
+ * Already accepted: the same answer, and nothing is written again. Called inside the caller's
+ * transaction so a diary that cannot take the work rolls the acceptance back with it.
+ */
+export async function acceptOfferedWithin(
+  scope: BusinessScope,
+  input: OfferedDecisionInput,
+): Promise<OfferedDecision> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  const by = await authoriseOffered(scope, input.byPartyId, version.jobId);
+  if (version.status === 'approved') return offeredDecision(version, 'approved');
+  if (version.status !== 'offered')
+    throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
+  // Held until this transaction ends, and only while it is still offered: a decline or a withdrawal
+  // that got there first stands.
+  const [still] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, version.id),
+        eq(quoteVersions.status, 'offered'),
+      ),
+    )
+    .for('update');
+  if (!still) throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
+
+  const { current } = await liveVersions(scope, version.quoteId);
+  if (current)
+    await supersede(scope, current, {
+      versionId: version.id,
+      actor: by,
+      jobId: version.jobId,
+      acceptedByCustomer: true,
+    });
+  await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'approved' })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_approved',
+    actor: by,
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+      // Inside his time steps, or outside them and passed on by the operator. The row says which.
+      envelope: version.envelopeCheck ?? 'inside',
+    },
+    idempotencyKey: `quote.version_accepted:${version.id}`,
+    jobId: version.jobId,
+  });
+  return offeredDecision(version, 'approved');
+}
+
+/**
+ * The customer declines extra work. The quote that stood is left standing, and the offer is closed.
+ * Already declined: the same answer, and nothing is written again.
+ */
+export async function declineOfferedWithin(
+  scope: BusinessScope,
+  input: OfferedDecisionInput,
+): Promise<OfferedDecision> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  const by = await authoriseOffered(scope, input.byPartyId, version.jobId);
+  if (version.status === 'declined') return offeredDecision(version, 'declined');
+  if (version.status !== 'offered')
+    throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
+
+  const declined = await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'declined', declinedBy: by, declinedAt: new Date() })
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, version.id),
+        eq(quoteVersions.status, 'offered'),
+      ),
+    )
+    .returning({ id: quoteVersions.id });
+  if (declined.length === 0)
+    throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
+  await appendEvent(scope, {
+    type: 'quote.version_declined',
+    actor: by,
+    subjectId: version.id,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_declined:${version.id}`,
+    jobId: version.jobId,
+  });
+  return offeredDecision(version, 'declined');
+}
+
+/**
+ * Extra work nobody answered is withdrawn when the job is finished: the offer, or what was held for
+ * the operator, is closed and the quote that stood goes on standing. Already closed: nothing is
+ * written again.
+ */
+export async function withdrawOfferWithin(scope: BusinessScope, input: OfferedDecisionInput): Promise<void> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  await authorise(scope, input.byPartyId, version.jobId);
+  if (version.status === 'declined' || version.status === 'superseded') return;
+  if (version.status !== 'offered' && version.status !== 'held')
+    throw new StaleQuoteVersionError(version.id, version.status, 'waiting for an answer');
+  const by = partyActor(input.byPartyId);
+  const withdrawn = await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'declined', declinedBy: by, declinedAt: new Date() })
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, version.id),
+        inArray(quoteVersions.status, ['offered', 'held']),
+      ),
+    )
+    .returning({ id: quoteVersions.id });
+  if (withdrawn.length === 0) return;
+  await appendEvent(scope, {
+    type: 'quote.version_declined',
+    actor: by,
+    subjectId: version.id,
+    payload: { quoteId: version.quoteId, versionNo: version.versionNo },
+    idempotencyKey: `quote.version_declined:${version.id}`,
+    jobId: version.jobId,
+  });
+  await closeExtraWorkOf(scope, version.id, 'withdrawn', { actor: by, jobId: version.jobId });
+  // Held work that is withdrawn leaves Ben's queue with it.
+  if (version.status === 'held')
+    await resolveException(scope, {
+      key: exceptionKey.outsideGuardrails(version.id),
+      resolution: 'cleared',
+      by,
+    });
+}
+
+/** Accept extra work. Opens its own transaction; a diary change calls `acceptOfferedWithin` instead. */
+export async function acceptOfferedQuote(
+  db: Database,
+  context: BusinessContext,
+  input: OfferedDecisionInput,
+): Promise<OfferedDecision> {
+  return withBusiness(db, context, (scope) => acceptOfferedWithin(scope, input));
+}
+
+/** Decline extra work. The quote that stood is not replaced. */
+export async function declineOfferedQuote(
+  db: Database,
+  context: BusinessContext,
+  input: OfferedDecisionInput,
+): Promise<OfferedDecision> {
+  return withBusiness(db, context, (scope) => declineOfferedWithin(scope, input));
 }
 
 // ---------------------------------------------------------------- reissuing a lapsed quote

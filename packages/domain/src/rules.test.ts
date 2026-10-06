@@ -130,6 +130,8 @@ describe('the handyman’s envelope', () => {
       },
     ]);
     expect(checkEnvelope({ ...input, totalPence: 14_700 }).check).toBe('outside');
+    // Extra work is a new price. The time band still applies; this total does not hold it.
+    expect(checkEnvelope({ ...input, totalPence: 80_000, enforceTotalEnvelope: false }).check).toBe('inside');
   });
 
   it('a time inside the band never takes the total outside through the whole-pound rounding', () => {

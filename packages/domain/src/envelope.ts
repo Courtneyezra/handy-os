@@ -54,6 +54,12 @@ export interface EnvelopeInput {
   /** The recalculated total. */
   totalPence: number;
   lines: readonly EnvelopeLine[];
+  /**
+   * Whether the job-total envelope applies. Extra work found on site is a new price the customer
+   * accepts, not a tweak of the engine's total, so that path passes false. Defaults to true, which
+   * is the envelope a handyman's ordinary edit is held to.
+   */
+  enforceTotalEnvelope?: boolean;
 }
 
 export interface EnvelopeResult {
@@ -95,7 +101,11 @@ export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
   );
   const allowedHighPence =
     Math.floor((input.engineTotalPence * (100 + input.jobEnvelopePercent)) / 100) + roundingPence;
-  if (input.totalPence < allowedLowPence || input.totalPence > allowedHighPence) {
+  // Extra work is priced as its own quote. The time band still applies; the job total does not.
+  if (
+    input.enforceTotalEnvelope !== false &&
+    (input.totalPence < allowedLowPence || input.totalPence > allowedHighPence)
+  ) {
     breaches.push({
       kind: 'total_outside_envelope',
       engineTotalPence: input.engineTotalPence,

@@ -4,7 +4,9 @@
  * refresh of a lapsed quote, a payment for a checkout that no longer stands, and the link's preview. An embedded Postgres, a fake model and the fake payment provider: no keys, no
  * network.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
   invoicePdfPath,
@@ -30,12 +32,14 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
+import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
+import { resolveDeskException } from './actions/exceptions';
 
 const API = 'https://api.handy.example.invalid';
 const WEB = 'https://app.handy.example.invalid';
@@ -53,6 +57,8 @@ let secrets: Map<string, string>;
 let errors: unknown[];
 let now: Date;
 let routes: (request: Request) => Promise<Response>;
+/** One fake SMS provider for the file: its message ids count from one, and the database is shared. */
+const texting = createFakeProviders();
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -964,6 +970,27 @@ describe('the payment provider’s webhook', () => {
     ]);
   });
 
+  it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    now = minutesOn(2);
+    const paid = await webhook(reference);
+    expect([paid.status, await paid.json()]).toEqual([200, { ok: true, outcome: 'booked' }]);
+    expect(await exceptionsOf(jobId)).toEqual([]);
+
+    const edited = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      minutesOn(3),
+    );
+    expect(edited.status).toBe('approved');
+    expect(await exceptionsOf(jobId)).toMatchObject([
+      { kind: 'held', reason: 'paid_version_replaced', since: minutesOn(1).toISOString() },
+    ]);
+  });
+
   it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
     const { token, jobId } = await quoted();
     const first = referenceOf((await checkout(token, DEPOSIT)).payUrl);
@@ -1012,6 +1039,48 @@ describe('the payment provider’s webhook', () => {
     expect([elsewhere.status, await elsewhere.json()]).toEqual([404, { error: 'unknown_payment' }]);
     expect(await t.admin(`select 1 from payments where provider_reference = $1`, [reference])).toEqual([]);
   });
+
+  it('texts the customer the date and the handyman’s name once the date is booked', async () => {
+    const { token } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    const providers = texting;
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      documents,
+      notices: { providers },
+    });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    const deliver = () => {
+      const delivery = payments.webhookFor(reference, SECRET, now);
+      return telling(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: delivery.rawBody,
+          headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        }),
+      );
+    };
+    expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'booked' });
+    expect(providers.messaging.sent).toEqual([
+      expect.objectContaining({
+        channel: 'sms',
+        to: seeded.first.customerPhone,
+        body: "You're booked with Sam Sample on Wednesday 7 October 2026. We'll message you when he sets off.",
+      }),
+    ]);
+    // The same payment again books nothing new and texts nothing again.
+    expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'already_settled' });
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
 });
 
 describe('the quote link and its preview', () => {
@@ -1056,5 +1125,201 @@ describe('the quote link and its preview', () => {
     const html = await (await get(quoteLinkPath(token))).text();
     expect(html).toContain('Your quote from Handy Services: £215');
     expect(html).toContain(`/q/${token}/preview.png?v=2`);
+  });
+});
+
+describe('extra work found on site, answered on the quote page', () => {
+  it('texts the link, shows the extra work behind it, and takes the customer’s answer with no login', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const providers = texting;
+    const notices = { providers, now: () => now };
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      documents,
+      notices,
+    });
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    const delivery = payments.webhookFor(reference, SECRET, now);
+    await telling(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      }),
+    );
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+
+    const proposed = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 },
+      },
+      { ...notices, quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}` },
+    );
+    expect(proposed.status).toBe('proposed');
+    const asked = providers.messaging.sent.find((message) => message.body.includes('has found extra work'));
+    expect(asked?.body).toMatch(/Board over the hole/);
+    expect(asked?.body.endsWith(`Accept or decline it here: ${API}${quoteLinkPath(token)}`)).toBe(true);
+
+    const answerAt = (route: 'acceptExtraWork' | 'declineExtraWork', extraWorkId: string, at = token) =>
+      telling(
+        new Request(`${API}${path(route, at)}`, {
+          method: 'POST',
+          body: JSON.stringify({ extraWorkId }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    const before = QuotePageView.parse(
+      await (await telling(new Request(`${API}${path('view', token)}`))).json(),
+    );
+    expect(before.state).toBe('accepted');
+    expect(before.extraWork).toMatchObject({ title: 'Board over the hole', otherWorkChanged: false });
+    expect(before.extraWork?.lines.map((line) => line.description)).toContain('Board over the hole');
+    expect(before.extraWork?.pricePence).toBeGreaterThan(0);
+    expect(before.extraWork?.extraWorkId).toBe(proposed.extraWorkId);
+
+    // An answer for another proposal than the one waiting is refused, and changes nothing.
+    const other = await answerAt('acceptExtraWork', randomUUID());
+    expect([other.status, await other.json()]).toEqual([409, { error: 'out_of_order' }]);
+    expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+
+    const accepted = await answerAt('acceptExtraWork', proposed.extraWorkId);
+    expect(accepted.status).toBe(200);
+    const after = QuotePageView.parse(await accepted.json());
+    expect(after.extraWork).toBeNull();
+    // The page now shows the job as agreed: the extra's lines and total, and the balance that adds.
+    expect(after.quote?.lines.map((line) => line.description)).toContain('Board over the hole');
+    expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);
+    expect(after.booking?.paidPence).toBe(before.booking?.paidPence);
+    expect(after.booking?.balancePence).toBe(before.extraWork!.totalPence - before.booking!.paidPence);
+    expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
+      status: 'accepted',
+    });
+    // The paid version is replaced by one the customer accepted: nothing for Ben to settle.
+    expect(
+      await one(
+        `select status from quote_versions where id = (select quote_version_id from checkouts
+        where job_id = $1 and status = 'paid')`,
+        [jobId],
+      ),
+    ).toEqual({ status: 'superseded' });
+    expect(await exceptionsOf(jobId)).not.toContainEqual(
+      expect.objectContaining({ reason: 'paid_version_replaced' }),
+    );
+    expect(
+      await one(`select count(*)::int as n from tasks where job_id = $1 and title = $2`, [
+        jobId,
+        'Board over the hole',
+      ]),
+    ).toEqual({ n: 1 });
+    // The same answer again is the same answer; a decline of it now is refused, and changes nothing.
+    expect((await answerAt('acceptExtraWork', proposed.extraWorkId)).status).toBe(200);
+    const again = await answerAt('declineExtraWork', proposed.extraWorkId);
+    expect([again.status, await again.json()]).toEqual([404, { error: 'not_found' }]);
+    expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
+      status: 'accepted',
+    });
+    // A later edit approved inside his steps is the job as it now stands: the page follows it.
+    const current = await one<{ id: string; minutes: number }>(
+      `select v.id, l.minutes from quote_versions v join quote_lines l on l.quote_version_id = v.id
+        where v.status = 'approved' and l.line_key = 'line_1'
+          and v.quote_id = (select quote_id from quote_links where token = $1)`,
+      [token],
+    );
+    const edited = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: current!.id,
+      byPartyId: handyman,
+      edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 1 }] },
+    });
+    expect(edited.status).toBe('approved');
+    const later = QuotePageView.parse(
+      await (await telling(new Request(`${API}${path('view', token)}`))).json(),
+    );
+    expect(later.quote?.totalPence).toBe(edited.totalPence);
+    expect(later.booking?.balancePence).toBe(Math.max(0, edited.totalPence - later.booking!.paidPence));
+
+    // A token that is not this quote's answers nothing.
+    const stranger = await answerAt(
+      'acceptExtraWork',
+      proposed.extraWorkId,
+      newQuoteLinkToken(seeded.first.businessId),
+    );
+    expect(stranger.status).toBe(404);
+    expect(errors).toEqual([]);
+  });
+
+  it('puts held extra work Ben approves on his queue to the customer, with the quote link', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
+    const held = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: {
+          title: 'Rehang the gate',
+          category: 'general_fixing',
+          minutes: 30,
+          changes: [{ lineKey: 'line_1', minutes: 1 }],
+        },
+      },
+      links,
+    );
+    expect(held.status).toBe('held');
+    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'outside_guardrails');
+    expect(card).toBeDefined();
+    const ben = {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    };
+    const texted = () =>
+      texting.messaging.sent.filter(
+        (message) => message.body.includes('Rehang the gate') && message.body.includes(quoteLinkPath(token)),
+      );
+
+    // With nobody to text, approving changes nothing.
+    await expect(
+      resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, null),
+    ).rejects.toMatchObject({ status: 503, code: 'notices_not_configured' });
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'held',
+    });
+
+    const resolved = await resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, links);
+    expect(resolved).toEqual({ id: card!.id, outcome: 'resolved' });
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(texted()).toHaveLength(1);
+    expect(texted()[0]?.body).toContain('and the other work has been updated');
+    // Approving does not replace the quote that stands: the customer answers on the page.
+    const shown = QuotePageView.parse(await (await get(path('view', token))).json());
+    expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(errors).toEqual([]);
   });
 });

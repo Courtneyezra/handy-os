@@ -1,0 +1,713 @@
+/**
+ * From booked to done: the taps, the photos, the completion gate, extra work and the date it
+ * re-walks. An embedded Postgres, a fake model and the fake gate.
+ *
+ * The seeded handyman works Mondays, except 2026-10-19, and already holds the morning of
+ * 2026-10-07. Each test books a different Monday so the two do not take the same half day.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { formatPence } from '@handy-os/domain';
+import { assignRole, PermissionDeniedError } from '@handy-os/identity';
+import {
+  approveOrEditQuote,
+  draftQuoteFromIntake,
+  loadQuoteForJob,
+  type IntakeLine,
+} from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { confirmBooking, holdSlot, type SlotType } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import {
+  acceptExtraWork,
+  completeJob,
+  decideHeldExtraWork,
+  declineExtraWork,
+  proposeExtraWork,
+  recordTaskPhoto,
+  reportProgress,
+} from './job-progress';
+import { memoryObjectStore, type ObjectStore } from './storage';
+
+const NOW = new Date('2026-10-06T10:00:00Z');
+const TEST = systemActor('test');
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
+
+const intake: IntakeLine[] = [
+  {
+    lineId: 'line_1',
+    title: 'Fix the dripping kitchen tap',
+    category: 'plumbing_minor',
+    assumptions: ['isolation valve works'],
+  },
+  { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+];
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let providers: FakeProviders;
+let photos: ObjectStore;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  providers = createFakeProviders();
+  photos = memoryObjectStore();
+});
+afterAll(() => t.close());
+
+const LINKS = 'https://api.handy.example.invalid/q/';
+const notices = () => ({ providers, now: () => NOW, quoteLinkUrl: (token: string) => `${LINKS}${token}` });
+const handyman = () => seeded.first.parties.contractor;
+const customer = () => seeded.first.parties.customer;
+const handymanName = () => 'Test Handyman';
+const texts = (body: string) =>
+  providers.messaging.sent.filter((message) => message.channel === 'sms' && message.body === body);
+
+async function newJob(business: SeededBusiness = seeded.first): Promise<string> {
+  return withBusiness(t.db, business, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Tap and shelves',
+      requestedByPartyId: business.parties.customer,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: TEST,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: business.parties.customer,
+      stage: 'scoping',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'scoping' },
+      idempotencyKey: `test:job:${jobId}`,
+      jobId,
+    });
+    const assignmentId = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id: assignmentId,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: business.parties.contractor,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: TEST,
+      subjectId: assignmentId,
+      payload: { jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+      idempotencyKey: `test:assignment:${assignmentId}`,
+      jobId,
+    });
+    return jobId;
+  });
+}
+
+async function quotedJob(business: SeededBusiness = seeded.first) {
+  const jobId = await newJob(business);
+  const drafted = await draftQuoteFromIntake(
+    t.db,
+    business,
+    { jobId, intakeLines: intake },
+    {
+      llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [
+            {
+              lineIndex: 0,
+              time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] },
+              materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+            },
+            { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+          ],
+        });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  return { jobId, versionId: drafted.versionId };
+}
+
+/** Book a confirmed place and move the job to scheduled. The minutes are the diary's, not the quote's. */
+async function book(jobId: string, day: string, slot: SlotType, minutes: number): Promise<string> {
+  return withBusiness(t.db, seeded.first, async (scope) => {
+    const held = await holdSlot(
+      scope,
+      { jobId, contractorPartyId: handyman(), day, slot, minutes, by: TEST },
+      NOW,
+    );
+    await confirmBooking(scope, { bookingId: held.bookingId, by: TEST }, NOW);
+    const [job] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    if (!job) throw new Error('missing job');
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'scheduled' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: job.stage, to: 'scheduled' },
+      idempotencyKey: `test:stage:${jobId}:scheduled`,
+      jobId,
+    });
+    return held.bookingId;
+  });
+}
+
+/** The job's tasks, by title. Booking makes one for each line of the quote the customer paid. */
+const jobTasks = (jobId: string) =>
+  t.admin<{ id: string; title: string }>(`select id, title from tasks where job_id = $1 order by title`, [
+    jobId,
+  ]);
+
+/**
+ * The offered version's total, the price of its new lines, and the on-site minutes between it and
+ * the standing version.
+ */
+async function offerOf(extraWorkId: string) {
+  const [row] = await t.admin<{ offered: number; added: number; minutes: number; token: string }>(
+    `select o.total_pence as offered,
+            (select token from quote_links l where l.quote_id = o.quote_id) as token,
+            (select sum(labour_pence + materials_pence + adjustment_pence) from quote_lines n
+              where n.quote_version_id = o.id
+                and n.line_key not in (select line_key from quote_lines where quote_version_id = s.id))::int as added,
+            (select sum(minutes + allowance_minutes) from quote_lines where quote_version_id = o.id)::int
+          - (select sum(minutes + allowance_minutes) from quote_lines where quote_version_id = s.id)::int as minutes
+       from extra_work e
+       join quote_versions o on o.id = e.quote_version_id
+       join quote_versions s on s.quote_id = o.quote_id and s.status = 'approved'
+      where e.id = $1`,
+    [extraWorkId],
+  );
+  if (!row) throw new Error('missing offer');
+  return row;
+}
+
+const offerText = (
+  title: string,
+  offer: { offered: number; added: number; token: string },
+  otherWorkChanged = false,
+) =>
+  `${handymanName()} has found extra work: ${title}, ${formatPence(offer.added)}` +
+  (otherWorkChanged ? ', and the other work has been updated' : '') +
+  `; new job total ${formatPence(offer.offered)}. It waits for you to accept it before he starts. ` +
+  `Accept or decline it here: ${LINKS}${offer.token}`;
+
+const signedOff = (jobId: string) => ({
+  jobId,
+  byPartyId: handyman(),
+  verdict: 'happy' as const,
+  reason: null,
+  signature: null,
+  nothingToReport: true,
+  snags: null,
+  extras: null,
+  accessNotes: null,
+});
+
+async function photographAll(jobId: string) {
+  for (const task of await jobTasks(jobId)) {
+    await photo(jobId, task.id, 'before');
+    await photo(jobId, task.id, 'after');
+  }
+}
+
+const extra = (jobId: string, line: Parameters<typeof proposeExtraWork>[2]['line']) =>
+  proposeExtraWork(t.db, seeded.first, { jobId, byPartyId: handyman(), line }, notices());
+
+const extraStatus = async (extraWorkId: string) =>
+  (await t.admin<{ status: string }>(`select status from extra_work where id = $1`, [extraWorkId]))[0]
+    ?.status;
+
+const progress = (jobId: string, step: 'on_my_way' | 'arrived') =>
+  reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman(), step }, notices());
+
+async function arrive(jobId: string) {
+  await progress(jobId, 'on_my_way');
+  await progress(jobId, 'arrived');
+}
+
+const photo = (jobId: string, taskId: string, phase: 'before' | 'after') =>
+  recordTaskPhoto(
+    t.db,
+    seeded.first,
+    { jobId, byPartyId: handyman(), taskId, phase, contentType: 'image/png', bytes: PNG },
+    photos,
+  );
+
+describe('from booked to done', () => {
+  it('tells the customer on the way, on arrival and when the work is finished', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-10-12', 'am', 90);
+    const tasks = await jobTasks(jobId);
+    expect(tasks.map((task) => task.title)).toEqual(['Fix the dripping kitchen tap', 'Put up three shelves']);
+
+    const way = await progress(jobId, 'on_my_way');
+    expect(way).toEqual({ step: 'on_my_way', words: 'Test Handyman is on the way.' });
+    await progress(jobId, 'on_my_way');
+    expect(texts('Test Handyman is on the way.')).toHaveLength(1);
+
+    const there = await progress(jobId, 'arrived');
+    expect(there.words).toBe('Test Handyman has arrived.');
+    expect(texts('Test Handyman has arrived.')).toEqual([
+      expect.objectContaining({ to: seeded.first.customerPhone, channel: 'sms' }),
+    ]);
+
+    const early = completeJob(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        verdict: null,
+        reason: null,
+        signature: { contentType: 'image/png', bytes: PNG },
+        nothingToReport: true,
+        snags: null,
+        extras: null,
+        accessNotes: null,
+      },
+      photos,
+      notices(),
+    );
+    const failures = tasks.flatMap((task) => [`photo_before:${task.id}`, `photo_after:${task.id}`]);
+    await expect(early).rejects.toMatchObject({ code: 'not_ready' });
+    expect(
+      ((await early.catch((error: unknown) => error)) as { failures: string[] }).failures.sort(),
+    ).toEqual(failures.sort());
+
+    const [first, second] = tasks;
+    if (!first || !second) throw new Error('missing tasks');
+    const before = await photo(jobId, first.id, 'before');
+    expect(before.url).toMatch(/^memory:\/\//);
+    expect((await photo(jobId, first.id, 'before')).documentId).toBe(before.documentId);
+    await photo(jobId, first.id, 'after');
+    await expect(completeJob(t.db, seeded.first, signedOff(jobId), photos, notices())).rejects.toMatchObject({
+      code: 'not_ready',
+      failures: [`photo_before:${second.id}`, `photo_after:${second.id}`],
+    });
+    await photo(jobId, second.id, 'before');
+    await photo(jobId, second.id, 'after');
+
+    const done = await completeJob(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        verdict: null,
+        reason: null,
+        signature: { contentType: 'image/png', bytes: PNG },
+        nothingToReport: true,
+        snags: null,
+        extras: null,
+        accessNotes: null,
+      },
+      photos,
+      notices(),
+    );
+    expect(done).toEqual({ step: 'complete', words: 'Test Handyman has finished the work.' });
+    await completeJob(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        verdict: null,
+        reason: null,
+        signature: null,
+        nothingToReport: true,
+        snags: null,
+        extras: null,
+        accessNotes: null,
+      },
+      photos,
+      notices(),
+    );
+    expect(texts('Test Handyman has finished the work.')).toHaveLength(1);
+    expect(await t.admin(`select id from job_completions where job_id = $1`, [jobId])).toHaveLength(1);
+    expect(
+      await t.admin(
+        `select payload->>'step' as step from events where subject_id = $1 and type = 'job.progress_reported' order by seq`,
+        [jobId],
+      ),
+    ).toEqual([{ step: 'on_my_way' }, { step: 'arrived' }, { step: 'complete' }]);
+    await expect(progress(jobId, 'on_my_way')).rejects.toMatchObject({ code: 'out_of_order' });
+  });
+
+  it('refuses the wrong handyman, a job with no date, a step out of order, and extra work on a draft', async () => {
+    const bare = await newJob();
+    await expect(progress(bare, 'on_my_way')).rejects.toMatchObject({ code: 'not_booked' });
+
+    const { jobId, versionId } = await quotedJob();
+    await book(jobId, '2026-12-07', 'am', 90);
+    const other = await withBusiness(t.db, seeded.first, async (scope) => {
+      const partyId = randomUUID();
+      await scope.tx.insert(schema.parties).values({
+        id: partyId,
+        businessId: scope.businessId,
+        kind: 'person',
+        displayName: 'Second Test Handyman',
+        createdFrom: 'seed',
+      });
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: TEST,
+        subjectId: partyId,
+        payload: { kind: 'person', createdFrom: 'seed' },
+        idempotencyKey: `test:party:${partyId}`,
+      });
+      await assignRole(scope, { partyId, role: 'contractor', by: TEST });
+      return partyId;
+    });
+    await expect(
+      reportProgress(t.db, seeded.first, { jobId, byPartyId: other, step: 'on_my_way' }, notices()),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      reportProgress(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: seeded.second.parties.contractor, step: 'on_my_way' },
+        notices(),
+      ),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+
+    await expect(progress(jobId, 'arrived')).rejects.toMatchObject({ code: 'out_of_order' });
+    await arrive(jobId);
+    await expect(
+      proposeExtraWork(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          byPartyId: handyman(),
+          line: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+        },
+        notices(),
+      ),
+    ).rejects.toMatchObject({ code: 'quote_not_approved' });
+    expect(await t.admin(`select 1 from extra_work where job_id = $1`, [jobId])).toEqual([]);
+    expect(versionId).toBeTruthy();
+  });
+
+  it('offers extra work inside his steps and moves the day when the afternoon is already taken', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    // 200 minutes still fits a morning. The extra pushes it past a half day, and the afternoon of
+    // that Monday is filled so it cannot stay.
+    const bookingId = await book(jobId, '2026-10-26', 'am', 200);
+    const filler = await newJob();
+    await book(filler, '2026-10-26', 'pm', 240);
+    await arrive(jobId);
+
+    const title = 'Board over the hole';
+    const proposed = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman(), line: { title, category: 'general_fixing', minutes: 90 } },
+      notices(),
+    );
+    expect(proposed.status).toBe('proposed');
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(offer.added).toBeGreaterThan(0);
+    expect(texts(offerText(title, offer))).toEqual([
+      expect.objectContaining({ to: seeded.first.customerPhone, channel: 'sms' }),
+    ]);
+
+    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(accepted).toMatchObject({
+      status: 'accepted',
+      extraWorkId: proposed.extraWorkId,
+      day: '2026-11-02',
+      dateChanged: true,
+    });
+    expect(await t.admin(`select id from tasks where job_id = $1 and title = $2`, [jobId, title])).toEqual([
+      { id: accepted.taskId },
+    ]);
+    expect(
+      await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [bookingId]),
+    ).toEqual([{ first_day: '2026-11-02', slot: 'full_day', minutes: 200 + offer.minutes }]);
+    expect(texts(`${handymanName()} will do the extra work (${title}).`)).toHaveLength(1);
+    expect(texts(`Your booking with ${handymanName()} is now Monday 2 November 2026.`)).toHaveLength(1);
+    const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(standing?.current).toMatchObject({ status: 'approved' });
+    expect(standing?.current?.id).not.toBe(versionId);
+
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(texts(`${handymanName()} will do the extra work (${title}).`)).toHaveLength(1);
+    expect(await jobTasks(jobId)).toHaveLength(3);
+  });
+
+  it('grows the booking by the time of lines he re-timed as well as the new one', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const bookingId = await book(jobId, '2026-11-23', 'am', 90);
+    await arrive(jobId);
+    const proposed = await extra(jobId, {
+      title: 'Seal round the sink',
+      category: 'general_fixing',
+      minutes: 30,
+      changes: [{ lineKey: 'line_1', minutes: 70 }],
+    });
+    expect(proposed.status).toBe('proposed');
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(offer.minutes).toBeGreaterThan(30);
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(await t.admin(`select minutes from bookings where id = $1`, [bookingId])).toEqual([
+      { minutes: 90 + offer.minutes },
+    ]);
+  });
+
+  it('holds extra work outside his time band and does not text the customer', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-11-09', 'am', 90);
+    await arrive(jobId);
+    const before = providers.messaging.sent.length;
+    const proposed = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        line: {
+          title: 'A line outside his band',
+          category: 'general_fixing',
+          minutes: 15,
+          changes: [{ lineKey: 'line_1', minutes: 1 }],
+        },
+      },
+      notices(),
+    );
+    expect(proposed.status).toBe('held');
+    expect(providers.messaging.sent).toHaveLength(before);
+    const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(standing?.current).toMatchObject({ id: versionId, status: 'approved' });
+    await expect(
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'waiting_for_operator' });
+
+    await expect(
+      decideHeldExtraWork(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: handyman(), decision: 'approve' },
+        notices(),
+      ),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+    const approved = await decideHeldExtraWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: seeded.first.parties.operator, decision: 'approve' },
+      notices(),
+    );
+    expect(approved).toMatchObject({ extraWorkId: proposed.extraWorkId, status: 'proposed' });
+    // Held, it was on Ben's queue; approved, it leaves it.
+    expect(
+      await t.admin(`select resolution from exceptions where job_id = $1 and reason = $2`, [
+        jobId,
+        'time_outside_band',
+      ]),
+    ).toEqual([{ resolution: 'approved' }]);
+    const stillStanding = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(stillStanding?.current).toMatchObject({ id: versionId, status: 'approved' });
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(texts(offerText('A line outside his band', offer, true))).toHaveLength(1);
+
+    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(accepted).toMatchObject({ status: 'accepted', extraWorkId: proposed.extraWorkId });
+    const after = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(after?.current?.totalPence).toBe(offer.offered);
+    expect(
+      await t.admin(`select id from tasks where job_id = $1 and title = $2`, [
+        jobId,
+        'A line outside his band',
+      ]),
+    ).toEqual([{ id: accepted.taskId }]);
+  });
+
+  it('closes held extra work the operator declines, and he can propose again', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-11-30', 'am', 90);
+    await arrive(jobId);
+    const held = await extra(jobId, {
+      title: 'Outside his band',
+      category: 'general_fixing',
+      minutes: 15,
+      changes: [{ lineKey: 'line_1', minutes: 1 }],
+    });
+    expect(held.status).toBe('held');
+    const declined = await decideHeldExtraWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: seeded.first.parties.operator, decision: 'decline' },
+      notices(),
+    );
+    expect(declined).toMatchObject({ extraWorkId: held.extraWorkId, status: 'declined' });
+    expect(await extraStatus(held.extraWorkId)).toBe('declined');
+    const again = await extra(jobId, { title: 'Ease the door', category: 'general_fixing', minutes: 20 });
+    expect(again).toMatchObject({ status: 'proposed' });
+    expect(again.extraWorkId).not.toBe(held.extraWorkId);
+  });
+
+  it('withdraws an offer that a later version replaced, so it is not left to accept', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-12-14', 'am', 90);
+    await arrive(jobId);
+    const proposed = await extra(jobId, { title: 'Fill the crack', category: 'general_fixing', minutes: 20 });
+    expect(proposed.status).toBe('proposed');
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines: [{ lineKey: 'line_2', minutes: 100 }] },
+    });
+    expect(await extraStatus(proposed.extraWorkId)).toBe('withdrawn');
+    await expect(
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    const again = await extra(jobId, { title: 'Fill the crack', category: 'general_fixing', minutes: 20 });
+    expect(again).toMatchObject({ status: 'proposed' });
+    expect(again.extraWorkId).not.toBe(proposed.extraWorkId);
+  });
+
+  it('withdraws unanswered extra work when the job is completed, and the booking does not move', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const bookingId = await book(jobId, '2026-12-21', 'am', 90);
+    await arrive(jobId);
+    const first = await extra(jobId, { title: 'Oil the hinges', category: 'general_fixing', minutes: 10 });
+    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(accepted).toMatchObject({ extraWorkId: first.extraWorkId, status: 'accepted' });
+    const booked = await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [
+      bookingId,
+    ]);
+    const standingBefore = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    const proposed = await extra(jobId, {
+      title: 'Rehang the gate',
+      category: 'general_fixing',
+      minutes: 60,
+    });
+    expect(proposed.status).toBe('proposed');
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await extraStatus(proposed.extraWorkId)).toBe('withdrawn');
+    await expect(
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      declineExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(
+      await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [bookingId]),
+    ).toEqual(booked);
+    const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(standing?.current?.id).toBe(standingBefore?.current?.id);
+    expect(standing?.current?.id).not.toBe(versionId);
+  });
+
+  it('clears Ben’s card for held extra work the job was finished without', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-01-04', 'am', 90);
+    await arrive(jobId);
+    const held = await extra(jobId, {
+      title: 'Outside his band',
+      category: 'general_fixing',
+      minutes: 15,
+      changes: [{ lineKey: 'line_1', minutes: 1 }],
+    });
+    expect(held.status).toBe('held');
+    const [row] = await t.admin<{ quote_version_id: string }>(
+      `select quote_version_id from extra_work where id = $1`,
+      [held.extraWorkId],
+    );
+    const card = () =>
+      t.admin<{ resolution: string | null }>(`select resolution from exceptions where public_key = $1`, [
+        `outside_guardrails:${row!.quote_version_id}`,
+      ]);
+    expect(await card()).toEqual([{ resolution: null }]);
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await extraStatus(held.extraWorkId)).toBe('withdrawn');
+    expect(await card()).toEqual([{ resolution: 'cleared' }]);
+  });
+
+  it('counts extra work accepted before completion: its task needs its own photos', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-01-11', 'am', 90);
+    await arrive(jobId);
+    await photographAll(jobId);
+    await extra(jobId, { title: 'Seal the window', category: 'general_fixing', minutes: 20 });
+    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    await expect(completeJob(t.db, seeded.first, signedOff(jobId), photos, notices())).rejects.toMatchObject({
+      code: 'not_ready',
+      failures: [`photo_before:${accepted.taskId}`, `photo_after:${accepted.taskId}`],
+    });
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await t.admin(`select stage from jobs where id = $1`, [jobId])).toEqual([{ stage: 'done' }]);
+  });
+
+  it('lets the customer decline extra work and leaves the booking where it is', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const bookingId = await book(jobId, '2026-11-16', 'am', 90);
+    await arrive(jobId);
+    const title = 'Ease the cupboard door';
+    const proposed = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman(), line: { title, category: 'general_fixing', minutes: 20 } },
+      notices(),
+    );
+    expect(proposed.status).toBe('proposed');
+    const declined = await declineExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(declined).toMatchObject({ status: 'declined', extraWorkId: proposed.extraWorkId });
+    expect(
+      texts(`The extra work was not added. Your booking with ${handymanName()} still stands.`),
+    ).toHaveLength(1);
+    expect(
+      await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [bookingId]),
+    ).toEqual([{ first_day: '2026-11-16', slot: 'am', minutes: 90 }]);
+    expect(await t.admin(`select id from tasks where job_id = $1 and title = $2`, [jobId, title])).toEqual(
+      [],
+    );
+  });
+});

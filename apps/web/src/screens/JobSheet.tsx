@@ -4,8 +4,8 @@
  * what has happened to it.
  *
  * What is shown is what the API sent for this viewer. The screen hides nothing itself: a handyman
- * who has only been offered the job, or whose job is finished, is sent no address, so there is none
- * here to show.
+ * who has only been offered the job, whose job is not booked yet, or whose job is finished, is sent
+ * no address, so there is none here to show.
  */
 import type { JobSheet as Sheet, OfferTrail } from '@handy-os/contracts';
 import { ArrowLeft, Image as ImageIcon } from 'lucide-react';

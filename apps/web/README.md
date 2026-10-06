@@ -1,7 +1,7 @@
 # @handy-os/web
 
 The web app. Two dashboards are built, Ben works his queue from one of them, the handyman has his
-suggested day, and the customer's quote page books and pays:
+suggested day, and the customer's quote page books, pays and answers extra work:
 
 - **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
   waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
@@ -16,8 +16,11 @@ suggested day, and the customer's quote page books and pays:
   her himself, which leaves it on no job. Beside it, every open job (`/desk/jobs`), to look at.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes one payment:
-  the deposit, or the whole price. The founder's views, and every other action (answering an offer,
-  approving a quote) are later changes. `docs/personas.md` says who each screen is for.
+  the deposit, or the whole price. Once booked, extra work the handyman found on site is shown there
+  for the customer to accept or decline, and after they accept it the page shows the job as it now
+  stands, its new total, and that total less what is paid as due when the job is done. The founder's
+  views, and every other action (answering an offer, approving a quote) are later changes.
+  `docs/personas.md` says who each screen is for.
 
 ## How it is put together
 

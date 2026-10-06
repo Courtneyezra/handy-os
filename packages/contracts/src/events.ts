@@ -18,6 +18,7 @@ import {
   IDENTIFIER_KINDS,
   JOB_CATEGORIES,
   JOB_STAGES,
+  PROGRESS_STEPS,
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
   MESSAGE_CHANNELS,
@@ -108,6 +109,8 @@ export const DOMAIN_TABLES = [
   'quote_price_locks',
   'bookings',
   'checkouts',
+  'job_completions',
+  'extra_work',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -205,6 +208,24 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ from: z.enum(JOB_STAGES), to: z.enum(JOB_STAGES) }),
+  },
+  /** The handyman tapped on my way, arrived, or complete. The step is the whole payload. */
+  'job.progress_reported': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
+  },
+  /**
+   * The completion gate passed. `signOff` says how the customer closed it. A reason they wrote stays
+   * on the completion row: this payload carries no words.
+   */
+  'job.completed': {
+    subject: 'job_completions',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      signOff: z.enum(['signature', 'happy', 'not_happy']),
+    }),
   },
   'job.escalated_to_operator': {
     subject: 'jobs',
@@ -531,6 +552,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
   },
+  /**
+   * Extra work inside the handyman's time steps, offered to the customer. It does not replace the
+   * quote that stands until they accept it.
+   */
+  'quote.version_offered': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
+  },
   'quote.version_approved': {
     subject: 'quote_versions',
     version: 1,
@@ -654,10 +684,47 @@ export const EVENT_REGISTRY = {
       days: z.number().int().min(1),
     }),
   },
+  /** The booked place moved, or the work on it grew, because extra work was accepted. */
+  'booking.moved': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      day,
+      slot: z.enum(DIARY_SLOTS),
+      days: z.number().int().min(1),
+      minutes: z.number().int().min(1),
+    }),
+  },
   'booking.released': {
     subject: 'bookings',
     version: 1,
     payload: z.strictObject({ reason: z.enum(BOOKING_RELEASE_REASONS) }),
+  },
+  /** Extra work found on site. `standing` is proposed for the customer, or held for the operator. */
+  'extra.work_proposed': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      quoteVersionId: id,
+      standing: z.enum(['proposed', 'held']),
+    }),
+  },
+  'extra.work_accepted': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ quoteVersionId: id, taskId: id }),
+  },
+  'extra.work_declined': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ quoteVersionId: id }),
+  },
+  /** Closed without the customer's answer: its quote version was replaced, or the job was finished. */
+  'extra.work_withdrawn': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ quoteVersionId: id }),
   },
   'checkout.opened': {
     subject: 'checkouts',

@@ -7,6 +7,8 @@
  *   POST /public/v1/quotes/:token/checkout   hold the date and start the one payment
  *   POST /public/v1/quotes/:token/refresh    the customer asks for the expired quote again: its one reissue
  *   POST /public/v1/quotes/:token/cancel     the customer cancels the payment in progress, to choose again
+ *   POST /public/v1/quotes/:token/extra-work/accept   the customer accepts the extra work found on site
+ *   POST /public/v1/quotes/:token/extra-work/decline  the customer declines it
  *   POST /webhooks/payments/:businessId      the provider says what became of a payment
  *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
  *   GET  /q/:token/preview.png               the preview picture
@@ -29,10 +31,14 @@
  *   webhook    proves itself by signature over its raw body before a field is read, then one
  *              transaction issues the invoice, records the payment, books the date and moves the
  *              job on. A payment for a checkout that no longer stands books nothing: it is held
- *              unallocated for the desk. Delivered twice, it changes nothing the second time
+ *              unallocated for the desk. Delivered twice, it changes nothing the second time.
+ *              When a date was booked, the customer is texted the date and the handyman's name
+ *              after that transaction, through the one gate. A text that is refused or throws
+ *              does not undo the booking and does not fail the webhook.
  *
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
+import type { GateDeps } from '@handy-os/comms';
 import {
   exceptionKey,
   invoicePdfPath,
@@ -40,6 +46,7 @@ import {
   partyActor,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
+  QuoteExtraWorkAnswer,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
@@ -51,6 +58,12 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raisePaidWithoutDate, resolveException } from '@handy-os/desk';
+import {
+  hasAcceptedExtraWork,
+  acceptExtraWork,
+  declineExtraWork,
+  pendingExtraWork,
+} from '@handy-os/orchestration';
 import {
   cancelCheckout,
   failCheckout,
@@ -100,11 +113,13 @@ import {
   loadJobBooking,
   openDays,
   releaseHold,
+  sendBookingConfirmation,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
+import { commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -125,6 +140,11 @@ export interface QuotePageDeps {
   now?: () => Date;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
+  /**
+   * Texts the customer once a date is booked. Absent, the booking still stands and nothing is sent.
+   * JOB_NOTICE_CHANNEL is SMS: the date and the handyman's name.
+   */
+  notices?: GateDeps | null;
 }
 
 /** How far ahead the customer can pick a date: four weeks from tomorrow. */
@@ -235,6 +255,31 @@ async function paymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
 
 type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
+const linesOnPage = (version: QuoteVersionView): QuoteOnPage['lines'] =>
+  version.lines.map((line) => ({
+    description: line.description,
+    pricePence: line.linePence,
+    includesMaterials: line.materialsPence > 0,
+    notIncluded: (Array.isArray(line.notIncluded) ? line.notIncluded : []).filter(
+      (item): item is string => typeof item === 'string',
+    ),
+  }));
+
+/** Extra work waiting for the customer's answer: the new lines' price and the job as it would stand. */
+async function extraWorkOnPage(scope: BusinessScope, jobId: string): Promise<QuotePageView['extraWork']> {
+  const offer = await pendingExtraWork(scope, jobId);
+  return offer
+    ? {
+        extraWorkId: offer.extraWorkId,
+        title: offer.title,
+        pricePence: offer.pricePence,
+        otherWorkChanged: offer.otherWorkChanged,
+        lines: linesOnPage(offer.version),
+        totalPence: offer.totalPence,
+      }
+    : null;
+}
+
 async function quoteOnPage(scope: BusinessScope, version: QuoteVersionView): Promise<QuoteOnPage> {
   const lines = pricedLinesOfQuote(version.lines);
   const terms = await paymentTerms(scope);
@@ -249,14 +294,7 @@ async function quoteOnPage(scope: BusinessScope, version: QuoteVersionView): Pro
     bullets: (Array.isArray(messaging?.valueBullets) ? messaging.valueBullets : []).filter(
       (bullet): bullet is string => typeof bullet === 'string' && bullet.trim() !== '',
     ),
-    lines: version.lines.map((line) => ({
-      description: line.description,
-      pricePence: line.linePence,
-      includesMaterials: line.materialsPence > 0,
-      notIncluded: (Array.isArray(line.notIncluded) ? line.notIncluded : []).filter(
-        (item): item is string => typeof item === 'string',
-      ),
-    })),
+    lines: linesOnPage(version),
     totalPence: version.totalPence,
     vatPence: lineTotals(lines, await loadVatAccounting(scope)).vatPence,
     deposit: { duePence: deposit.dueOnAcceptancePence, balancePence: deposit.balancePence },
@@ -283,27 +321,34 @@ async function pageOf(
     dates: [],
     checkout: null,
     booking: null,
+    extraWork: null,
   } satisfies Partial<QuotePageView>;
 
   const booking = await loadJobBooking(scope, standing.jobId);
   const paid = await loadPaidCheckout(scope, standing.jobId);
   if (paid) {
-    // Accepted: what they accepted, what they paid, and the date if it was kept.
-    const accepted = await loadQuoteVersion(scope, paid.quoteVersionId);
+    // Accepted: what they paid for, or, once extra work has been accepted, the job's approved version
+    // as it now stands; what they paid, and the date if it was kept. With extra work, what is due
+    // when the job is done is the approved total less what was paid. The invoice is not changed here.
     const balance = await invoiceBalance(scope, paid.invoiceId!);
+    const extended = (await hasAcceptedExtraWork(scope, standing.jobId)) ? standing.version : null;
+    const agreed = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     return {
       ...base,
       state: 'accepted',
-      quote: accepted ? await quoteOnPage(scope, accepted) : null,
+      quote: agreed ? await quoteOnPage(scope, agreed) : null,
       booking: {
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
         paidPence: balance.paidPence,
-        balancePence: balance.outstandingPence,
+        balancePence: extended
+          ? Math.max(0, extended.totalPence - balance.paidPence)
+          : balance.outstandingPence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
       },
+      extraWork: await extraWorkOnPage(scope, standing.jobId),
     };
   }
 
@@ -491,6 +536,8 @@ const ROUTES = {
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
   refresh: pattern(QUOTE_PAGE_ROUTES.refresh),
   cancel: pattern(QUOTE_PAGE_ROUTES.cancel),
+  acceptExtraWork: pattern(QUOTE_PAGE_ROUTES.acceptExtraWork),
+  declineExtraWork: pattern(QUOTE_PAGE_ROUTES.declineExtraWork),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -609,6 +656,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
 
     const payment = { provider: deps.payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
+    // Set only when confirmBooking kept the date, including a retry of a payment already booked.
+    // An unallocated payment returns before that, so it never texts.
+    let confirmationFor: string | null = null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
       if (event.type === 'payment.failed') {
         const failed = await failCheckout(scope, payment, now);
@@ -630,7 +680,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
       // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
       // the date only if nobody else has it.
-      const { booked } = await confirmBooking(
+      const { booked, bookingId } = await confirmBooking(
         scope,
         { bookingId: settled.bookingId, by: PROVIDER_ACTOR },
         now,
@@ -656,11 +706,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         PROVIDER_ACTOR,
         event.occurredAt,
       );
+      if (booked) confirmationFor = bookingId;
       if (!settled.recorded) return 'already_settled';
       return booked ? 'booked' : 'paid_without_date';
     });
     // A payment that is no checkout of this business's: said so, so it shows in the provider's log and is retried.
     if (outcome === null) return json(404, { error: 'unknown_payment' });
+    if (confirmationFor && deps.notices) {
+      try {
+        await sendBookingConfirmation(deps.db, { businessId }, confirmationFor, deps.notices);
+      } catch (error) {
+        deps.onError?.(error, 'payments/webhook');
+      }
+    }
     return json(200, { ok: true, outcome });
   }
 
@@ -724,6 +782,46 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     }
     // The customer is looking at the refreshed price: its lock starts now.
     return view(token, true);
+  }
+
+  /**
+   * The customer answers the extra work found on site. The link is the credential: they answer as
+   * the job's customer, through the same accept and decline the desk uses. Answers the page.
+   */
+  async function answerExtraWork(
+    token: string,
+    decision: 'accept' | 'decline',
+    request: Request,
+  ): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteExtraWorkAnswer.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+
+    const businessId = businessOfQuoteLinkToken(token);
+    const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
+    if (!standing || !businessId) return json(404, NOT_FOUND, cors);
+    const answer = decision === 'accept' ? acceptExtraWork : declineExtraWork;
+    try {
+      await answer(
+        deps.db,
+        { businessId },
+        { jobId: standing.jobId, byPartyId: standing.customerPartyId, extraWorkId: parsed.data.extraWorkId },
+        deps.notices,
+      );
+    } catch (error) {
+      const refused = commandFailure(error);
+      if (refused) return json(refused.status, await refused.json(), cors);
+      throw error;
+    }
+    return view(token, false);
   }
 
   /** What the link's preview says, or null for a link with no approved quote behind it. */
@@ -816,7 +914,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.open)) ||
         (token = tokenOf(ROUTES.checkout)) ||
         (token = tokenOf(ROUTES.refresh)) ||
-        (token = tokenOf(ROUTES.cancel))
+        (token = tokenOf(ROUTES.cancel)) ||
+        (token = tokenOf(ROUTES.acceptExtraWork)) ||
+        (token = tokenOf(ROUTES.declineExtraWork))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -833,6 +933,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.cancel.test(pathname)) {
           name = 'quotes/cancel';
           return await cancel(token);
+        }
+        if (ROUTES.acceptExtraWork.test(pathname) || ROUTES.declineExtraWork.test(pathname)) {
+          const decision = ROUTES.acceptExtraWork.test(pathname) ? 'accept' : 'decline';
+          name = `quotes/extra-work/${decision}`;
+          return await answerExtraWork(token, decision, request);
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
         return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);

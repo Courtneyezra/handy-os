@@ -46,6 +46,14 @@ export {
   type PlannedStop,
   type WorkPeriod,
 } from './day-plan';
+export {
+  COMPLETION_SIGNOFF,
+  completionGate,
+  type CompletionInput,
+  type CompletionLeftover,
+  type CompletionPhoto,
+  type CompletionSignOff,
+} from './completion-gate';
 export { depositFor } from './deposit';
 export {
   checkEnvelope,

@@ -49,6 +49,7 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
 const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
+const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a moment.';
 
 export interface QuotePageProps {
   client: QuoteClient;
@@ -117,7 +118,7 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
             </Message>
           </Panel>
         ) : view.state === 'accepted' ? (
-          <Accepted view={view} quote={view.quote} />
+          <Accepted view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
         ) : view.state === 'expired' ? (
           <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
         ) : (
@@ -632,7 +633,17 @@ function Expired({
   );
 }
 
-function Accepted({ view, quote }: { view: QuotePageView; quote: Quote }) {
+function Accepted({
+  view,
+  quote,
+  client,
+  onChanged,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
   const booking = view.booking;
   const dated = booking && booking.slot && booking.days.length > 0;
   return (
@@ -680,8 +691,78 @@ function Accepted({ view, quote }: { view: QuotePageView; quote: Quote }) {
           </a>
         )}
       </section>
+      {view.extraWork && (
+        <ExtraWork
+          extra={view.extraWork}
+          handymanName={view.handymanName}
+          client={client}
+          onChanged={onChanged}
+        />
+      )}
       <Price view={view} quote={quote} />
     </Panel>
+  );
+}
+
+/** Extra work found on site: the job as it would stand, and the customer's answer before he starts it. */
+function ExtraWork({
+  extra,
+  handymanName,
+  client,
+  onChanged,
+}: {
+  extra: NonNullable<QuotePageView['extraWork']>;
+  handymanName: string | null;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const queries = useQueryClient();
+  const answer = useMutation({
+    mutationFn: (decision: 'accept' | 'decline') =>
+      decision === 'accept'
+        ? client.acceptExtraWork({ extraWorkId: extra.extraWorkId })
+        : client.declineExtraWork({ extraWorkId: extra.extraWorkId }),
+    onSuccess: (next) => queries.setQueryData(['quote'], next),
+    onError: onChanged,
+  });
+  return (
+    <section
+      aria-label="Extra work"
+      className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4"
+    >
+      <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+        Extra work: {extra.title}, {pounds(extra.pricePence)}
+      </h2>
+      <p className="text-slate-600">
+        {handymanName ?? 'Your handyman'} found this on site and starts it only once you accept.
+        {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+      </p>
+      <ul aria-label="The job with the extra work" className="flex flex-col gap-1 text-sm text-slate-700">
+        {extra.lines.map((line, index) => (
+          <li key={index} className="flex justify-between gap-3">
+            <span>{line.description}</span>
+            <span className="font-semibold">{pounds(line.pricePence)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="font-bold text-slate-900">New job total {pounds(extra.totalPence)}</p>
+      <PrimaryButton disabled={answer.isPending} onClick={() => answer.mutate('accept')}>
+        Accept the extra work
+      </PrimaryButton>
+      <button
+        type="button"
+        disabled={answer.isPending}
+        onClick={() => answer.mutate('decline')}
+        className="min-h-11 text-sm font-semibold text-slate-700 underline disabled:text-slate-400"
+      >
+        Decline it
+      </button>
+      {answer.isError && (
+        <p role="alert" className="text-sm text-red-700">
+          {COULD_NOT_ANSWER}
+        </p>
+      )}
+    </section>
   );
 }
 
