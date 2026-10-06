@@ -15,6 +15,20 @@
       "when": 1791262598599,
       "tag": "0001_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791269123899,
+      "tag": "0002_login_identities",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791269125598,
+      "tag": "0003_guard_login_identities",
+      "breakpoints": true
     }
   ]
 }

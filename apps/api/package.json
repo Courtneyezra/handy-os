@@ -5,5 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@handy-os/db": "workspace:*",
+    "@handy-os/identity": "workspace:*"
+  },
+  "devDependencies": {
+    "@handy-os/contracts": "workspace:*"
   }
 }

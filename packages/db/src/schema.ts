@@ -45,6 +45,7 @@ import {
   IDENTIFIER_KINDS,
   JOB_COMPLEXITIES,
   JOB_STAGES,
+  LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
   OBJECTIVE_STATUSES,
   OFFER_RESPONSES,
@@ -201,6 +202,47 @@ export const roleAssignments = pgTable(
     isActor('role_assignments_granted_by_check', t.grantedBy),
     isActor('role_assignments_revoked_by_check', t.revokedBy),
     check('role_assignments_revoked_check', sql`(${t.revokedAt} is null) = (${t.revokedBy} is null)`),
+  ],
+);
+
+/**
+ * Who may sign in as a party: the link between a login at a hosted provider and a person here.
+ *
+ * A row exists only because someone with the authority invited or linked that person; signing up at
+ * the provider creates nothing. An invitation is a row with no subject yet, and it is claimed once,
+ * by the login the provider says accepted it. The row carries no role: a linked login with no role
+ * assignment may do nothing.
+ */
+export const loginIdentities = pgTable(
+  'login_identities',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    provider: text('provider', { enum: LOGIN_PROVIDERS }).notNull(),
+    /** The provider's id for the login. Null while the invitation has not been claimed. */
+    subject: text('subject'),
+    invitedBy: text('invited_by').notNull(),
+    invitedAt: at('invited_at').notNull().defaultNow(),
+    /** When an unclaimed invitation stops being claimable. Null for a login linked directly. */
+    inviteExpiresAt: at('invite_expires_at'),
+    linkedAt: at('linked_at'),
+    revokedBy: text('revoked_by'),
+    revokedAt: at('revoked_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('login_identities_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    // One login is one party in a business; a revoked row stays as history.
+    uniqueIndex('login_identities_live_subject_key')
+      .on(t.businessId, t.provider, t.subject)
+      .where(sql`${t.revokedAt} is null`),
+    oneOf('login_identities_provider_check', t.provider, LOGIN_PROVIDERS),
+    isActor('login_identities_invited_by_check', t.invitedBy),
+    isActor('login_identities_revoked_by_check', t.revokedBy),
+    check('login_identities_linked_check', sql`(${t.subject} is null) = (${t.linkedAt} is null)`),
+    check('login_identities_subject_check', sql`${t.subject} is null or ${t.subject} <> ''`),
+    check('login_identities_revoked_check', sql`(${t.revokedAt} is null) = (${t.revokedBy} is null)`),
   ],
 );
 

@@ -32,6 +32,8 @@ export interface SeededBusiness {
     tenant: string;
   };
   contractorPhone: string;
+  /** The operator's linked login: the id the hosted provider knows them by. */
+  operatorLogin: { id: string; provider: 'clerk'; subject: string };
   customerPhoneIdentifierId: string;
   propertyId: string;
   objectiveId: string;
@@ -150,6 +152,25 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       await tx.insert(s.roleAssignments).values({ id, businessId, partyId, role, grantedBy: SEED });
       await record('role.assigned', id, { partyId, role }, { partyId });
     }
+
+    // An invented login id, not one any provider issued. Both businesses hold the same one: the same
+    // person signing in to two trading names is a party in each.
+    const operatorLogin = { id: randomUUID(), provider: 'clerk', subject: 'user_seedoperator' } as const;
+    await tx.insert(s.loginIdentities).values({
+      id: operatorLogin.id,
+      businessId,
+      partyId: parties.operator,
+      provider: operatorLogin.provider,
+      subject: operatorLogin.subject,
+      invitedBy: SEED,
+      linkedAt: new Date('2026-10-05T09:00:00Z'),
+    });
+    await record(
+      'login.linked',
+      operatorLogin.id,
+      { partyId: parties.operator, provider: operatorLogin.provider },
+      { partyId: parties.operator },
+    );
 
     const propertyId = randomUUID();
     await tx.insert(s.properties).values({
@@ -345,6 +366,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       slug: spec.slug,
       parties,
       contractorPhone: SHARED_CONTRACTOR_PHONE,
+      operatorLogin,
       customerPhoneIdentifierId,
       propertyId,
       objectiveId,
