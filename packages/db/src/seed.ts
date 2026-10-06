@@ -20,7 +20,7 @@ import {
   type PostingDirection,
   type PricedLine,
 } from '@handy-os/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { withBusiness, type Database } from './client';
 import { appendEvent } from './events';
 import * as s from './schema';
@@ -542,6 +542,38 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       partyId: parties.customer,
     });
     await record('document.recorded', documentId, { kind: 'customer_photo' }, { jobId });
+
+    // A receipt Ben already checked, so the open queue stays empty of the seed. Both the raise and
+    // the resolve are events: the guard refuses a row change that has none.
+    const exceptionId = randomUUID();
+    await tx.insert(s.exceptions).values({
+      id: exceptionId,
+      businessId,
+      jobId,
+      kind: 'receipt_to_check',
+      reason: 'receipt',
+      urgency: 10,
+      context: { documentId },
+      publicKey: `receipt_to_check:${documentId}`,
+      raisedAt: new Date('2026-10-05T12:00:00Z'),
+      raisedBy: SEED,
+      assignee: 'desk',
+    });
+    await record(
+      'exception.raised',
+      exceptionId,
+      { jobId, kind: 'receipt_to_check', reason: 'receipt', urgency: 10, assignee: 'desk' },
+      { jobId },
+    );
+    await tx
+      .update(s.exceptions)
+      .set({
+        resolvedAt: new Date('2026-10-05T12:05:00Z'),
+        resolvedBy: SEED,
+        resolution: 'checked',
+      })
+      .where(and(eq(s.exceptions.businessId, businessId), eq(s.exceptions.id, exceptionId)));
+    await record('exception.resolved', exceptionId, { resolution: 'checked' }, { jobId });
 
     const settingId = randomUUID();
     await tx.insert(s.settings).values({

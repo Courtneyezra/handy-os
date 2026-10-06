@@ -14,6 +14,7 @@
  * boundaries.config.mjs for what this package may import, and AGENTS.md for the one-path rules.
  */
 export { queueHandlers, type HandlerDependencies } from './handlers';
+export { createHandymanNotifier } from './handyman-notifier';
 export {
   createWorker,
   DEFAULT_BATCH_SIZE,

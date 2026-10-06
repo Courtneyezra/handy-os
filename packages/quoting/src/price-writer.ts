@@ -9,7 +9,8 @@
  *   approveOrEditQuote    the assigned handyman (or the operator) approves a version as it stands,
  *                         or changes its time, materials or lines; the engine recalculates; inside
  *                         the envelope the result is approved, outside it is held for the operator
- *   decideHeldQuote       the operator approves or declines a held version
+ *                         and raised on Ben's queue
+ *   decideHeldQuote       the operator approves or declines a held version, and closes that exception
  *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
  *                         once at five per cent more, then once more at that price
  *
@@ -20,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import {
   agentActor,
   isUuid,
+  exceptionKey,
   partyActor,
   type Actor,
   type EnvelopeBreachKind,
@@ -29,12 +31,14 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { raiseOutsideGuardrails, resolveException } from '@handy-os/desk';
 import {
   checkEnvelope,
   depositFor,
@@ -44,7 +48,7 @@ import {
   type EnvelopeResult,
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { closeCheckoutsOfVersion } from '@handy-os/money';
+import { closeCheckoutsOfVersion, noteReplacedPaidVersion } from '@handy-os/money';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -313,6 +317,7 @@ interface VersionRef {
   id: string;
   quoteId: string;
   versionNo: number;
+  status: string;
 }
 
 async function supersede(
@@ -334,6 +339,32 @@ async function supersede(
   });
   // A customer part way through paying the old price is stopped: that price no longer stands.
   await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: by.actor }, by.at);
+  // A checkout already paid for this version keeps that price. Ben settles the difference.
+  await noteReplacedPaidVersion(scope, version.id, by.actor, by.at);
+  // A held version that a later one replaces leaves Ben's queue.
+  if (version.status === 'held')
+    await resolveException(scope, {
+      key: exceptionKey.outsideGuardrails(version.id),
+      resolution: 'cleared',
+      by: by.actor,
+      at: by.at,
+    });
+}
+
+/** The handyman who holds the job, when someone does. */
+async function liveLeadPartyId(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [lead] = await scope.tx
+    .select({ contractorPartyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return lead?.contractorPartyId ?? null;
 }
 
 /** The quote's live versions: the one that stands (draft or approved) and the one waiting for the operator. */
@@ -484,10 +515,12 @@ export async function draftQuote(
         jobId: input.jobId,
       });
     }
-    // A new scope replaces whatever stood for the old one.
+    // A new scope replaces whatever stood for the old one, and a held version leaves Ben's queue.
     const live = await liveVersions(scope, quote.id);
-    for (const version of [live.current, live.held])
-      if (version) await supersede(scope, version, { versionId, actor: PRICING_ENGINE, jobId: input.jobId });
+    for (const version of [live.current, live.held]) {
+      if (!version) continue;
+      await supersede(scope, version, { versionId, actor: PRICING_ENGINE, jobId: input.jobId });
+    }
 
     const versionNo = await nextVersionNo(scope, quote.id);
     const { result } = priced;
@@ -536,6 +569,19 @@ export async function draftQuote(
       lines: draftLines(priced, input.estimate),
       idempotencyKey: draftKey(input.jobId, scopeVersion),
     });
+    const leadId = await liveLeadPartyId(scope, input.jobId);
+    if (leadId) {
+      await enqueueJob(scope, {
+        type: 'handyman.notify',
+        payload: {
+          jobId: input.jobId,
+          contractorPartyId: leadId,
+          kind: 'quote_to_approve',
+          subjectId: versionId,
+        },
+        dedupeKey: `handyman.quote_to_approve:${versionId}`,
+      });
+    }
     return { quoteId: quote.id, versionId, versionNo, created: true };
   });
 }
@@ -714,7 +760,9 @@ export async function approveOrEditQuote(
         jobId: base.jobId,
       });
       const { held } = await liveVersions(scope, base.quoteId);
-      if (held) await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
+      if (held) {
+        await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
+      }
       return {
         quoteId: base.quoteId,
         versionId: base.id,
@@ -731,7 +779,9 @@ export async function approveOrEditQuote(
     const live = await liveVersions(scope, base.quoteId);
     // A held version that was waiting is replaced by this one either way; the version that stood is
     // replaced only by one that is approved.
-    if (live.held) await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId });
+    if (live.held) {
+      await supersede(scope, live.held, { versionId, actor: by, jobId: base.jobId, at: now });
+    }
     if (approves) await supersede(scope, base, { versionId, actor: by, jobId: base.jobId, at: now });
     const versionNo = await nextVersionNo(scope, base.quoteId);
     const depositPence = depositFor(
@@ -767,6 +817,27 @@ export async function approveOrEditQuote(
       lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
       idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
     });
+    if (!approves) {
+      const breach = envelope.breaches[0]!;
+      const estimated = plan.lines.filter((line) => line.facts.aiMinutes != null);
+      const [estimatedMinutes, proposedMinutes] =
+        breach.kind === 'time_outside_band'
+          ? [breach.aiMinutes, breach.minutes]
+          : [
+              estimated.reduce((sum, line) => sum + line.facts.aiMinutes!, 0),
+              estimated.reduce((sum, line) => sum + line.facts.minutes, 0),
+            ];
+      await raiseOutsideGuardrails(scope, {
+        jobId: base.jobId,
+        versionId,
+        handymanPartyId: input.byPartyId,
+        estimatedMinutes: Math.trunc(estimatedMinutes),
+        proposedMinutes: Math.trunc(proposedMinutes),
+        bandPercent: settings.handymanTimeBandPercent,
+        reason: breach.kind,
+        by,
+      });
+    }
     return {
       quoteId: base.quoteId,
       versionId,
@@ -831,6 +902,11 @@ export async function decideHeldQuote(
         idempotencyKey: `quote.version_declined:${held.id}`,
         jobId: held.jobId,
       });
+      await resolveException(scope, {
+        key: exceptionKey.outsideGuardrails(held.id),
+        resolution: 'declined',
+        by,
+      });
       return { ...summary, versionId: held.id, status: 'declined' };
     }
 
@@ -852,6 +928,11 @@ export async function decideHeldQuote(
       },
       idempotencyKey: `quote.version_approved:${held.id}`,
       jobId: held.jobId,
+    });
+    await resolveException(scope, {
+      key: exceptionKey.outsideGuardrails(held.id),
+      resolution: 'approved',
+      by,
     });
     return { ...summary, versionId: held.id, status: 'approved' };
   });

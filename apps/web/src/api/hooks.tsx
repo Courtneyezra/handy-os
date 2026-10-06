@@ -1,5 +1,11 @@
 import type { ApiResponse, ApiRouteKey } from '@handy-os/contracts';
-import { QueryClient, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 import { ApiFailure, type ApiClient } from './client';
 
@@ -39,3 +45,17 @@ export function useRoute<K extends ApiRouteKey>(
 
 /** The API's word for why a read failed, when it failed by refusal. */
 export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);
+
+/** Change one exception, then refresh Ben's queue. */
+export function useExceptionAction() {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      key: 'resolveException' | 'reassignException';
+      exceptionId: string;
+      body: unknown;
+    }) => client.post(input.key, { exceptionId: input.exceptionId }, input.body),
+    onSuccess: () => queries.invalidateQueries({ queryKey: ['deskExceptions'] }),
+  });
+}

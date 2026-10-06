@@ -5,7 +5,9 @@
  * offer chain that puts it to one handyman at a time and hands it to the operator when nobody takes
  * it. The objective-to-task-graph planner and re-planning are phase 4.
  *
- * It sends nothing itself (`MatchingNotifier` is the port the outbound gate will implement), reads
+ * It sends nothing itself (`MatchingNotifier` is the port; apps/worker implements it through the
+ * outbound gate for an offer, and a job handed to the operator is Ben's queue rather than a
+ * message), reads
  * a diary only through @handy-os/scheduling's resolver, and runs its clocks on the queue: the work
  * apps/worker runs for it is `offerChainWork`.
  */

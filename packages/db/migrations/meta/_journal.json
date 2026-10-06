@@ -141,6 +141,27 @@
       "when": 1791308263694,
       "tag": "0019_guard_bridge_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1791312610918,
+      "tag": "0020_dashing_warstar",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1791312616777,
+      "tag": "0021_guard_exceptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1791312641757,
+      "tag": "0022_abandoned_dazzler",
+      "breakpoints": true
     }
   ]
 }

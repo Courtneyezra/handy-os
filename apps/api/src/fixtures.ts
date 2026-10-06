@@ -28,6 +28,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
+import { raiseUnassigned } from '@handy-os/desk';
 import { assignRole } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 
@@ -310,6 +311,12 @@ export async function seedDashboardFixtures(
     });
     await offer(fence, parties.contractor, 1, { offeredAgo: 150, response: 'declined' });
     await offer(fence, otherHandyman, 2, { offeredAgo: 120, response: 'timed_out' });
+    await raiseUnassigned(scope, {
+      jobId: fence,
+      reason: 'offers_ran_out',
+      by: FIXTURES,
+      at: ago(90),
+    });
 
     const window = await job({
       title: 'Replace a cracked window pane',
@@ -322,6 +329,12 @@ export async function seedDashboardFixtures(
       photos: 1,
       createdAgo: 5 * 60,
       escalatedAgo: 3 * 60,
+    });
+    await raiseUnassigned(scope, {
+      jobId: window,
+      reason: 'nobody_to_offer',
+      by: FIXTURES,
+      at: ago(3 * 60),
     });
 
     const shelves = await job({

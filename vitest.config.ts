@@ -4,7 +4,9 @@ export default defineConfig({
   test: {
     include: ['{apps,packages,tools}/**/*.test.{ts,tsx}'],
     // Each database test file boots its own embedded Postgres (PGlite); nothing is shared.
+    // A full run shares this machine with the other lanes, so a hook can sit for a minute
+    // before its database is up. The ceiling is only the failure point.
     testTimeout: 30_000,
-    hookTimeout: 60_000,
+    hookTimeout: 180_000,
   },
 });

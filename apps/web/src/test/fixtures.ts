@@ -112,6 +112,9 @@ export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[
   job: job(n, { title: offers.length ? 'Repair the garden fence' : 'Replace a cracked window pane' }),
   customerName: 'Test Customer',
   since: minutesAgo(waitedMinutes),
+  urgency: 60,
+  assignee: 'desk',
   reason: offers.length ? 'offers_ran_out' : 'nobody_to_offer',
   offers,
+  handymen: [{ partyId: uuid(901), name: 'Test Handyman' }],
 });

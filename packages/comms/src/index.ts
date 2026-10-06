@@ -78,6 +78,14 @@ export {
   type InboundOutcome,
   type InboundRefusal,
 } from './inbound';
+export {
+  HANDYMAN_NOTICE_TEMPLATE,
+  isSafeHandymanNotice,
+  notifyHandyman,
+  type HandymanNotice,
+  type HandymanNoticeKind,
+  type NoticeResult,
+} from './handyman-notice';
 export { detectOptOut, type OptOutMatch } from './opt-out-detect';
 export {
   createDeepgramCallTranscriber,

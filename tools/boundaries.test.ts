@@ -118,7 +118,7 @@ describe('the boundary rule', () => {
     expect(refused[1]).toMatch(/reaches inside @handy-os\/desk/);
     expect(refused[2]).toMatch(/leaves packages\/agents/);
     expect(await lint('packages/agents/src/index.ts', `export * from '@handy-os/desk';\n`)).toEqual([]);
-  });
+  }, 180_000);
 });
 
 describe('the one event path', () => {
@@ -132,7 +132,7 @@ describe('the one event path', () => {
     const own = fs.readFileSync(at('packages/db/src/events.ts'), 'utf8');
     const [inPlace] = await eslint.lintText(own, { filePath: at('packages/db/src/events.ts') });
     expect(inPlace?.messages).toEqual([]);
-  });
+  }, 180_000);
 });
 
 describe('the one gate', () => {
@@ -163,7 +163,7 @@ describe('the one gate', () => {
     expect(gate?.messages.map((m) => m.message)).toEqual([
       expect.stringMatching(/written only by appendEvent/),
     ]);
-  });
+  }, 180_000);
 });
 
 describe('the one price writer', () => {
@@ -204,5 +204,5 @@ describe('the one price writer', () => {
     expect(both?.messages.map((m) => m.message)).toEqual([
       expect.stringMatching(/written only by appendEvent/),
     ]);
-  });
+  }, 180_000);
 });

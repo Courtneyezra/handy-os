@@ -129,6 +129,7 @@ describe('nobody answers', () => {
       'offer.made 2',
       'offer.responded timed_out',
       'job.escalated_to_operator chain_exhausted',
+      'exception.raised offers_ran_out',
     ]);
     expect(dead).toEqual([]);
     expect(await pending()).toBe(0);
@@ -196,7 +197,7 @@ describe('somebody answers', () => {
     await answer(first, near, 'accepted', after(10));
 
     at.now = after(30);
-    expect(await worker.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(await worker.runDue()).toEqual({ done: 2, retried: 0, dead: 0 });
     expect(notifier.notices).toHaveLength(1);
     expect(await eventsOf(jobId)).toEqual(['offer.made 1', 'offer.responded accepted', 'assignment.made']);
     expect(dead).toEqual([]);
@@ -235,7 +236,7 @@ describe('somebody answers', () => {
     // He answers (in the app) before the worker has got to the notice.
     await answer(first, near, 'accepted', after(1));
     expect(await process(notifier, { now: after(2) }).worker.runDue()).toEqual({
-      done: 1,
+      done: 2,
       retried: 0,
       dead: 0,
     });

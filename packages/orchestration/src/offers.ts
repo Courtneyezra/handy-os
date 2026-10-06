@@ -23,6 +23,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  exceptionKey,
   isUuid,
   partyActor,
   systemActor,
@@ -31,6 +32,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { raiseUnassigned, resolveException } from '@handy-os/desk';
 import {
   can,
   loadPrincipal,
@@ -237,6 +239,12 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
       },
       now,
     );
+    await raiseUnassigned(scope, {
+      jobId: job.id,
+      reason: reason === 'chain_exhausted' ? 'offers_ran_out' : 'nobody_to_offer',
+      by: step.by,
+      at: now,
+    });
     return { outcome: 'escalated', reason };
   }
 
@@ -277,6 +285,13 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     payload: { offerId: offer.id },
     dedupeKey: `offer.expire:${offer.id}`,
     runAt: offer.expiresAt,
+  });
+  // A chain that was with Ben and is moving again leaves his list. Never raised: nothing to close.
+  await resolveException(scope, {
+    key: exceptionKey.unassigned(job.id),
+    resolution: 'cleared',
+    by: step.by,
+    at: now,
   });
   return {
     outcome: 'offered',
@@ -350,6 +365,14 @@ async function assign(
   now: Date,
 ): Promise<string> {
   const assignmentId = randomUUID();
+  // Close Ben's unassigned row before the assignment event, so the assignment is the last word.
+  // A job that was never on his list has nothing to close.
+  await resolveException(scope, {
+    key: exceptionKey.unassigned(input.jobId),
+    resolution: 'assigned',
+    by: input.by,
+    at: now,
+  });
   await scope.tx.insert(assignments).values({
     id: assignmentId,
     businessId: scope.businessId,
@@ -369,6 +392,20 @@ async function assign(
     jobId: input.jobId,
     partyId: input.contractorPartyId,
   });
+  await enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: {
+        jobId: input.jobId,
+        contractorPartyId: input.contractorPartyId,
+        kind: 'job_change',
+        subjectId: assignmentId,
+      },
+      dedupeKey: `handyman.job_change:${assignmentId}`,
+    },
+    now,
+  );
   return assignmentId;
 }
 

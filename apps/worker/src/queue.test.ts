@@ -52,6 +52,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'offer.notify': note,
     'offer.expire': note,
     'escalation.notify': note,
+    'handyman.notify': note,
     'checkout.expire': note,
     'checkout.cancel_payment': note,
     ...on,
@@ -70,7 +71,16 @@ const queue = (
       scope,
       type === 'escalation.notify'
         ? { type, payload: { jobId: offerId, reason: 'no_match' }, dedupeKey, ...options }
-        : { type, payload: { offerId }, dedupeKey, ...options },
+        : type === 'handyman.notify'
+          ? {
+              type,
+              payload: { jobId: offerId, contractorPartyId: offerId, kind: 'job_change', subjectId: offerId },
+              dedupeKey,
+              ...options,
+            }
+          : type === 'checkout.expire' || type === 'checkout.cancel_payment'
+            ? { type, payload: { checkoutId: offerId }, dedupeKey, ...options }
+            : { type, payload: { offerId }, dedupeKey, ...options },
       T0,
     );
     return { offerId, dedupeKey };

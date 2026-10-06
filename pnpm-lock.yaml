@@ -205,6 +205,9 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@handy-os/desk':
+        specifier: workspace:*
+        version: link:../../packages/desk
       '@handy-os/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -214,6 +217,9 @@ importers:
       '@handy-os/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@handy-os/orchestration':
+        specifier: workspace:*
+        version: link:../../packages/orchestration
       '@handy-os/quoting':
         specifier: workspace:*
         version: link:../../packages/quoting
@@ -435,6 +441,9 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../db
+      '@handy-os/desk':
+        specifier: workspace:*
+        version: link:../desk
       drizzle-orm:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)
@@ -447,6 +456,9 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../db
+      '@handy-os/desk':
+        specifier: workspace:*
+        version: link:../desk
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity
@@ -465,6 +477,9 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../db
+      '@handy-os/desk':
+        specifier: workspace:*
+        version: link:../desk
       '@handy-os/domain':
         specifier: workspace:*
         version: link:../domain

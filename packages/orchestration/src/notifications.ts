@@ -1,7 +1,8 @@
 /**
  * Telling people what the offer chain did. Orchestration never sends a message: a message leaves the
- * system only through the outbound gate in @handy-os/comms. This is the port the gate's adapter will
- * implement; until it exists the only implementation is the fake in `@handy-os/orchestration/testing`.
+ * system only through the outbound gate in @handy-os/comms. apps/worker implements this port for an
+ * offer. A job handed to the operator is Ben's queue (`raiseUnassigned`), not a message. The fake
+ * in `@handy-os/orchestration/testing` is what the offer-chain tests stand on.
  *
  * A notice carries ids and state. Who the party is, how to reach them, in what words and at what
  * hour are the adapter's to decide. It is handed over at least once: a retry carries the same

@@ -206,6 +206,7 @@ describe('declined, or not answered', () => {
       'offer.made by system:offer-chain',
       `offer.responded by party:${far.slice(0, 11)}`,
       'job.escalated_to_operator by system:offer-chain',
+      'exception.raised by system:offer-chain',
     ]);
   });
 
@@ -258,6 +259,11 @@ describe('declined, or not answered', () => {
     expect(await start(jobId, minutesAfter(NOW, 5))).toEqual({ outcome: 'escalated', reason: 'no_match' });
     expect(await eventsOf(jobId)).toEqual([
       { type: 'job.escalated_to_operator', actor: DESK, payload: { reason: 'no_match' } },
+      {
+        type: 'exception.raised',
+        actor: DESK,
+        payload: { jobId, kind: 'unassigned', reason: 'nobody_to_offer', urgency: 60, assignee: 'desk' },
+      },
     ]);
     expect(await queuedFor(`escalation.notify:${jobId}`)).toHaveLength(1);
     expect(await inFirst((scope) => unassignedJobs(scope))).toContainEqual({

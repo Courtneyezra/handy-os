@@ -2,10 +2,12 @@
  * The routes of the contract, over two seeded businesses with the dashboard fixtures in each and a
  * stand-in login provider. No keys and no network.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  exceptionKey,
   systemActor,
   type ApiResponse,
   type ApiRouteKey,
@@ -14,6 +16,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { raiseComplaint, raisePaidVersionReplaced, raiseRefund, resolveException } from '@handy-os/desk';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -365,6 +368,7 @@ describe('GET /v1/jobs/:jobId', () => {
       'offer.responded',
       'offer.made',
       'offer.responded',
+      'exception.raised',
     ]);
     expect(new Set(sheet.timeline.map((event) => event.actor))).toEqual(new Set(['system']));
   });
@@ -421,6 +425,7 @@ describe('GET /v1/desk/exceptions', () => {
       since: new Date(NOW.getTime() - 180 * 60_000).toISOString(),
     });
     expect(fence).toMatchObject({ reason: 'offers_ran_out', job: { area: 'Nottingham NG5' } });
+    expect(window?.kind === 'unassigned' && window.handymen.map((h) => h.name)).toContain('Test Handyman');
     expect(fence?.kind === 'unassigned' && fence.offers.map((o) => o.response)).toEqual([
       'declined',
       'timed_out',
@@ -442,7 +447,7 @@ describe('GET /v1/desk/exceptions', () => {
     );
   });
 
-  it('ranks what the lanes add with its own: the longest wait is first, whichever kind it is', async () => {
+  it('ranks what a lane adds with the table: the most urgent first, and the longest wait when they are equal', async () => {
     const { items: own } = await read('deskExceptions', { as: 'operator' });
     const job = own[0]!.job;
     const lanes: ExceptionSource = async (_scope, now) => [
@@ -452,28 +457,203 @@ describe('GET /v1/desk/exceptions', () => {
         job,
         customerName: 'Test Customer',
         since: new Date(now.getTime() - 120 * 60_000).toISOString(),
+        urgency: 30,
+        assignee: 'desk',
         reason: 'complaint',
       },
       {
         id: 'outside_guardrails:quote-1',
         kind: 'outside_guardrails',
+        reason: 'time_outside_band',
         job,
         customerName: 'Test Customer',
         since: new Date(now.getTime() - 600 * 60_000).toISOString(),
+        urgency: 50,
+        assignee: 'desk',
         handymanName: 'Test Handyman',
         estimatedMinutes: 120,
         proposedMinutes: 180,
         bandPercent: 25,
       },
     ];
-    const { unassignedJobs } = await import('./views/desk');
-    const { items } = await read('deskExceptions', { as: 'operator', sources: [unassignedJobs, lanes] });
+    const { items } = await read('deskExceptions', { as: 'operator', sources: [lanes] });
     expect(items.map((item: ExceptionItem) => item.id)).toEqual([
-      'outside_guardrails:quote-1',
       `unassigned:${fixtures.first.jobs.window}`,
-      'held:complaint-1',
       `unassigned:${fixtures.first.jobs.fence}`,
+      'outside_guardrails:quote-1',
+      'held:complaint-1',
     ]);
+  });
+});
+
+describe('POST /v1/desk/exceptions', () => {
+  const post = (
+    key: 'resolveException' | 'reassignException',
+    exceptionId: string,
+    body: unknown,
+    asking: Asking = {},
+  ) => {
+    const { as, in: business = seeded.first, sources } = asking;
+    const path = API_ROUTES[key].path.replace(':exceptionId', encodeURIComponent(exceptionId));
+    return createApp({ auth, ...(sources ? { exceptionSources: sources } : {}) }).request(
+      `${ORIGIN}${path}`,
+      {
+        method: 'POST',
+        headers: {
+          ...(as ? { authorization: `Bearer ${as}` } : {}),
+          [BUSINESS_HEADER]: business.businessId,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  };
+  const close = (key: string) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, { key, resolution: 'cleared', by: systemActor('test') }),
+    );
+
+  it('a refund above £250 is the founder’s, and only the owner can hand it back for Ben to resolve', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.refund(subjectId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, {
+        jobId: fixtures.first.jobs.worktop,
+        subjectId,
+        amountPence: 30_000,
+        by: systemActor('test'),
+      }),
+    );
+    try {
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.find((item) => item.id === key)).toMatchObject({
+        kind: 'refund',
+        assignee: 'founder',
+        amountPence: 30_000,
+        urgency: 80,
+      });
+      expect(
+        (await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' })).status,
+      ).toBe(403);
+      expect((await post('reassignException', key, { to: 'desk' }, { as: 'operator' })).status).toBe(403);
+      const taken = await post('reassignException', key, { to: 'desk' }, { as: 'owner' });
+      expect(taken.status).toBe(200);
+      expect(await taken.json()).toEqual({ id: key, outcome: 'reassigned' });
+      const resolved = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+      expect(resolved.status).toBe(200);
+      expect(await resolved.json()).toEqual({ id: key, outcome: 'resolved' });
+      const after = await read('deskExceptions', { as: 'operator' });
+      expect(after.items.map((item) => item.id)).not.toContain(key);
+    } finally {
+      await close(key);
+    }
+  });
+
+  it('a held card closes only with a note of how it was settled, and the note stays on the row', async () => {
+    const checkoutId = randomUUID();
+    const raised = await withBusiness(t.db, seeded.first, (scope) =>
+      raisePaidVersionReplaced(scope, {
+        jobId: fixtures.first.jobs.doors,
+        checkoutId,
+        by: systemActor('test'),
+      }),
+    );
+    const key = raised.key;
+    try {
+      const bare = await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' });
+      expect(bare.status).toBe(400);
+      const settled = await post(
+        'resolveException',
+        key,
+        { resolution: 'cleared', note: 'Refunded the difference by card.' },
+        { as: 'operator' },
+      );
+      expect(settled.status).toBe(200);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.map((item) => item.id)).not.toContain(key);
+      const rows = await withBusiness(t.db, seeded.first, (scope) =>
+        scope.tx
+          .select({ note: schema.exceptions.resolutionNote })
+          .from(schema.exceptions)
+          .where(eq(schema.exceptions.publicKey, key)),
+      );
+      expect(rows).toEqual([{ note: 'Refunded the difference by card.' }]);
+    } finally {
+      await close(key);
+    }
+  });
+
+  it('offers a job nobody took round again, and refuses that for any other card or with another act', async () => {
+    const key = `unassigned:${fixtures.first.jobs.fence}`;
+    const again = await post('reassignException', key, { reoffer: true }, { as: 'operator' });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ id: key, outcome: 'escalated' });
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(items.map((item) => item.id)).toContain(key);
+    expect(
+      (await post('reassignException', key, { reoffer: true, to: 'founder' }, { as: 'operator' })).status,
+    ).toBe(400);
+
+    const subjectId = randomUUID();
+    const complaint = exceptionKey.complaint(subjectId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseComplaint(scope, { jobId: fixtures.first.jobs.doors, subjectId, by: systemActor('test') }),
+    );
+    try {
+      expect((await post('reassignException', complaint, { reoffer: true }, { as: 'operator' })).status).toBe(
+        400,
+      );
+    } finally {
+      await close(complaint);
+    }
+  });
+
+  it('leaves a job the founder holds to the founder: the operator can neither place it nor offer it round', async () => {
+    const key = `unassigned:${fixtures.first.jobs.window}`;
+    expect((await post('reassignException', key, { to: 'founder' }, { as: 'owner' })).status).toBe(200);
+    try {
+      expect((await post('reassignException', key, { reoffer: true }, { as: 'operator' })).status).toBe(403);
+      expect(
+        (
+          await post(
+            'reassignException',
+            key,
+            { contractorPartyId: seeded.first.parties.contractor },
+            { as: 'operator' },
+          )
+        ).status,
+      ).toBe(403);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.find((item) => item.id === key)).toMatchObject({ assignee: 'founder' });
+    } finally {
+      await post('reassignException', key, { to: 'desk' }, { as: 'owner' });
+    }
+  });
+
+  it('a complaint the operator resolves leaves the queue, and a missing exception is 404', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.complaint(subjectId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseComplaint(scope, { jobId: fixtures.first.jobs.doors, subjectId, by: systemActor('test') }),
+    );
+    try {
+      const resolved = await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' });
+      expect(resolved.status).toBe(200);
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.map((item) => item.id)).not.toContain(key);
+      const missing = await post(
+        'resolveException',
+        exceptionKey.complaint(randomUUID()),
+        { resolution: 'cleared' },
+        {
+          as: 'operator',
+        },
+      );
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toEqual({ error: 'not_found' });
+    } finally {
+      await close(key);
+    }
   });
 });
 

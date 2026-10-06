@@ -5,8 +5,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, systemActor } from '@handy-os/contracts';
+import { agentActor, exceptionKey, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { openException } from '@handy-os/desk';
 import {
   createTestDatabase,
   failure,
@@ -254,6 +255,26 @@ describe('reissuing a lapsed quote', () => {
     expect(events).toEqual([{ type: 'quote.version_reissued', actor: DESK }]);
     // The reissued price is held from the customer's next open, not from the reissue.
     expect(await lock(reissued.versionId, hoursOn(1000))).toMatchObject({ state: 'unopened' });
+  });
+
+  it('replaces an edit held for the operator, and takes its card off the queue', async () => {
+    const { versionId } = await approvedQuote();
+    const held = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.contractor,
+      edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
+    });
+    expect(held.status).toBe('held');
+    const card = () =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.outsideGuardrails(held.versionId)),
+      );
+    expect(await card()).not.toBeNull();
+    await open(versionId, OPENED);
+
+    await reissueQuote(t.db, seeded.first, { versionId, by: DESK }, hoursOn(49));
+    expect((await version(held.versionId)).status).toBe('superseded');
+    expect(await card()).toBeNull();
   });
 
   it('renews once more at the reissued price, then has nothing left to give', async () => {

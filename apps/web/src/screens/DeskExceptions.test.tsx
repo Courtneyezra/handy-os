@@ -4,17 +4,21 @@ import type { ExceptionItem } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { pathOf } from '../api/client';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
 const outside: ExceptionItem = {
   id: 'outside_guardrails:quote-1',
   kind: 'outside_guardrails',
+  reason: 'time_outside_band',
   job: job(7, { title: 'Fit a new kitchen worktop' }),
   customerName: 'Test Customer',
   since: minutesAgo(45),
+  urgency: 50,
+  assignee: 'desk',
   handymanName: 'Test Handyman',
   estimatedMinutes: 240,
   proposedMinutes: 330,
@@ -26,6 +30,8 @@ const held: ExceptionItem = {
   job: job(8, { title: 'Put up shelves in the study' }),
   customerName: 'Test Customer',
   since: minutesAgo(26 * 60),
+  urgency: 30,
+  assignee: 'desk',
   reason: 'refund_request',
 };
 
@@ -53,7 +59,11 @@ describe('the exceptions queue', () => {
         }),
       },
     });
-    expect(await screen.findByText('4 things waiting, the longest wait first.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        '4 things waiting, the most urgent first, and the longest wait when they are equal.',
+      ),
+    ).toBeInTheDocument();
     expect(cards().map((card) => within(card).getByRole('heading').textContent)).toEqual([
       'Put up shelves in the study',
       'Replace a cracked window pane',
@@ -112,7 +122,7 @@ describe('the exceptions queue', () => {
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
     expect(card).toHaveTextContent('Outside guardrails');
     expect(part(card!, 'What happened')).toHaveTextContent(
-      'Test Handyman asked for 5h 30m; the estimate was 4h (38% more).',
+      'Test Handyman asked for 5h 30m for one of the jobs; its estimate was 4h (38% more).',
     );
     expect(part(card!, 'Why it stopped')).toHaveTextContent(
       'He may change the time by up to 25% himself. Beyond that it is yours to approve.',
@@ -123,6 +133,35 @@ describe('the exceptions queue', () => {
         .map((li) => li.textContent),
     ).toEqual(["Approve the handyman's time", 'Keep the estimate']);
     expect(document.body).not.toHaveTextContent('£');
+  });
+
+  it('words a quote outside the envelope by why: the price, or work with no estimate, never as a time change', async () => {
+    const priced: ExceptionItem = {
+      ...outside,
+      id: 'outside_guardrails:quote-2',
+      reason: 'total_outside_envelope',
+      estimatedMinutes: 120,
+      proposedMinutes: 120,
+    };
+    const added: ExceptionItem = { ...outside, id: 'outside_guardrails:quote-3', reason: 'no_ai_estimate' };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [priced, added] }) } });
+    const [price, extra] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(price!, 'What happened')).toHaveTextContent(
+      'Test Handyman changed the quote, and its price is now outside what the job allows.',
+    );
+    expect(part(price!, 'Why it stopped')).toHaveTextContent(
+      'He may approve a price only inside the envelope. Beyond that it is yours to approve.',
+    );
+    expect(price).not.toHaveTextContent('the estimate was');
+    expect(within(price!).getByRole('button', { name: "Approve the handyman's change" })).toBeInTheDocument();
+    expect(part(extra!, 'What happened')).toHaveTextContent(
+      'Test Handyman added work the estimate has no time for.',
+    );
+    expect(part(extra!, 'Why it stopped')).toHaveTextContent(
+      'There is no estimate to measure it against, so it is yours to approve.',
+    );
+    expect(extra).not.toHaveTextContent('%');
+    expect(within(extra!).getByRole('button', { name: 'Keep the quote as it was' })).toBeInTheDocument();
   });
 
   it('shows a held item with the reason it was held', async () => {
@@ -156,5 +195,129 @@ describe('the exceptions queue', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Repair the garden fence' }));
     expect(await screen.findByRole('region', { name: 'Who holds it' })).toBeInTheDocument();
     expect(path()).toBe(`/jobs/${item.job.jobId}`);
+  });
+
+  it('approves a quote outside the guardrails from the card', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [outside] }),
+        ...answer('resolveException', { id: outside.id, outcome: 'resolved' }, { exceptionId: outside.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: "Approve the handyman's time" }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: outside.id }),
+        method: 'POST',
+        body: { resolution: 'approved' },
+      }),
+    );
+  });
+
+  it('closes a held card only once he has written how he settled it', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [held] }),
+        ...answer('resolveException', { id: held.id, outcome: 'resolved' }, { exceptionId: held.id }),
+      },
+    });
+    const done = await screen.findByRole('button', { name: 'Done' });
+    expect(done).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('How you settled it'), 'Refunded the difference.');
+    await userEvent.click(done);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: held.id }),
+        method: 'POST',
+        body: { resolution: 'cleared', note: 'Refunded the difference.' },
+      }),
+    );
+  });
+
+  it('places a job nobody took on the handyman he picks', async () => {
+    const item = unassigned(6, 90, [trail(1)]);
+    const pick = item.kind === 'unassigned' ? item.handymen[0]! : null;
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('reassignException', { id: item.id, outcome: 'assigned' }, { exceptionId: item.id }),
+      },
+    });
+    const assign = await screen.findByRole('button', { name: 'Assign' });
+    expect(assign).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Handyman'), pick!.name);
+    await userEvent.click(assign);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('reassignException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { contractorPartyId: pick!.partyId },
+      }),
+    );
+  });
+
+  it('offers a job nobody took round again, and says so when there was nobody new', async () => {
+    const item = unassigned(6, 90, [trail(1)]);
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('reassignException', { id: item.id, outcome: 'escalated' }, { exceptionId: item.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Offer it round again' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('reassignException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { reoffer: true },
+      }),
+    );
+    expect(
+      await screen.findByText('There was nobody new to offer it to. It is still yours.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says when a decision did not save', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [outside] }),
+        [pathOf('resolveException', { exceptionId: outside.id })]: refusal(500, 'internal'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep the estimate' }));
+    expect(await screen.findByText('It did not save.')).toBeInTheDocument();
+  });
+
+  it('shows a refund above £250 as the founder’s, and lets the owner take it', async () => {
+    const refund: ExceptionItem = {
+      id: 'refund:refund-1',
+      kind: 'refund',
+      job: job(9, { title: 'Repaint the hall' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(20),
+      urgency: 80,
+      assignee: 'founder',
+      amountPence: 30_000,
+    };
+    const operatorView = renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [refund] }) } });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(card).toHaveTextContent('With the founder');
+    expect(card).toHaveTextContent('£300.00');
+    expect(within(card!).queryByRole('button')).toBeNull();
+    operatorView.unmount();
+
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('deskExceptions', { items: [refund] }),
+        ...answer('reassignException', { id: refund.id, outcome: 'reassigned' }, { exceptionId: refund.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Take it' }));
   });
 });

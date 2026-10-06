@@ -12,6 +12,7 @@ export * from './case-file';
 export * from './dashes';
 export * from './database-store';
 export * from './desk-types';
+export * from './exceptions';
 export * from './fixed-lines';
 export * from './guards';
 export * from './hold-reasons';

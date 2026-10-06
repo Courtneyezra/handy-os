@@ -29,20 +29,31 @@ export function answer<K extends ApiRouteKey>(
   params: Record<string, string> = {},
 ): Answers {
   API_ROUTES[key].response.parse(body);
-  const path = API_ROUTES[key].path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name] ?? '');
+  const path = API_ROUTES[key].path.replace(/:([a-zA-Z]+)/g, (_, name: string) =>
+    encodeURIComponent(params[name] ?? ''),
+  );
   return { [path]: body };
 }
 
 export interface Call {
   path: string;
+  method: string;
   headers: Record<string, string>;
+  body?: unknown;
 }
 
 export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] } {
   const calls: Call[] = [];
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
-    calls.push({ path, headers: { ...(init?.headers as Record<string, string>) } });
+    const method = init?.method ?? 'GET';
+    const raw = init?.body == null ? undefined : JSON.parse(String(init.body));
+    calls.push({
+      path,
+      method,
+      headers: { ...(init?.headers as Record<string, string>) },
+      ...(raw === undefined ? {} : { body: raw }),
+    });
     const found = answers[path];
     if (found instanceof Response) return found.clone();
     if (found === undefined) return refusal(404, 'not_found');
