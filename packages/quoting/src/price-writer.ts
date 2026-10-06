@@ -1195,10 +1195,18 @@ export async function withdrawOfferWithin(scope: BusinessScope, input: OfferedDe
   if (version.status !== 'offered' && version.status !== 'held')
     throw new StaleQuoteVersionError(version.id, version.status, 'waiting for an answer');
   const by = partyActor(input.byPartyId);
-  await scope.tx
+  const withdrawn = await scope.tx
     .update(quoteVersions)
     .set({ status: 'declined', declinedBy: by, declinedAt: new Date() })
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, version.id),
+        inArray(quoteVersions.status, ['offered', 'held']),
+      ),
+    )
+    .returning({ id: quoteVersions.id });
+  if (withdrawn.length === 0) return;
   await appendEvent(scope, {
     type: 'quote.version_declined',
     actor: by,

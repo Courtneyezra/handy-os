@@ -550,8 +550,16 @@ async function jobPeople(scope: BusinessScope, jobId: string) {
   return { customerPartyId: job.customerPartyId, stage: job.stage, lead: lead ?? null };
 }
 
-const proposedWords = (name: string, title: string, extraPence: number, totalPence: number): string =>
-  `${name} has found extra work: ${title}, ${formatPence(extraPence)}; new job total ${formatPence(totalPence)}. It waits for you to accept it before he starts.`;
+const proposedWords = (
+  name: string,
+  title: string,
+  extraPence: number,
+  otherWorkChanged: boolean,
+  totalPence: number,
+): string =>
+  `${name} has found extra work: ${title}, ${formatPence(extraPence)}` +
+  (otherWorkChanged ? ', and the other work has been updated' : '') +
+  `; new job total ${formatPence(totalPence)}. It waits for you to accept it before he starts.`;
 
 interface StandingExtra {
   extraWorkId: string;
@@ -561,7 +569,10 @@ interface StandingExtra {
   notice: { toPartyId: string; body: string } | null;
 }
 
-/** An open proposal, and what the customer is told of it: the extra's own price and the new total. */
+/**
+ * An open proposal, and what the customer is told of it: the price of the new lines themselves,
+ * whether the lines that stood were changed too, and the new total.
+ */
 async function standingExtra(
   scope: BusinessScope,
   jobId: string,
@@ -575,6 +586,19 @@ async function standingExtra(
   if (!offered || !standing) throw new JobCommandError('not_found');
   const people = await jobPeople(scope, jobId);
   const title = offered.lines.find((line) => line.lineKey === row.lineKey)?.description ?? 'Extra work';
+  const before = new Map(standing.lines.map((line) => [line.lineKey, line]));
+  const added = offered.lines.filter((line) => !before.has(line.lineKey));
+  const kept = offered.lines.filter((line) => before.has(line.lineKey));
+  const otherWorkChanged =
+    kept.length !== standing.lines.length ||
+    kept.some((line) => {
+      const was = before.get(line.lineKey);
+      return was?.linePence !== line.linePence || was.minutes !== line.minutes;
+    });
+  const extraPence = Math.max(
+    0,
+    added.reduce((sum, line) => sum + line.linePence, 0),
+  );
   return {
     ...answer,
     notice: {
@@ -582,7 +606,8 @@ async function standingExtra(
       body: proposedWords(
         people.lead?.name ?? 'Your handyman',
         title,
-        offered.totalPence - standing.totalPence,
+        extraPence,
+        otherWorkChanged,
         offered.totalPence,
       ),
     },
@@ -762,8 +787,8 @@ export async function acceptExtraWork(
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
-    const accepted = rows.find((row) => row.status === 'accepted');
-    if (!open && accepted?.taskId) {
+    const accepted = rows[0]?.status === 'accepted' ? rows[0] : null;
+    if (accepted?.taskId) {
       const booking = await loadJobBooking(scope, input.jobId);
       if (!booking || booking.status !== 'confirmed') throw new JobCommandError('not_booked');
       return {
@@ -897,9 +922,9 @@ export async function declineExtraWork(
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId);
     const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
-    const declined = rows.find((row) => row.status === 'declined');
+    const declined = rows[0]?.status === 'declined' ? rows[0] : null;
     if (open?.status === 'held') throw new JobCommandError('waiting_for_operator');
-    if (!open && declined)
+    if (declined)
       return {
         write: false as const,
         extraWorkId: declined.id,
