@@ -1,0 +1,160 @@
+/**
+ * Quote page fixtures: a handyman with a working week, and jobs with an approved quote and its
+ * link, on top of the synthetic seed.
+ *
+ * For tests only. Everyone and everything here is invented, like the seed it builds on. The quote
+ * is made the way a real one is: drafted by the engine from a scripted estimate (a fake model, no
+ * network), then approved by the job's handyman through the one price writer.
+ */
+import { randomUUID } from 'node:crypto';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
+import type { SeededBusiness } from '@handy-os/db/testing';
+import { assignRole } from '@handy-os/identity';
+import { approveOrEditQuote, createQuoteLink, draftQuoteFromIntake } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { setStandingDay } from '@handy-os/scheduling';
+
+const FIXTURES = systemActor('fixtures');
+
+/** A handyman who works the weekdays, nine to six, and is assigned to nothing yet. */
+export async function seedFixtureHandyman(
+  db: Database,
+  seeded: SeededBusiness,
+  displayName = 'Sam Sample',
+  now: Date = new Date(),
+): Promise<string> {
+  return withBusiness(db, seeded, async (scope) => {
+    const partyId = randomUUID();
+    await scope.tx.insert(s.parties).values({
+      id: partyId,
+      businessId: scope.businessId,
+      kind: 'person',
+      displayName,
+      createdFrom: 'seed',
+    });
+    await appendEvent(scope, {
+      type: 'party.created',
+      actor: FIXTURES,
+      subjectId: partyId,
+      payload: { kind: 'person', createdFrom: 'seed' },
+      idempotencyKey: `fixtures:party.created:${partyId}`,
+      partyId,
+    });
+    await assignRole(scope, { partyId, role: 'contractor', by: FIXTURES });
+    for (const dayOfWeek of [1, 2, 3, 4, 5])
+      await setStandingDay(
+        scope,
+        { partyId, dayOfWeek, startTime: '09:00', endTime: '18:00', isActive: true, by: FIXTURES },
+        now,
+      );
+    return partyId;
+  });
+}
+
+export interface QuoteFixture {
+  jobId: string;
+  quoteId: string;
+  /** The version that stands: approved, unless the fixture was asked to leave the draft. */
+  versionId: string;
+  /** The quote link's token. */
+  token: string;
+}
+
+/**
+ * A quoted job for the seeded customer, led by the handyman given: a dripping tap and three shelves.
+ * The engine prices it at £204 (£90 and £120 of labour less 8% for one visit, and an £11 cartridge),
+ * for 180 minutes on site, so it takes a morning or an afternoon.
+ */
+export async function seedQuoteFixture(
+  db: Database,
+  seeded: SeededBusiness,
+  options: { handyman: string; title?: string; approve?: boolean },
+): Promise<QuoteFixture> {
+  const jobId = await withBusiness(db, seeded, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(s.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: options.title ?? 'Fix the tap and put up shelves',
+      requestedByPartyId: seeded.parties.customer,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: FIXTURES,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `fixtures:objective.created:${objectiveId}`,
+    });
+    const id = randomUUID();
+    await scope.tx.insert(s.jobs).values({
+      id,
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: seeded.parties.customer,
+      stage: 'quoted',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: FIXTURES,
+      subjectId: id,
+      payload: { objectiveId, stage: 'quoted' },
+      idempotencyKey: `fixtures:job.created:${id}`,
+      jobId: id,
+    });
+    const assignmentId = randomUUID();
+    await scope.tx.insert(s.assignments).values({
+      id: assignmentId,
+      businessId: scope.businessId,
+      jobId: id,
+      contractorPartyId: options.handyman,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: FIXTURES,
+      subjectId: assignmentId,
+      payload: { jobId: id, contractorPartyId: options.handyman, role: 'lead' },
+      idempotencyKey: `fixtures:assignment.made:${assignmentId}`,
+      jobId: id,
+    });
+    return id;
+  });
+
+  const drafted = await draftQuoteFromIntake(
+    db,
+    seeded,
+    {
+      jobId,
+      intakeLines: [
+        { lineId: 'line_1', title: 'Fix the dripping kitchen tap', category: 'plumbing_minor' },
+        { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+      ],
+    },
+    {
+      llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [
+            {
+              lineIndex: 0,
+              time: { minutes: 60, confidence: 'high' },
+              materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+            },
+            { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+          ],
+        });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  const versionId =
+    options.approve === false
+      ? drafted.versionId
+      : (await approveOrEditQuote(db, seeded, { versionId: drafted.versionId, byPartyId: options.handyman }))
+          .versionId;
+  const link = await withBusiness(db, seeded, (scope) =>
+    createQuoteLink(scope, { quoteId: drafted.quoteId, by: FIXTURES }),
+  );
+  return { jobId, quoteId: drafted.quoteId, versionId, token: link.token };
+}

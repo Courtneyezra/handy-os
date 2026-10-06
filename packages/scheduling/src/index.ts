@@ -6,7 +6,9 @@
  * days, bank holidays, the slots of a working day), the writers of what it reads, and the
  * working-hours arithmetic every clock in the system counts with.
  *
- * Holds, bookings and reschedules are a later change; the resolver subtracts them when they exist.
+ * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held for a customer
+ * while they pay, then booked, and the resolver takes both off what a day can offer. Moving or
+ * cancelling a booking is a later change.
  */
 export {
   blockDate,
@@ -16,18 +18,35 @@ export {
   type StandingDay,
   type TypedDayInput,
 } from './availability';
+export {
+  BookingNotFoundError,
+  confirmBooking,
+  holdSlot,
+  JobAlreadyBookedError,
+  loadJobBooking,
+  releaseHold,
+  SLOT_HOLD_MINUTES,
+  SlotUnavailableError,
+  type BookingRow,
+  type ConfirmedBooking,
+  type HeldSlot,
+  type HoldRequest,
+} from './bookings';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {
   dayFits,
   daysNeeded,
   MULTI_DAY_SLACK_DAYS,
+  openDays,
   resolveDay,
   SAME_DAY_AM_CUTOFF_HOUR,
   SAME_DAY_PM_CUTOFF_HOUR,
   startDays,
+  workingDaysFrom,
   type CapacityBasis,
   type DayCapacity,
   type DayFacts,
+  type OpenDay,
 } from './capacity';
 export {
   capacityOverDays,

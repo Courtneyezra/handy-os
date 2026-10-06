@@ -27,6 +27,13 @@ export interface QuoteVersionView extends QuoteVersionRow {
   lines: QuoteLineView[];
 }
 
+/** How long the work is on site: every line's time and its share of the job's setup and cleanup. */
+export function onSiteMinutes(
+  lines: ReadonlyArray<Pick<QuoteLineRow, 'minutes' | 'allowanceMinutes'>>,
+): number {
+  return lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
+}
+
 async function linesOf(
   scope: BusinessScope,
   versionIds: readonly string[],

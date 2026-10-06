@@ -1,6 +1,7 @@
 # @handy-os/quoting
 
-The pricing engine, the estimator and quote versions. This package owns the one price writer.
+The pricing engine, the estimator, quote versions and quote links. This package owns the one price
+writer.
 
 ## The rules
 
@@ -83,7 +84,7 @@ script, and the fixture price list. No test calls a model.
 
 ## Not here
 
-The quote page, sending a quote, the deposit, matching a service SKU to free text, the real
+The quote page (`apps/api`, `apps/web`), sending a quote, the deposit (`packages/money`), matching a service SKU to free text, the real
 catalogue, and the model client itself (`packages/agents` supplies it).
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.

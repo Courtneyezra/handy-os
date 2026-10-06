@@ -1,6 +1,6 @@
 # @handy-os/web
 
-The web app. Two dashboards are built, and both only read:
+The web app. Two dashboards are built, and both only read, and the customer's quote page books and pays:
 
 - **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
   waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
@@ -8,9 +8,10 @@ The web app. Two dashboards are built, and both only read:
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done. Beside it, every open job (`/desk/jobs`), to
   look at.
-
-The customer's quote page, the founder's views, and every action (answering an offer, approving a
-quote, deciding an exception) are later changes. `docs/personas.md` says who each screen is for.
+- **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
+  approved quote, the assigned handyman's name, the dates his diary can offer, and takes one payment:
+  the deposit, or the whole price. The founder's views, and every other action (answering an offer,
+  approving a quote, deciding an exception) are later changes. `docs/personas.md` says who each screen is for.
 
 ## How it is put together
 
@@ -21,6 +22,7 @@ quote, deciding an exception) are later changes. `docs/personas.md` says who eac
 | `src/shell/`   | The frame and the navigation                                                                               |
 | `src/ui/`      | The design system's pieces                                                                                 |
 | `src/screens/` | The screens. Thin: they lay out what a route answered and decide nothing                                   |
+| `src/quote/`   | The customer's quote page, as its own small app: no session, no shell                                      |
 
 Three rules hold it together:
 
@@ -87,4 +89,5 @@ everyone else the sign-in, which offers no way to sign up.
 
 `pnpm test` runs them with the rest. The screens are tested through the whole app (`src/test/harness.tsx`):
 a fixed session, a fixed clock, and an API that is a table of answers, each checked against the
-contract so a test cannot render a shape the API would never send.
+contract so a test cannot render a shape the API would never send. The quote page is tested on its own
+(`src/quote/`): the same rule, and no session, because the link is the credential.

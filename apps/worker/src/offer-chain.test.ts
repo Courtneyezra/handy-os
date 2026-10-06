@@ -14,6 +14,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadPrincipal } from '@handy-os/identity';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { assignByOperator, respondToOffer, startOfferChain, type ChainStep } from '@handy-os/orchestration';
 import {
@@ -51,7 +52,7 @@ function process(notifier: FakeNotifier, at: { now: Date }) {
   const dead: DeadJob[] = [];
   const worker = createWorker({
     db: t.db,
-    handlers: queueHandlers({ db: t.db, notifier }),
+    handlers: queueHandlers({ db: t.db, notifier, payments: createFakePaymentProvider() }),
     clock: () => at.now,
     onDead: (job) => dead.push(job),
   });

@@ -11,6 +11,9 @@ import {
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
   ENVELOPE_CHECKS,
+  BOOKING_RELEASE_REASONS,
+  CHECKOUT_STATUSES,
+  DIARY_SLOTS,
   IDENTIFIER_KINDS,
   JOB_CATEGORIES,
   JOB_STAGES,
@@ -21,6 +24,7 @@ import {
   OUTBOUND_PURPOSES,
   PARTY_KINDS,
   PARTY_SOURCES,
+  QUOTE_REISSUE_KINDS,
   SEND_REFUSALS,
   SENDER_CHANNELS,
   SKU_KINDS,
@@ -94,6 +98,10 @@ export const DOMAIN_TABLES = [
   'quote_versions',
   'quote_lines',
   'quote_line_materials',
+  'quote_links',
+  'quote_price_locks',
+  'bookings',
+  'checkouts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -504,6 +512,84 @@ export const EVENT_REGISTRY = {
       quantity: z.number().int().min(1),
       unitCostPence: pence,
     }),
+  },
+  /** A quote that lapsed was issued again, at the price the reissue rule gives. */
+  'quote.version_reissued': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      totalPence: pence,
+      depositPence: pence,
+      kind: z.enum(QUOTE_REISSUE_KINDS),
+      /** The lapsed version it replaced. */
+      reissuedFromVersionId: id,
+    }),
+  },
+  'quote.link_created': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
+  /** The customer first opened a version of their quote: its price is held until `lockedUntil`. */
+  'quote.price_locked': {
+    subject: 'quote_price_locks',
+    version: 1,
+    payload: z.strictObject({ quoteVersionId: id, lockedUntil: z.iso.datetime() }),
+  },
+  'booking.held': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      contractorPartyId: id,
+      day,
+      slot: z.enum(DIARY_SLOTS),
+      days: z.number().int().min(1),
+      holdExpiresAt: z.iso.datetime(),
+    }),
+  },
+  'booking.confirmed': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      contractorPartyId: id,
+      day,
+      slot: z.enum(DIARY_SLOTS),
+      days: z.number().int().min(1),
+    }),
+  },
+  'booking.released': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(BOOKING_RELEASE_REASONS) }),
+  },
+  'checkout.opened': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      bookingId: id,
+      paymentOption: z.enum(PAYMENT_OPTIONS),
+      amountPence: Pence.min(1),
+    }),
+  },
+  'checkout.payment_requested': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({ provider: z.string().min(1) }),
+  },
+  'checkout.closed': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({ status: z.enum(CHECKOUT_STATUSES) }),
+  },
+  'checkout.paid': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({ invoiceId: id, paymentId: id }),
+  },
+  /** Money arrived for a checkout that no longer stood: held on the ledger, unallocated, for a person to decide. */
+  'checkout.payment_unallocated': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({ ledgerEntryId: id, amountPence: Pence.min(1) }),
   },
 } as const satisfies Record<string, EventDefinition>;
 

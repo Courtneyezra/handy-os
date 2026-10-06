@@ -12,6 +12,7 @@
     "@handy-os/db": "workspace:*",
     "@handy-os/domain": "workspace:*",
     "@handy-os/identity": "workspace:*",
+    "@handy-os/money": "workspace:*",
     "drizzle-orm": "^0.45.3",
     "zod": "^4.6.5"
   }

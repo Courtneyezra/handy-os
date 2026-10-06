@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
-import { DOCUMENT_KINDS, JOB_STAGES, OFFER_RESPONSES, TASK_STATUSES } from './vocabulary';
+import { PAYMENT_OPTIONS } from './money';
+import { DIARY_SLOTS, DOCUMENT_KINDS, JOB_STAGES, OFFER_RESPONSES, TASK_STATUSES } from './vocabulary';
 
 /**
  * The API's contract: every route under /v1, what it answers, and who may ask.
@@ -174,8 +175,12 @@ export type JobSheet = z.infer<typeof JobSheet>;
  *   held                the desk held something for a person: a complaint, a refund, and the rest of
  *                       the hold vocabulary
  *
- * Only `unassigned` can be read from the core tables. The other two are fed by the pricing and desk
- * lanes when they exist; their shape is agreed here so the screen is ready for them.
+ * The core tables give `unassigned`, and `held` for a customer's payment that needs a person: one
+ * that arrived for a checkout that no longer stood (`unallocated_payment`), a refund decision, or one
+ * that booked a version a later one has since replaced (`paid_version_replaced`), a difference to
+ * settle with the customer, or a paid job whose date could not be kept (`paid_without_date`). The
+ * rest are fed by the pricing and desk lanes when they exist; their shape is agreed here so the
+ * screen is ready for them.
  */
 export const EXCEPTION_KINDS = ['unassigned', 'outside_guardrails', 'held'] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
@@ -244,6 +249,147 @@ export type DeskJobCard = z.infer<typeof DeskJobCard>;
 /** Every open job in the business, newest first. Read-only. */
 export const DeskJobsView = z.object({ jobs: z.array(DeskJobCard) });
 export type DeskJobsView = z.infer<typeof DeskJobsView>;
+
+// ---------------------------------------------------------------- the customer's quote page
+
+/**
+ * The customer's quote page is not behind a login: whoever holds the quote's link reads the quote
+ * and may accept it. Its routes are apart from `API_ROUTES`, under `/public`, and the link's token
+ * is the whole credential.
+ *
+ *   open         the quote stands and its price is held (or nobody has opened it yet)
+ *   expired      the customer opened it and its price lock has lapsed; it is reissued only when
+ *                they ask: on the page, once (`canRefresh`), or of the business after that
+ *   accepted     the deposit (or all of it) is paid
+ *   unavailable  there is no approved quote to show: it is being priced, or revised
+ */
+export const QUOTE_PAGE_STATES = ['open', 'expired', 'accepted', 'unavailable'] as const;
+export type QuotePageState = (typeof QUOTE_PAGE_STATES)[number];
+
+const pence = z.number().int().nonnegative();
+const day = z.iso.date();
+const slot = z.enum(DIARY_SLOTS);
+
+/** One job on the quote, as the customer reads it. */
+export const QuotePageLine = z.object({
+  description: z.string(),
+  /** What the customer pays for the line, VAT included. The lines add up to the total. */
+  pricePence: pence,
+  /** Whether the price includes materials the business supplies. */
+  includesMaterials: z.boolean(),
+  notIncluded: z.array(z.string()),
+});
+export type QuotePageLine = z.infer<typeof QuotePageLine>;
+
+export const QuotePageView = z.object({
+  state: z.enum(QUOTE_PAGE_STATES),
+  business: z.object({
+    name: z.string(),
+    /** Its VAT number, when it is registered: the price then has VAT on every line. */
+    vatNumber: z.string().nullable(),
+    /** The number the customer messages the business on, in E.164. */
+    whatsapp: z.string().nullable(),
+  }),
+  customerFirstName: z.string(),
+  /** The first name of the handyman assigned to the job. */
+  handymanName: z.string().nullable(),
+  jobTitle: z.string(),
+  /** Null only when the page is `unavailable`. */
+  quote: z
+    .object({
+      /** The words the pricing engine wrote for this customer. Null where it wrote none. */
+      headline: z.string().nullable(),
+      message: z.string().nullable(),
+      bullets: z.array(z.string()),
+      lines: z.array(QuotePageLine),
+      totalPence: pence,
+      /** The VAT inside the total. */
+      vatPence: pence,
+      /** Book with a deposit: what is paid now, and what is left for when the work is done. */
+      deposit: z.object({ duePence: pence, balancePence: pence }),
+      /** Or pay it all now, for a discount. */
+      payInFull: z.object({ duePence: pence, discountPence: pence }),
+      /** How long the work is expected to take on site. */
+      estimatedMinutes: z.number().int().nonnegative(),
+    })
+    .nullable(),
+  /** When the price stops being held. Null until the customer has opened the quote: the clock runs from then. */
+  priceLockedUntil: at.nullable(),
+  /** Whether the customer may refresh the expired quote here: its one reissue, at five per cent more. */
+  canRefresh: z.boolean(),
+  /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
+  dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
+  /**
+   * A payment in progress: the customer started it and the provider has not said how it ended. Until
+   * `holdExpiresAt`, when its window ends, the page offers no other date or way to pay, unless the
+   * customer cancels it.
+   */
+  checkout: z
+    .object({
+      day,
+      slot,
+      paymentOption: z.enum(PAYMENT_OPTIONS),
+      amountPence: pence,
+      payUrl: z.string(),
+      holdExpiresAt: at,
+    })
+    .nullable(),
+  /** Once accepted: what was paid, what is left, and the date. `days` is empty if the date could not be kept. */
+  booking: z
+    .object({ days: z.array(day), slot: slot.nullable(), paidPence: pence, balancePence: pence })
+    .nullable(),
+});
+export type QuotePageView = z.infer<typeof QuotePageView>;
+
+/** Book and pay in one step: the date, the part of the day, and the deposit or all of it. */
+export const QuoteCheckoutRequest = z.strictObject({
+  day,
+  slot,
+  paymentOption: z.enum(PAYMENT_OPTIONS),
+});
+export type QuoteCheckoutRequest = z.infer<typeof QuoteCheckoutRequest>;
+
+/** Where the customer pays, what for, and until when their date is kept. */
+export const QuoteCheckoutStarted = z.object({ payUrl: z.string(), amountPence: pence, holdExpiresAt: at });
+export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
+
+/**
+ * Why a book-and-pay was refused, as the page words it to the customer:
+ *
+ *   slot_unavailable  somebody else has that time now: pick another
+ *   quote_expired     the price lock lapsed
+ *   quote_changed     the quote is not the one on the screen any more: reload
+ *   already_accepted  it is already paid for
+ *   payment_in_progress  a payment is already under way: no other date or way to pay until it is
+ *                     paid, refused, cancelled, or its window (the time the date is held) ends
+ */
+export const QUOTE_CHECKOUT_REFUSALS = [
+  'slot_unavailable',
+  'quote_expired',
+  'quote_changed',
+  'already_accepted',
+  'payment_in_progress',
+] as const;
+export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
+
+/** The quote page's routes. `:token` is the quote link's token. */
+export const QUOTE_PAGE_ROUTES = {
+  /** GET: the quote as it stands. Reads only. */
+  view: '/public/v1/quotes/:token',
+  /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */
+  open: '/public/v1/quotes/:token/open',
+  /** POST a `QuoteCheckoutRequest`: hold the date and start the payment. Answers `QuoteCheckoutStarted`. */
+  checkout: '/public/v1/quotes/:token/checkout',
+  /** POST: the customer asks for an expired quote again, its one reissue. Answers the view. */
+  refresh: '/public/v1/quotes/:token/refresh',
+  /** POST: the customer cancels the payment in progress, to choose again. Answers the view. */
+  cancel: '/public/v1/quotes/:token/cancel',
+} as const;
+
+/** Where a quote link points: the address that is sent, with the link preview in its head. */
+export const quoteLinkPath = (token: string): string => `/q/${encodeURIComponent(token)}`;
+/** Where the web app shows a quote. */
+export const quotePagePath = (token: string): string => `/quote/${encodeURIComponent(token)}`;
 
 // ---------------------------------------------------------------- the routes
 

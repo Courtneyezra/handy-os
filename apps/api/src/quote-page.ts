@@ -1,0 +1,810 @@
+/**
+ * The customer's quote page, as the API serves it: the quote behind a link, book-and-pay in one
+ * step, the payment provider's webhook that settles it, and the link's preview.
+ *
+ *   GET  /public/v1/quotes/:token            the quote as it stands. Reads only
+ *   POST /public/v1/quotes/:token/open       the customer has it open: the first one starts the price lock
+ *   POST /public/v1/quotes/:token/checkout   hold the date and start the one payment
+ *   POST /public/v1/quotes/:token/refresh    the customer asks for the expired quote again: its one reissue
+ *   POST /public/v1/quotes/:token/cancel     the customer cancels the payment in progress, to choose again
+ *   POST /webhooks/payments/:businessId      the provider says what became of a payment
+ *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
+ *   GET  /q/:token/preview.png               the preview picture
+ *
+ * Nobody signs in to read a quote. The link's token is the whole credential: it names its business,
+ * so the request runs in that business's scope and no other, and carries a part nobody can guess.
+ * A token that opens nothing is a 404 that says nothing more.
+ *
+ * Nothing here decides a price, a date or a posting. The price is the approved version's (the one
+ * price writer), the dates are the one resolver's, the deposit is the money package's rule, and the
+ * money moves through `settleCheckout`, which posts to the one ledger. This file puts them in order:
+ *
+ *   checkout   one transaction holds the date and opens the checkout for the payment window: as long
+ *              as the date is held (the longer of the hold and the provider's shortest session),
+ *              never beyond the price lock; the provider is asked for the payment, expiring then
+ *              too, after it commits, never inside it; a second records what the provider said
+ *   cancel     the provider withdraws the payment first; only then is the checkout closed, and the
+ *              customer chooses again at the price that is still held
+ *   webhook    proves itself by signature over its raw body before a field is read, then one
+ *              transaction issues the invoice, records the payment, books the date and moves the
+ *              job on. A payment for a checkout that no longer stands books nothing: it is held
+ *              unallocated for the desk. Delivered twice, it changes nothing the second time
+ *
+ * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
+ */
+import {
+  JOB_STAGES,
+  partyActor,
+  QUOTE_PAGE_ROUTES,
+  QuoteCheckoutRequest,
+  quoteLinkPath,
+  quotePagePath,
+  QuotePageView,
+  systemActor,
+  type Actor,
+  type JobStage,
+  type QuoteCheckoutRefusal,
+  type QuoteCheckoutStarted,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  cancelCheckout,
+  failCheckout,
+  InvoiceExistsError,
+  invoiceBalance,
+  PaymentInProgressError,
+  lineTotals,
+  loadOpenCheckout,
+  loadPaidCheckout,
+  loadVatAccounting,
+  openCheckout,
+  paymentPlan,
+  pricedLinesOfQuote,
+  recordPaymentRequested,
+  settleCheckout,
+  TODAYS_PAYMENT_TERMS,
+  type PaymentProvider,
+  type PaymentTerms,
+} from '@handy-os/money';
+import {
+  businessOfQuoteLinkToken,
+  findQuoteLink,
+  loadPriceLock,
+  loadPricingSettings,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  onSiteMinutes,
+  QuoteAlreadyAcceptedError,
+  QuoteNotLapsedError,
+  recordQuoteOpened,
+  reissueQuote,
+  ReissueSpentError,
+  StaleQuoteVersionError,
+  type QuoteMessaging,
+  type QuoteVersionView,
+} from '@handy-os/quoting';
+import {
+  addDays,
+  capacityOverDays,
+  confirmBooking,
+  holdSlot,
+  JobAlreadyBookedError,
+  loadJobBooking,
+  openDays,
+  releaseHold,
+  SLOT_HOLD_MINUTES,
+  SlotUnavailableError,
+  ukDay,
+} from '@handy-os/scheduling';
+import { and, eq, isNull } from 'drizzle-orm';
+import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
+import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
+
+const { assignments, businesses, jobs, objectives, parties, senderIdentities } = schema;
+
+export interface QuotePageDeps {
+  db: Database;
+  /** The payment provider. The fake, until a live one is built. */
+  payments: PaymentProvider;
+  /** The business's signing secret for the provider's webhook, or null when it has none. Never in the database. */
+  paymentWebhookSecretFor(businessId: string): Promise<string | null> | string | null;
+  /** The origin the API is reached at, e.g. `https://api.example.invalid`: where a quote link points. */
+  publicBaseUrl: string;
+  /** The origin of the web app, where the customer reads the quote. */
+  webBaseUrl: string;
+  now?: () => Date;
+  /** Told of a failure behind a route. It is given the route and the error, never a body. */
+  onError?: (error: unknown, route: string) => void;
+}
+
+/** How far ahead the customer can pick a date: four weeks from tomorrow. */
+export const QUOTE_DATES_AHEAD = 28;
+/** A book-and-pay request is three short fields. */
+export const MAX_CHECKOUT_BYTES = 1024;
+/** The header the payment provider signs its webhook in. */
+export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
+
+const PROVIDER_ACTOR = systemActor('payment-provider');
+
+/** The first name of a person as recorded: what a customer is shown of a handyman, and greeted by. */
+export const firstNameOf = (displayName: string): string => displayName.trim().split(/\s+/)[0] ?? '';
+
+// ---------------------------------------------------------------- what stands behind a link
+
+interface Standing {
+  token: string;
+  jobId: string;
+  stage: JobStage;
+  customerPartyId: string;
+  customerName: string;
+  jobTitle: string;
+  business: { name: string; vatNumber: string | null; whatsapp: string | null };
+  /** The job's lead: the handyman whose diary the date comes from. */
+  handyman: { partyId: string; name: string } | null;
+  /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
+  version: QuoteVersionView | null;
+}
+
+/** Everything a quote link stands for, or null for a token this business never issued. */
+async function standingOf(scope: BusinessScope, token: string): Promise<Standing | null> {
+  const link = await findQuoteLink(scope, token);
+  if (!link) return null;
+  const { tx, businessId } = scope;
+  const [job] = await tx
+    .select({
+      stage: jobs.stage,
+      customerPartyId: jobs.customerPartyId,
+      customerName: parties.displayName,
+      jobTitle: objectives.title,
+    })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .where(and(eq(jobs.businessId, businessId), eq(jobs.id, link.jobId)));
+  const [business] = await tx
+    .select({
+      name: businesses.tradingName,
+      vatRegistered: businesses.vatRegistered,
+      vatNumber: businesses.vatNumber,
+    })
+    .from(businesses)
+    .where(eq(businesses.id, businessId));
+  if (!job || !business) return null;
+  const [whatsapp] = await tx
+    .select({ address: senderIdentities.address })
+    .from(senderIdentities)
+    .where(
+      and(
+        eq(senderIdentities.businessId, businessId),
+        eq(senderIdentities.channel, 'whatsapp'),
+        isNull(senderIdentities.retiredAt),
+      ),
+    );
+  const [lead] = await tx
+    .select({ partyId: assignments.contractorPartyId, name: parties.displayName })
+    .from(assignments)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .where(
+      and(
+        eq(assignments.businessId, businessId),
+        eq(assignments.jobId, link.jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const current = (await loadQuoteForJob(scope, link.jobId))?.current ?? null;
+  return {
+    token,
+    jobId: link.jobId,
+    ...job,
+    business: {
+      name: business.name,
+      vatNumber: business.vatRegistered ? business.vatNumber : null,
+      whatsapp: whatsapp?.address ?? null,
+    },
+    handyman: lead ?? null,
+    version: current?.status === 'approved' ? current : null,
+  };
+}
+
+/**
+ * The deposit and pay-in-full rules the page shows and the charge takes. The share of the labour is
+ * the pricing setting the quote's own deposit was worked from, so the handyman's screen, the page
+ * and the charge are one rule.
+ */
+async function paymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
+  const { settings } = await loadPricingSettings(scope);
+  return { ...TODAYS_PAYMENT_TERMS, depositLabourBps: Math.round(settings.depositPercent * 100) };
+}
+
+type QuoteOnPage = NonNullable<QuotePageView['quote']>;
+
+async function quoteOnPage(scope: BusinessScope, version: QuoteVersionView): Promise<QuoteOnPage> {
+  const lines = pricedLinesOfQuote(version.lines);
+  const terms = await paymentTerms(scope);
+  const deposit = paymentPlan(lines, 'deposit_then_balance', terms);
+  const full = paymentPlan(lines, 'pay_in_full', terms);
+  const messaging = version.messaging as Partial<QuoteMessaging> | null;
+  const words = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+  return {
+    headline: words(messaging?.contextualHeadline),
+    message: words(messaging?.contextualMessage),
+    bullets: (Array.isArray(messaging?.valueBullets) ? messaging.valueBullets : []).filter(
+      (bullet): bullet is string => typeof bullet === 'string' && bullet.trim() !== '',
+    ),
+    lines: version.lines.map((line) => ({
+      description: line.description,
+      pricePence: line.linePence,
+      includesMaterials: line.materialsPence > 0,
+      notIncluded: (Array.isArray(line.notIncluded) ? line.notIncluded : []).filter(
+        (item): item is string => typeof item === 'string',
+      ),
+    })),
+    totalPence: version.totalPence,
+    vatPence: lineTotals(lines, await loadVatAccounting(scope)).vatPence,
+    deposit: { duePence: deposit.dueOnAcceptancePence, balancePence: deposit.balancePence },
+    payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
+    estimatedMinutes: onSiteMinutes(version.lines),
+  };
+}
+
+/** The page as it stands. `opening` is the customer's own open, which starts the price lock. */
+async function pageOf(
+  scope: BusinessScope,
+  standing: Standing,
+  now: Date,
+  opening: boolean,
+): Promise<QuotePageView> {
+  const base = {
+    business: standing.business,
+    customerFirstName: firstNameOf(standing.customerName),
+    handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
+    jobTitle: standing.jobTitle,
+    priceLockedUntil: null,
+    canRefresh: false,
+    dates: [],
+    checkout: null,
+    booking: null,
+  } satisfies Partial<QuotePageView>;
+
+  const booking = await loadJobBooking(scope, standing.jobId);
+  const paid = await loadPaidCheckout(scope, standing.jobId);
+  if (paid) {
+    // Accepted: what they accepted, what they paid, and the date if it was kept.
+    const accepted = await loadQuoteVersion(scope, paid.quoteVersionId);
+    const balance = await invoiceBalance(scope, paid.invoiceId!);
+    const kept = booking?.status === 'confirmed' ? booking : null;
+    return {
+      ...base,
+      state: 'accepted',
+      quote: accepted ? await quoteOnPage(scope, accepted) : null,
+      booking: {
+        days: kept?.days ?? [],
+        slot: kept?.slot ?? null,
+        paidPence: balance.paidPence,
+        balancePence: balance.outstandingPence,
+      },
+    };
+  }
+
+  const { version } = standing;
+  if (!version) return { ...base, state: 'unavailable', quote: null };
+  const quote = await quoteOnPage(scope, version);
+  const lock = opening
+    ? await recordQuoteOpened(scope, version, now)
+    : await loadPriceLock(scope, version.id, now);
+  const priceLockedUntil = lock.lockedUntil?.toISOString() ?? null;
+  if (lock.state === 'lapsed')
+    return { ...base, state: 'expired', quote, priceLockedUntil, canRefresh: version.reissueKind === null };
+
+  // A payment in progress is the page until it ends: no other date or way to pay is offered.
+  const open = await loadOpenCheckout(scope, standing.jobId);
+  if (open?.payUrl && open.expiresAt > now && booking?.id === open.bookingId)
+    return {
+      ...base,
+      state: 'open',
+      quote,
+      priceLockedUntil,
+      checkout: {
+        day: booking.firstDay,
+        slot: booking.slot,
+        paymentOption: open.paymentOption,
+        amountPence: open.amountPence,
+        payUrl: open.payUrl,
+        holdExpiresAt: open.expiresAt.toISOString(),
+      },
+    };
+
+  // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
+  const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
+  const dates = standing.handyman
+    ? openDays(
+        await capacityOverDays(
+          scope,
+          {
+            contractorPartyId: standing.handyman.partyId,
+            from: addDays(ukDay(now), 1),
+            days: QUOTE_DATES_AHEAD,
+            ...(held ? { ignoreBookingId: held.id } : {}),
+          },
+          now,
+        ),
+        quote.estimatedMinutes,
+      )
+    : [];
+  return { ...base, state: 'open', quote, priceLockedUntil, dates };
+}
+
+// ---------------------------------------------------------------- book and pay
+
+class CheckoutRefused extends Error {
+  constructor(readonly refusal: QuoteCheckoutRefusal) {
+    super(refusal);
+    this.name = 'CheckoutRefused';
+  }
+}
+
+const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'quoted'];
+
+/**
+ * Hold the date and open the checkout, in one transaction: either the customer has both or neither.
+ * Null for a token that opens nothing.
+ */
+async function startCheckout(
+  scope: BusinessScope,
+  token: string,
+  request: QuoteCheckoutRequest,
+  sessionMinutes: number,
+  now: Date,
+) {
+  const standing = await standingOf(scope, token);
+  if (!standing) return null;
+  if (!NOT_YET_ACCEPTED.includes(standing.stage)) throw new CheckoutRefused('already_accepted');
+  const { version, handyman } = standing;
+  if (!version || !handyman) throw new CheckoutRefused('quote_changed');
+  // Pressing pay is an open, if nothing else was: the price is held from here.
+  const lock = await recordQuoteOpened(scope, version, now);
+  if (lock.state !== 'live' || !lock.lockedUntil) throw new CheckoutRefused('quote_expired');
+  const by = partyActor(standing.customerPartyId);
+
+  // A payment in progress keeps its window: the same choice is that payment, any other is refused.
+  const inProgress = await loadOpenCheckout(scope, standing.jobId);
+  if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    const booking = await loadJobBooking(scope, standing.jobId);
+    const same =
+      booking?.id === inProgress.bookingId &&
+      booking.firstDay === request.day &&
+      booking.slot === request.slot &&
+      inProgress.quoteVersionId === version.id &&
+      inProgress.paymentOption === request.paymentOption;
+    if (!same) throw new CheckoutRefused('payment_in_progress');
+    return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
+  }
+
+  // The payment window: the date is held while the customer pays, for no less than the provider's
+  // shortest session, and never beyond the price lock.
+  const windowEnds = Math.min(
+    now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000,
+    lock.lockedUntil.getTime(),
+  );
+  try {
+    const held = await holdSlot(
+      scope,
+      {
+        jobId: standing.jobId,
+        contractorPartyId: handyman.partyId,
+        day: request.day,
+        slot: request.slot,
+        minutes: onSiteMinutes(version.lines),
+        holdMinutes: (windowEnds - now.getTime()) / 60_000,
+        by,
+      },
+      now,
+    );
+    const opened = await openCheckout(
+      scope,
+      {
+        jobId: standing.jobId,
+        quoteVersionId: version.id,
+        lines: pricedLinesOfQuote(version.lines),
+        bookingId: held.bookingId,
+        paymentOption: request.paymentOption,
+        expiresAt: held.holdExpiresAt,
+        by,
+        terms: await paymentTerms(scope),
+      },
+      now,
+    );
+    return { standing, checkout: opened.checkout, holdExpiresAt: held.holdExpiresAt, by };
+  } catch (error) {
+    if (error instanceof SlotUnavailableError) throw new CheckoutRefused('slot_unavailable');
+    if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
+      throw new CheckoutRefused('already_accepted');
+    if (error instanceof PaymentInProgressError) throw new CheckoutRefused('payment_in_progress');
+    throw error;
+  }
+}
+
+/** Move a job forward to a stage. A job already there, or past it, is left where it is. */
+async function advanceJob(
+  scope: BusinessScope,
+  jobId: string,
+  to: JobStage,
+  by: Actor,
+  at: Date,
+): Promise<void> {
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('update');
+  if (!job || JOB_STAGES.indexOf(job.stage) >= JOB_STAGES.indexOf(to)) return;
+  await scope.tx
+    .update(jobs)
+    .set({ stage: to })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  await appendEvent(scope, {
+    type: 'job.stage_changed',
+    actor: by,
+    subjectId: jobId,
+    payload: { from: job.stage, to },
+    idempotencyKey: `job.stage_changed:${jobId}:${to}`,
+    occurredAt: at,
+    jobId,
+    partyId: job.customerPartyId,
+  });
+}
+
+// ---------------------------------------------------------------- the routes
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
+  });
+const NOT_FOUND = { error: 'not_found' };
+
+const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-z0-9_-]+)')}$`);
+const ROUTES = {
+  view: pattern(QUOTE_PAGE_ROUTES.view),
+  open: pattern(QUOTE_PAGE_ROUTES.open),
+  checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
+  refresh: pattern(QUOTE_PAGE_ROUTES.refresh),
+  cancel: pattern(QUOTE_PAGE_ROUTES.cancel),
+  link: pattern('/q/:token'),
+  preview: pattern('/q/:token/preview.png'),
+  webhook: /^\/webhooks\/payments\/([0-9a-f-]{36})$/,
+};
+
+/**
+ * The quote page's routes as one function: a `Request` in, a `Response` out. An address it does not
+ * serve is a 404, so it sits beside whatever else the API serves.
+ */
+export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) => Promise<Response> {
+  const apiBase = deps.publicBaseUrl.replace(/\/+$/, '');
+  const webBase = deps.webBaseUrl.replace(/\/+$/, '');
+  const clock = () => deps.now?.() ?? new Date();
+  // The web app may be on another origin: it, and nothing else, may read these answers from a browser.
+  const cors = {
+    'access-control-allow-origin': new URL(webBase).origin,
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    vary: 'origin',
+  };
+
+  /** Run a read or a command in the token's own business. Null when the token is not one. */
+  const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
+    const businessId = businessOfQuoteLinkToken(token);
+    return businessId ? withBusiness(deps.db, { businessId }, work) : null;
+  };
+
+  async function view(token: string, opening: boolean): Promise<Response> {
+    const now = clock();
+    const page = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      return standing ? pageOf(scope, standing, now, opening) : null;
+    });
+    return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
+  }
+
+  async function checkout(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteCheckoutRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+
+    const now = clock();
+    let started;
+    try {
+      started = await inBusinessOf(token, (scope) =>
+        startCheckout(scope, token, parsed.data, deps.payments.minSessionMinutes, now),
+      );
+    } catch (error) {
+      if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
+      throw error;
+    }
+    if (!started) return json(404, NOT_FOUND, cors);
+    const { standing, holdExpiresAt, by } = started;
+    let { checkout: row } = started;
+    const businessId = businessOfQuoteLinkToken(token)!;
+
+    // A choice this one replaced was closed with it, and the queue withdraws its payment.
+    if (!row.payUrl) {
+      // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
+      const asked = await deps.payments.requestPayment({
+        idempotencyKey: row.id,
+        amountPence: row.amountPence,
+        currency: 'GBP',
+        jobId: standing.jobId,
+        returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
+        expiresAt: row.expiresAt,
+      });
+      row = await withBusiness(deps.db, { businessId }, (scope) =>
+        recordPaymentRequested(
+          scope,
+          {
+            checkoutId: row.id,
+            provider: deps.payments.name,
+            providerReference: asked.reference,
+            payUrl: asked.payUrl,
+            by,
+          },
+          clock(),
+        ),
+      );
+    }
+    // The quote changed while the provider was being asked: that payment is being withdrawn.
+    if (row.status !== 'open')
+      return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
+    const answer: QuoteCheckoutStarted = {
+      payUrl: row.payUrl!,
+      amountPence: row.amountPence,
+      holdExpiresAt: holdExpiresAt.toISOString(),
+    };
+    return json(200, answer, cors);
+  }
+
+  async function paymentWebhook(businessId: string, request: Request): Promise<Response> {
+    const body = await rawBody(request, MAX_WEBHOOK_BYTES);
+    if (body === null) return json(413, { error: 'too_large' });
+    const secret = await deps.paymentWebhookSecretFor(businessId);
+    // An unset secret is a refusal, never a pass.
+    if (!secret) return json(503, { error: 'webhook_not_configured' });
+    const now = clock();
+    const event = deps.payments.readWebhook({
+      rawBody: body,
+      signature: request.headers.get(PAYMENT_SIGNATURE_HEADER),
+      secret,
+      now,
+    });
+    if (event === null) return json(403, { error: 'invalid_signature' });
+    if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
+
+    const payment = { provider: deps.payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
+    const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
+      if (event.type === 'payment.failed') {
+        const failed = await failCheckout(scope, payment, now);
+        if (failed)
+          await releaseHold(
+            scope,
+            { bookingId: failed.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
+            now,
+          );
+        return failed ? 'failed' : 'nothing_to_do';
+      }
+      const settled = await settleCheckout(scope, {
+        ...payment,
+        amountPence: event.amountPence,
+        receivedAt: event.occurredAt,
+      });
+      if (!settled) return null;
+      // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
+      if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
+      // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
+      // the date only if nobody else has it.
+      const { booked } = await confirmBooking(
+        scope,
+        { bookingId: settled.bookingId, by: PROVIDER_ACTOR },
+        now,
+      );
+      await advanceJob(
+        scope,
+        settled.jobId,
+        booked ? 'scheduled' : 'accepted',
+        PROVIDER_ACTOR,
+        event.occurredAt,
+      );
+      if (!settled.recorded) return 'already_settled';
+      return booked ? 'booked' : 'paid_without_date';
+    });
+    // A payment that is no checkout of this business's: said so, so it shows in the provider's log and is retried.
+    if (outcome === null) return json(404, { error: 'unknown_payment' });
+    return json(200, { ok: true, outcome });
+  }
+
+  /**
+   * Cancel the payment in progress. The provider withdraws it first; a payment it has already taken
+   * is left to settle. Answers the page as it then stands.
+   */
+  async function cancel(token: string): Promise<Response> {
+    const businessId = businessOfQuoteLinkToken(token);
+    const open = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      return standing ? { checkout: await loadOpenCheckout(scope, standing.jobId), standing } : null;
+    });
+    if (!open || !businessId) return json(404, NOT_FOUND, cors);
+    const { checkout: row, standing } = open;
+    if (row?.providerReference && row.provider === deps.payments.name) {
+      const withdrawn = await deps.payments.cancelPayment(row.providerReference);
+      if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
+        const now = clock();
+        const by = partyActor(standing.customerPartyId);
+        // The date goes with the payment: choosing again, even the same date, holds it afresh.
+        await withBusiness(deps.db, { businessId }, async (scope) => {
+          if (await cancelCheckout(scope, { checkoutId: row.id, by }, now))
+            await releaseHold(scope, { bookingId: row.bookingId, reason: 'replaced', by }, now);
+        });
+      }
+    }
+    return view(token, false);
+  }
+
+  async function refresh(token: string): Promise<Response> {
+    const now = clock();
+    const businessId = businessOfQuoteLinkToken(token);
+    const lapsed = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      const page = await pageOf(scope, standing, now, false);
+      return {
+        versionId: page.canRefresh ? standing.version?.id : undefined,
+        customer: standing.customerPartyId,
+      };
+    });
+    if (!lapsed || !businessId) return json(404, NOT_FOUND, cors);
+    if (!lapsed.versionId) return json(409, { error: 'quote_changed' }, cors);
+    try {
+      await reissueQuote(
+        deps.db,
+        { businessId },
+        { versionId: lapsed.versionId, by: partyActor(lapsed.customer) },
+        now,
+      );
+    } catch (error) {
+      if (
+        error instanceof QuoteNotLapsedError ||
+        error instanceof ReissueSpentError ||
+        error instanceof QuoteAlreadyAcceptedError ||
+        error instanceof StaleQuoteVersionError
+      )
+        return json(409, { error: 'quote_changed' }, cors);
+      throw error;
+    }
+    // The customer is looking at the refreshed price: its lock starts now.
+    return view(token, true);
+  }
+
+  /** What the link's preview says, or null for a link with no approved quote behind it. */
+  const previewOf = (token: string): Promise<{ preview: QuotePreview; versionNo: number } | null> =>
+    inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      const paid = standing ? await loadPaidCheckout(scope, standing.jobId) : null;
+      const version = paid ? await loadQuoteVersion(scope, paid.quoteVersionId) : standing?.version;
+      if (!standing || !version) return null;
+      return {
+        versionNo: version.versionNo,
+        preview: {
+          businessName: standing.business.name,
+          totalPence: version.totalPence,
+          jobs: version.lines.map((line) => line.description),
+          handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
+        },
+      };
+    });
+
+  async function link(token: string): Promise<Response> {
+    const found = await previewOf(token);
+    const pageUrl = `${webBase}${quotePagePath(token)}`;
+    // A link with nothing to preview still leads to the page, which says what there is to say.
+    if (!found) {
+      const known = await inBusinessOf(token, (scope) => standingOf(scope, token));
+      return known
+        ? new Response(null, { status: 302, headers: { location: pageUrl, 'cache-control': 'no-store' } })
+        : new Response('Not found', {
+            status: 404,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          });
+    }
+    const linkUrl = `${apiBase}${quoteLinkPath(token)}`;
+    return new Response(
+      quoteLinkDocument({
+        preview: found.preview,
+        pageUrl,
+        linkUrl,
+        // The version is in the address so a reissued price is a new picture to whoever cached the old one.
+        imageUrl: `${linkUrl}/preview.png?v=${found.versionNo}`,
+      }),
+      { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
+    );
+  }
+
+  async function previewImage(token: string): Promise<Response> {
+    const found = await previewOf(token);
+    if (!found)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      });
+    const png = await renderQuotePreview(found.preview);
+    return new Response(Buffer.from(png), {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'cache-control': 'private, max-age=300' },
+    });
+  }
+
+  return async (request) => {
+    const { pathname } = new URL(request.url);
+    const method = request.method;
+    const tokenOf = (route: RegExp) => route.exec(pathname)?.[1];
+    let name = 'quotes';
+    try {
+      let token: string | undefined;
+      if (
+        (token = tokenOf(ROUTES.view)) ||
+        (token = tokenOf(ROUTES.open)) ||
+        (token = tokenOf(ROUTES.checkout)) ||
+        (token = tokenOf(ROUTES.refresh)) ||
+        (token = tokenOf(ROUTES.cancel))
+      ) {
+        if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+        if (ROUTES.view.test(pathname)) {
+          name = 'quotes/view';
+          return method === 'GET'
+            ? await view(token, false)
+            : json(405, { error: 'method_not_allowed' }, cors);
+        }
+        if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
+        if (ROUTES.refresh.test(pathname)) {
+          name = 'quotes/refresh';
+          return await refresh(token);
+        }
+        if (ROUTES.cancel.test(pathname)) {
+          name = 'quotes/cancel';
+          return await cancel(token);
+        }
+        name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
+        return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);
+      }
+      if ((token = tokenOf(ROUTES.webhook))) {
+        name = 'payments/webhook';
+        return method === 'POST'
+          ? await paymentWebhook(token, request)
+          : json(405, { error: 'method_not_allowed' });
+      }
+      if ((token = tokenOf(ROUTES.preview)) || (token = tokenOf(ROUTES.link))) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = ROUTES.preview.test(pathname) ? 'quotes/preview' : 'quotes/link';
+        return ROUTES.preview.test(pathname) ? await previewImage(token) : await link(token);
+      }
+      return json(404, NOT_FOUND);
+    } catch (error) {
+      // Each command is one transaction: nothing was half-written. A 500 lets a provider try again.
+      deps.onError?.(error, name);
+      return json(500, { error: 'internal' }, name.startsWith('quotes/') ? cors : {});
+    }
+  };
+}
