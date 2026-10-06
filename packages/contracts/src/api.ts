@@ -410,9 +410,18 @@ export const QuotePageView = z.object({
       holdExpiresAt: at,
     })
     .nullable(),
-  /** Once accepted: what was paid, what is left, and the date. `days` is empty if the date could not be kept. */
+  /**
+   * Once accepted: what was paid, what is left, and the date. `days` is empty if the date could not
+   * be kept. `invoiceUrl` is the branded invoice, once the balance has been presented.
+   */
   booking: z
-    .object({ days: z.array(day), slot: slot.nullable(), paidPence: pence, balancePence: pence })
+    .object({
+      days: z.array(day),
+      slot: slot.nullable(),
+      paidPence: pence,
+      balancePence: pence,
+      invoiceUrl: z.string().nullable(),
+    })
     .nullable(),
 });
 export type QuotePageView = z.infer<typeof QuotePageView>;
@@ -464,6 +473,9 @@ export const QUOTE_PAGE_ROUTES = {
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
 export const quoteLinkPath = (token: string): string => `/q/${encodeURIComponent(token)}`;
+/** Where the API serves a balance invoice's PDF. The token is the whole credential. */
+export const invoicePdfPath = (token: string): string =>
+  `/public/v1/invoices/${encodeURIComponent(token)}.pdf`;
 /** Where the web app shows a quote. */
 export const quotePagePath = (token: string): string => `/quote/${encodeURIComponent(token)}`;
 

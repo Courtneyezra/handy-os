@@ -5,9 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ESLint } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PACKAGES, SCOPE } from '../boundaries.config.mjs';
 import { checkImport, ROOT } from './eslint/boundaries.mjs';
+
+// The lint tests build the type-aware ESLint program from cold: seconds alone, far longer when the
+// whole suite runs at once.
+vi.setConfig({ testTimeout: 120_000 });
 
 const at = (file: string) => path.join(ROOT, file);
 const names = Object.keys(PACKAGES);

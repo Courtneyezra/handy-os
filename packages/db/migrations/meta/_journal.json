@@ -162,6 +162,20 @@
       "when": 1791312641757,
       "tag": "0022_abandoned_dazzler",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1791315957098,
+      "tag": "0023_balance_invoice",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1791315971432,
+      "tag": "0024_balance_undelivered",
+      "breakpoints": true
     }
   ]
 }

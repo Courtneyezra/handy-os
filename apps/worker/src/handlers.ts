@@ -2,10 +2,11 @@
  * What the worker runs for each kind of queued work: the whole vocabulary, so a job type with no
  * handler does not compile.
  */
-import { notifyHandyman, type Providers } from '@handy-os/comms';
+import { notifyHandyman, type GateDeps, type Providers } from '@handy-os/comms';
 import { withBusiness, type Database } from '@handy-os/db';
-import { expireCheckout, loadCheckout, type PaymentProvider } from '@handy-os/money';
+import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
 import { offerChainWork, type MatchingNotifier, type OfferChainOptions } from '@handy-os/orchestration';
+import { sendBalanceNotices } from './balance-notice';
 import type { QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
@@ -19,6 +20,8 @@ export interface HandlerDependencies {
   providers?: Providers | null;
   /** The payment provider whose payments a closed checkout withdraws. The fake, until a live one is built. */
   payments: PaymentProvider;
+  /** Channel providers for the balance invoice and its reminders. Absent, a reminder is tried again. */
+  comms?: GateDeps;
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
   offerChain?: OfferChainOptions;
 }
@@ -28,6 +31,7 @@ export function queueHandlers({
   notifier,
   providers,
   payments,
+  comms,
   offerChain,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
@@ -63,6 +67,18 @@ export function queueHandlers({
       if (checkout.status === 'open' || checkout.status === 'paid') return false;
       await payments.cancelPayment(checkout.providerReference);
       return true;
+    },
+    'invoice.remind': async (work, now) => {
+      if (!comms) throw new Error('invoice.remind has no channel providers');
+      return runInvoiceReminder(
+        db,
+        { businessId: work.businessId },
+        { invoiceId: work.payload.invoiceId, step: work.payload.step, now },
+        {
+          deliver: (notices) =>
+            sendBalanceNotices(db, { businessId: work.businessId }, notices, { ...comms, now: () => now }),
+        },
+      );
     },
   };
 }

@@ -10,6 +10,7 @@
  *   POST /webhooks/payments/:businessId      the provider says what became of a payment
  *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
  *   GET  /q/:token/preview.png               the preview picture
+ *   GET  /public/v1/invoices/:token.pdf      the balance invoice's PDF, once the work is finished
  *
  * Nobody signs in to read a quote. The link's token is the whole credential: it names its business,
  * so the request runs in that business's scope and no other, and carries a part nobody can guess.
@@ -34,6 +35,7 @@
  */
 import {
   exceptionKey,
+  invoicePdfPath,
   JOB_STAGES,
   partyActor,
   QUOTE_PAGE_ROUTES,
@@ -54,6 +56,9 @@ import {
   failCheckout,
   InvoiceExistsError,
   invoiceBalance,
+  invoicePdfTokenOfJob,
+  businessOfInvoicePdfToken,
+  loadInvoicePdf,
   PaymentInProgressError,
   lineTotals,
   loadOpenCheckout,
@@ -65,6 +70,7 @@ import {
   recordPaymentRequested,
   settleCheckout,
   TODAYS_PAYMENT_TERMS,
+  type DocumentStore,
   type PaymentProvider,
   type PaymentTerms,
 } from '@handy-os/money';
@@ -108,6 +114,8 @@ export interface QuotePageDeps {
   db: Database;
   /** The payment provider. The fake, until a live one is built. */
   payments: PaymentProvider;
+  /** Where the balance invoice's PDF is kept. The fake, until a durable store is built. */
+  documents: DocumentStore;
   /** The business's signing secret for the provider's webhook, or null when it has none. Never in the database. */
   paymentWebhookSecretFor(businessId: string): Promise<string | null> | string | null;
   /** The origin the API is reached at, e.g. `https://api.example.invalid`: where a quote link points. */
@@ -263,6 +271,7 @@ async function pageOf(
   standing: Standing,
   now: Date,
   opening: boolean,
+  apiBase: string,
 ): Promise<QuotePageView> {
   const base = {
     business: standing.business,
@@ -283,6 +292,7 @@ async function pageOf(
     const accepted = await loadQuoteVersion(scope, paid.quoteVersionId);
     const balance = await invoiceBalance(scope, paid.invoiceId!);
     const kept = booking?.status === 'confirmed' ? booking : null;
+    const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     return {
       ...base,
       state: 'accepted',
@@ -292,6 +302,7 @@ async function pageOf(
         slot: kept?.slot ?? null,
         paidPence: balance.paidPence,
         balancePence: balance.outstandingPence,
+        invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
       },
     };
   }
@@ -482,6 +493,7 @@ const ROUTES = {
   cancel: pattern(QUOTE_PAGE_ROUTES.cancel),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
+  invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
   webhook: /^\/webhooks\/payments\/([0-9a-f-]{36})$/,
 };
 
@@ -511,7 +523,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     const page = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
-      return standing ? pageOf(scope, standing, now, opening) : null;
+      return standing ? pageOf(scope, standing, now, opening, apiBase) : null;
     });
     return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
   }
@@ -685,7 +697,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const lapsed = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
       if (!standing) return null;
-      const page = await pageOf(scope, standing, now, false);
+      const page = await pageOf(scope, standing, now, false, apiBase);
       return {
         versionId: page.canRefresh ? standing.version?.id : undefined,
         customer: standing.customerPartyId,
@@ -758,6 +770,26 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     );
   }
 
+  async function invoicePdf(token: string): Promise<Response> {
+    const businessId = businessOfInvoicePdfToken(token);
+    const pdf = businessId
+      ? await withBusiness(deps.db, { businessId }, (scope) => loadInvoicePdf(scope, deps.documents, token))
+      : null;
+    if (!pdf)
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      });
+    return new Response(Buffer.from(pdf), {
+      status: 200,
+      headers: {
+        'content-type': 'application/pdf',
+        'content-disposition': 'inline; filename="invoice.pdf"',
+        'cache-control': 'private, no-store',
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -804,6 +836,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
         return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);
+      }
+      if ((token = tokenOf(ROUTES.invoicePdf))) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'invoices/pdf';
+        return await invoicePdf(token);
       }
       if ((token = tokenOf(ROUTES.webhook))) {
         name = 'payments/webhook';

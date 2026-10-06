@@ -348,7 +348,13 @@ describe('the customer’s quote', () => {
       state: 'accepted',
       dates: [],
       checkout: null,
-      booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500 },
+      booking: {
+        days: ['2026-10-07'],
+        slot: 'am',
+        paidPence: 6900,
+        balancePence: 13500,
+        invoiceUrl: null,
+      },
     });
     const { unmount } = render(
       <Holder>
@@ -361,18 +367,29 @@ describe('the customer’s quote', () => {
     expect(booking).toHaveTextContent('£69');
     expect(booking).toHaveTextContent('Due when the job is done');
     expect(booking).toHaveTextContent('£135');
+    expect(screen.queryByRole('link', { name: 'Your invoice (PDF)' })).not.toBeInTheDocument();
     unmount();
 
     const lost = view({
       state: 'accepted',
       dates: [],
       checkout: null,
-      booking: { days: [], slot: null, paidPence: 19788, balancePence: 0 },
+      booking: {
+        days: [],
+        slot: null,
+        paidPence: 19788,
+        balancePence: 0,
+        invoiceUrl: 'https://api.example.invalid/public/v1/invoices/token.pdf',
+      },
     });
     renderQuote([lost]);
     expect(await screen.findByRole('heading', { name: 'We have your payment' })).toBeInTheDocument();
     expect(screen.getByText(/was taken while your payment went through/)).toBeInTheDocument();
     expect(screen.getByText('Nothing')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Your invoice (PDF)' })).toHaveAttribute(
+      'href',
+      'https://api.example.invalid/public/v1/invoices/token.pdf',
+    );
   });
 
   it('says when the quote is being updated, and when it is not registered for VAT', async () => {

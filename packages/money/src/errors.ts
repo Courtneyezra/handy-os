@@ -86,6 +86,41 @@ export class SelfBillingAgreementRequiredError extends MoneyRuleError {
   }
 }
 
+/** The balance is invoiced when the work is finished, and this job is not at that point. */
+export class JobNotCompletableError extends MoneyRuleError {
+  constructor(jobId: string, stage: string) {
+    super(`job ${jobId} is ${stage}: the balance is invoiced when the work is finished`);
+  }
+}
+
+/** Sign-off closes a finished job. The balance invoice has to have been presented first. */
+export class JobNotDoneError extends MoneyRuleError {
+  constructor(jobId: string, stage: string) {
+    super(`job ${jobId} is ${stage}: it is signed off once the work is done`);
+  }
+}
+
+/** A payout needs completion photos, and so does presenting the balance. */
+export class NoCompletionPhotoError extends MoneyRuleError {
+  constructor(jobId: string) {
+    super(`job ${jobId} has no completion photo`);
+  }
+}
+
+/** Closing records the job on its property, so a job with no property cannot be closed. */
+export class JobHasNoPropertyError extends MoneyRuleError {
+  constructor(jobId: string) {
+    super(`job ${jobId} has no property: a finished job is recorded on the property it was done at`);
+  }
+}
+
+/** The provider has not been asked for this balance, so there is nothing to settle. */
+export class BalanceNotRequestedError extends MoneyRuleError {
+  constructor(invoiceId: string) {
+    super(`invoice ${invoiceId} has no balance payment to settle`);
+  }
+}
+
 /** A document cannot be produced because something it must show is not on record. */
 export class MissingDocumentFactError extends MoneyRuleError {
   constructor(document: string, fact: string) {

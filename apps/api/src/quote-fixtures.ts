@@ -91,6 +91,7 @@ export async function seedQuoteFixture(
       id,
       businessId: scope.businessId,
       objectiveId,
+      propertyId: seeded.propertyId,
       customerPartyId: seeded.parties.customer,
       stage: 'quoted',
     });

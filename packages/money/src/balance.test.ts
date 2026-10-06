@@ -1,0 +1,721 @@
+/**
+ * The balance at the end of a job: one invoice, VAT itemised, the reminder cadence queued, the
+ * branded PDF, the provider's payment, and sign-off recording the job on the property with the
+ * handyman's statement.
+ */
+import { inflateSync } from 'node:zlib';
+import { PDFDocument } from 'pdf-lib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { liftOptOut, recordOptOut } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
+import {
+  balanceExceptions,
+  balanceInvoice,
+  completeJob,
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  jobsRecordedOnProperty,
+  loadInvoicePdf,
+  noteBalanceUndelivered,
+  renderBalanceInvoicePdf,
+  runInvoiceReminder,
+  settleBalancePayment,
+  signOffJob,
+  type BalanceInvoiceView,
+  type BalanceNotice,
+  type PaymentProvider,
+} from './index';
+import {
+  BalanceNotRequestedError,
+  JobHasNoPropertyError,
+  JobNotCompletableError,
+  JobNotDoneError,
+  NoCompletionPhotoError,
+  NotFoundError,
+} from './errors';
+import { issueInvoice } from './invoices';
+import { setMoneySetting } from './settings';
+import { addCompletionPhoto, BLINDS_LINES, newJob, pay, REPAIR_LINES, TEST } from './test-support';
+import { appendEvent } from '@handy-os/db';
+import { randomUUID } from 'node:crypto';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST),
+  );
+});
+afterAll(() => t.close());
+
+const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const DAY = 86_400_000;
+const at = new Date('2026-10-12T10:00:00Z');
+const handyman = () => seeded.first.parties.contractor;
+const documents = createFakeDocumentStore();
+const pdf = { documents, publicBaseUrl: 'https://api.example.invalid/' };
+
+const recording = () => {
+  const notices: BalanceNotice[] = [];
+  const deliver = async (sent: BalanceNotice[]) => {
+    notices.push(...sent);
+  };
+  return { notices, deliver };
+};
+
+const countingProvider = () => {
+  const inner = createFakePaymentProvider();
+  let requests = 0;
+  const provider: PaymentProvider = {
+    ...inner,
+    requestPayment: async (request) => {
+      requests += 1;
+      return inner.requestPayment(request);
+    },
+  };
+  return { provider, inner, requests: () => requests };
+};
+
+/** A job invoiced, its deposit paid, and a completion photo on file. */
+async function readyJob(
+  scope: BusinessScope,
+  paymentOption: 'deposit_then_balance' | 'pay_in_full' = 'deposit_then_balance',
+  lines = REPAIR_LINES,
+) {
+  const jobId = await newJob(scope, seeded.first);
+  const invoice = await issueInvoice(scope, { jobId, lines, paymentOption, by: TEST });
+  await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+  await addCompletionPhoto(scope, jobId);
+  return { jobId, invoice };
+}
+
+describe('presenting the balance', () => {
+  it('invoices the outstanding amount, with the VAT inside it, and queues the cadence', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    expect(prepared.invoice).toMatchObject({
+      dueOnAcceptancePence: 4100,
+      balancePence: 6000,
+      vatPence: 1683,
+    });
+    const { provider, requests } = countingProvider();
+    const sent = recording();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: sent.deliver, at },
+    );
+
+    expect(presented).toMatchObject({
+      presented: true,
+      balancePence: 6000,
+      balanceVatPence: 1000,
+      dueOn: '2026-10-26',
+      provider: 'fake',
+    });
+    expect(presented.payUrl).toMatch(/^https:\/\/pay\.example\.invalid\//);
+    expect(presented.pdf[0]).toBe(0x25);
+    expect(requests()).toBe(1);
+    // The seeded customer has a plain STOP, so the invoice goes on email only.
+    expect(sent.notices.map((notice) => notice.channel)).toEqual(['email']);
+    expect(sent.notices[0]?.body).toContain('£60.00');
+    expect(sent.notices[0]?.body).toContain('£10.00');
+    expect(sent.notices[0]?.idempotencyKey).toBe(`invoice.balance:${presented.invoiceId}:email`);
+    expect(presented.invoiceUrl).toMatch(
+      /^https:\/\/api\.example\.invalid\/public\/v1\/invoices\/[\w-]{44}\.pdf$/,
+    );
+    expect(sent.notices[0]?.body).toContain(`Your invoice: ${presented.invoiceUrl}`);
+    expect(sent.notices[0]?.fields).toEqual({
+      number: expect.stringMatching(/^INV-/),
+      balance: '£60.00',
+      due_on: expect.any(String),
+      pay_url: presented.payUrl,
+    });
+
+    const again = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: sent.deliver, at },
+    );
+    expect(again.presented).toBe(false);
+    expect(again.invoiceUrl).toBe(presented.invoiceUrl);
+    expect(again.providerReference).toBe(presented.providerReference);
+    expect(Buffer.from(again.pdf).equals(Buffer.from(presented.pdf))).toBe(true);
+    expect(requests()).toBe(1);
+    expect(sent.notices).toHaveLength(2);
+
+    await first(async (scope) => {
+      const view = await balanceInvoice(scope, presented.invoiceId);
+      expect(view.balanceVatPence).toBe(1000);
+      const docs = await scope.tx
+        .select()
+        .from(schema.documents)
+        .where(
+          and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.jobId, prepared.jobId)),
+        );
+      const pdfs = docs.filter((doc) => doc.kind === 'invoice_pdf');
+      expect(pdfs).toHaveLength(1);
+      expect(pdfs[0]).toMatchObject({
+        durability: 'local_only',
+        retentionClass: 'financial_record',
+      });
+      expect(pdfs[0]?.contentHash).toMatch(/^[0-9a-f]{64}$/);
+      const kept = documents.kept.get(pdfs[0]!.storageKey);
+      expect(kept?.contentType).toBe('application/pdf');
+      expect(Buffer.from(kept!.bytes).equals(Buffer.from(presented.pdf))).toBe(true);
+      const token = presented.invoiceUrl.match(/invoices\/([\w-]+)\.pdf$/)![1]!;
+      expect(pdfs[0]?.storageKey).toBe(`invoice-pdf/${token}.pdf`);
+      expect(await loadInvoicePdf(scope, documents, token)).toEqual(kept!.bytes);
+      expect(await loadInvoicePdf(scope, documents, token.slice(0, 22) + 'A'.repeat(22))).toBeNull();
+      const queued = await scope.tx
+        .select({ step: queueSchema.queueJobs.payload, runAt: queueSchema.queueJobs.runAt })
+        .from(queueSchema.queueJobs)
+        .where(eq(queueSchema.queueJobs.dedupeKey, `invoice.remind:${presented.invoiceId}:7`));
+      const steps = await scope.tx
+        .select({ payload: queueSchema.queueJobs.payload, runAt: queueSchema.queueJobs.runAt })
+        .from(queueSchema.queueJobs)
+        .where(eq(queueSchema.queueJobs.type, 'invoice.remind'));
+      const ours = steps.filter(
+        (row) =>
+          row.payload !== null &&
+          typeof row.payload === 'object' &&
+          'invoiceId' in row.payload &&
+          row.payload.invoiceId === presented.invoiceId,
+      );
+      expect(ours.map((row) => (row.payload as { step: number }).step).sort((a, b) => a - b)).toEqual([
+        7, 14, 21, 30,
+      ]);
+      expect(ours.map((row) => row.runAt.getTime()).sort((a, b) => a - b)).toEqual(
+        [7, 14, 21, 30].map((step) => at.getTime() + step * DAY),
+      );
+      expect(queued).toHaveLength(1);
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, prepared.jobId)));
+      expect(job?.stage).toBe('done');
+    });
+  });
+
+  it('with no stop, sends the invoice on both channels the customer has', async () => {
+    await first((scope) => liftOptOut(scope, { consentId: seeded.first.consentId, by: TEST }));
+    const prepared = await first((scope) => readyJob(scope));
+    const sent = recording();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider: createFakePaymentProvider(), pdf, deliver: sent.deliver, at },
+    );
+    expect(sent.notices.map((notice) => notice.channel)).toEqual(['email', 'whatsapp']);
+    expect(presented.notices).toHaveLength(2);
+    await first((scope) =>
+      recordOptOut(scope, {
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        partyId: seeded.first.parties.customer,
+        scope: 'marketing',
+        by: TEST,
+      }),
+    );
+  });
+
+  it('pays in full with no provider request and no reminders', async () => {
+    const prepared = await first((scope) => readyJob(scope, 'pay_in_full'));
+    expect(prepared.invoice.balancePence).toBe(0);
+    const { provider, requests } = countingProvider();
+    const sent = recording();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: sent.deliver, at },
+    );
+    expect(presented).toMatchObject({
+      balancePence: 0,
+      provider: null,
+      providerReference: null,
+      payUrl: null,
+    });
+    expect(requests()).toBe(0);
+    expect(sent.notices[0]?.body).toContain('is paid');
+    await first(async (scope) => {
+      const queued = await scope.tx
+        .select({ payload: queueSchema.queueJobs.payload })
+        .from(queueSchema.queueJobs)
+        .where(eq(queueSchema.queueJobs.type, 'invoice.remind'));
+      expect(
+        queued.some(
+          (row) =>
+            row.payload !== null &&
+            typeof row.payload === 'object' &&
+            'invoiceId' in row.payload &&
+            row.payload.invoiceId === presented.invoiceId,
+        ),
+      ).toBe(false);
+      expect(
+        await settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+      ).toEqual({
+        outcome: 'nothing_due',
+      });
+    });
+  });
+
+  it('refuses a job that is not finished, has no photo, or has no property', async () => {
+    const { provider } = countingProvider();
+    const sent = recording();
+    const finish = (jobId: string) =>
+      completeJob(t.db, seeded.first, { jobId, by: TEST }, { provider, pdf, deliver: sent.deliver, at });
+
+    const enquiry = await first(async (scope) => {
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId: seeded.first.objectiveId,
+        propertyId: seeded.first.propertyId,
+        customerPartyId: seeded.first.parties.customer,
+        stage: 'enquiry',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { objectiveId: seeded.first.objectiveId, stage: 'enquiry' },
+        idempotencyKey: `test:job.created:${jobId}`,
+        jobId,
+      });
+      return jobId;
+    });
+    await expect(finish(enquiry)).rejects.toBeInstanceOf(JobNotCompletableError);
+
+    const bare = await first(async (scope) => {
+      const jobId = await newJob(scope, seeded.first);
+      await addCompletionPhoto(scope, jobId);
+      return jobId;
+    });
+    await expect(finish(bare)).rejects.toBeInstanceOf(NotFoundError);
+
+    const unpaidPhoto = await first(async (scope) => {
+      const jobId = await newJob(scope, seeded.first);
+      await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      return jobId;
+    });
+    await expect(finish(unpaidPhoto)).rejects.toBeInstanceOf(NoCompletionPhotoError);
+
+    const homeless = await first(async (scope) => {
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId: seeded.first.objectiveId,
+        customerPartyId: seeded.first.parties.customer,
+        stage: 'accepted',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { objectiveId: seeded.first.objectiveId, stage: 'accepted' },
+        idempotencyKey: `test:job.created:${jobId}`,
+        jobId,
+      });
+      await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await addCompletionPhoto(scope, jobId);
+      return jobId;
+    });
+    await expect(finish(homeless)).rejects.toBeInstanceOf(JobHasNoPropertyError);
+  });
+});
+
+describe('paying the balance and reminding', () => {
+  it('posts the balance when the provider has it, and not before', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const { provider, inner } = countingProvider();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: async () => {}, at },
+    );
+    const reference = presented.providerReference;
+    if (!reference) throw new Error('the balance was not asked of the provider');
+
+    expect(
+      await first((scope) =>
+        settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+      ),
+    ).toEqual({ outcome: 'pending' });
+
+    inner.failPayment(reference);
+    expect(
+      await first((scope) =>
+        settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+      ),
+    ).toEqual({ outcome: 'failed' });
+  });
+
+  it('records a succeeded balance once, with the VAT inside it', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const { provider, inner } = countingProvider();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: async () => {}, at },
+    );
+    if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
+    inner.settlePayment(presented.providerReference, new Date('2026-10-20T15:00:00Z'));
+    const settled = await first((scope) =>
+      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+    );
+    expect(settled).toMatchObject({
+      outcome: 'recorded',
+      payment: { recorded: true, vatPence: 1000, invoicePaid: true },
+    });
+    const replay = await first((scope) =>
+      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+    );
+    expect(replay).toMatchObject({ outcome: 'recorded', payment: { recorded: false, invoicePaid: true } });
+    const unpresented = await first((scope) => readyJob(scope));
+    await expect(
+      first((scope) =>
+        settleBalancePayment(scope, provider, { invoiceId: unpresented.invoice.invoiceId, by: TEST }),
+      ),
+    ).rejects.toBeInstanceOf(BalanceNotRequestedError);
+  });
+
+  it('sends the three reminders, and on day 30 sends nothing and lists the invoice', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider: createFakePaymentProvider(), pdf, deliver: async () => {}, at },
+    );
+    const remind = (step: 7 | 14 | 21 | 30, now: Date) => {
+      const sent = recording();
+      return runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId: presented.invoiceId, step, now },
+        { deliver: sent.deliver },
+      ).then((result) => ({ result, notices: sent.notices }));
+    };
+    expect(await remind(7, new Date(at.getTime() + 7 * DAY))).toMatchObject({
+      result: { sent: 1, skipped: null },
+    });
+    const dueToday = await remind(14, new Date(at.getTime() + 14 * DAY));
+    expect(dueToday.notices[0]?.body).toContain('Due today');
+    expect(dueToday.notices[0]?.body).not.toContain('Overdue');
+    expect((await remind(21, new Date(at.getTime() + 21 * DAY))).notices[0]?.body).toMatch(
+      /^Overdue\. Final notice\./,
+    );
+    // The words follow the date it goes on, not the step: a day-14 reminder run a day late is overdue,
+    // and one run a day early is not yet due.
+    expect((await remind(14, new Date(at.getTime() + 15 * DAY))).notices[0]?.body).toMatch(/^Overdue\. /);
+    expect((await remind(14, new Date(at.getTime() + 13 * DAY))).notices[0]?.body).toMatch(
+      /^Friendly reminder\. /,
+    );
+    expect(await remind(30, new Date(at.getTime() + 30 * DAY))).toEqual({
+      result: { sent: 0, skipped: 'escalation' },
+      notices: [],
+    });
+    await first(async (scope) => {
+      const before = await balanceExceptions(scope, new Date(at.getTime() + 29 * DAY));
+      expect(before.find((row) => row.invoiceId === presented.invoiceId)).toBeUndefined();
+      const listed = await balanceExceptions(scope, new Date(at.getTime() + 30 * DAY));
+      expect(listed.find((row) => row.invoiceId === presented.invoiceId)).toEqual(
+        expect.objectContaining({
+          invoiceId: presented.invoiceId,
+          jobId: prepared.jobId,
+          balancePence: 6000,
+          reason: 'day_30',
+          daysSincePresented: 30,
+        }),
+      );
+    });
+  });
+
+  it('sends a do-not-contact the invoice once, and no reminder, and lists it from day 7', async () => {
+    await first((scope) =>
+      recordOptOut(scope, {
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        partyId: seeded.first.parties.customer,
+        scope: 'all',
+        by: TEST,
+      }),
+    );
+    const prepared = await first((scope) => readyJob(scope));
+    const sent = recording();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider: createFakePaymentProvider(), pdf, deliver: sent.deliver, at },
+    );
+    expect(sent.notices.map((notice) => notice.channel)).toEqual(['email']);
+    expect(sent.notices[0]?.sender).toBe('system.invoice');
+    const reminder = recording();
+    expect(
+      await runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId: presented.invoiceId, step: 7, now: new Date(at.getTime() + 7 * DAY) },
+        { deliver: reminder.deliver },
+      ),
+    ).toEqual({ sent: 0, skipped: 'suppressed' });
+    expect(reminder.notices).toEqual([]);
+    await first(async (scope) => {
+      expect(
+        (await balanceExceptions(scope, new Date(at.getTime() + 6 * DAY))).find(
+          (row) => row.invoiceId === presented.invoiceId,
+        ),
+      ).toBeUndefined();
+      expect(
+        (await balanceExceptions(scope, new Date(at.getTime() + 7 * DAY))).find(
+          (row) => row.invoiceId === presented.invoiceId,
+        ),
+      ).toEqual(expect.objectContaining({ invoiceId: presented.invoiceId, reason: 'do_not_contact' }));
+      await liftOptOut(scope, {
+        consentId: (
+          await recordOptOut(scope, {
+            identifierId: seeded.first.customerPhoneIdentifierId,
+            partyId: seeded.first.parties.customer,
+            scope: 'all',
+            by: TEST,
+          })
+        ).consentId,
+        by: TEST,
+      });
+    });
+  });
+});
+
+describe('sign-off', () => {
+  const sign = (scope: BusinessScope, jobId: string, signedOffAt = new Date('2026-10-20T16:00:00Z')) =>
+    signOffJob(scope, {
+      jobId,
+      contractorPartyId: handyman(),
+      labourPence: 5000,
+      materialsPence: 1200,
+      signedOffAt,
+      by: TEST,
+    });
+
+  it('pays the handyman after the balance is paid, and records the job on the property', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    await expect(first((scope) => sign(scope, prepared.jobId))).rejects.toBeInstanceOf(JobNotDoneError);
+
+    const { provider, inner } = countingProvider();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: async () => {}, at },
+    );
+    if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
+    const signedOffAt = new Date('2026-10-20T16:00:00Z');
+    inner.settlePayment(presented.providerReference, signedOffAt);
+    const signed = await first(async (scope) => {
+      await settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST });
+      return sign(scope, prepared.jobId, signedOffAt);
+    });
+    expect(signed.closed).toBe(true);
+    expect(signed.payout).toMatchObject({
+      approved: true,
+      cisInScope: true,
+      cisDeductionPence: 1000,
+      netPence: 5200,
+    });
+    expect(signed.statement).toContain('CIS deduction at 20% of labour');
+    const again = await first((scope) => sign(scope, prepared.jobId, signedOffAt));
+    expect(again.closed).toBe(false);
+    expect(again.payout.approved).toBe(false);
+
+    await first(async (scope) => {
+      expect(await jobsRecordedOnProperty(scope, seeded.first.propertyId)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ jobId: prepared.jobId, closedAt: signedOffAt })]),
+      );
+    });
+  });
+
+  it('deducts nothing on a job outside the scheme', async () => {
+    const prepared = await first((scope) => readyJob(scope, 'deposit_then_balance', BLINDS_LINES));
+    const { provider, inner } = countingProvider();
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: async () => {}, at },
+    );
+    if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
+    inner.settlePayment(presented.providerReference, at);
+    const signed = await first(async (scope) => {
+      await settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST });
+      return sign(scope, prepared.jobId);
+    });
+    expect(signed.payout.cisInScope).toBe(false);
+    expect(signed.statement).toContain('nothing is deducted');
+  });
+
+  it('lists an invoice at once when neither phone channel delivered it', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider: createFakePaymentProvider(), pdf, deliver: async () => {}, at },
+    );
+    await first((scope) => noteBalanceUndelivered(scope, { invoiceId: presented.invoiceId, by: TEST, at }));
+    await first(async (scope) => {
+      const listed = await balanceExceptions(scope, at);
+      expect(listed.find((row) => row.invoiceId === presented.invoiceId)).toEqual(
+        expect.objectContaining({
+          invoiceId: presented.invoiceId,
+          jobId: prepared.jobId,
+          balancePence: 6000,
+          reason: 'undelivered',
+          daysSincePresented: 0,
+        }),
+      );
+      expect(await noteBalanceUndelivered(scope, { invoiceId: presented.invoiceId, by: TEST, at })).toEqual({
+        noted: false,
+      });
+    });
+  });
+});
+
+const sampleParty = {
+  tradingName: 'Handy Services',
+  vatNumber: 'GB000000009',
+  phone: '+441632960000',
+  email: 'accounts@handy.example.invalid',
+  customerName: 'Łukasz 🔧',
+  addressLines: ['1 Test Street', 'Nottingham', 'NG1 1AA'],
+};
+
+function sampleView(count: number): BalanceInvoiceView {
+  const lines = Array.from({ length: count }, () => ({
+    category: 'general_repairs' as const,
+    kind: 'labour' as const,
+    grossPence: 1200,
+    netPence: 1000,
+    vatPence: 200,
+    vatRate: 'standard' as const,
+    vatRateBps: 2000,
+  }));
+  return {
+    invoiceId: '00000000-0000-4000-8000-000000000001',
+    jobId: '00000000-0000-4000-8000-000000000002',
+    customerPartyId: '00000000-0000-4000-8000-000000000003',
+    number: 1,
+    status: 'open',
+    lines,
+    byRate: [],
+    totalGrossPence: 1200 * count,
+    totalNetPence: 1000 * count,
+    totalVatPence: 200 * count,
+    paidPence: 0,
+    dueOnAcceptancePence: 0,
+    balancePence: 1200 * count,
+    balanceVatPence: 200 * count,
+    cisInScope: true,
+    presentedAt: new Date('2026-10-06T12:00:00Z'),
+    dueOn: '2026-10-20',
+    payUrl: 'https://pay.example.invalid/balance',
+  };
+}
+
+/** A PDF hex or literal string, as the bytes the page content drew. */
+const pdfString = (token: string): string => {
+  if (token.startsWith('<')) {
+    const hex = token.slice(1, -1).replace(/\s/g, '');
+    const bytes = hex.match(/[0-9A-Fa-f]{2}/g) ?? [];
+    return Buffer.from(bytes.map((byte) => Number.parseInt(byte, 16))).toString('latin1');
+  }
+  return token.slice(1, -1).replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, (_match, code: string) => {
+    if (code === 'n') return '\n';
+    if (code === 'r') return '\r';
+    if (code === 't') return '\t';
+    if (code === 'b') return '\b';
+    if (code === 'f') return '\f';
+    if (/^[0-7]+$/.test(code)) return String.fromCharCode(Number.parseInt(code, 8));
+    return code;
+  });
+};
+
+/** The words drawn on the invoice, including those Flate-compressed in the page streams. */
+const pdfWords = (pdf: Uint8Array): string => {
+  const raw = Buffer.from(pdf).toString('latin1');
+  const contents: string[] = [];
+  for (const match of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    const stream = match[1];
+    if (!stream) continue;
+    try {
+      contents.push(inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'));
+    } catch {
+      contents.push(stream);
+    }
+  }
+  const drawn: string[] = [];
+  for (const content of contents) {
+    for (const token of content.matchAll(/<[0-9A-Fa-f\s]+>|\((?:\\.|[^\\)])*\)/g)) {
+      const word = token[0];
+      if (word) drawn.push(pdfString(word));
+    }
+  }
+  return drawn.join('\n');
+};
+
+describe('the invoice PDF', () => {
+  const input = {
+    view: sampleView(2),
+    party: sampleParty,
+    issuedOn: '2026-10-06',
+    producedAt: new Date('2026-10-06T12:00:00Z'),
+  };
+
+  it('draws a name the font cannot encode, and prints no claim the business has not set', async () => {
+    const pdf = await renderBalanceInvoicePdf(input);
+    expect(pdf[0]).toBe(0x25);
+    const text = pdfWords(pdf);
+    expect(text).toContain('?ukasz ?');
+    expect(text).not.toContain('Public Liability');
+    expect(text).not.toContain('DBS Checked');
+    expect(text).not.toContain('Next-day slots');
+    const again = await renderBalanceInvoicePdf(input);
+    expect(Buffer.from(again).equals(Buffer.from(pdf))).toBe(true);
+  });
+
+  it('prints a claim only when the business has set it, and continues onto another page', async () => {
+    const claimed = await renderBalanceInvoicePdf({
+      ...input,
+      claims: { badges: ['DBS Checked'], footer: ['Next-day slots'] },
+    });
+    const claimedText = pdfWords(claimed);
+    expect(claimedText).toContain('DBS Checked');
+    expect(claimedText).toContain('Next-day slots');
+    const long = await renderBalanceInvoicePdf({ ...input, view: sampleView(40) });
+    expect((await PDFDocument.load(long)).getPageCount()).toBeGreaterThan(1);
+  });
+});

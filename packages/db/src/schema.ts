@@ -1593,6 +1593,22 @@ export const invoices = pgTable(
     cisInScope: boolean('cis_in_scope').notNull(),
     status: text('status', { enum: INVOICE_STATUSES }).notNull().default('open'),
     issuedAt: at('issued_at').notNull().defaultNow(),
+    /**
+     * When the balance was presented to the customer. Null until the work is finished. The balance
+     * is this invoice's outstanding amount, not a second invoice row.
+     */
+    balancePresentedAt: at('balance_presented_at'),
+    /** The UK date the balance falls due, counted from presentation. */
+    balanceDueOn: date('balance_due_on'),
+    /** The provider asked for the balance, and its reference and pay link. All set, or none. */
+    balanceProvider: text('balance_provider'),
+    balanceProviderReference: text('balance_provider_reference'),
+    balancePayUrl: text('balance_pay_url'),
+    /**
+     * When the invoice or a reminder reached the customer on no channel it was meant for. It stays
+     * while the balance is unpaid, so the operator keeps seeing it.
+     */
+    balanceUndeliveredAt: at('balance_undelivered_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1618,6 +1634,14 @@ export const invoices = pgTable(
       sql`${t.vatPence} <= ${t.totalGrossPence} and ${t.dueOnAcceptancePence} <= ${t.totalGrossPence}`,
     ),
     check('invoices_number_check', sql`${t.number} >= 1`),
+    check(
+      'invoices_balance_presented_check',
+      sql`(${t.balancePresentedAt} is null) = (${t.balanceDueOn} is null)`,
+    ),
+    check(
+      'invoices_balance_provider_check',
+      sql`(${t.balanceProvider} is null) = (${t.balanceProviderReference} is null) and (${t.balanceProvider} is null) = (${t.balancePayUrl} is null)`,
+    ),
   ],
 );
 

@@ -1,0 +1,808 @@
+/**
+ * The balance at the end of a job, and closing it.
+ *
+ * One invoice. The balance is what that invoice still has outstanding once the work is finished:
+ * a view, with the VAT itemised, not a second invoice row. Presenting it asks the payment provider
+ * for that amount (fixed at this moment), keeps the branded invoice, and queues the reminder
+ * cadence. Sign-off, once the balance is paid, approves the handyman's payout and records the job
+ * on the property.
+ *
+ * Named rules, each in one place:
+ *   - due 14 days after presentation (`BALANCE_DUE_DAYS`);
+ *   - reminders on days 7, 14 and 21, and a day-30 escalation that sends nothing
+ *     (`INVOICE_REMINDER_STEPS`, `CUSTOMER_REMINDER_STEPS`, `BALANCE_ESCALATION_STEP`);
+ *   - a reminder's opening words come from the UK date it is sent on against the due date: before
+ *     it friendly, on it due today, after it overdue (`reminderLead`);
+ *   - which channel, after a stop (`invoiceDeliveryPlan`);
+ *   - the PDF is kept in the document store under a token, and the invoice links to it;
+ *   - the handyman's pay is an input here. Pay tiers are not built.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  INVOICE_REMINDER_STEPS,
+  invoicePdfPath,
+  type Actor,
+  type InvoiceReminderStep,
+  type InvoiceTemplateField,
+  type JobStage,
+  type TurnStatus,
+} from '@handy-os/contracts';
+import { sendStatuses } from '@handy-os/comms';
+import {
+  appendEvent,
+  enqueueJob,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
+import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
+import { addDays, formatDate, ukDate } from './dates';
+import {
+  businessOfInvoicePdfToken,
+  invoicePdfStorageKey,
+  newInvoicePdfToken,
+  type DocumentStore,
+} from './document-store';
+import { renderDocument } from './render';
+import {
+  BalanceNotRequestedError,
+  JobHasNoPropertyError,
+  JobNotCompletableError,
+  JobNotDoneError,
+  MoneyRuleError,
+  NoCompletionPhotoError,
+  NotFoundError,
+} from './errors';
+import { invoiceDeliveryPlan, plannedChannels, strongestOptOut } from './invoice-delivery';
+import {
+  BALANCE_DUE_DAYS,
+  invoiceNumberLabel,
+  renderBalanceInvoicePdf,
+  type InvoicePdfClaims,
+  type InvoicePdfParty,
+} from './invoice-pdf';
+import { readMoneySetting } from './settings';
+import { recordCustomerPayment, type RecordedPayment } from './invoices';
+import { formatPounds } from './pence';
+import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
+import type { PaymentProvider } from './provider';
+import { jobStatementFor, loadIssuer } from './statements';
+
+const { documents, invoices, jobs, parties, properties, senderIdentities } = schema;
+
+const DAY_MS = 86_400_000;
+
+const PDF = 'application/pdf';
+
+/** The senders a balance notice leaves under. */
+export type BalanceNoticeSender = 'system.invoice' | 'system.invoice_reminder';
+
+/** The three reminders a customer is sent. Day 30 is not one of them. */
+export const CUSTOMER_REMINDER_STEPS = [7, 14, 21] as const satisfies readonly InvoiceReminderStep[];
+export type CustomerReminderStep = (typeof CUSTOMER_REMINDER_STEPS)[number];
+
+/** The day the unpaid balance is for the operator, with no customer message. */
+export const BALANCE_ESCALATION_STEP = 30 satisfies InvoiceReminderStep;
+
+/** The first reminder day. A do-not-contact is on the operator's list from here. */
+export const FIRST_REMINDER_DAY = CUSTOMER_REMINDER_STEPS[0];
+
+const READY_TO_FINISH = [
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'verifying',
+] as const satisfies readonly JobStage[];
+
+/** The last reminder the customer is sent says so. */
+const FINAL_REMINDER_STEP = CUSTOMER_REMINDER_STEPS[CUSTOMER_REMINDER_STEPS.length - 1];
+
+/** A reminder's opening words: the UK date it goes on, against the date the balance falls due. */
+export function reminderLead(today: string, dueOn: string | null, step: CustomerReminderStep): string {
+  const lead = !dueOn || today < dueOn ? 'Friendly reminder' : today === dueOn ? 'Due today' : 'Overdue';
+  return step === FINAL_REMINDER_STEP ? `${lead}. Final notice` : lead;
+}
+
+export interface BalanceNotice {
+  kind: 'invoice' | 'reminder';
+  step?: CustomerReminderStep;
+  invoiceId: string;
+  jobId: string;
+  toPartyId: string;
+  channel: 'email' | 'whatsapp';
+  subject: string;
+  body: string;
+  /** The facts a WhatsApp template's variables are filled from, as the words give them. */
+  fields: Record<InvoiceTemplateField, string>;
+  idempotencyKey: string;
+  sender: BalanceNoticeSender;
+}
+
+/** Where the branded PDF is kept, and the API origin its link is served from. */
+export interface InvoicePdfDelivery {
+  documents: DocumentStore;
+  /** e.g. `https://api.example.invalid`. */
+  publicBaseUrl: string;
+}
+
+/**
+ * Sends one notice, on every channel planned for it. Called only after the transaction that decided
+ * it has committed.
+ */
+export type NoticeDelivery = (notices: BalanceNotice[]) => Promise<void>;
+
+/** The start of the idempotency key of every send of one notice, whichever channel carries it. */
+const noticeKeyPrefix = (invoiceId: string, step: CustomerReminderStep | null): string =>
+  step === null ? `invoice.balance:${invoiceId}:` : `invoice.remind:${invoiceId}:${step}:`;
+
+const NOTICE_KEY = /^(invoice\.balance:([0-9a-f-]{36}):|invoice\.remind:([0-9a-f-]{36}):\d+:)/;
+
+/** How a WhatsApp notice that did not go as free text is sent again: as a template, or by SMS. */
+export type NoticeFallback = 'template' | 'sms';
+
+/** The idempotency key of a notice's second attempt on the phone. */
+export const noticeFallbackKey = (noticeKey: string, fallback: NoticeFallback): string =>
+  `${noticeKey}:${fallback}`;
+
+/** Every send key one notice can write, whichever channels carry it. */
+const noticeSendKeys = (prefix: string): string[] => [
+  `${prefix}email`,
+  `${prefix}whatsapp`,
+  noticeFallbackKey(`${prefix}whatsapp`, 'template'),
+  noticeFallbackKey(`${prefix}whatsapp`, 'sms'),
+];
+
+const REACHED: readonly TurnStatus[] = ['pending', 'sent', 'delivered'];
+
+export interface PresentedBalance {
+  invoiceId: string;
+  jobId: string;
+  presentedAt: Date;
+  dueOn: string;
+  balancePence: number;
+  balanceVatPence: number;
+  provider: string | null;
+  providerReference: string | null;
+  payUrl: string | null;
+  /** False when the balance was already presented and nothing was written. */
+  presented: boolean;
+  pdf: Uint8Array;
+  /** Where the customer opens the PDF. */
+  invoiceUrl: string;
+  notices: BalanceNotice[];
+}
+
+const isReady = (stage: JobStage): stage is (typeof READY_TO_FINISH)[number] =>
+  (READY_TO_FINISH as readonly JobStage[]).includes(stage);
+
+const isCustomerStep = (step: InvoiceReminderStep): step is CustomerReminderStep =>
+  (CUSTOMER_REMINDER_STEPS as readonly InvoiceReminderStep[]).includes(step);
+
+const addressLines = (address: unknown, postcode: string | null): string[] => {
+  const record = address !== null && typeof address === 'object' ? (address as Record<string, unknown>) : {};
+  const lines = ['line1', 'line2', 'town', 'county', 'postcode']
+    .map((key) => record[key])
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '');
+  if (postcode && !lines.includes(postcode)) lines.push(postcode);
+  return lines;
+};
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+async function loadParty(
+  scope: BusinessScope,
+  customerPartyId: string,
+  propertyId: string,
+): Promise<InvoicePdfParty> {
+  const issuer = await loadIssuer(scope);
+  const [customer] = await scope.tx
+    .select({ displayName: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, customerPartyId)));
+  if (!customer) throw new NotFoundError('party', customerPartyId);
+  const [property] = await scope.tx
+    .select({ address: properties.address, postcode: properties.postcode })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, propertyId)));
+  if (!property) throw new NotFoundError('property', propertyId);
+  const senders = await scope.tx
+    .select({ channel: senderIdentities.channel, address: senderIdentities.address })
+    .from(senderIdentities)
+    .where(and(eq(senderIdentities.businessId, scope.businessId), isNull(senderIdentities.retiredAt)));
+  const phone =
+    senders.find((row) => row.channel === 'whatsapp')?.address ??
+    senders.find((row) => row.channel === 'sms')?.address ??
+    null;
+  return {
+    tradingName: issuer.tradingName,
+    vatNumber: issuer.vatNumber,
+    phone,
+    email: senders.find((row) => row.channel === 'email')?.address ?? null,
+    customerName: customer.displayName,
+    addressLines: addressLines(property.address, property.postcode),
+  };
+}
+
+async function deliveryFor(scope: BusinessScope, customerPartyId: string, send: 'invoice' | 'reminder') {
+  const addresses = await addressesOfParty(scope, customerPartyId);
+  const optedOut = await optOutsOfParty(scope, customerPartyId);
+  return invoiceDeliveryPlan(
+    send,
+    {
+      email: addresses.some((address) => address.kind === 'email'),
+      phone: addresses.some((address) => address.kind === 'phone_e164'),
+    },
+    strongestOptOut(optedOut.map((optOut) => optOut.scope)),
+  );
+}
+
+/** The claims the business has actually set. An unset one is absent, so the invoice does not invent it. */
+async function invoiceClaims(scope: BusinessScope): Promise<InvoicePdfClaims> {
+  const text = async (
+    key:
+      | 'invoice.public_liability'
+      | 'invoice.review_summary'
+      | 'invoice.dbs'
+      | 'invoice.insured'
+      | 'invoice.next_day_slots',
+  ) => readMoneySetting(scope, key);
+  const [liability, review, dbs, insured, nextDay] = await Promise.all([
+    text('invoice.public_liability'),
+    text('invoice.review_summary'),
+    text('invoice.dbs'),
+    text('invoice.insured'),
+    text('invoice.next_day_slots'),
+  ]);
+  return {
+    badges: [liability, review, dbs, insured].filter((claim): claim is string => claim !== undefined),
+    footer: [nextDay, insured].filter((claim): claim is string => claim !== undefined),
+  };
+}
+
+const invoiceBody = (view: BalanceInvoiceView, label: string, invoiceUrl: string): string => {
+  const link = `\n\nYour invoice: ${invoiceUrl}`;
+  if (view.balancePence === 0) {
+    return `Your invoice ${label} for ${formatPounds(view.totalGrossPence)} is paid. Thank you.${link}`;
+  }
+  const due = view.dueOn ? formatDate(view.dueOn) : 'the date on the invoice';
+  const pay = view.payUrl ? `\n\nPay here: ${view.payUrl}` : '';
+  return (
+    `Your invoice ${label} is ready. ${formatPounds(view.paidPence)} has been paid and ` +
+    `${formatPounds(view.balancePence)} is due by ${due}. ` +
+    `The VAT inside the balance is ${formatPounds(view.balanceVatPence)}.${pay}${link}`
+  );
+};
+
+const reminderBody = (
+  view: BalanceInvoiceView,
+  label: string,
+  step: CustomerReminderStep,
+  today: string,
+): string => {
+  const due = view.dueOn ? formatDate(view.dueOn) : 'the date on the invoice';
+  const pay = view.payUrl ? `\n\nPay here: ${view.payUrl}` : '';
+  return `${reminderLead(today, view.dueOn, step)}. Invoice ${label}: ${formatPounds(view.balancePence)} is still outstanding, due by ${due}.${pay}`;
+};
+
+function noticesFor(
+  view: BalanceInvoiceView,
+  send:
+    { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep; today: string },
+  plan: Awaited<ReturnType<typeof deliveryFor>>,
+): BalanceNotice[] {
+  const label = invoiceNumberLabel(view.number);
+  const body =
+    send.kind === 'invoice'
+      ? invoiceBody(view, label, send.invoiceUrl)
+      : reminderBody(view, label, send.step, send.today);
+  const fields: BalanceNotice['fields'] = {
+    number: label,
+    balance: formatPounds(view.balancePence),
+    due_on: view.dueOn ? formatDate(view.dueOn) : '',
+    pay_url: view.payUrl ?? '',
+  };
+  return plannedChannels(plan).map((channel) => ({
+    kind: send.kind,
+    ...(send.kind === 'reminder' ? { step: send.step } : {}),
+    invoiceId: view.invoiceId,
+    jobId: view.jobId,
+    toPartyId: view.customerPartyId,
+    channel,
+    subject: `Invoice ${label}`,
+    body,
+    fields,
+    idempotencyKey: `${noticeKeyPrefix(view.invoiceId, send.kind === 'reminder' ? send.step : null)}${channel}`,
+    sender: send.kind === 'invoice' ? 'system.invoice' : 'system.invoice_reminder',
+  }));
+}
+
+/** The token of a job's invoice PDF, once the balance has been presented. */
+export async function invoicePdfTokenOfJob(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [document] = await scope.tx
+    .select({ storageKey: documents.storageKey })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'invoice_pdf'),
+      ),
+    )
+    .orderBy(asc(documents.createdAt))
+    .limit(1);
+  const token = document?.storageKey.match(/^invoice-pdf\/(.+)\.pdf$/)?.[1];
+  return token && businessOfInvoicePdfToken(token) === scope.businessId ? token : null;
+}
+
+/** The PDF a token opens, in this business. Null for a token this business never issued. */
+export async function loadInvoicePdf(
+  scope: BusinessScope,
+  store: DocumentStore,
+  token: string,
+): Promise<Uint8Array | null> {
+  if (businessOfInvoicePdfToken(token) !== scope.businessId) return null;
+  const storageKey = invoicePdfStorageKey(token);
+  const [document] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.storageKey, storageKey),
+        eq(documents.kind, 'invoice_pdf'),
+      ),
+    );
+  if (!document) return null;
+  return (await store.get(storageKey))?.bytes ?? null;
+}
+
+async function presentBalance(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  provider: PaymentProvider,
+  pdfDelivery: InvoicePdfDelivery,
+  at: Date,
+): Promise<PresentedBalance> {
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('update');
+  if (!job) throw new NotFoundError('job', input.jobId);
+  if (!isReady(job.stage) && job.stage !== 'done' && job.stage !== 'closed') {
+    throw new JobNotCompletableError(job.id, job.stage);
+  }
+  if (!job.propertyId) throw new JobHasNoPropertyError(job.id);
+
+  const [photos] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, job.id),
+        eq(documents.kind, 'after'),
+      ),
+    )
+    .limit(1);
+  if (!photos) throw new NoCompletionPhotoError(job.id);
+
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, job.id), ne(invoices.status, 'void')),
+    )
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice', input.jobId);
+
+  if (isReady(job.stage)) {
+    await scope.tx
+      .update(jobs)
+      .set({ stage: 'done' })
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: input.by,
+      subjectId: job.id,
+      payload: { from: job.stage, to: 'done' },
+      idempotencyKey: `job.stage_changed:${job.id}:done`,
+      occurredAt: at,
+      jobId: job.id,
+    });
+  }
+
+  const presenting = !invoice.balancePresentedAt;
+  if (presenting) {
+    const before = await balanceInvoice(scope, invoice.id);
+    const dueOn = addDays(ukDate(at), BALANCE_DUE_DAYS);
+    let providerFields: {
+      balanceProvider: string | null;
+      balanceProviderReference: string | null;
+      balancePayUrl: string | null;
+    } = { balanceProvider: null, balanceProviderReference: null, balancePayUrl: null };
+    if (before.balancePence > 0) {
+      const payment = await provider.requestPayment({
+        idempotencyKey: `balance:${invoice.id}`,
+        amountPence: before.balancePence,
+        currency: 'GBP',
+        invoiceId: invoice.id,
+        jobId: job.id,
+      });
+      providerFields = {
+        balanceProvider: provider.name,
+        balanceProviderReference: payment.reference,
+        balancePayUrl: payment.payUrl,
+      };
+    }
+    await scope.tx
+      .update(invoices)
+      .set({ balancePresentedAt: at, balanceDueOn: dueOn, ...providerFields })
+      .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  }
+
+  const view = await balanceInvoice(scope, invoice.id);
+  if (!view.presentedAt || !view.dueOn) throw new BalanceNotRequestedError(invoice.id);
+  const party = await loadParty(scope, invoice.customerPartyId, job.propertyId);
+  const pdf = await renderBalanceInvoicePdf({
+    view,
+    party,
+    issuedOn: ukDate(view.presentedAt),
+    producedAt: view.presentedAt,
+    claims: await invoiceClaims(scope),
+  });
+  let token = presenting ? null : await invoicePdfTokenOfJob(scope, job.id);
+  if (presenting) {
+    token = newInvoicePdfToken(scope.businessId);
+    const storageKey = invoicePdfStorageKey(token);
+    await pdfDelivery.documents.put(storageKey, pdf, PDF);
+    const documentId = randomUUID();
+    await scope.tx.insert(documents).values({
+      id: documentId,
+      businessId: scope.businessId,
+      kind: 'invoice_pdf',
+      storageKey,
+      durability: pdfDelivery.documents.durability,
+      contentHash: sha256(pdf),
+      retentionClass: 'financial_record',
+      jobId: job.id,
+      partyId: invoice.customerPartyId,
+    });
+    await appendEvent(scope, {
+      type: 'document.recorded',
+      actor: input.by,
+      subjectId: documentId,
+      payload: { kind: 'invoice_pdf' },
+      idempotencyKey: `document.recorded:invoice_pdf:${invoice.id}`,
+      occurredAt: at,
+      jobId: job.id,
+    });
+    await appendEvent(scope, {
+      type: 'invoice.balance_presented',
+      actor: input.by,
+      subjectId: invoice.id,
+      payload: { jobId: job.id, balancePence: view.balancePence, dueOn: view.dueOn },
+      idempotencyKey: `invoice.balance_presented:${invoice.id}`,
+      occurredAt: at,
+      jobId: job.id,
+      partyId: invoice.customerPartyId,
+    });
+    if (view.balancePence > 0) {
+      for (const step of INVOICE_REMINDER_STEPS) {
+        await enqueueJob(
+          scope,
+          {
+            type: 'invoice.remind',
+            payload: { invoiceId: invoice.id, step },
+            dedupeKey: `invoice.remind:${invoice.id}:${step}`,
+            runAt: new Date(view.presentedAt.getTime() + step * DAY_MS),
+          },
+          at,
+        );
+      }
+    }
+  }
+  if (!token) throw new NotFoundError('invoice PDF', invoice.id);
+  const invoiceUrl = `${pdfDelivery.publicBaseUrl.replace(/\/+$/, '')}${invoicePdfPath(token)}`;
+  const plan = await deliveryFor(scope, invoice.customerPartyId, 'invoice');
+  const [stored] = await scope.tx
+    .select({
+      provider: invoices.balanceProvider,
+      reference: invoices.balanceProviderReference,
+    })
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  return {
+    invoiceId: invoice.id,
+    jobId: job.id,
+    presentedAt: view.presentedAt,
+    dueOn: view.dueOn,
+    balancePence: view.balancePence,
+    balanceVatPence: view.balanceVatPence,
+    provider: stored?.provider ?? null,
+    providerReference: stored?.reference ?? null,
+    payUrl: view.payUrl,
+    presented: presenting,
+    pdf,
+    invoiceUrl,
+    notices: noticesFor(view, { kind: 'invoice', invoiceUrl }, plan),
+  };
+}
+
+/**
+ * Finish the work: move the job to done, present the balance, and hand the invoice to the customer.
+ * The send happens after the presentation has committed. Doing it again changes nothing and sends
+ * nothing new: the gate keeps the same notice once.
+ */
+export async function completeJob(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; by: Actor },
+  deps: { provider: PaymentProvider; pdf: InvoicePdfDelivery; deliver: NoticeDelivery; at?: Date },
+): Promise<PresentedBalance> {
+  const at = deps.at ?? new Date();
+  const presented = await withBusiness(db, context, (scope) =>
+    presentBalance(scope, input, deps.provider, deps.pdf, at),
+  );
+  await deps.deliver(presented.notices);
+  return presented;
+}
+
+export type BalanceSettlement =
+  | { outcome: 'recorded'; payment: RecordedPayment }
+  | { outcome: 'nothing_due' }
+  | { outcome: 'pending' }
+  | { outcome: 'failed' }
+  | { outcome: 'cancelled' };
+
+/**
+ * Record the balance if the provider has taken it. Pending, failed and cancelled payments are not
+ * posted. A balance that was nothing (paid in full) has nothing to settle. The same success posted
+ * twice changes nothing.
+ */
+export async function settleBalancePayment(
+  scope: BusinessScope,
+  provider: PaymentProvider,
+  input: { invoiceId: string; by: Actor },
+): Promise<BalanceSettlement> {
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)))
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice', input.invoiceId);
+  const view = await balanceInvoice(scope, invoice.id);
+  if (!invoice.balanceProviderReference) {
+    if (view.balancePence === 0) return { outcome: 'nothing_due' };
+    throw new BalanceNotRequestedError(invoice.id);
+  }
+  if (invoice.balanceProvider !== provider.name) {
+    throw new MoneyRuleError(`invoice ${invoice.id} asked ${invoice.balanceProvider} for the balance`);
+  }
+  const payment = await provider.getPayment(invoice.balanceProviderReference);
+  if (!payment) throw new BalanceNotRequestedError(invoice.id);
+  if (payment.status === 'pending') return { outcome: 'pending' };
+  if (payment.status === 'failed') return { outcome: 'failed' };
+  if (payment.status === 'cancelled') return { outcome: 'cancelled' };
+  if (!payment.succeededAt) throw new MoneyRuleError(`payment ${payment.reference} succeeded without a time`);
+  return {
+    outcome: 'recorded',
+    payment: await recordCustomerPayment(scope, {
+      invoiceId: invoice.id,
+      amountPence: payment.amountPence,
+      provider: invoice.balanceProvider,
+      providerReference: payment.reference,
+      receivedAt: payment.succeededAt,
+      by: input.by,
+    }),
+  };
+}
+
+export interface ReminderResult {
+  sent: number;
+  /** Why nothing was sent, when `sent` is 0. */
+  skipped: 'not_open' | 'escalation' | 'suppressed' | null;
+}
+
+/**
+ * Run one queued reminder. Day 30 sends nothing. A paid invoice sends nothing. A do-not-contact
+ * sends nothing. Not yet presented is a bug in the queue, so it throws and the job is tried again.
+ */
+export async function runInvoiceReminder(
+  db: Database,
+  context: BusinessContext,
+  input: { invoiceId: string; step: InvoiceReminderStep; now: Date },
+  deps: { deliver: NoticeDelivery },
+): Promise<ReminderResult> {
+  const decided = await withBusiness(db, context, async (scope) => {
+    const [invoice] = await scope.tx
+      .select()
+      .from(invoices)
+      .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)));
+    if (!invoice) throw new NotFoundError('invoice', input.invoiceId);
+    if (!invoice.balancePresentedAt) {
+      throw new Error(`invoice ${invoice.id} balance has not been presented`);
+    }
+    const view = await balanceInvoice(scope, invoice.id);
+    if (invoice.status !== 'open' || view.balancePence === 0)
+      return { notices: [], skipped: 'not_open' as const };
+    if (input.step === BALANCE_ESCALATION_STEP) return { notices: [], skipped: 'escalation' as const };
+    if (!isCustomerStep(input.step)) return { notices: [], skipped: 'escalation' as const };
+    const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
+    const notices = noticesFor(view, { kind: 'reminder', step: input.step, today: ukDate(input.now) }, plan);
+    return { notices, skipped: notices.length === 0 ? ('suppressed' as const) : null };
+  });
+  await deps.deliver(decided.notices);
+  return { sent: decided.notices.length, skipped: decided.skipped };
+}
+
+export interface SignedOff {
+  payout: ApprovedPayout;
+  /** The handyman's job statement, as the words he reads. */
+  statement: string;
+  /** False when the job was already closed. */
+  closed: boolean;
+}
+
+/**
+ * Sign the job off. The payout is approved (completion photos and the balance paid) and his job
+ * statement is produced, including the Construction Industry Scheme deduction when the job is in
+ * scope. The job then moves from done to closed, which is how it is recorded on the property.
+ */
+export async function signOffJob(scope: BusinessScope, input: ApprovePayout): Promise<SignedOff> {
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('update');
+  if (!job) throw new NotFoundError('job', input.jobId);
+  if (job.stage !== 'done' && job.stage !== 'closed') throw new JobNotDoneError(job.id, job.stage);
+  const payout = await approvePayout(scope, input);
+  const statement = renderDocument(await jobStatementFor(scope, payout.payoutId));
+  if (job.stage === 'closed') return { payout, statement, closed: false };
+  await scope.tx
+    .update(jobs)
+    .set({ stage: 'closed', closedAt: input.signedOffAt })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+  await appendEvent(scope, {
+    type: 'job.stage_changed',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { from: 'done', to: 'closed' },
+    idempotencyKey: `job.stage_changed:${job.id}:closed`,
+    occurredAt: input.signedOffAt,
+    jobId: job.id,
+  });
+  return { payout, statement, closed: true };
+}
+
+export interface RecordedJob {
+  jobId: string;
+  closedAt: Date;
+}
+
+/** The jobs recorded on a property: the ones signed off there. */
+export async function jobsRecordedOnProperty(
+  scope: BusinessScope,
+  propertyId: string,
+): Promise<RecordedJob[]> {
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(
+      and(eq(jobs.businessId, scope.businessId), eq(jobs.propertyId, propertyId), eq(jobs.stage, 'closed')),
+    )
+    .orderBy(asc(jobs.closedAt), asc(jobs.id));
+  return rows.flatMap((row) => (row.closedAt ? [{ jobId: row.jobId, closedAt: row.closedAt }] : []));
+}
+
+export type BalanceExceptionReason = 'undelivered' | 'do_not_contact' | 'day_30';
+
+/**
+ * The invoice or a reminder reached the customer on no channel planned for it. Recorded once. A
+ * later success does not wipe it: the operator still has the balance to collect.
+ */
+export async function noteBalanceUndelivered(
+  scope: BusinessScope,
+  input: { invoiceId: string; by: Actor; at: Date },
+): Promise<{ noted: boolean }> {
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)))
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice', input.invoiceId);
+  if (invoice.balanceUndeliveredAt) return { noted: false };
+  await scope.tx
+    .update(invoices)
+    .set({ balanceUndeliveredAt: input.at })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.notice_undelivered',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: { jobId: invoice.jobId },
+    idempotencyKey: `invoice.notice_undelivered:${invoice.id}`,
+    occurredAt: input.at,
+    jobId: invoice.jobId,
+  });
+  return { noted: true };
+}
+
+/**
+ * A send of a balance notice did not go, at once or when the provider reported it later. The notice
+ * is judged as a whole: its invoice is noted undelivered only when no channel planned for it was
+ * sent, delivered or is still with the provider. A send that is not a balance notice is not money's.
+ */
+export async function noteBalanceNoticeUnreached(
+  scope: BusinessScope,
+  input: { idempotencyKey: string | null; by: Actor; at: Date },
+): Promise<{ noted: boolean }> {
+  const found = input.idempotencyKey ? NOTICE_KEY.exec(input.idempotencyKey) : null;
+  if (!found) return { noted: false };
+  const statuses = await sendStatuses(scope, noticeSendKeys(found[1]!));
+  if (statuses.some((status) => REACHED.includes(status))) return { noted: false };
+  return noteBalanceUndelivered(scope, {
+    invoiceId: (found[2] ?? found[3])!,
+    by: input.by,
+    at: input.at,
+  });
+}
+
+export interface BalanceException {
+  invoiceId: string;
+  jobId: string;
+  balancePence: number;
+  presentedAt: Date;
+  daysSincePresented: number;
+  reason: BalanceExceptionReason;
+}
+
+/**
+ * Unpaid balances a person should see. One whose notice reached the customer on no channel it was
+ * meant for is here at once. A do-not-contact is here from the first reminder day, because the reminders were not
+ * sent. Everyone else is here from day 30, when the cadence stops writing to the customer. Names are
+ * not on this list.
+ */
+export async function balanceExceptions(scope: BusinessScope, now: Date): Promise<BalanceException[]> {
+  const open = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.status, 'open'),
+        isNotNull(invoices.balancePresentedAt),
+      ),
+    )
+    .orderBy(asc(invoices.balancePresentedAt), asc(invoices.id));
+  const found: BalanceException[] = [];
+  for (const invoice of open) {
+    const view = await balanceInvoice(scope, invoice.id);
+    if (view.balancePence === 0 || !view.presentedAt) continue;
+    const daysSincePresented = Math.floor((now.getTime() - view.presentedAt.getTime()) / DAY_MS);
+    const optedOut = await optOutsOfParty(scope, invoice.customerPartyId);
+    const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));
+    const reason: BalanceExceptionReason | null = invoice.balanceUndeliveredAt
+      ? 'undelivered'
+      : stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
+        ? 'do_not_contact'
+        : daysSincePresented >= BALANCE_ESCALATION_STEP
+          ? 'day_30'
+          : null;
+    if (!reason) continue;
+    found.push({
+      invoiceId: invoice.id,
+      jobId: invoice.jobId,
+      balancePence: view.balancePence,
+      presentedAt: view.presentedAt,
+      daysSincePresented,
+      reason,
+    });
+  }
+  return found;
+}

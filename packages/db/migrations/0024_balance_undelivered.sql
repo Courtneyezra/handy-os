@@ -1,0 +1,1 @@
+ALTER TABLE "invoices" ADD COLUMN "balance_undelivered_at" timestamp with time zone;

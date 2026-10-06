@@ -4,12 +4,16 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/test-support.ts"
   },
   "dependencies": {
+    "@handy-os/comms": "workspace:*",
     "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
     "@handy-os/desk": "workspace:*",
-    "drizzle-orm": "^0.45.3"
+    "@handy-os/identity": "workspace:*",
+    "drizzle-orm": "^0.45.3",
+    "pdf-lib": "^1.17.1"
   }
 }

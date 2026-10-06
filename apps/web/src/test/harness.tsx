@@ -4,7 +4,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { API_ROUTES, type ApiResponse, type ApiRouteKey } from '@handy-os/contracts';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, configure, render } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
@@ -13,6 +13,10 @@ import { ClockProvider } from '../lib/clock';
 import { fakeSignedIn, FakeSession } from '../session/fake';
 import type { Session } from '../session/session';
 import { NOW } from './fixtures';
+
+// A screen waits on its first answer; under the whole suite's load that can take longer than the
+// library's one-second default.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(cleanup);
 

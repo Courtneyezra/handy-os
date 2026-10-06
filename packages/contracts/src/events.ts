@@ -420,6 +420,24 @@ export const EVENT_REGISTRY = {
     }),
   },
   'invoice.paid': { subject: 'invoices', version: 1, payload: none },
+  /**
+   * The balance was presented: the outstanding amount as a ledger view, with its due date. One
+   * invoice row; this is not a second invoice.
+   */
+  'invoice.balance_presented': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({ jobId: id, balancePence: Pence, dueOn: IsoDate }),
+  },
+  /**
+   * The invoice or a reminder reached the customer on no channel it was meant for. The operator's
+   * list carries it. No address and no words: those stay on the turns.
+   */
+  'invoice.notice_undelivered': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
   'payment.received': {
     subject: 'payments',
     version: 1,

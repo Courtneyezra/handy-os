@@ -59,14 +59,15 @@ import {
   type InboundMedia,
   type Providers,
 } from '@handy-os/comms';
-import { isUuid, type CallStatus } from '@handy-os/contracts';
-import type { Database } from '@handy-os/db';
+import { isUuid, systemActor, type CallStatus } from '@handy-os/contracts';
+import { withBusiness, type Database } from '@handy-os/db';
 import {
   applyClerkWebhook,
   ClerkWebhookNotConfiguredError,
   ClerkWebhookVerificationError,
   verifyClerkWebhook,
 } from '@handy-os/identity';
+import { noteBalanceNoticeUnreached } from '@handy-os/money';
 import { z } from 'zod';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
@@ -347,12 +348,21 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       const deliveryId = field(fields, 'MessageSid');
       if (!reported || !deliveryId) return empty();
       const code = Number(field(fields, 'ErrorCode'));
-      await deliveryReported(
+      const outcome = await deliveryReported(
         deps.db,
         context,
         { deliveryId, status: reported, code: Number.isInteger(code) && code > 0 ? code : null },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
+      // A balance notice that now reached the customer on no channel puts its invoice on the operator's list.
+      if (outcome.outcome === 'failed')
+        await withBusiness(deps.db, context, (scope) =>
+          noteBalanceNoticeUnreached(scope, {
+            idempotencyKey: outcome.idempotencyKey,
+            by: systemActor('invoice'),
+            at: deps.now?.() ?? new Date(),
+          }),
+        );
       return empty();
     }
     if (route === 'voice-status') {

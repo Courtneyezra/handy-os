@@ -32,8 +32,13 @@ export interface SenderEntry {
   /** What the send is for at the opt-out ledger. The caller cannot widen it. */
   purpose: OutboundPurpose;
   kind: SenderKind;
-  /** Passes a do-not-contact. No row carries it yet; the captain's ruling 214 names the invoice alone. */
+  /** Passes a do-not-contact. The captain's ruling 214 names the invoice alone. */
   passesDoNotContact?: true;
+  /**
+   * A WhatsApp that fails, for any reason and whenever the provider says so, goes by SMS with the
+   * same words. Every other sender falls back only when the recipient is not on WhatsApp.
+   */
+  smsWhenWhatsAppFails?: true;
 }
 
 export const SENDER_REGISTRY = {
@@ -66,6 +71,29 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'handyman_notice' },
     purpose: 'service_reply',
     kind: 'transactional',
+  },
+  /**
+   * The balance invoice. A do-not-contact does not bar it (ruling 214(b)): the bill for work done
+   * still goes. The delivery plan, not this flag, keeps it to one channel after a stop (ruling 227).
+   */
+  'system.invoice': {
+    what: 'the balance invoice for work the customer contracted',
+    actor: { is: 'system', name: 'invoice' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+    passesDoNotContact: true,
+    smsWhenWhatsAppFails: true,
+  },
+  /**
+   * One of the three balance reminders. A do-not-contact bars it (ruling 214(b)); a plain STOP does
+   * not (ruling 213). The delivery plan still sends it on one channel after that STOP.
+   */
+  'system.invoice_reminder': {
+    what: 'a reminder that the balance of an invoice is still outstanding',
+    actor: { is: 'system', name: 'invoice_reminder' },
+    purpose: 'service_reply',
+    kind: 'operational',
+    smsWhenWhatsAppFails: true,
   },
   'system.lead_followup': {
     what: 'follow-ups the business chooses to start on an enquiry that went quiet',

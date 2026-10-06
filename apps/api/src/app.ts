@@ -103,7 +103,7 @@ export function createApp({
   if (quotePage) {
     // Apart from the routes too: the link's token is the credential, and the provider's webhook its signature.
     const quotes = createQuotePageRoutes({ ...quotePage, db: auth.db, now: auth.now });
-    for (const path of ['/public/v1/quotes/*', '/q/*', '/webhooks/payments/*'])
+    for (const path of ['/public/v1/quotes/*', '/public/v1/invoices/*', '/q/*', '/webhooks/payments/*'])
       app.all(path, (c) => quotes(c.req.raw));
   }
 

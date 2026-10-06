@@ -4,19 +4,25 @@
  * Owns the ONE LEDGER: money moves only as balanced postings written by `postEntry` here. Around it:
  * VAT on every line, the deposit and pay-in-full rules, the Construction Industry Scheme, the
  * handyman's payout and every document he needs, book-and-pay (the checkout that takes the deposit
- * and issues the invoice when the money arrives), and the payment-provider seam with its fake.
+ * and issues the invoice when the money arrives), the balance invoice when the work is finished,
+ * and the payment-provider seam with its fake.
  *
  * Built on the working assumption of 6 Oct 2026, pending a UK tax adviser's confirmation: Handy
  * sells the job as principal and the handyman is its self-employed subcontractor. README.md has the
  * assumption, what rests on it, and the agent/marketplace model kept as a documented fallback.
  */
 export * from './agreement';
+export * from './balance';
+export * from './balance-view';
 export * from './checkout';
 export * from './cis';
 export * from './contractors';
 export * from './dates';
+export * from './document-store';
 export * from './documents';
 export * from './errors';
+export * from './invoice-delivery';
+export * from './invoice-pdf';
 export * from './invoices';
 export * from './ledger';
 export * from './payment-terms';

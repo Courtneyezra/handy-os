@@ -202,6 +202,20 @@ export interface DocumentSubcontractor {
   cisVerificationReference: string | null;
 }
 
+/** What a balance notice can fill a WhatsApp template's variables with. */
+export const INVOICE_TEMPLATE_FIELDS = ['number', 'balance', 'due_on', 'pay_url'] as const;
+export type InvoiceTemplateField = (typeof INVOICE_TEMPLATE_FIELDS)[number];
+
+/**
+ * An approved WhatsApp template: the provider's id for it, and which of the notice's facts fills
+ * each of its numbered variables (`{ "1": "number", "2": "balance" }`).
+ */
+export const InvoiceWhatsAppTemplate = z.strictObject({
+  id: z.string().min(1).max(128),
+  variables: z.record(z.string().regex(/^[1-9][0-9]?$/), z.enum(INVOICE_TEMPLATE_FIELDS)),
+});
+export type InvoiceWhatsAppTemplate = z.infer<typeof InvoiceWhatsAppTemplate>;
+
 /**
  * The settings money reads, each with the shape of its value. Rates that the business chooses or
  * HMRC assigns to it live here, in the settings table, and never in code.
@@ -213,6 +227,19 @@ export const MONEY_SETTINGS = {
   'vat.flat_rate_bps': BasisPoints,
   /** The business's employer reference with HMRC as a scheme contractor; printed on every monthly statement. */
   'cis.employer_reference': z.string().min(1),
+  /**
+   * The approved WhatsApp template for the balance invoice, with its variables. Unset until the
+   * captain submits that template. Outside the 24-hour window the invoice goes as this template.
+   */
+  'invoice.whatsapp_template': InvoiceWhatsAppTemplate,
+  /** The same, for each balance reminder. Unset until that template is submitted. */
+  'invoice.reminder_whatsapp_template': InvoiceWhatsAppTemplate,
+  /** A factual claim printed on the invoice only when the business has set it. */
+  'invoice.public_liability': z.string().min(1).max(80),
+  'invoice.review_summary': z.string().min(1).max(80),
+  'invoice.dbs': z.string().min(1).max(80),
+  'invoice.insured': z.string().min(1).max(80),
+  'invoice.next_day_slots': z.string().min(1).max(80),
 } as const;
 export type MoneySettingKey = keyof typeof MONEY_SETTINGS;
 export type MoneySettingValue<K extends MoneySettingKey> = z.infer<(typeof MONEY_SETTINGS)[K]>;
