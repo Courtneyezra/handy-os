@@ -278,6 +278,8 @@ export const HeldException = z.object({
   kind: z.literal('held'),
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
+  /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
+  turnId: id.optional(),
 });
 export type HeldException = z.infer<typeof HeldException>;
 
@@ -623,6 +625,38 @@ export const HandymanMessageResult = z.discriminatedUnion('outcome', [
 ]);
 export type HandymanMessageResult = z.infer<typeof HandymanMessageResult>;
 
+/**
+ * A message held because it named none of her live jobs, as the desk reads it to decide: her
+ * words, oldest first, how many photos each brought, and the jobs it was held between.
+ */
+export const HeldTurnView = z.object({
+  turnId: id,
+  customerName: z.string(),
+  messages: z.array(
+    z.object({
+      id,
+      at,
+      channel: z.string(),
+      body: z.string(),
+      photos: z.number().int().nonnegative(),
+    }),
+  ),
+  jobs: z.array(JobCard),
+  /** The jobs that are still live: only these can take the message. With none, he can only close the card. */
+  routableJobIds: z.array(id),
+});
+export type HeldTurnView = z.infer<typeof HeldTurnView>;
+
+/** Ben's answer to a message held because it named none of her live jobs: the job it is about. */
+export const RouteHeldTurnRequest = z.object({ jobId: id });
+export type RouteHeldTurnRequest = z.infer<typeof RouteHeldTurnRequest>;
+
+export const RouteHeldTurnResult = z.object({ outcome: z.literal('routed'), jobId: id });
+export type RouteHeldTurnResult = z.infer<typeof RouteHeldTurnResult>;
+
+export const CloseHeldTurnResult = z.object({ outcome: z.literal('done') });
+export type CloseHeldTurnResult = z.infer<typeof CloseHeldTurnResult>;
+
 // ---------------------------------------------------------------- the routes
 
 export interface ApiRoute {
@@ -644,7 +678,10 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
-/** The routes. A route is a GET unless it says POST. The handyman's message leaves through the one outbound gate. */
+/**
+ * The routes. A route is a GET unless it says POST. `placeCall` places a bridged call. The handyman's
+ * message leaves through the one outbound gate. Ben's routing of a held message sends nothing.
+ */
 export const API_ROUTES = {
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
@@ -715,8 +752,30 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/messages',
     method: 'POST',
     anyOf: ['customers.contact_assigned'],
-    body: HandymanMessageRequest,
     response: HandymanMessageResult,
+  },
+  /** A message held for `which_job`, for the desk to read. Never a handyman's. */
+  deskHeldTurn: {
+    path: '/v1/desk/held-turns/:turnId',
+    anyOf: ['approvals.decide'],
+    response: HeldTurnView,
+  },
+  /**
+   * Put a message held for `which_job` on the job it is about. `:turnId` is the exception's
+   * `turnId`. Nothing is sent to the customer.
+   */
+  /** Close a held message's card after answering her himself. Its turns stay on no job; nothing is sent. */
+  deskCloseHeldTurn: {
+    path: '/v1/desk/held-turns/:turnId/done',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    response: CloseHeldTurnResult,
+  },
+  deskRouteHeldTurn: {
+    path: '/v1/desk/held-turns/:turnId/route',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    response: RouteHeldTurnResult,
   },
 } as const satisfies Record<string, ApiRoute>;
 

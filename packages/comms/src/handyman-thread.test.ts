@@ -6,7 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -25,6 +25,7 @@ import {
   readHandymanThread,
   sendHandymanMessage,
 } from './handyman-thread';
+import { sendMessage } from './gate';
 import { receiveMessage } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 
@@ -157,8 +158,21 @@ describe("the assigned handyman's message", () => {
     const held = await withBusiness(t.db, business(), (scope) =>
       conversationControl(scope, business().conversationId),
     );
-    expect(held.control).toBe('human');
-    expect(held.by).toBe(approver());
+    expect(held.control).not.toBe('human');
+    const desk = await sendMessage(
+      t.db,
+      business(),
+      {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'run_after_handyman',
+        toPartyId: business().parties.customer,
+        body: 'Thanks, we have that.',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now: () => openedAt },
+    );
+    expect(desk.outcome).toBe('sent');
   });
 
   it('does not move the conversation, and the other job does not show the message', async () => {
@@ -259,7 +273,7 @@ describe("the assigned handyman's message", () => {
     expect(blocked.outcome).toBe('blocked');
     if (blocked.outcome !== 'blocked') return;
     expect(blocked.explanations[0]).toBe('Take the price out. Only the price on the quote can be sent.');
-    expect(blocked.explanations).toContain('The customer pays Handy, not cash to you.');
+    expect(blocked.explanations).toContain('The customer pays Handy, not you directly.');
     expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
     expect(blocked.presets.map((preset) => preset.id)).toEqual(
       HANDYMAN_MESSAGE_TEMPLATES.map((preset) => preset.id),
@@ -298,7 +312,7 @@ describe("the assigned handyman's message", () => {
         'Give me a ring on 07700 900123 when you are in',
         'Every message goes through the business number, and yours is never shown.',
       ],
-      ['Please pay cash when you see me', 'The customer pays Handy, not cash to you.'],
+      ['Please pay cash when you see me', 'The customer pays Handy, not you directly.'],
       ['', 'Type a message, or pick a quick one.'],
     ] as const) {
       const result = await send({ jobId: business().jobId, text });

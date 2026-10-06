@@ -230,7 +230,7 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     expect(blocked.outcome).toBe('blocked');
     if (blocked.outcome !== 'blocked') return;
     expect(blocked.explanations[0]).toBe('Take the price out. Only the price on the quote can be sent.');
-    expect(blocked.explanations).toContain('The customer pays Handy, not cash to you.');
+    expect(blocked.explanations).toContain('The customer pays Handy, not you directly.');
     expect(blocked.explanations.join(' ')).not.toMatch(/ben|held for/i);
     expect(providers.messaging.sent).toHaveLength(before);
     expect(JSON.stringify(blocked)).not.toContain(seeded.first.contractorPhone);

@@ -22,8 +22,8 @@
  * address. Sending does not move the conversation onto that job.
  *
  * A customer's message is routed to him only while she has exactly one live job (accepted,
- * scheduled, in progress, or verifying) and he holds it. Two live jobs are not guessed: the desk
- * asks which one, and the turn stays unattributed until that is known.
+ * scheduled, in progress, or verifying) and he holds it. Two live jobs are not guessed: the message
+ * is held for Ben, and stays unattributed until he puts it on a job (./live-jobs.ts).
  */
 import {
   partyActor,
@@ -35,14 +35,7 @@ import {
   type JobStage,
   type MessageChannel,
 } from '@handy-os/contracts';
-import {
-  appendEvent,
-  schema,
-  withBusiness,
-  type BusinessContext,
-  type BusinessScope,
-  type Database,
-} from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CaseFileConflictError,
   canonical,
@@ -59,7 +52,6 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { conversationOf, setConversationControl } from './conversations';
 import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
 import type { Providers } from './providers/types';
 
@@ -125,7 +117,7 @@ function explainOne(failure: string): string {
     case 'contact_detail':
       return 'Every message goes through the business number, and yours is never shown.';
     case 'cash':
-      return 'The customer pays Handy, not cash to you.';
+      return 'The customer pays Handy, not you directly.';
     default:
       return 'That cannot be sent. Change it and try again.';
   }
@@ -145,73 +137,6 @@ const blocked = (explanations: string[]): HandymanMessageResult => ({
   explanations,
   presets: [...HANDYMAN_MESSAGE_TEMPLATES],
 });
-
-/** Stages in which her reply belongs to the assigned handyman. Enquiry, scoping and quoted stay with the desk. */
-export const LIVE_JOB_STAGES = [
-  'accepted',
-  'scheduled',
-  'in_progress',
-  'verifying',
-] as const satisfies readonly JobStage[];
-
-/**
- * Her live jobs, one row each: a live lead, and a stage in {@link LIVE_JOB_STAGES}.
- * Two of them are not a guess about which message is which.
- */
-export async function liveJobsOf(
-  scope: BusinessScope,
-  customerPartyId: string,
-): Promise<{ jobId: string; contractorPartyId: string }[]> {
-  const rows = await scope.tx
-    .select({ jobId: jobs.id, contractorPartyId: assignments.contractorPartyId })
-    .from(jobs)
-    .innerJoin(
-      assignments,
-      and(
-        eq(assignments.businessId, jobs.businessId),
-        eq(assignments.jobId, jobs.id),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    )
-    .where(
-      and(
-        eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, customerPartyId),
-        inArray(jobs.stage, [...LIVE_JOB_STAGES]),
-      ),
-    );
-  const byJob = new Map<string, { jobId: string; contractorPartyId: string }>();
-  for (const row of rows) if (!byJob.has(row.jobId)) byJob.set(row.jobId, row);
-  return [...byJob.values()];
-}
-
-/**
- * Attribute a turn to a job, once. A turn that already names a job is left there. The event is the
- * same key on a retry, so the row change is not recorded twice.
- */
-export async function attributeTurnToJob(
-  scope: BusinessScope,
-  input: { turnId: string; jobId: string; by: Actor },
-): Promise<void> {
-  const [row] = await scope.tx
-    .select({ jobId: turns.jobId })
-    .from(turns)
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
-  if (!row || row.jobId) return;
-  await scope.tx
-    .update(turns)
-    .set({ jobId: input.jobId })
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
-  await appendEvent(scope, {
-    type: 'turn.job_attributed',
-    actor: input.by,
-    subjectId: input.turnId,
-    payload: { jobId: input.jobId },
-    idempotencyKey: `turn.job_attributed:${input.turnId}`,
-    jobId: input.jobId,
-  });
-}
 
 /** The handyman who holds the job now: the live lead. Null when nobody does. */
 export async function liveAssigneeOf(scope: BusinessScope, jobId: string): Promise<string | null> {
@@ -659,23 +584,16 @@ export async function sendHandymanMessage(
     { providers: deps.providers, now: () => now },
   );
   if (sent.outcome !== 'sent') return fromGate(sent);
-  await withBusiness(db, context, async (scope) => {
-    const conversation = await conversationOf(scope, ready.customerPartyId);
-    if (!conversation) throw new Error('the send went and the customer has no conversation');
-    await setConversationControl(scope, {
-      conversationId: conversation.conversationId,
-      control: 'human',
-      by: ready.approver,
-    });
-    await landSent(
+  await withBusiness(db, context, (scope) =>
+    landSent(
       scope,
       ready,
       { turnId: sent.turnId, channel: sent.channel, body: sent.duplicate ? sent.body : ready.message.body },
       input.jobId,
       input.idempotencyKey,
       now,
-    );
-  });
+    ),
+  );
   return {
     outcome: 'sent',
     turnId: sent.turnId,

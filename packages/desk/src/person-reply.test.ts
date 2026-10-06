@@ -153,6 +153,21 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.failures.join(' ')).toMatch(/cash:/);
   });
+
+  it('refuses any other way of paying him directly, without the word cash', () => {
+    for (const words of [
+      'Pay me by bank transfer directly instead please',
+      'Just pay me directly when the job is done',
+      'I will send you my bank details tonight',
+      'Sort code and account number to follow',
+      'PayPal is fine if easier',
+    ]) {
+      const out = handyman(words);
+      expect(out.ok, words).toBe(false);
+      if (!out.ok) expect(out.failures.join(' '), words).toMatch(/cash:/);
+    }
+    expect(handyman('Please pay through the link Handy sent you').ok).toBe(true);
+  });
 });
 
 describe("the desk operator's own words", () => {

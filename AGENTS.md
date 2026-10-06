@@ -11,7 +11,8 @@ This repository replaces `handyservices-app`. It is being built in phases; **thi
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
 versions, the customer's quote page with book-and-pay through the fake payment provider, and the first
-two dashboards. Ben resolves and reassigns from his exceptions queue. No live payment is built yet.
+two dashboards. Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
+message. No live payment is built yet.
 
 ## Module map
 
@@ -33,9 +34,9 @@ allow.
 | `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                                      | empty                                                                                                                                                         |
 | `packages/agents`        | Model layer, router, specialists, tool servers, the composer and the turn loop                                                                   | Scoping lane; run by the worker's queue                                                                                                                       |
 | `packages/orchestration` | Matching and the offer chain: the next handyman, then the operator. Task graph and re-planning are phase 4                                       | matching and offers built                                                                                                                                     |
-| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                          | read routes, the quote page, the call command, the handyman's thread write, Ben's resolve and reassign, Clerk, channel, payment and voice webhooks; no server |
+| `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                          | read routes, the quote page, the handyman's thread write, the call command, Ben's resolve and reassign, Clerk, channel, payment and voice webhooks; no server |
 | `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                              | queue consumer, handyman notices, checkout clocks, and the desk's queue with its gate adapter; no entry point                                                 |
-| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                               | the customer's quote page, and two dashboards; Ben resolves and reassigns from his queue                                                                      |
+| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                               | the customer's quote page, and two dashboards; Ben resolves and reassigns from his queue, and closes a held message                                           |
 
 The dependency rule:
 

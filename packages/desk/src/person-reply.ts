@@ -16,8 +16,9 @@
  *                         about the business a reviewed row does not carry, nothing regulated,
  *                         nothing about a part held for a person. Beside them, one check that is
  *                         his alone: his message carries no phone number, no email address and no
- *                         offer to pay him cash, because every contact goes through the business
- *                         number, the customer pays Handy, and his own number is never shown.
+ *                         offer to pay him directly (cash, a transfer, his bank details), because
+ *                         every contact goes through the business number, the customer pays Handy,
+ *                         and his own number is never shown.
  *                         A price is allowed only when it is a figure of the live quote, cited for
  *                         that check and not written onto the conversation. An approved template
  *                         (one of his signed quick messages) may go when WhatsApp is shut; free
@@ -114,8 +115,9 @@ const RE_EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 /** A handle on another service, offered as a way to reach him. */
 const RE_OFF_PLATFORM =
   /\b(?:my (?:number|mobile|cell|whats ?app|email|insta(?:gram)?|facebook)|(?:text|call|ring|message|email|whats ?app) me (?:direct(?:ly)?|on my|at my))\b/i;
-/** Paying him directly. The customer pays Handy. */
-const RE_CASH = /\bcash\b/i;
+/** Paying him directly, in cash or any other way: a transfer, his bank details, a payment app. The customer pays Handy. */
+const RE_CASH =
+  /\b(?:cash|bank transfer|(?:pay|paying|transfer|send)(?: (?:it|the money|that))?(?: to)? me (?:direct(?:ly)?|in person|personally)|(?:my|the) (?:bank|account) details|sort code|account number|pay ?pal|revolut|monzo)\b/i;
 
 /**
  * A way to reach somebody that is not the business number, in a handyman's message: a phone number,
@@ -232,7 +234,7 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
     failures.push(
       `contact_detail: the message carries a way to reach you outside the business number ("${contact}"); every contact goes through the business number`,
     );
-  if (RE_CASH.test(words)) failures.push('cash: the customer pays Handy, not cash');
+  if (RE_CASH.test(words)) failures.push('cash: the customer pays Handy, not you directly');
   if (failures.length) return refuse(failures, outcome.guards);
   return { ok: true, channel: choice.channel, window, bubbles: rendered.bubbles, guards: outcome.guards };
 }

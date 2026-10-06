@@ -5,15 +5,18 @@
  * Every /v1 route is in `API_ROUTES` (@handy-os/contracts). A read is served the same way: the request
  * must be someone (401), they must hold one of the route's capabilities (403, asked of `can`), the
  * work runs in their business and no other (`withBusiness`), and the answer is held to the route's
- * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call;
- * the handyman's message leaves through the one outbound gate.
+ * schema before it leaves. A route is a read unless it says POST. `placeCall` places a bridged call,
+ * the handyman's message leaves through the one outbound gate, and Ben's putting a held message on
+ * its job sends nothing.
  *
  * The quote page is not behind a login (quote-page.ts): its link's token is the credential, and its
  * payment webhook proves itself by signature. It is mounted only when the app is given what it needs.
  */
 import {
+  closeHeldTurn,
   placeAssignedCall,
   readHandymanThread,
+  routeHeldTurn,
   sendHandymanMessage,
   type CallTranscriber,
   type PlaceCallRefusal,
@@ -23,6 +26,8 @@ import {
 import {
   API_ROUTES,
   HandymanMessageRequest,
+  partyActor,
+  RouteHeldTurnRequest,
   isUuid,
   type ApiResponse,
   type ApiRoute,
@@ -39,7 +44,7 @@ import {
   type ReassignBody,
 } from './actions/exceptions';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
-import { deskJobs, exceptionsQueue, type ExceptionSource } from './views/desk';
+import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanWork, NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
@@ -164,6 +169,10 @@ export function createApp({
   });
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskHeldTurn', async ({ scope, params }) => {
+    const { turnId } = params;
+    return isUuid(turnId) ? heldTurn(scope, turnId) : null;
+  });
   serve('jobSheet', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobSheet(scope, principal, jobId, now) : null;
@@ -268,6 +277,35 @@ export function createApp({
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(place.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const route = API_ROUTES.deskRouteHeldTurn;
+  app.post(route.path, async (c) => {
+    const principal = c.get('principal');
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { turnId } = c.req.param();
+    if (!isUuid(turnId)) return refuse(404, 'not_found');
+    const body = RouteHeldTurnRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      routeHeldTurn(scope, { turnId, jobId: body.data.jobId, by: partyActor(principal.partyId) }),
+    );
+    if (result === 'absent') return refuse(404, 'not_found');
+    if (result === 'not_listed') return refuse(400, 'not_listed');
+    return c.json(route.response.parse({ outcome: 'routed', jobId: body.data.jobId }));
+  });
+
+  const close = API_ROUTES.deskCloseHeldTurn;
+  app.post(close.path, async (c) => {
+    const principal = c.get('principal');
+    if (!close.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { turnId } = c.req.param();
+    if (!isUuid(turnId)) return refuse(404, 'not_found');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      closeHeldTurn(scope, { turnId, by: partyActor(principal.partyId) }),
+    );
+    if (result === 'absent') return refuse(404, 'not_found');
+    return c.json(close.response.parse({ outcome: 'done' }));
   });
 
   app.notFound(() => refuse(404, 'not_found'));
