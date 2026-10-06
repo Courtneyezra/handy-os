@@ -1,0 +1,502 @@
+/**
+ * The channel routes, driven as a provider drives them: a signed request in, a turn on the record
+ * in the business the URL names. Every provider webhook refuses an unsigned request, and refuses
+ * everything when its secret is not set.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sendMessage, type ReceivedEmail } from '@handy-os/comms';
+import { createFakeProviders, signSvix, signTwilio, type FakeProviders } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
+
+const BASE = 'https://api.handy.example.invalid';
+const NOW = new Date('2026-10-06T12:00:00Z');
+const RESEND_SECRET = `whsec_${Buffer.from('a resend signing secret for tests').toString('base64')}`;
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let providers: FakeProviders;
+let secrets: Map<string, ChannelSecrets>;
+let errors: unknown[];
+let routes: (request: Request) => Promise<Response>;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  providers = createFakeProviders();
+  errors = [];
+  secrets = new Map([
+    [seeded.first.businessId, { twilioAuthToken: 'first-twilio-token', resendWebhookSecret: RESEND_SECRET }],
+    [seeded.second.businessId, { twilioAuthToken: 'second-twilio-token' }],
+  ]);
+  routes = createChannelRoutes({
+    db: t.db,
+    publicBaseUrl: `${BASE}/`,
+    secretsFor: (businessId) => secrets.get(businessId) ?? null,
+    providersFor: () => providers,
+    now: () => NOW,
+    onError: (error) => errors.push(error),
+  });
+});
+afterAll(() => t.close());
+
+let serial = 600;
+const mobile = () => `+447700900${serial++}`;
+const sid = (prefix = 'SM') => `${prefix}${randomUUID().replaceAll('-', '')}`;
+
+interface TwilioPost {
+  business?: SeededBusiness;
+  /** The token the request is signed with; null sends no signature at all. */
+  token?: string | null;
+  /** Change the body after it was signed. */
+  tamper?: (body: string) => string;
+}
+/** POST a form body to a Twilio route, signed the way Twilio signs it. */
+function twilio(route: string, fields: Record<string, string>, post: TwilioPost = {}) {
+  const business = post.business ?? seeded.first;
+  const path = `/webhooks/twilio/${business.businessId}/${route}`;
+  const body = new URLSearchParams(fields).toString();
+  const token = post.token === undefined ? secrets.get(business.businessId)?.twilioAuthToken : post.token;
+  const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
+  if (token !== null && token !== undefined)
+    headers['x-twilio-signature'] = signTwilio(token, `${BASE}${path}`, body);
+  // The request arrives on an internal host; the signature is over the public URL.
+  return routes(
+    new Request(`http://internal:8080${path}`, {
+      method: 'POST',
+      headers,
+      body: post.tamper ? post.tamper(body) : body,
+    }),
+  );
+}
+
+const whatsappFields = (
+  from: string,
+  business: SeededBusiness = seeded.first,
+  over: Record<string, string> = {},
+) => ({
+  MessageSid: sid(),
+  From: `whatsapp:${from}`,
+  To: `whatsapp:${business.businessPhone}`,
+  Body: 'Hi, can you fix my tap?',
+  ProfileName: 'Karen Doyle',
+  NumMedia: '0',
+  ...over,
+});
+
+const turnsFrom = (phone: string) =>
+  t.admin<{ business_id: string; channel: string; body: string }>(
+    `select t.business_id, t.channel, t.body from turns t join party_identifiers i on i.business_id = t.business_id and i.id = t.party_identifier_id where i.value = $1 order by t.created_at`,
+    [phone],
+  );
+
+describe('the Twilio message webhook', () => {
+  it('a signed WhatsApp becomes a turn in the business the URL names, and Twilio is told to say nothing back', async () => {
+    const phone = mobile();
+    const response = await twilio('messages', whatsappFields(phone));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/xml');
+    expect(await response.text()).toBe('<?xml version="1.0" encoding="UTF-8"?><Response/>');
+    expect(await turnsFrom(phone)).toEqual([
+      { business_id: seeded.first.businessId, channel: 'whatsapp', body: 'Hi, can you fix my tap?' },
+    ]);
+  });
+
+  it('an SMS on the same route is an SMS, and its number is stored as E.164 however Twilio spelt it', async () => {
+    const phone = mobile();
+    const response = await twilio('messages', {
+      MessageSid: sid(),
+      From: phone,
+      To: seeded.first.businessPhone,
+      Body: 'Text me back please',
+    });
+    expect(response.status).toBe(200);
+    expect(await turnsFrom(phone)).toMatchObject([{ channel: 'sms' }]);
+  });
+
+  it('refuses a request with no signature, a wrong one, a changed body, and another business’s token', async () => {
+    const phone = mobile();
+    const fields = whatsappFields(phone);
+    for (const post of [
+      { token: null },
+      { token: 'not-the-token' },
+      { tamper: (body: string) => body.replace('tap', 'bath') },
+      // Signed correctly for the second business, posted to the first business's URL.
+      { token: 'second-twilio-token' },
+    ] satisfies TwilioPost[]) {
+      const response = await twilio('messages', fields, post);
+      expect(response.status).toBe(403);
+    }
+    expect(await turnsFrom(phone)).toEqual([]);
+  });
+
+  it('never fails open: a business with no auth token accepts nothing, signed or not', async () => {
+    const phone = mobile();
+    const held = secrets.get(seeded.second.businessId)!;
+    for (const missing of [
+      null,
+      {},
+      { twilioAuthToken: '' },
+      { twilioAuthToken: null },
+    ] as Array<ChannelSecrets | null>) {
+      if (missing) secrets.set(seeded.second.businessId, missing);
+      else secrets.delete(seeded.second.businessId);
+      for (const token of [null, '', 'second-twilio-token']) {
+        const response = await twilio('messages', whatsappFields(phone, seeded.second), {
+          business: seeded.second,
+          token,
+        });
+        expect(response.status, JSON.stringify({ missing, token })).toBe(503);
+      }
+    }
+    secrets.set(seeded.second.businessId, held);
+    expect(await turnsFrom(phone)).toEqual([]);
+    expect(
+      (await twilio('messages', whatsappFields(phone, seeded.second), { business: seeded.second })).status,
+    ).toBe(200);
+    expect(await turnsFrom(phone)).toMatchObject([{ business_id: seeded.second.businessId }]);
+  });
+
+  it('a replay of a signed message is answered and records nothing more', async () => {
+    const phone = mobile();
+    const fields = whatsappFields(phone);
+    expect((await twilio('messages', fields)).status).toBe(200);
+    expect((await twilio('messages', fields)).status).toBe(200);
+    expect(await turnsFrom(phone)).toHaveLength(1);
+  });
+
+  it('a signed message for a number the business does not hold is refused', async () => {
+    const phone = mobile();
+    const response = await twilio(
+      'messages',
+      whatsappFields(phone, seeded.first, { To: `whatsapp:${seeded.second.businessPhone}` }),
+    );
+    expect(response.status).toBe(422);
+    expect(await turnsFrom(phone)).toEqual([]);
+  });
+
+  it('a sender it cannot parse is answered and dropped; a STOP is recorded', async () => {
+    expect((await twilio('messages', whatsappFields('', seeded.first, { From: 'HANDYCO' }))).status).toBe(
+      200,
+    );
+    const phone = mobile();
+    await twilio('messages', whatsappFields(phone, seeded.first, { Body: 'STOP' }));
+    const optOuts = await t.admin(
+      `select c.scope from consents c join party_identifiers i on i.id = c.party_identifier_id where i.value = $1`,
+      [phone],
+    );
+    expect(optOuts).toEqual([{ scope: 'marketing' }]);
+  });
+
+  it('keeps a photo as a document, by the provider’s ids and never its URL', async () => {
+    const phone = mobile();
+    const messageSid = sid('MM');
+    const mediaSid = `ME${'a'.repeat(32)}`;
+    await twilio('messages', {
+      ...whatsappFields(phone),
+      MessageSid: messageSid,
+      NumMedia: '1',
+      MediaContentType0: 'image/jpeg',
+      MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/${messageSid}/Media/${mediaSid}`,
+    });
+    const documents = await t.admin(
+      `select d.storage_key from documents d join party_identifiers i on i.party_id = d.party_id where i.value = $1`,
+      [phone],
+    );
+    expect(documents).toEqual([{ storage_key: `provider/twilio/messages/${messageSid}/media/${mediaSid}` }]);
+  });
+});
+
+describe('the Twilio status webhooks', () => {
+  it('a failed WhatsApp reported after the send goes again as SMS, through the gate', async () => {
+    const phone = mobile();
+    await twilio('messages', whatsappFields(phone));
+    const [party] = await t.admin<{ party_id: string }>(
+      `select party_id from party_identifiers where value = $1`,
+      [phone],
+    );
+    const sent = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(seeded.first.parties.operator),
+        toPartyId: party!.party_id,
+        body: 'Is it the hot or the cold tap?',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now: () => NOW },
+    );
+    if (sent.outcome !== 'sent') throw new Error('the reply did not go');
+
+    const unsigned = await twilio(
+      'message-status',
+      { MessageSid: sent.deliveryId!, MessageStatus: 'undelivered', ErrorCode: '63024' },
+      { token: null },
+    );
+    expect(unsigned.status).toBe(403);
+    expect(providers.messaging.sent.filter((m) => m.to === phone).map((m) => m.channel)).toEqual([
+      'whatsapp',
+    ]);
+
+    const response = await twilio('message-status', {
+      MessageSid: sent.deliveryId!,
+      MessageStatus: 'undelivered',
+      ErrorCode: '63024',
+    });
+    expect(response.status).toBe(204);
+    expect(providers.messaging.sent.filter((m) => m.to === phone).map((m) => [m.channel, m.body])).toEqual([
+      ['whatsapp', 'Is it the hot or the cold tap?'],
+      ['sms', 'Is it the hot or the cold tap?'],
+    ]);
+    const [turn] = await t.admin(`select channel, status from turns where id = $1`, [sent.turnId]);
+    expect(turn).toEqual({ channel: 'sms', status: 'sent' });
+    // A status in between says nothing we record.
+    expect(
+      (await twilio('message-status', { MessageSid: sent.deliveryId!, MessageStatus: 'queued' })).status,
+    ).toBe(204);
+  });
+
+  it('a call’s statuses and its recording are recorded, signed; unsigned they are refused', async () => {
+    const phone = mobile();
+    const callSid = sid('CA');
+    const call = { CallSid: callSid, Direction: 'inbound', From: phone, To: seeded.first.businessPhone };
+    expect((await twilio('voice-status', { ...call, CallStatus: 'ringing' }, { token: null })).status).toBe(
+      403,
+    );
+    expect((await twilio('voice-status', { ...call, CallStatus: 'ringing' })).status).toBe(204);
+    expect(
+      (await twilio('voice-status', { ...call, CallStatus: 'completed', CallDuration: '41' })).status,
+    ).toBe(204);
+    expect((await twilio('voice-status', { ...call, CallStatus: 'ringing' })).status).toBe(204);
+    expect(
+      await t.admin(`select business_id, status, duration_seconds from calls where provider_call_id = $1`, [
+        callSid,
+      ]),
+    ).toEqual([{ business_id: seeded.first.businessId, status: 'completed', duration_seconds: 41 }]);
+    expect(await turnsFrom(phone)).toMatchObject([{ channel: 'call' }]);
+
+    const recording = { CallSid: callSid, RecordingSid: 'REapi0001', RecordingStatus: 'completed' };
+    expect((await twilio('recording-status', recording, { token: 'wrong' })).status).toBe(403);
+    expect((await twilio('recording-status', { ...recording, RecordingStatus: 'in-progress' })).status).toBe(
+      204,
+    );
+    expect((await twilio('recording-status', recording)).status).toBe(204);
+    expect((await twilio('recording-status', recording)).status).toBe(204);
+    expect(
+      await t.admin(
+        `select count(*)::int as n from documents where storage_key = 'provider/twilio/recordings/REapi0001'`,
+      ),
+    ).toEqual([{ n: 1 }]);
+
+    expect((await twilio('recording-status', { ...recording, CallSid: 'CAunknown' })).status).toBe(409);
+    expect((await twilio('voice-status', { ...call, CallStatus: 'teleporting' })).status).toBe(400);
+    expect(
+      (
+        await twilio('voice-status', {
+          ...call,
+          CallSid: sid('CA'),
+          To: seeded.second.businessPhone,
+          CallStatus: 'ringing',
+        })
+      ).status,
+    ).toBe(422);
+  });
+});
+
+describe('the Resend inbound email webhook', () => {
+  interface ResendPost {
+    secret?: string | null;
+    /** Seconds from NOW the request is stamped. */
+    age?: number;
+    tamper?: (body: string) => string;
+    business?: SeededBusiness;
+  }
+  function resend(event: unknown, post: ResendPost = {}) {
+    const business = post.business ?? seeded.first;
+    const body = JSON.stringify(event);
+    const id = `msg_${randomUUID()}`;
+    const timestamp = Math.floor(NOW.getTime() / 1000) - (post.age ?? 0);
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      'svix-id': id,
+      'svix-timestamp': String(timestamp),
+    };
+    const secret = post.secret === undefined ? RESEND_SECRET : post.secret;
+    if (secret !== null) headers['svix-signature'] = signSvix(secret, id, timestamp, body);
+    return routes(
+      new Request(`http://internal:8080/webhooks/resend/${business.businessId}/inbound-email`, {
+        method: 'POST',
+        headers,
+        body: post.tamper ? post.tamper(body) : body,
+      }),
+    );
+  }
+  function received(over: Partial<ReceivedEmail> = {}) {
+    const id = randomUUID();
+    const email: ReceivedEmail = {
+      id,
+      from: `karen.${serial++}@example.invalid`,
+      to: [seeded.first.businessEmail],
+      subject: 'Gutters',
+      text: 'Can you quote to clear my gutters?',
+      html: null,
+      headers: {},
+      messageId: `<${id}@mail.example.invalid>`,
+      attachments: [],
+      ...over,
+    };
+    providers.email.inbox.set(id, email);
+    return { email, event: { type: 'email.received', data: { email_id: id } } };
+  }
+  const emailTurns = (emailId: string) =>
+    t.admin(`select business_id, channel from turns where delivery_id = $1`, [emailId]);
+
+  it('a signed email.received is read back from the provider and becomes a turn', async () => {
+    const { email, event } = received();
+    const response = await resend(event);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, outcome: 'recorded' });
+    expect(await emailTurns(email.id)).toEqual([{ business_id: seeded.first.businessId, channel: 'email' }]);
+  });
+
+  it('refuses a missing signature, a wrong secret, a changed body, and a request stamped too long ago', async () => {
+    const { email, event } = received();
+    expect((await resend(event, { secret: null })).status).toBe(403);
+    expect(
+      (await resend(event, { secret: `whsec_${Buffer.from('another secret entirely').toString('base64')}` }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await resend(event, { tamper: (body) => body.replace('email.received', 'email.received ') })).status,
+    ).toBe(403);
+    expect((await resend(event, { age: 6 * 60 })).status).toBe(403);
+    expect((await resend(event, { age: -6 * 60 })).status).toBe(403);
+    expect(await emailTurns(email.id)).toEqual([]);
+  });
+
+  it('never fails open: a business with no signing secret accepts nothing', async () => {
+    // The second business has a Twilio token and no Resend secret.
+    const { email, event } = received({ to: [seeded.second.businessEmail] });
+    for (const secret of [null, '', RESEND_SECRET])
+      expect((await resend(event, { business: seeded.second, secret })).status).toBe(503);
+    expect(await emailTurns(email.id)).toEqual([]);
+  });
+
+  it('a replay inside the tolerance, or a retry, records the email once', async () => {
+    const { email, event } = received();
+    expect(await (await resend(event)).json()).toEqual({ ok: true, outcome: 'recorded' });
+    expect(await (await resend(event)).json()).toEqual({ ok: true, outcome: 'duplicate' });
+    expect(await emailTurns(email.id)).toHaveLength(1);
+  });
+
+  it('answers 502 when the provider cannot be read, keeps nothing, and takes the retry', async () => {
+    const { email, event } = received();
+    providers.email.unreadable = true;
+    expect((await resend(event)).status).toBe(502);
+    expect(await emailTurns(email.id)).toEqual([]);
+    providers.email.unreadable = false;
+    expect((await resend(event)).status).toBe(200);
+    expect(await emailTurns(email.id)).toHaveLength(1);
+  });
+
+  it('acknowledges other events and automated mail without a turn, and refuses mail for another mailbox', async () => {
+    expect(await (await resend({ type: 'email.delivered', data: {} })).json()).toEqual({
+      ok: true,
+      ignored: 'event_type',
+    });
+    expect((await resend({ type: 'email.received', data: {} })).status).toBe(400);
+    const auto = received({ headers: { 'Auto-Submitted': 'auto-generated' } });
+    expect(await (await resend(auto.event)).json()).toEqual({ ok: true, outcome: 'ignored' });
+    const stray = received({ to: [seeded.second.businessEmail] });
+    expect((await resend(stray.event)).status).toBe(422);
+    expect(await emailTurns(stray.email.id)).toEqual([]);
+  });
+});
+
+describe('the web form', () => {
+  const post = (
+    body: unknown,
+    business: string = seeded.first.businessId,
+    contentType = 'application/json',
+  ) =>
+    routes(
+      new Request(`http://internal:8080/v1/forms/${business}/enquiry`, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
+    );
+  const enquiry = (over: Record<string, unknown> = {}) => ({
+    submissionId: randomUUID(),
+    name: 'Nadia Farouk',
+    phone: `07700 900${serial++}`,
+    message: 'Could I get a price for boxing in some pipes?',
+    postcode: 'NG11 8DR',
+    ...over,
+  });
+
+  it('records an enquiry in the business the URL names, once', async () => {
+    const form = enquiry();
+    const first = await post(form);
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({ ok: true });
+    expect((await post(form)).status).toBe(200);
+    expect(
+      await t.admin(`select business_id, channel from turns where delivery_id = $1`, [form.submissionId]),
+    ).toEqual([{ business_id: seeded.first.businessId, channel: 'form' }]);
+  });
+
+  it('sends back a number it cannot parse, a form with no way to reply, and a shape it does not know', async () => {
+    const bad = await post(enquiry({ phone: '0803 123 4567' }));
+    expect(bad.status).toBe(422);
+    expect(await bad.json()).toEqual({ error: 'unparseable_phone', fields: ['phone'] });
+    expect(await (await post(enquiry({ phone: undefined }))).json()).toEqual({
+      error: 'no_reply_address',
+      fields: ['phone', 'email'],
+    });
+    expect(await (await post(enquiry({ message: '  ' }))).json()).toEqual({
+      error: 'invalid',
+      fields: ['message'],
+    });
+    expect((await post(enquiry({ isAdmin: true }))).status).toBe(422);
+    expect((await post(enquiry({ submissionId: 'again' }))).status).toBe(422);
+    expect((await post('{not json')).status).toBe(400);
+    expect((await post(enquiry(), seeded.first.businessId, 'text/plain')).status).toBe(415);
+    expect((await post(enquiry({ message: 'x'.repeat(40_000) }))).status).toBe(413);
+  });
+
+  it('is not found for a business that does not exist', async () => {
+    expect((await post(enquiry(), randomUUID())).status).toBe(404);
+  });
+});
+
+describe('the routes', () => {
+  it('serve nothing else: an unknown path, a business that is not a uuid, a GET, and a body too large', async () => {
+    const get = (path: string, init: RequestInit = {}) =>
+      routes(new Request(`http://internal:8080${path}`, init));
+    expect((await get('/webhooks/twilio/messages', { method: 'POST' })).status).toBe(404);
+    expect((await get(`/webhooks/twilio/not-a-uuid/messages`, { method: 'POST' })).status).toBe(404);
+    expect((await get(`/webhooks/meta/${seeded.first.businessId}/messages`, { method: 'POST' })).status).toBe(
+      404,
+    );
+    expect((await get(`/webhooks/twilio/${seeded.first.businessId}/messages`)).status).toBe(405);
+    const large = await twilio(
+      'messages',
+      whatsappFields(mobile(), seeded.first, { Body: 'x'.repeat(MAX_WEBHOOK_BYTES) }),
+    );
+    expect(large.status).toBe(413);
+  });
+
+  it('reported no failure behind any route but the provider that was made unreadable', () => {
+    expect(errors).toHaveLength(1);
+    expect(String(errors[0])).toMatch(/could not be read/);
+  });
+});

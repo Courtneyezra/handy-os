@@ -3,8 +3,17 @@
  *
  * Who someone is in a business and what they may do: role assignments, the one permission check,
  * who may sign in (login identities, by invitation), and the seam the hosted login (Clerk) sits
- * behind. Parties, identifiers and consent commands are a later change.
+ * behind; the one phone identity (`parsePhone`: E.164 or refused), the parties and addresses it
+ * keys, and the opt-out ledger kept on those addresses.
  */
+export {
+  isDramaNumber,
+  isUkNonMobile,
+  parseAddress,
+  parseEmail,
+  parsePhone,
+  type Address,
+} from './addresses';
 export {
   authenticate,
   createStubAuthProvider,
@@ -42,3 +51,24 @@ export {
 } from './logins';
 export { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
 export { assignRole, loadPrincipal, revokeRole, type RoleChange } from './roles';
+export {
+  liftOptOut,
+  optOutBarring,
+  optOutCovers,
+  optOutsOfParty,
+  recordOptOut,
+  type NewOptOut,
+  type OptOut,
+} from './consent';
+export {
+  addIdentifier,
+  addressesOfParty,
+  createParty,
+  findPartyByAddress,
+  partyArrivedFrom,
+  proveIdentifier,
+  type ArrivedFrom,
+  type NewIdentifier,
+  type NewParty,
+  type PartyIdentifier,
+} from './parties';

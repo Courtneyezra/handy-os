@@ -35,6 +35,8 @@ import {
 import {
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
+  CALL_DIRECTIONS,
+  CALL_STATUSES,
   CHANNELS,
   CONSENT_KINDS,
   CONSENT_SCOPES,
@@ -42,6 +44,8 @@ import {
   DOCUMENT_DURABILITIES,
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
+  E164_PATTERN,
+  EMAIL_PATTERN,
   IDENTIFIER_KINDS,
   JOB_COMPLEXITIES,
   JOB_STAGES,
@@ -54,10 +58,12 @@ import {
   PARTY_SOURCES,
   RETENTION_CLASSES,
   ROLES,
+  SENDER_CHANNELS,
   SETTING_KINDS,
   TASK_CAPABILITIES,
   TASK_STATUSES,
   TURN_DIRECTIONS,
+  TURN_STATUSES,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -82,6 +88,13 @@ const oneOf = (name: string, column: AnyPgColumn, values: readonly string[]) =>
 /** The CHECK that holds a column to the actor vocabulary (party:<uuid>, agent:<name>, system:<name>). */
 const isActor = (name: string, column: AnyPgColumn) =>
   check(name, sql`${column} ~ ${sql.raw(`'${ACTOR_PATTERN}'`)}`);
+
+/** Whether a column holds a phone number in the one stored form, E.164, as a SQL condition. */
+const isE164 = (column: AnyPgColumn) => sql`${column} ~ ${sql.raw(`'${E164_PATTERN}'`)}`;
+
+/** Whether a column holds an email address in the one stored form, lower case, as a SQL condition. */
+const isEmail = (column: AnyPgColumn) =>
+  sql`(${column} = lower(${column}) and ${column} ~ ${sql.raw(`'${EMAIL_PATTERN}'`)})`;
 
 type Pair = [AnyPgColumn, AnyPgColumn];
 
@@ -155,6 +168,10 @@ export const partyIdentifiers = pgTable(
     unique('party_identifiers_value_key').on(t.businessId, t.kind, t.value),
     oneOf('party_identifiers_kind_check', t.kind, IDENTIFIER_KINDS),
     oneOf('party_identifiers_proven_on_check', t.provenOn, CHANNELS),
+    // One phone identity: a phone is stored as E.164 and an email lower case, or not at all.
+    check('party_identifiers_phone_check', sql`${t.kind} <> 'phone_e164' or ${isE164(t.value)}`),
+    check('party_identifiers_email_check', sql`${t.kind} <> 'email' or ${isEmail(t.value)}`),
+    check('party_identifiers_proven_check', sql`(${t.provenOn} is null) = (${t.provenAt} is null)`),
   ],
 );
 
@@ -543,6 +560,11 @@ export const turns = pgTable(
     conversationId: uuid('conversation_id').notNull(),
     direction: text('direction', { enum: TURN_DIRECTIONS }).notNull(),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /** The address it arrived from or went to. Null where there was none to read: a withheld number. */
+    partyIdentifierId: uuid('party_identifier_id'),
+    status: text('status', { enum: TURN_STATUSES }).notNull(),
+    /** An email's subject line. */
+    subject: text('subject'),
     body: text('body').notNull(),
     /** Ids of the documents sent with it. */
     media: jsonb('media').notNull().default([]),
@@ -550,6 +572,7 @@ export const turns = pgTable(
     approver: text('approver'),
     runId: text('run_id'),
     templateId: text('template_id'),
+    /** The provider's id for the message: what it arrived as, or what it was sent as. */
     deliveryId: text('delivery_id'),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull(),
     occurredAt: at('occurred_at').notNull().defaultNow(),
@@ -562,8 +585,20 @@ export const turns = pgTable(
       [t.businessId, t.conversationId],
       [conversations.businessId, conversations.id],
     ),
+    within(
+      'turns_party_identifier_fk',
+      [t.businessId, t.partyIdentifierId],
+      [partyIdentifiers.businessId, partyIdentifiers.id],
+    ),
     index('turns_conversation_idx').on(t.businessId, t.conversationId, t.occurredAt),
+    index('turns_party_identifier_idx').on(t.businessId, t.partyIdentifierId, t.occurredAt),
+    // A provider's message is one turn: the same delivery handed over twice is refused.
+    uniqueIndex('turns_delivery_key')
+      .on(t.businessId, t.channel, t.deliveryId)
+      .where(sql`${t.deliveryId} is not null`),
     oneOf('turns_direction_check', t.direction, TURN_DIRECTIONS),
+    oneOf('turns_status_check', t.status, TURN_STATUSES),
+    check('turns_status_direction_check', sql`(${t.status} = 'received') = (${t.direction} = 'inbound')`),
     oneOf('turns_channel_check', t.channel, CHANNELS),
     oneOf('turns_retention_class_check', t.retentionClass, RETENTION_CLASSES),
     isActor('turns_approver_check', t.approver),
@@ -596,6 +631,78 @@ export const documents = pgTable(
     oneOf('documents_kind_check', t.kind, DOCUMENT_KINDS),
     oneOf('documents_durability_check', t.durability, DOCUMENT_DURABILITIES),
     oneOf('documents_retention_class_check', t.retentionClass, RETENTION_CLASSES),
+  ],
+);
+
+// ---------------------------------------------------------------- channels
+
+/**
+ * An address the business sends from and is reached at: its number, its mailbox. A customer only
+ * ever sees one of these; a handyman's own number is never shown. One live address per channel.
+ */
+export const senderIdentities = pgTable(
+  'sender_identities',
+  {
+    id: id(),
+    businessId: businessId(),
+    channel: text('channel', { enum: SENDER_CHANNELS }).notNull(),
+    /** Canonical: E.164 for a number, lower case for a mailbox. */
+    address: text('address').notNull(),
+    label: text('label').notNull(),
+    retiredAt: at('retired_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    uniqueIndex('sender_identities_live_key')
+      .on(t.businessId, t.channel)
+      .where(sql`${t.retiredAt} is null`),
+    oneOf('sender_identities_channel_check', t.channel, SENDER_CHANNELS),
+    check(
+      'sender_identities_address_check',
+      sql`case when ${t.channel} = 'email' then ${isEmail(t.address)} else ${isE164(t.address)} end`,
+    ),
+  ],
+);
+
+/** One phone call, as the provider reported it. Its turn puts it on the conversation. */
+export const calls = pgTable(
+  'calls',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The provider's id for the call. */
+    providerCallId: text('provider_call_id').notNull(),
+    direction: text('direction', { enum: CALL_DIRECTIONS }).notNull(),
+    status: text('status', { enum: CALL_STATUSES }).notNull(),
+    /** Who was on the other end. Null when the number was withheld or could not be read. */
+    partyId: uuid('party_id'),
+    conversationId: uuid('conversation_id'),
+    turnId: uuid('turn_id'),
+    durationSeconds: integer('duration_seconds'),
+    recordingDocumentId: uuid('recording_document_id'),
+    occurredAt: at('occurred_at').notNull().defaultNow(),
+    endedAt: at('ended_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('calls_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within(
+      'calls_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    within('calls_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    within(
+      'calls_recording_document_fk',
+      [t.businessId, t.recordingDocumentId],
+      [documents.businessId, documents.id],
+    ),
+    unique('calls_provider_call_key').on(t.businessId, t.providerCallId),
+    oneOf('calls_direction_check', t.direction, CALL_DIRECTIONS),
+    oneOf('calls_status_check', t.status, CALL_STATUSES),
+    check('calls_duration_check', sql`${t.durationSeconds} is null or ${t.durationSeconds} >= 0`),
   ],
 );
 

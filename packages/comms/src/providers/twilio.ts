@@ -1,0 +1,69 @@
+/**
+ * Twilio, behind the messaging adapter: WhatsApp and SMS from the business number, over Twilio's
+ * REST API with plain `fetch`. Nothing in the tests reaches it: `fetch` is handed in.
+ */
+import { ProviderSendError, type MessagingProvider } from './types';
+
+export interface TwilioConfig {
+  accountSid: string;
+  authToken: string;
+  /** Where Twilio reports each message's delivery: the signed message-status webhook. */
+  statusCallbackUrl?: string;
+  fetch?: typeof fetch;
+  /** A hung connection fails rather than holding a send open. */
+  timeoutMs?: number;
+  apiUrl?: string;
+}
+
+export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
+  if (!config.accountSid || !config.authToken)
+    throw new Error('the Twilio provider needs an account sid and an auth token');
+  const doFetch = config.fetch ?? globalThis.fetch;
+  const url = `${(config.apiUrl ?? 'https://api.twilio.com').replace(/\/$/, '')}/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}/Messages.json`;
+  const authorization = `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString('base64')}`;
+
+  const post = async (fields: Record<string, string>): Promise<{ id: string }> => {
+    if (config.statusCallbackUrl) fields.StatusCallback = config.statusCallbackUrl;
+    let response: Response;
+    try {
+      response = await doFetch(url, {
+        method: 'POST',
+        headers: { authorization, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(fields).toString(),
+        signal: AbortSignal.timeout(config.timeoutMs ?? 15_000),
+      });
+    } catch (error) {
+      throw new ProviderSendError(
+        `Twilio could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+        null,
+      );
+    }
+    const answer = (await response.json().catch(() => ({}))) as {
+      sid?: string;
+      code?: number;
+      message?: string;
+    };
+    if (!response.ok || !answer.sid)
+      throw new ProviderSendError(
+        answer.message ?? `Twilio answered HTTP ${response.status}`,
+        typeof answer.code === 'number' ? answer.code : null,
+        response.status,
+      );
+    return { id: answer.sid };
+  };
+
+  return {
+    sendWhatsApp: (message) =>
+      post({
+        From: `whatsapp:${message.from}`,
+        To: `whatsapp:${message.to}`,
+        ...(message.template
+          ? {
+              ContentSid: message.template.id,
+              ContentVariables: JSON.stringify(message.template.variables ?? {}),
+            }
+          : { Body: message.body }),
+      }),
+    sendSms: (message) => post({ From: message.from, To: message.to, Body: message.body }),
+  };
+}

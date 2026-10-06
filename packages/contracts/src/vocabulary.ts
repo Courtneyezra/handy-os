@@ -80,6 +80,7 @@ export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
 export const DOCUMENT_KINDS = [
   'customer_photo',
+  'customer_video',
   'before',
   'after',
   'signature',
@@ -114,6 +115,71 @@ export type ConversationControl = (typeof CONVERSATION_CONTROLS)[number];
 
 export const TURN_DIRECTIONS = ['inbound', 'outbound'] as const;
 export type TurnDirection = (typeof TURN_DIRECTIONS)[number];
+
+/**
+ * Where a turn has got to. An inbound turn is `received` and stays so. An outbound turn is written
+ * `pending` by the outbound gate before any provider is asked, then `sent` when one accepts it,
+ * `delivered` when the provider says it arrived, or `failed` when no channel carried it.
+ */
+export const TURN_STATUSES = ['received', 'pending', 'sent', 'delivered', 'failed'] as const;
+export type TurnStatus = (typeof TURN_STATUSES)[number];
+
+/** The channels the business holds an address of its own on: a number or a mailbox it sends from and is reached at. */
+export const SENDER_CHANNELS = ['whatsapp', 'sms', 'call', 'email'] as const;
+export type SenderChannel = (typeof SENDER_CHANNELS)[number];
+
+/** The channels the outbound gate can put words on. A form has no reply path and a call is not a message. */
+export const MESSAGE_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
+export type MessageChannel = (typeof MESSAGE_CHANNELS)[number];
+
+/**
+ * Why a message is sent, which decides what an opt-out bars. `marketing` is anything the business
+ * chose to start; `service_reply` is an answer to the person's own enquiry or a message their job
+ * needs. A plain STOP bars marketing only; a do-not-contact bars both (rulings 196, 213, 214).
+ */
+export const OUTBOUND_PURPOSES = ['marketing', 'service_reply'] as const;
+export type OutboundPurpose = (typeof OUTBOUND_PURPOSES)[number];
+
+/** Why the outbound gate refused a send before any provider was asked. */
+export const SEND_REFUSALS = [
+  'not_registered',
+  'not_permitted',
+  'no_run_id',
+  'switched_off',
+  'person_in_control',
+  'opted_out',
+  'window_shut',
+  'no_address',
+  'no_sender_identity',
+  'empty',
+] as const;
+export type SendRefusal = (typeof SEND_REFUSALS)[number];
+
+/** Why a WhatsApp send did not go as WhatsApp. */
+export const WHATSAPP_FAILURES = [
+  'uk_landline',
+  'not_on_whatsapp',
+  'sender_misconfigured',
+  'window_shut',
+  'provider_error',
+] as const;
+export type WhatsAppFailure = (typeof WHATSAPP_FAILURES)[number];
+
+export const CALL_DIRECTIONS = ['inbound', 'outbound'] as const;
+export type CallDirection = (typeof CALL_DIRECTIONS)[number];
+
+/** A call's state as the provider reports it. The last five are final. */
+export const CALL_STATUSES = [
+  'queued',
+  'ringing',
+  'in_progress',
+  'completed',
+  'busy',
+  'no_answer',
+  'failed',
+  'canceled',
+] as const;
+export type CallStatus = (typeof CALL_STATUSES)[number];
 
 export const SETTING_KINDS = ['value', 'switch'] as const;
 export type SettingKind = (typeof SETTING_KINDS)[number];

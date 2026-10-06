@@ -1,0 +1,227 @@
+import { randomUUID } from 'node:crypto';
+import type { Actor, Channel, PartyKind, PartySource } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import type { Address } from './addresses';
+
+const { parties, partyIdentifiers } = schema;
+
+/** One contact point of a party, in its stored form. */
+export interface PartyIdentifier extends Address {
+  identifierId: string;
+  partyId: string;
+  /** The channel a turn proved it on; null for an address somebody only typed. */
+  provenOn: Channel | null;
+}
+
+/** The party an identifier's row names, following a merge to the party to use. */
+async function livePartyOf(scope: BusinessScope, partyId: string): Promise<string> {
+  let current = partyId;
+  for (let hop = 0; hop < 8; hop++) {
+    const [row] = await scope.tx
+      .select({ mergedInto: parties.mergedIntoPartyId })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, current)));
+    if (!row?.mergedInto) return current;
+    current = row.mergedInto;
+  }
+  return current;
+}
+
+/**
+ * Who holds an address in this business, or null. THE identity lookup: an address is an `Address`
+ * (E.164 or a lower-case email, from `parseAddress`), so there is no second spelling to probe.
+ */
+export async function findPartyByAddress(
+  scope: BusinessScope,
+  address: Address,
+): Promise<PartyIdentifier | null> {
+  const [row] = await scope.tx
+    .select({
+      identifierId: partyIdentifiers.id,
+      partyId: partyIdentifiers.partyId,
+      provenOn: partyIdentifiers.provenOn,
+    })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        eq(partyIdentifiers.kind, address.kind),
+        eq(partyIdentifiers.value, address.value),
+      ),
+    );
+  if (!row) return null;
+  return { ...address, ...row, partyId: await livePartyOf(scope, row.partyId) };
+}
+
+/**
+ * Every address a party is known by, the best one to reach them on first: one a turn has proven
+ * (most recently proven first), then the primary, then the oldest.
+ */
+export async function addressesOfParty(scope: BusinessScope, partyId: string): Promise<PartyIdentifier[]> {
+  const rows = await scope.tx
+    .select({
+      identifierId: partyIdentifiers.id,
+      partyId: partyIdentifiers.partyId,
+      kind: partyIdentifiers.kind,
+      value: partyIdentifiers.value,
+      provenOn: partyIdentifiers.provenOn,
+    })
+    .from(partyIdentifiers)
+    .where(and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.partyId, partyId)))
+    .orderBy(
+      sql`${partyIdentifiers.provenAt} desc nulls last`,
+      desc(partyIdentifiers.isPrimary),
+      asc(partyIdentifiers.createdAt),
+      asc(partyIdentifiers.id),
+    );
+  return rows.filter((r): r is PartyIdentifier => r.kind === 'phone_e164' || r.kind === 'email');
+}
+
+export interface NewParty {
+  kind?: PartyKind;
+  displayName?: string | null;
+  createdFrom: PartySource;
+  by: Actor;
+}
+
+/** Record a new party. The name is what they gave, or "Unknown" until they give one. */
+export async function createParty(scope: BusinessScope, party: NewParty): Promise<string> {
+  const id = randomUUID();
+  const kind = party.kind ?? 'person';
+  await scope.tx.insert(parties).values({
+    id,
+    businessId: scope.businessId,
+    kind,
+    displayName: party.displayName?.trim() || 'Unknown',
+    createdFrom: party.createdFrom,
+  });
+  await appendEvent(scope, {
+    type: 'party.created',
+    actor: party.by,
+    subjectId: id,
+    payload: { kind, createdFrom: party.createdFrom },
+    idempotencyKey: `party.created:${id}`,
+    partyId: id,
+  });
+  return id;
+}
+
+export interface NewIdentifier {
+  partyId: string;
+  address: Address;
+  /** Where the address came from: the channel it arrived on, or who typed it. */
+  source: string;
+  /** The channel a turn arrived on from this address, which proves the party holds it. */
+  provenOn?: Channel;
+  at?: Date;
+  by: Actor;
+}
+
+/** Give a party an address. The database refuses one another party of the business already holds. */
+export async function addIdentifier(scope: BusinessScope, identifier: NewIdentifier): Promise<string> {
+  const id = randomUUID();
+  const [first] = await scope.tx
+    .select({ id: partyIdentifiers.id })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, identifier.partyId),
+        eq(partyIdentifiers.kind, identifier.address.kind),
+      ),
+    )
+    .limit(1);
+  await scope.tx.insert(partyIdentifiers).values({
+    id,
+    businessId: scope.businessId,
+    partyId: identifier.partyId,
+    kind: identifier.address.kind,
+    value: identifier.address.value,
+    source: identifier.source,
+    isPrimary: !first,
+    provenOn: identifier.provenOn ?? null,
+    provenAt: identifier.provenOn ? (identifier.at ?? new Date()) : null,
+  });
+  await appendEvent(scope, {
+    type: 'party.identifier_added',
+    actor: identifier.by,
+    subjectId: id,
+    payload: { partyId: identifier.partyId, kind: identifier.address.kind },
+    idempotencyKey: `party.identifier_added:${id}`,
+    partyId: identifier.partyId,
+  });
+  return id;
+}
+
+/**
+ * Mark an address proven: a turn arrived from it on a channel, so the party really holds it. The
+ * first proof stands; proving a proven address changes nothing and records nothing.
+ */
+export async function proveIdentifier(
+  scope: BusinessScope,
+  proof: { identifier: PartyIdentifier; channel: Channel; at?: Date; by: Actor },
+): Promise<boolean> {
+  if (proof.identifier.provenOn) return false;
+  const [row] = await scope.tx
+    .update(partyIdentifiers)
+    .set({ provenOn: proof.channel, provenAt: proof.at ?? new Date() })
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        eq(partyIdentifiers.id, proof.identifier.identifierId),
+        sql`${partyIdentifiers.provenOn} is null`,
+      ),
+    )
+    .returning({ id: partyIdentifiers.id });
+  if (!row) return false;
+  await appendEvent(scope, {
+    type: 'party.identifier_proven',
+    actor: proof.by,
+    subjectId: row.id,
+    payload: { partyId: proof.identifier.partyId, channel: proof.channel },
+    idempotencyKey: `party.identifier_proven:${row.id}`,
+    partyId: proof.identifier.partyId,
+    channel: proof.channel,
+  });
+  return true;
+}
+
+export interface ArrivedFrom {
+  address: Address;
+  /** The channel the turn arrived on, which proves the address. */
+  channel: Channel;
+  createdFrom: PartySource;
+  displayName?: string | null;
+  at?: Date;
+  by: Actor;
+}
+
+/**
+ * The party a turn arrived from, by the address it arrived on: the one who holds it, or a new party
+ * holding it. Either way the address is now proven on that channel.
+ */
+export async function partyArrivedFrom(
+  scope: BusinessScope,
+  from: ArrivedFrom,
+): Promise<PartyIdentifier & { created: boolean }> {
+  const held = await findPartyByAddress(scope, from.address);
+  if (held) {
+    await proveIdentifier(scope, { identifier: held, channel: from.channel, at: from.at, by: from.by });
+    return { ...held, provenOn: held.provenOn ?? from.channel, created: false };
+  }
+  const partyId = await createParty(scope, {
+    displayName: from.displayName,
+    createdFrom: from.createdFrom,
+    by: from.by,
+  });
+  const identifierId = await addIdentifier(scope, {
+    partyId,
+    address: from.address,
+    source: from.channel,
+    provenOn: from.channel,
+    at: from.at,
+    by: from.by,
+  });
+  return { ...from.address, identifierId, partyId, provenOn: from.channel, created: true };
+}

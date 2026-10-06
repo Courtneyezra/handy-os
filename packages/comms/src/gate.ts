@@ -1,0 +1,786 @@
+/**
+ * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
+ * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
+ * provider's wire, and the lint refuses a call that tries (eslint.config.mjs).
+ *
+ * What it decides, in order, before any provider is asked. Ported from handyservices-app
+ * `server/outbound.ts`, with the rulings that shaped it:
+ *
+ *   1. The sender is registered and the approver is who that sender allows (./sender-registry):
+ *      a person holding the capability, a handyman assigned to this customer, or the one named
+ *      agent or system. No row, no send. An agent's send names the run that produced it.
+ *   2. The sender is switched on, if it is one that can be switched off.
+ *   3. No person is in control of the customer, unless the send is a person's own.
+ *   4. The person has an address on the channel, in its one stored form.
+ *   5. The opt-out ledger, over every address the person is known by: a plain STOP bars marketing,
+ *      a do-not-contact bars everything (rulings 133, 196, 213).
+ *   6. The business has its own address to send from. Every send goes from it, a handyman's too.
+ *   7. The WhatsApp window: free text goes only inside 24 hours of the person's last WhatsApp
+ *      message. Outside it the send is refused, on every channel: a shut window never becomes the
+ *      same free text by SMS (ruling 34). An approved template may go at any time.
+ *
+ * Then the channel. An explicit channel is obeyed. A UK landline never attempts WhatsApp: it goes
+ * by SMS. A WhatsApp send the provider refuses because the recipient is not on WhatsApp is retried
+ * as SMS with the same words; any other refusal, a shut window or our own misconfigured sender
+ * among them, is not.
+ *
+ * Every send is on the record before it is on the wire: the turn is written `pending` with its
+ * event, the provider is asked outside the transaction, and the outcome is written with its own
+ * event. A refusal is an event too. A send retried with the same idempotency key is answered from
+ * the record and never sent twice. The one gap this leaves is a process that dies between the
+ * provider's answer and the second write: the turn stays `pending`, which a later sweep can find.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  Actor,
+  isUuid,
+  type MessageChannel,
+  type OutboundPurpose,
+  type SendRefusal,
+  type WhatsAppFailure,
+} from '@handy-os/contracts';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import {
+  addressesOfParty,
+  can,
+  isUkNonMobile,
+  loadPrincipal,
+  optOutBarring,
+  type PartyIdentifier,
+} from '@handy-os/identity';
+import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { conversationOf, ensureConversation, type EmailThread } from './conversations';
+import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
+import { senderIdentityFor } from './sender-identities';
+import {
+  isSwitchable,
+  senderEntry,
+  senderSwitchKey,
+  type SenderEntry,
+  type SenderKey,
+} from './sender-registry';
+
+const { assignments, events, jobs, parties, partyIdentifiers, settings, turns } = schema;
+
+/**
+ * Twilio's codes for "this recipient cannot be reached on WhatsApp": 63003 (no such WhatsApp
+ * address), 63005 (not a valid recipient), 63013 (failed a policy check for this recipient), 63024
+ * (invalid recipient; seen arriving after a 200, as a failed delivery). SMS is the right answer.
+ */
+export const NOT_A_WHATSAPP_RECIPIENT_CODES: ReadonlySet<number> = new Set([63003, 63005, 63013, 63024]);
+/**
+ * Codes meaning our own sender is wrong, not their number: 63007 (no WhatsApp channel for the From
+ * address), 63015 (sandbox sender against a real recipient), 21910 (From and To channel mismatch).
+ * The turn fails and the record says why; it is never retried as SMS.
+ */
+export const SENDER_MISCONFIGURED_CODES: ReadonlySet<number> = new Set([63007, 63015, 21910]);
+/** The provider's own word that the window is shut. Never retried as SMS. */
+export const WINDOW_SHUT_CODES: ReadonlySet<number> = new Set([63016]);
+
+/** How long after a person's last WhatsApp message free text may still be sent to them. */
+export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function whatsappFailureOf(code: number | null): WhatsAppFailure {
+  if (code !== null && NOT_A_WHATSAPP_RECIPIENT_CODES.has(code)) return 'not_on_whatsapp';
+  if (code !== null && SENDER_MISCONFIGURED_CODES.has(code)) return 'sender_misconfigured';
+  if (code !== null && WINDOW_SHUT_CODES.has(code)) return 'window_shut';
+  return 'provider_error';
+}
+
+/** Whether a failed WhatsApp may be carried by SMS instead: only when the recipient is not on WhatsApp. */
+const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_on_whatsapp';
+
+/** An agent run's id as a send names it: a letter or digit, then up to 127 of those or `._:-`. */
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const isRunId = (value: unknown): value is string => typeof value === 'string' && RUN_ID.test(value);
+
+/**
+ * WhatsApp copy is written as short bursts split on a lone `---` line. On SMS each burst would be
+ * billed and could arrive out of order, so they are joined into one message. Same words, one send.
+ */
+export function smsBody(body: string): string {
+  return body
+    .split(/\n\s*---\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export interface OutboundMessage {
+  /** The sender-registry row this leaves under. */
+  sender: SenderKey;
+  /** Who stands behind it. Must be who the registry row allows. */
+  approver: Actor;
+  toPartyId: string;
+  /** Obeyed when given. Otherwise WhatsApp for a person with a phone number, else email. */
+  channel?: MessageChannel;
+  /** The words. For a template, its rendered text: what the record keeps and what an SMS would carry. */
+  body: string;
+  /** An email's subject; by default the thread's. */
+  subject?: string;
+  /** An approved WhatsApp template, which may go outside the 24-hour window. */
+  template?: TemplateRef;
+  /** The same for the same send however often it is retried: it is sent once. */
+  idempotencyKey: string;
+  /** The agent run that produced it. Required of an agent sender, which is refused without one. */
+  runId?: string;
+  jobId?: string;
+}
+
+export interface SendAttempt {
+  channel: MessageChannel;
+  ok: boolean;
+  deliveryId?: string;
+  /** The provider's error code, when it gave one. */
+  code?: number | null;
+  error?: string;
+}
+
+export type SendResult =
+  | {
+      outcome: 'sent';
+      turnId: string;
+      /** The channel that carried it. */
+      channel: MessageChannel;
+      deliveryId: string | null;
+      /** True when WhatsApp was tried, failed, and SMS carried it. */
+      fellBack: boolean;
+      /** Why it did not go as WhatsApp, when it was meant to. */
+      whatsappFailure?: WhatsAppFailure;
+      attempts: SendAttempt[];
+      /** This send was already on the record; nothing was sent again. */
+      duplicate?: true;
+    }
+  | { outcome: 'refused'; reason: SendRefusal; detail: string; duplicate?: true }
+  | {
+      outcome: 'failed';
+      turnId: string;
+      whatsappFailure?: WhatsAppFailure;
+      attempts: SendAttempt[];
+      duplicate?: true;
+    }
+  /** A retry that arrived while the first attempt was still with the provider. */
+  | { outcome: 'pending'; turnId: string; duplicate: true };
+
+export interface GateDeps {
+  providers: Providers;
+  now?: () => Date;
+}
+
+/** Everything the wire needs, decided and recorded. */
+interface Plan {
+  turnId: string;
+  partyId: string;
+  /** The first channel to try. */
+  channel: MessageChannel;
+  to: string;
+  body: string;
+  subject: string | null;
+  template: TemplateRef | null;
+  from: { whatsapp?: string; sms?: string; email?: string };
+  /** Why WhatsApp is not being tried at all, when it was asked for. */
+  whatsappFailure?: WhatsAppFailure;
+  emailThread: EmailThread | null;
+  jobId: string | null;
+  runId: string | null;
+  approver: Actor;
+}
+
+interface Delivery {
+  attempts: SendAttempt[];
+  sent: { channel: MessageChannel; deliveryId: string } | null;
+  whatsappFailure?: WhatsAppFailure;
+}
+
+type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
+
+const recordedKey = (key: string) => `turn.recorded:send:${key}`;
+const refusedKey = (key: string) => `send.refused:${key}`;
+
+/**
+ * Send a message to a party, or refuse it with the reason. Never throws for a refusal or a failed
+ * delivery: the outcome is the return value, and it is already on the event record. It throws only
+ * for a caller's mistake (no idempotency key, a party the business does not hold) or a database
+ * that could not be reached, and then nothing was sent.
+ */
+export async function sendMessage(
+  db: Database,
+  context: BusinessContext,
+  message: OutboundMessage,
+  deps: GateDeps,
+): Promise<SendResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
+  if (!decision.go) return decision.result;
+  const delivery = await deliver(decision.plan, deps.providers);
+  return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery));
+}
+
+// ---------------------------------------------------------------- deciding
+
+async function decide(scope: BusinessScope, message: OutboundMessage, now: Date): Promise<Decision> {
+  if (typeof message.idempotencyKey !== 'string' || !message.idempotencyKey.trim())
+    throw new TypeError('a send needs an idempotency key: the same for the same send, however often retried');
+  if (!isUuid(message.toPartyId)) throw new TypeError('a send is to a party: toPartyId must be a uuid');
+  const approver = Actor.safeParse(message.approver);
+  if (!approver.success)
+    throw new TypeError('a send needs an approver: party:<uuid>, agent:<name> or system:<name>');
+  const who = approver.data as Actor;
+  const key = message.idempotencyKey.trim();
+
+  const prior = await priorResult(scope, key);
+  if (prior) return { go: false, result: prior };
+
+  const [party] = await scope.tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, message.toPartyId)));
+  if (!party) throw new Error(`no party ${message.toPartyId} in this business`);
+
+  const entry = senderEntry(message.sender);
+  const refuse = async (
+    reason: SendRefusal,
+    detail: string,
+    about: { channel?: MessageChannel; purpose?: OutboundPurpose } = {},
+  ): Promise<Decision> => {
+    await appendEvent(scope, {
+      type: 'send.refused',
+      actor: who,
+      subjectId: message.toPartyId,
+      payload: { sender: String(message.sender), reason, ...about },
+      idempotencyKey: refusedKey(key),
+      partyId: message.toPartyId,
+      ...(about.channel ? { channel: about.channel } : {}),
+      ...(message.jobId ? { jobId: message.jobId } : {}),
+      ...(isRunId(message.runId) ? { runId: message.runId } : {}),
+    });
+    return { go: false, result: { outcome: 'refused', reason, detail } };
+  };
+
+  if (!entry)
+    return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
+  const purpose = entry.purpose;
+  if (!(await approverMaySend(scope, entry, who, message.toPartyId)))
+    return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
+  if (entry.kind === 'agent' && !isRunId(message.runId))
+    return refuse(
+      'no_run_id',
+      `an agent's send names the run that produced it; ${message.sender} gave none`,
+      {
+        purpose,
+      },
+    );
+  if (isSwitchable(entry) && !(await switchedOn(scope, message.sender)))
+    return refuse('switched_off', `${message.sender} is switched off (${senderSwitchKey(message.sender)})`, {
+      purpose,
+    });
+
+  const conversation = await conversationOf(scope, message.toPartyId);
+  if (conversation?.control === 'human' && entry.kind !== 'person')
+    return refuse('person_in_control', 'a person has taken this customer over; nothing automated is sent', {
+      purpose,
+    });
+
+  const body = message.body.trim();
+  if (!body) return refuse('empty', 'there are no words to send', { purpose });
+
+  const addresses = await addressesOfParty(scope, message.toPartyId);
+  const phone = addresses.find((a) => a.kind === 'phone_e164');
+  const email = addresses.find((a) => a.kind === 'email');
+  const requested: MessageChannel | null = message.channel ?? (phone ? 'whatsapp' : email ? 'email' : null);
+  const target = requested === 'email' ? email : phone;
+  if (!requested || !target)
+    return refuse(
+      'no_address',
+      `the party has no ${requested === 'email' ? 'email address' : 'phone number'} on record`,
+      {
+        purpose,
+        ...(requested ? { channel: requested } : {}),
+      },
+    );
+
+  const barring = await optOutBarring(scope, message.toPartyId, purpose, entry);
+  if (barring)
+    return refuse(
+      'opted_out',
+      barring.scope === 'all'
+        ? 'this person asked not to be contacted at all; nothing may be sent to them'
+        : 'this person opted out of marketing; a reply to their own enquiry may still go',
+      { channel: requested, purpose },
+    );
+
+  const from: Plan['from'] = {};
+  let channel: MessageChannel = requested;
+  let whatsappFailure: WhatsAppFailure | undefined;
+  let subject: string | null = null;
+  if (requested === 'email') {
+    const own = await senderIdentityFor(scope, 'email');
+    if (!own)
+      return refuse('no_sender_identity', 'the business has no mailbox to send from', { channel, purpose });
+    from.email = `${own.label.replace(/[<>"\r\n]/g, '').trim()} <${own.address}>`;
+    subject = message.subject?.trim() || replySubject(conversation?.emailThread?.subject) || own.label;
+  } else {
+    if (requested === 'whatsapp' && isUkNonMobile(target.value)) {
+      // We know the answer, so we do not pay to ask: a UK landline cannot have WhatsApp.
+      channel = 'sms';
+      whatsappFailure = 'uk_landline';
+    }
+    const sms = await senderIdentityFor(scope, 'sms');
+    if (sms) from.sms = sms.address;
+    if (channel === 'sms' && !sms)
+      return refuse('no_sender_identity', 'the business has no number to send SMS from', {
+        channel,
+        purpose,
+      });
+    if (channel === 'whatsapp') {
+      const own = await senderIdentityFor(scope, 'whatsapp');
+      if (!own)
+        return refuse('no_sender_identity', 'the business has no WhatsApp number to send from', {
+          channel,
+          purpose,
+        });
+      from.whatsapp = own.address;
+      if (!message.template && !(await whatsappWindowOpen(scope, target, now)))
+        return refuse(
+          'window_shut',
+          'more than 24 hours since their last WhatsApp message: only an approved template may be sent, and free text does not go by SMS instead',
+          { channel, purpose },
+        );
+    }
+  }
+
+  const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
+  const turnId = randomUUID();
+  const jobId = message.jobId ?? opened.jobId;
+  await scope.tx.insert(turns).values({
+    id: turnId,
+    businessId: scope.businessId,
+    conversationId: opened.conversationId,
+    direction: 'outbound',
+    channel,
+    partyIdentifierId: target.identifierId,
+    status: 'pending',
+    subject,
+    body,
+    approver: who,
+    runId: message.runId ?? null,
+    templateId: message.template?.id ?? null,
+    retentionClass: 'conversation',
+    occurredAt: now,
+  });
+  await appendEvent(scope, {
+    type: 'turn.recorded',
+    actor: who,
+    subjectId: turnId,
+    payload: {
+      conversationId: opened.conversationId,
+      direction: 'outbound',
+      channel,
+      sender: message.sender,
+    },
+    idempotencyKey: recordedKey(key),
+    partyId: message.toPartyId,
+    channel,
+    ...(jobId ? { jobId } : {}),
+    ...(message.runId ? { runId: message.runId } : {}),
+  });
+  return {
+    go: true,
+    plan: {
+      turnId,
+      partyId: message.toPartyId,
+      channel,
+      to: target.value,
+      body,
+      subject,
+      template: message.template ?? null,
+      from,
+      ...(whatsappFailure ? { whatsappFailure } : {}),
+      emailThread: opened.emailThread,
+      jobId,
+      runId: message.runId ?? null,
+      approver: who,
+    },
+  };
+}
+
+/** What the record already says about a send with this key, or null when it is new. */
+async function priorResult(scope: BusinessScope, key: string): Promise<SendResult | null> {
+  const [prior] = await scope.tx
+    .select({ type: events.type, subjectId: events.subjectId, payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.idempotencyKey, [recordedKey(key), refusedKey(key)]),
+      ),
+    );
+  if (!prior) return null;
+  if (prior.type === 'send.refused') {
+    const reason = (prior.payload as { reason: SendRefusal }).reason;
+    return { outcome: 'refused', reason, detail: 'this send was already refused', duplicate: true };
+  }
+  const [turn] = await scope.tx
+    .select({ status: turns.status, channel: turns.channel, deliveryId: turns.deliveryId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, prior.subjectId)));
+  if (!turn)
+    throw new Error(`the turn of send ${JSON.stringify(key)} is on the event record and not in the table`);
+  if (turn.status === 'pending') return { outcome: 'pending', turnId: prior.subjectId, duplicate: true };
+  if (turn.status === 'failed')
+    return { outcome: 'failed', turnId: prior.subjectId, attempts: [], duplicate: true };
+  return {
+    outcome: 'sent',
+    turnId: prior.subjectId,
+    channel: turn.channel as MessageChannel,
+    deliveryId: turn.deliveryId,
+    fellBack: false,
+    attempts: [],
+    duplicate: true,
+  };
+}
+
+/** Whether the approver is who the registry row allows. Access is asked of `can`, never of a role's name. */
+async function approverMaySend(
+  scope: BusinessScope,
+  entry: SenderEntry,
+  approver: Actor,
+  toPartyId: string,
+): Promise<boolean> {
+  const [kind, name] = [approver.slice(0, approver.indexOf(':')), approver.slice(approver.indexOf(':') + 1)];
+  if (entry.actor.is !== 'party') return kind === entry.actor.is && name === entry.actor.name;
+  if (kind !== 'party') return false;
+  const principal = await loadPrincipal(scope, name);
+  if (!principal || !can(principal, entry.actor.capability)) return false;
+  if (!entry.actor.assignedToCustomer) return true;
+  // The assigned handyman is the only contractor who may speak to that customer.
+  const [assigned] = await scope.tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.contractorPartyId, name),
+        isNull(assignments.releasedAt),
+        eq(jobs.customerPartyId, toPartyId),
+      ),
+    )
+    .limit(1);
+  return !!assigned;
+}
+
+/** A switchable sender is on unless its setting says `false`. A read that fails throws, and nothing is sent. */
+async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, senderSwitchKey(sender))));
+  return row?.value !== false;
+}
+
+/**
+ * Whether free text may go to this number on WhatsApp now: the person wrote from it on WhatsApp in
+ * the last 24 hours. Kept per person and address, read from the turns themselves, so there is no
+ * second copy of the window to fall out of step.
+ */
+async function whatsappWindowOpen(
+  scope: BusinessScope,
+  target: PartyIdentifier,
+  now: Date,
+): Promise<boolean> {
+  const [last] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.partyIdentifierId, target.identifierId),
+        eq(turns.channel, 'whatsapp'),
+        eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, new Date(now.getTime() - WHATSAPP_WINDOW_MS)),
+      ),
+    )
+    .orderBy(desc(turns.occurredAt))
+    .limit(1);
+  return !!last;
+}
+
+const replySubject = (subject: string | null | undefined): string | null =>
+  subject?.trim() ? (/^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject.trim()}`) : null;
+
+// ---------------------------------------------------------------- the wire
+
+async function attempt(channel: MessageChannel, send: () => Promise<{ id: string }>): Promise<SendAttempt> {
+  try {
+    return { channel, ok: true, deliveryId: (await send()).id };
+  } catch (error) {
+    return {
+      channel,
+      ok: false,
+      code: error instanceof ProviderSendError ? error.code : null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+const sentBy = (a: SendAttempt): Delivery['sent'] =>
+  a.ok && a.deliveryId ? { channel: a.channel, deliveryId: a.deliveryId } : null;
+
+/** Ask the providers, in the order the plan allows. The only code in the system that does. */
+async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
+  const sms = (from: string) =>
+    attempt('sms', () => providers.messaging.sendSms({ from, to: plan.to, body: smsBody(plan.body) }));
+
+  if (plan.channel === 'email') {
+    const tried = await attempt('email', () =>
+      providers.email.sendEmail({
+        from: plan.from.email!,
+        to: plan.to,
+        subject: plan.subject ?? '',
+        text: plan.body,
+        inReplyTo: plan.emailThread?.messageId ?? null,
+        references: plan.emailThread?.references ?? [],
+      }),
+    );
+    return { attempts: [tried], sent: sentBy(tried) };
+  }
+  if (plan.channel === 'sms') {
+    const tried = await sms(plan.from.sms!);
+    return {
+      attempts: [tried],
+      sent: sentBy(tried),
+      ...(plan.whatsappFailure ? { whatsappFailure: plan.whatsappFailure } : {}),
+    };
+  }
+  const whatsapp = await attempt('whatsapp', () =>
+    providers.messaging.sendWhatsApp({
+      from: plan.from.whatsapp!,
+      to: plan.to,
+      body: plan.body,
+      ...(plan.template ? { template: plan.template } : {}),
+    }),
+  );
+  if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
+  const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
+  if (!fallsBackToSms(whatsappFailure) || !plan.from.sms)
+    return { attempts: [whatsapp], sent: null, whatsappFailure };
+  const fallback = await sms(plan.from.sms);
+  return { attempts: [whatsapp, fallback], sent: sentBy(fallback), whatsappFailure };
+}
+
+// ---------------------------------------------------------------- recording the outcome
+
+const codesOf = (attempts: SendAttempt[]): number[] =>
+  attempts.flatMap((a) => (!a.ok && typeof a.code === 'number' ? [a.code] : []));
+
+async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Promise<SendResult> {
+  const about = {
+    partyId: plan.partyId,
+    ...(plan.jobId ? { jobId: plan.jobId } : {}),
+    ...(plan.runId ? { runId: plan.runId } : {}),
+  };
+  const failure = delivery.whatsappFailure ? { whatsappFailure: delivery.whatsappFailure } : {};
+  const mine = and(eq(turns.businessId, scope.businessId), eq(turns.id, plan.turnId));
+  if (!delivery.sent) {
+    const channel = delivery.attempts.at(-1)?.channel ?? plan.channel;
+    await scope.tx.update(turns).set({ status: 'failed', channel }).where(mine);
+    await appendEvent(scope, {
+      type: 'turn.send_failed',
+      actor: plan.approver,
+      subjectId: plan.turnId,
+      payload: { channel, ...failure, providerCodes: codesOf(delivery.attempts) },
+      idempotencyKey: `turn.send_failed:${plan.turnId}:${delivery.attempts.length}`,
+      channel,
+      ...about,
+    });
+    return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
+  }
+  const { channel, deliveryId } = delivery.sent;
+  const fellBack = delivery.attempts.length > 1;
+  await scope.tx.update(turns).set({ status: 'sent', channel, deliveryId }).where(mine);
+  await appendEvent(scope, {
+    type: 'turn.sent',
+    actor: plan.approver,
+    subjectId: plan.turnId,
+    payload: {
+      channel,
+      ...(fellBack ? { fellBackFrom: 'whatsapp' as const } : {}),
+      ...failure,
+      providerCodes: codesOf(delivery.attempts),
+    },
+    idempotencyKey: `turn.sent:${plan.turnId}:${deliveryId}`,
+    channel,
+    ...about,
+  });
+  return {
+    outcome: 'sent',
+    turnId: plan.turnId,
+    channel,
+    deliveryId,
+    fellBack,
+    ...failure,
+    attempts: delivery.attempts,
+  };
+}
+
+// ---------------------------------------------------------------- what the provider said later
+
+export interface DeliveryReport {
+  /** The provider's id for the message, as the gate recorded it on the turn. */
+  deliveryId: string;
+  status: 'delivered' | 'failed';
+  /** The provider's error code on a failure. */
+  code?: number | null;
+}
+
+export type DeliveryOutcome =
+  /** No outbound turn carries this id: not one of ours, or already superseded by its SMS. */
+  | { outcome: 'unknown' }
+  /** Nothing to do: the turn had already moved on. */
+  | { outcome: 'unchanged'; turnId: string }
+  | { outcome: 'delivered'; turnId: string }
+  | { outcome: 'failed'; turnId: string; whatsappFailure?: WhatsAppFailure }
+  /** The WhatsApp failed after it was accepted, and SMS carried the same words. */
+  | { outcome: 'fell_back'; turnId: string; deliveryId: string; whatsappFailure: WhatsAppFailure };
+
+const systemGate: Actor = 'system:outbound_gate';
+
+/**
+ * What a provider reported about a message after accepting it. A delivery is recorded. A failure is
+ * recorded, and a WhatsApp that failed because the recipient is not on WhatsApp is sent again as
+ * SMS with the same words: this is where that failure usually surfaces, after a 200.
+ *
+ * It is part of the gate because it can send. The SMS goes only if the first send's own rules still
+ * hold: the opt-out ledger is asked again, under the purpose the turn left with.
+ */
+export async function deliveryReported(
+  db: Database,
+  context: BusinessContext,
+  report: DeliveryReport,
+  deps: GateDeps,
+): Promise<DeliveryOutcome> {
+  const step = await withBusiness(db, context, (scope) => noteReport(scope, report));
+  if (!('plan' in step)) return step;
+  const { plan, whatsappFailure } = step;
+  const tried = await attempt('sms', () =>
+    deps.providers.messaging.sendSms({ from: plan.from.sms!, to: plan.to, body: smsBody(plan.body) }),
+  );
+  const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
+  const result = await withBusiness(db, context, (scope) =>
+    settle(scope, plan, { attempts: [whatsapp, tried], sent: sentBy(tried), whatsappFailure }),
+  );
+  return result.outcome === 'sent'
+    ? { outcome: 'fell_back', turnId: plan.turnId, deliveryId: result.deliveryId!, whatsappFailure }
+    : { outcome: 'failed', turnId: plan.turnId, whatsappFailure };
+}
+
+async function noteReport(
+  scope: BusinessScope,
+  report: DeliveryReport,
+): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure }> {
+  const [turn] = await scope.tx
+    .select()
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.deliveryId, report.deliveryId),
+        eq(turns.direction, 'outbound'),
+        inArray(turns.channel, ['whatsapp', 'sms', 'email']),
+      ),
+    )
+    .for('update');
+  if (!turn) return { outcome: 'unknown' };
+  const channel = turn.channel as MessageChannel;
+  const mine = and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id));
+  if (turn.status !== 'sent') return { outcome: 'unchanged', turnId: turn.id };
+
+  if (report.status === 'delivered') {
+    await scope.tx.update(turns).set({ status: 'delivered' }).where(mine);
+    await appendEvent(scope, {
+      type: 'turn.delivered',
+      actor: systemGate,
+      subjectId: turn.id,
+      payload: { channel },
+      idempotencyKey: `turn.delivered:${turn.id}:${report.deliveryId}`,
+      channel,
+    });
+    return { outcome: 'delivered', turnId: turn.id };
+  }
+
+  const whatsappFailure = channel === 'whatsapp' ? whatsappFailureOf(report.code ?? null) : undefined;
+  const plan = whatsappFailure && fallsBackToSms(whatsappFailure) ? await fallbackPlan(scope, turn) : null;
+  // `pending` again while the SMS is with the provider: a second report of the same failure finds
+  // the turn no longer `sent` and does nothing.
+  await scope.tx
+    .update(turns)
+    .set({ status: plan ? 'pending' : 'failed' })
+    .where(mine);
+  await appendEvent(scope, {
+    type: 'turn.send_failed',
+    actor: systemGate,
+    subjectId: turn.id,
+    payload: {
+      channel,
+      ...(whatsappFailure ? { whatsappFailure } : {}),
+      providerCodes: typeof report.code === 'number' ? [report.code] : [],
+    },
+    idempotencyKey: `turn.send_failed:${turn.id}:${report.deliveryId}`,
+    channel,
+  });
+  if (plan && whatsappFailure) return { plan, whatsappFailure };
+  return { outcome: 'failed', turnId: turn.id, ...(whatsappFailure ? { whatsappFailure } : {}) };
+}
+
+/** The SMS that may carry a failed WhatsApp turn's words, or null when it may not go. */
+async function fallbackPlan(scope: BusinessScope, turn: typeof turns.$inferSelect): Promise<Plan | null> {
+  if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
+  const [to] = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(
+      and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
+    );
+  const sms = await senderIdentityFor(scope, 'sms');
+  if (!to || !sms) return null;
+  // The purpose the turn left with, from its own record: an opt-out since then still bars the SMS.
+  const [recorded] = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'turns'),
+        eq(events.subjectId, turn.id),
+        eq(events.type, 'turn.recorded'),
+      ),
+    );
+  const sender = (recorded?.payload as { sender?: string } | undefined)?.sender ?? '';
+  const entry = senderEntry(sender);
+  if (!entry) return null;
+  if (isSwitchable(entry) && !(await switchedOn(scope, sender as SenderKey))) return null;
+  if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
+  if (await optOutBarring(scope, to.partyId, entry.purpose, entry)) return null;
+  return {
+    turnId: turn.id,
+    partyId: to.partyId,
+    channel: 'sms',
+    to: to.value,
+    body: turn.body,
+    subject: null,
+    template: null,
+    from: { sms: sms.address },
+    emailThread: null,
+    jobId: null,
+    runId: turn.runId,
+    approver: turn.approver as Actor,
+  };
+}

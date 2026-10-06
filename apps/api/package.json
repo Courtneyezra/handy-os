@@ -7,10 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@handy-os/comms": "workspace:*",
+    "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
-    "@handy-os/identity": "workspace:*"
-  },
-  "devDependencies": {
-    "@handy-os/contracts": "workspace:*"
+    "@handy-os/identity": "workspace:*",
+    "zod": "^4.6.5"
   }
 }

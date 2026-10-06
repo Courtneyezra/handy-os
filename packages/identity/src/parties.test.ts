@@ -1,0 +1,189 @@
+/**
+ * Parties, their addresses and the opt-out ledger kept on them, over two seeded businesses.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  failure,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { eq } from 'drizzle-orm';
+import { parseAddress } from './addresses';
+import { liftOptOut, optOutBarring, optOutCovers, optOutsOfParty, recordOptOut } from './consent';
+import {
+  addIdentifier,
+  addressesOfParty,
+  createParty,
+  findPartyByAddress,
+  partyArrivedFrom,
+} from './parties';
+
+const TEST = systemActor('test');
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const first = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, seeded.first, work);
+const phone = (value: string) => ({ kind: 'phone_e164', value }) as const;
+
+describe('who holds an address', () => {
+  it('finds the party by any spelling of their number, in their own business only', async () => {
+    const spelt = parseAddress(
+      `0${seeded.first.customerPhone.slice(3, 7)} ${seeded.first.customerPhone.slice(7)}`,
+    )!;
+    expect(await first((scope) => findPartyByAddress(scope, spelt))).toMatchObject({
+      partyId: seeded.first.parties.customer,
+      identifierId: seeded.first.customerPhoneIdentifierId,
+      value: seeded.first.customerPhone,
+    });
+    expect(await withBusiness(t.db, seeded.second, (scope) => findPartyByAddress(scope, spelt))).toBeNull();
+    expect(await first((scope) => findPartyByAddress(scope, phone('+447700900999')))).toBeNull();
+  });
+
+  it('follows a merge to the party to use', async () => {
+    const merged = await first(async (scope) => {
+      const partyId = await createParty(scope, { displayName: 'Duplicate', createdFrom: 'staff', by: TEST });
+      await addIdentifier(scope, { partyId, address: phone('+447700900998'), source: 'staff', by: TEST });
+      await scope.tx
+        .update(schema.parties)
+        .set({ mergedIntoPartyId: seeded.first.parties.customer })
+        .where(eq(schema.parties.id, partyId));
+      // The merge command is a later change; the event here is the seed's own kind.
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: TEST,
+        subjectId: partyId,
+        payload: { kind: 'person', createdFrom: 'staff' },
+        idempotencyKey: `test:merged:${partyId}`,
+      });
+      return findPartyByAddress(scope, phone('+447700900998'));
+    });
+    expect(merged?.partyId).toBe(seeded.first.parties.customer);
+  });
+
+  it('a turn arriving from a new address makes a party with it proven; from a known one, proves it once', async () => {
+    const arrived = await first((scope) =>
+      partyArrivedFrom(scope, {
+        address: phone('+447700900997'),
+        channel: 'sms',
+        createdFrom: 'sms',
+        by: TEST,
+      }),
+    );
+    expect(arrived).toMatchObject({ created: true, provenOn: 'sms' });
+    const again = await first((scope) =>
+      partyArrivedFrom(scope, {
+        address: phone('+447700900997'),
+        channel: 'whatsapp',
+        createdFrom: 'whatsapp',
+        by: TEST,
+      }),
+    );
+    expect(again).toMatchObject({ created: false, partyId: arrived.partyId, provenOn: 'sms' });
+
+    // The seed's customer has a number nobody has proven yet.
+    const known = await first((scope) =>
+      partyArrivedFrom(scope, {
+        address: phone(seeded.first.customerPhone),
+        channel: 'call',
+        createdFrom: 'call',
+        by: TEST,
+      }),
+    );
+    expect(known).toMatchObject({ created: false, partyId: seeded.first.parties.customer, provenOn: 'call' });
+    const proofs = await t.admin(
+      `select type, payload from events where subject_id = $1 and type = 'party.identifier_proven'`,
+      [seeded.first.customerPhoneIdentifierId],
+    );
+    expect(proofs).toEqual([
+      {
+        type: 'party.identifier_proven',
+        payload: { partyId: seeded.first.parties.customer, channel: 'call' },
+      },
+    ]);
+    expect(
+      (await first((scope) => addressesOfParty(scope, seeded.first.parties.customer))).map((a) => a.value),
+    ).toEqual([seeded.first.customerPhone, seeded.first.customerEmail]);
+  });
+
+  it('one address is one party’s: the database refuses it to a second', async () => {
+    const taken = first(async (scope) => {
+      const partyId = await createParty(scope, { createdFrom: 'staff', by: TEST });
+      return addIdentifier(scope, {
+        partyId,
+        address: phone(seeded.first.customerPhone),
+        source: 'staff',
+        by: TEST,
+      });
+    });
+    expect(await failure(taken)).toMatch(/party_identifiers_value_key/);
+  });
+});
+
+describe('the opt-out ledger', () => {
+  it('reads scope against purpose in one place', () => {
+    expect(optOutCovers('marketing', 'marketing')).toBe(true);
+    expect(optOutCovers('marketing', 'service_reply')).toBe(false);
+    expect(optOutCovers('all', 'service_reply')).toBe(true);
+    expect(optOutCovers('all', 'marketing')).toBe(true);
+    expect(optOutCovers('all', 'service_reply', { passesDoNotContact: true })).toBe(false);
+    // The exception is a service reply's alone.
+    expect(optOutCovers('all', 'marketing', { passesDoNotContact: true })).toBe(true);
+  });
+
+  it('records one live row per address and scope, and a lift lets sends through again, keeping the row', async () => {
+    const tenant = seeded.first.parties.tenant;
+    const [identifier] = await first((scope) => addressesOfParty(scope, tenant));
+    const by = partyActor(tenant);
+    const optOut = { identifierId: identifier!.identifierId, partyId: tenant, scope: 'all' as const, by };
+    const recorded = await first((scope) => recordOptOut(scope, optOut));
+    expect(recorded.recorded).toBe(true);
+    expect(await first((scope) => recordOptOut(scope, optOut))).toEqual({
+      consentId: recorded.consentId,
+      recorded: false,
+    });
+    expect(await first((scope) => optOutBarring(scope, tenant, 'service_reply'))).toMatchObject({
+      scope: 'all',
+    });
+    // The other business's tenant, seeded the same way, is untouched.
+    expect(
+      await withBusiness(t.db, seeded.second, (scope) => optOutsOfParty(scope, seeded.second.parties.tenant)),
+    ).toEqual([]);
+
+    const operator = partyActor(seeded.first.parties.operator);
+    expect(
+      await first((scope) => liftOptOut(scope, { consentId: recorded.consentId, by: operator })),
+    ).toEqual({ lifted: true });
+    expect(
+      await first((scope) => liftOptOut(scope, { consentId: recorded.consentId, by: operator })),
+    ).toEqual({ lifted: false });
+    expect(await first((scope) => optOutBarring(scope, tenant, 'marketing'))).toBeNull();
+    expect(
+      await t.admin(`select lifted_by, lifted_at is not null as lifted from consents where id = $1`, [
+        recorded.consentId,
+      ]),
+    ).toEqual([{ lifted_by: operator, lifted: true }]);
+    const types = await t.admin<{ type: string }>(
+      `select type from events where subject_id = $1 order by seq`,
+      [recorded.consentId],
+    );
+    expect(types.map((e) => e.type)).toEqual(['consent.recorded', 'consent.lifted']);
+  });
+
+  it('the seed’s marketing opt-out bars marketing to the customer and nothing else', async () => {
+    const customer = seeded.first.parties.customer;
+    expect(await first((scope) => optOutBarring(scope, customer, 'marketing'))).toMatchObject({
+      scope: 'marketing',
+    });
+    expect(await first((scope) => optOutBarring(scope, customer, 'service_reply'))).toBeNull();
+  });
+});

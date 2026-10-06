@@ -193,16 +193,21 @@ importers:
 
   apps/api:
     dependencies:
+      '@handy-os/comms':
+        specifier: workspace:*
+        version: link:../../packages/comms
+      '@handy-os/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@handy-os/db':
         specifier: workspace:*
         version: link:../../packages/db
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../../packages/identity
-    devDependencies:
-      '@handy-os/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
 
   apps/web: {}
 
@@ -210,7 +215,20 @@ importers:
 
   packages/agents: {}
 
-  packages/comms: {}
+  packages/comms:
+    dependencies:
+      '@handy-os/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@handy-os/db':
+        specifier: workspace:*
+        version: link:../db
+      '@handy-os/identity':
+        specifier: workspace:*
+        version: link:../identity
+      drizzle-orm:
+        specifier: ^0.45.3
+        version: 0.45.3(@electric-sql/pglite@0.5.8)
 
   packages/compliance: {}
 
@@ -259,6 +277,9 @@ importers:
       jose:
         specifier: ^6.2.12
         version: 6.2.12
+      libphonenumber-js:
+        specifier: ^1.13.14
+        version: 1.13.14
 
   packages/money: {}
 
@@ -1321,6 +1342,9 @@ packages:
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
+
+  libphonenumber-js@1.13.14:
+    resolution: {integrity: sha512-llihgCcx0BFLksecLP+x1J+6JDE1GsXS1RN/LoPF6qcwpeQcnjj0lcvZxY8AzbEpYwyZWPZW/nDuqkqzm3amiw==}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -2429,6 +2453,8 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libphonenumber-js@1.13.14: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

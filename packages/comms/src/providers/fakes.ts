@@ -1,0 +1,95 @@
+/**
+ * In-memory providers for tests and local development: they record what the gate handed them and
+ * fail when told to. Nothing here touches a network.
+ */
+import {
+  ProviderSendError,
+  type EmailMessage,
+  type EmailProvider,
+  type MessagingProvider,
+  type Providers,
+  type ReceivedEmail,
+  type SmsMessage,
+  type WhatsAppMessage,
+} from './types';
+
+export interface FakeMessagingProvider extends MessagingProvider {
+  /** Every message a wire accepted, in order. */
+  readonly sent: Array<
+    | ({ channel: 'whatsapp' } & WhatsAppMessage & { id: string })
+    | ({ channel: 'sms' } & SmsMessage & { id: string })
+  >;
+  /** Refuse the next sends on a channel to a number with a provider error code (null: no code at all). */
+  failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
+}
+
+export function createFakeMessagingProvider(): FakeMessagingProvider {
+  const sent: FakeMessagingProvider['sent'] = [];
+  const failures = new Map<string, number | null>();
+  let n = 0;
+  const refuse = (channel: string, to: string) => {
+    const key = `${channel}:${to}`;
+    if (!failures.has(key)) return;
+    const code = failures.get(key) ?? null;
+    throw new ProviderSendError(`fake ${channel} refused (${code ?? 'no code'})`, code, 400);
+  };
+  return {
+    sent,
+    failNext: (channel, to, code) => void failures.set(`${channel}:${to}`, code),
+    async sendWhatsApp(message) {
+      refuse('whatsapp', message.to);
+      const id = `SMfake${String(++n).padStart(4, '0')}`;
+      sent.push({ channel: 'whatsapp', ...message, id });
+      return { id };
+    },
+    async sendSms(message) {
+      refuse('sms', message.to);
+      const id = `SMfake${String(++n).padStart(4, '0')}`;
+      sent.push({ channel: 'sms', ...message, id });
+      return { id };
+    },
+  };
+}
+
+export interface FakeEmailProvider extends EmailProvider {
+  readonly sent: Array<EmailMessage & { id: string }>;
+  /** The received emails `fetchReceived` can read, by id. */
+  readonly inbox: Map<string, ReceivedEmail>;
+  failNext(to: string): void;
+  /** Make every read of received email fail, as when the provider is down. */
+  unreadable: boolean;
+}
+
+export function createFakeEmailProvider(): FakeEmailProvider {
+  const sent: FakeEmailProvider['sent'] = [];
+  const inbox = new Map<string, ReceivedEmail>();
+  const failures = new Set<string>();
+  let n = 0;
+  return {
+    sent,
+    inbox,
+    unreadable: false,
+    failNext: (to) => void failures.add(to),
+    async sendEmail(message) {
+      if (failures.has(message.to)) throw new ProviderSendError('fake email refused', null, 422);
+      const id = `email-fake-${String(++n).padStart(4, '0')}`;
+      sent.push({ ...message, id });
+      return { id };
+    },
+    async fetchReceived(emailId) {
+      const email = this.unreadable ? undefined : inbox.get(emailId);
+      if (!email) throw new Error(`fake email provider: received email ${emailId} could not be read`);
+      return email;
+    },
+  };
+}
+
+export interface FakeProviders extends Providers {
+  messaging: FakeMessagingProvider;
+  email: FakeEmailProvider;
+}
+
+export const createFakeProviders = (): FakeProviders => ({
+  messaging: createFakeMessagingProvider(),
+  email: createFakeEmailProvider(),
+});

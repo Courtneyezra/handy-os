@@ -1,0 +1,92 @@
+/**
+ * The adapters every provider sits behind. The outbound gate and the inbound handlers know these
+ * interfaces and nothing of Twilio or Resend; the tests run on the in-memory fakes (./fakes), so no
+ * credential and no network is ever needed.
+ *
+ * The three `send*` methods are the wire. Only the outbound gate calls them, and the lint refuses a
+ * call anywhere else (eslint.config.mjs).
+ */
+
+/** A provider refused a send. `code` is its own numeric error code, which is what the gate branches on. */
+export class ProviderSendError extends Error {
+  constructor(
+    message: string,
+    readonly code: number | null,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'ProviderSendError';
+  }
+}
+
+/** A pre-approved WhatsApp template, by the provider's id for it, with the values of its variables. */
+export interface TemplateRef {
+  id: string;
+  variables?: Readonly<Record<string, string>>;
+}
+
+export interface WhatsAppMessage {
+  /** E.164, the business's own number. */
+  from: string;
+  /** E.164. */
+  to: string;
+  /** The words; for a template, its rendered text. */
+  body: string;
+  template?: TemplateRef;
+}
+
+export interface SmsMessage {
+  from: string;
+  to: string;
+  body: string;
+}
+
+export interface MessagingProvider {
+  sendWhatsApp(message: WhatsAppMessage): Promise<{ id: string }>;
+  sendSms(message: SmsMessage): Promise<{ id: string }>;
+}
+
+export interface EmailMessage {
+  /** The business's mailbox, with its display name: `Handy Services <hello@example.invalid>`. */
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  /** The Message-ID this answers and the thread before it, so the reply stays on the thread. */
+  inReplyTo?: string | null;
+  references?: readonly string[];
+}
+
+export interface ReceivedAttachment {
+  id: string;
+  filename: string | null;
+  contentType: string;
+  size: number;
+  /** Shown in the body rather than attached: usually a signature's logo. */
+  inline: boolean;
+}
+
+/** One received email, read back from the provider: its webhook carries the id and no body. */
+export interface ReceivedEmail {
+  id: string;
+  from: string;
+  to: readonly string[];
+  subject: string | null;
+  text: string | null;
+  html: string | null;
+  headers: Readonly<Record<string, string>>;
+  /** The email's own Message-ID header. */
+  messageId: string | null;
+  attachments: readonly ReceivedAttachment[];
+}
+
+export interface EmailProvider {
+  sendEmail(message: EmailMessage): Promise<{ id: string }>;
+  /** Throws when the provider cannot be read, so the webhook can answer non-2xx and be retried. */
+  fetchReceived(emailId: string): Promise<ReceivedEmail>;
+}
+
+export interface Providers {
+  messaging: MessagingProvider;
+  email: EmailProvider;
+}
