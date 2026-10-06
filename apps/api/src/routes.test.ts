@@ -1,0 +1,544 @@
+/**
+ * The routes of the contract, over two seeded businesses with the dashboard fixtures in each and a
+ * stand-in login provider. No keys and no network.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  systemActor,
+  type ApiResponse,
+  type ApiRouteKey,
+  type ExceptionItem,
+  type JobCard,
+  type JobStage,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { and, eq } from 'drizzle-orm';
+import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { createApp } from './app';
+import type { Auth } from './auth';
+import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
+import type { ExceptionSource } from './views/desk';
+import type { DraftQuoteSource } from './views/handyman';
+import { areaOf, readScope } from './views/jobs';
+
+const NOW = new Date('2026-10-06T10:00:00Z');
+const ORIGIN = 'https://api.handy-os.example.invalid';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let fixtures: { first: DashboardFixtures; second: DashboardFixtures };
+let auth: Auth;
+
+/** The stand-in logins: each credential is a login linked to that person in both businesses. */
+const PEOPLE = {
+  handyman: 'user_testhandyman',
+  other: 'user_testhandymantwo',
+  operator: 'user_seedoperator',
+  owner: 'user_testowner',
+  customer: 'user_testcustomer',
+} as const;
+type Person = keyof typeof PEOPLE;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  fixtures = {
+    first: await seedDashboardFixtures(t.db, seeded.first, NOW),
+    second: await seedDashboardFixtures(t.db, seeded.second, NOW),
+  };
+  const by = systemActor('test');
+  for (const side of ['first', 'second'] as const) {
+    const business = seeded[side];
+    const partyOf: Record<Exclude<Person, 'operator'>, string> = {
+      handyman: business.parties.contractor,
+      other: fixtures[side].otherHandyman,
+      owner: business.parties.owner,
+      customer: business.parties.customer,
+    };
+    await withBusiness(t.db, business, async (scope) => {
+      for (const [person, partyId] of Object.entries(partyOf))
+        await linkLogin(scope, { partyId, provider: 'clerk', subject: PEOPLE[person as Person], by });
+    });
+  }
+  const identities: Record<string, AuthIdentity> = { stranger: identity('user_nobodyinvited') };
+  for (const [person, subject] of Object.entries(PEOPLE)) identities[person] = identity(subject);
+  auth = {
+    db: t.db,
+    provider: createStubAuthProvider(identities),
+    clerkWebhookSigningSecret: null,
+    now: () => NOW,
+  };
+});
+afterAll(() => t.close());
+
+const identity = (subject: string): AuthIdentity => ({
+  provider: 'clerk',
+  subject,
+  expiresAt: new Date(NOW.getTime() + 3_600_000),
+});
+
+const pathOf = (key: ApiRouteKey, jobId?: string) => API_ROUTES[key].path.replace(':jobId', jobId ?? '');
+
+interface Asking {
+  as?: Person | 'stranger';
+  in?: SeededBusiness;
+  sources?: readonly ExceptionSource[];
+  drafts?: DraftQuoteSource;
+}
+
+const ask = (path: string, { as, in: business = seeded.first, sources, drafts }: Asking = {}) =>
+  createApp({
+    auth,
+    ...(sources ? { exceptionSources: sources } : {}),
+    ...(drafts ? { draftQuotes: drafts } : {}),
+  }).request(`${ORIGIN}${path}`, {
+    headers: { ...(as ? { authorization: `Bearer ${as}` } : {}), [BUSINESS_HEADER]: business.businessId },
+  });
+
+/** Ask a route and hold its answer to the contract, as the web app does. */
+async function read<K extends ApiRouteKey>(
+  key: K,
+  asking: Asking & { jobId?: string },
+): Promise<ApiResponse<K>> {
+  const response = await ask(pathOf(key, asking.jobId), asking);
+  expect(response.status, `${key} as ${asking.as}`).toBe(200);
+  return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
+}
+
+const titles = (cards: readonly JobCard[]) => cards.map((card) => card.title);
+
+describe('every route under /v1', () => {
+  it('answers 401 to nobody: no credential, an unknown one, and a login nobody invited', async () => {
+    for (const key of Object.keys(API_ROUTES) as ApiRouteKey[]) {
+      const path = pathOf(key, fixtures.first.jobs.doors);
+      for (const as of [undefined, 'stranger'] as const) {
+        const response = await ask(path, { as });
+        expect(response.status, `${key} as ${as}`).toBe(401);
+        expect(await response.json()).toEqual({ error: 'unauthenticated' });
+      }
+    }
+    expect((await ask('/v1/no-such-route')).status).toBe(401);
+  });
+
+  it('answers 403 to someone who holds none of the route’s capabilities, as the contract lists them', async () => {
+    const refused: Array<[ApiRouteKey, Person]> = [
+      ['handymanWork', 'operator'],
+      ['handymanWork', 'customer'],
+      ['deskExceptions', 'handyman'],
+      ['deskExceptions', 'customer'],
+      ['deskJobs', 'handyman'],
+      ['jobSheet', 'customer'],
+    ];
+    for (const [key, as] of refused) {
+      const response = await ask(pathOf(key, seeded.first.jobId), { as });
+      expect(response.status, `${key} as ${as}`).toBe(403);
+      expect(await response.json()).toEqual({ error: 'forbidden' });
+    }
+  });
+
+  it('is never cached, and answers 404 as JSON for a path that is not a route', async () => {
+    const response = await ask(pathOf('me'), { as: 'handyman' });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const missing = await ask('/v1/no-such-route', { as: 'handyman' });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+    expect((await ask('/nowhere')).status).toBe(404);
+  });
+
+  it('answers 500 without the reason when a read fails', async () => {
+    const broken: ExceptionSource = async () => {
+      throw new Error('the reason, which stays in the log');
+    };
+    const logged: unknown[] = [];
+    const error = console.error;
+    console.error = (...args: unknown[]) => void logged.push(...args);
+    try {
+      const response = await ask(pathOf('deskExceptions'), { as: 'operator', sources: [broken] });
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: 'internal' });
+    } finally {
+      console.error = error;
+    }
+    expect(String(logged[0])).toMatch(/stays in the log/);
+  });
+});
+
+describe('GET /v1/me', () => {
+  it('says who is asking, where, and what they may do, as `can` answers it', async () => {
+    const handyman = await read('me', { as: 'handyman' });
+    expect(handyman).toMatchObject({
+      businessId: seeded.first.businessId,
+      businessName: 'Handy Services',
+      partyId: seeded.first.parties.contractor,
+      displayName: 'Test Handyman',
+      roles: ['contractor'],
+    });
+    expect(handyman.capabilities).toContain('offers.respond');
+    expect(handyman.capabilities).not.toContain('desk.view_all');
+
+    const operator = await read('me', { as: 'operator', in: seeded.second });
+    expect(operator).toMatchObject({ businessName: 'Second Test Business', roles: ['operator'] });
+    expect(operator.capabilities).toEqual(['desk.view_all', 'desk.reply', 'approvals.decide']);
+  });
+});
+
+describe('GET /v1/handyman/work', () => {
+  it('lists what is in front of him: open offers, quoted jobs and booked jobs', async () => {
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(titles(work.offers.map((offer) => offer.job))).toEqual(['Hang three internal doors']);
+    // The tap is still being scoped, and no draft quote waits for him: there is nothing to approve.
+    expect(work.toApprove).toEqual([]);
+    expect(titles(work.quoted)).toEqual(['Re-grout the bathroom tiles']);
+    expect(titles(work.booked)).toEqual(['Fit a new kitchen worktop']);
+
+    const [offer] = work.offers;
+    expect(offer).toMatchObject({
+      offerId: fixtures.first.openOfferId,
+      skills: ['general'],
+      distanceMiles: 2,
+      job: {
+        area: 'Nottingham NG2',
+        estimatedMinutes: 240,
+        photoCount: 2,
+        materialCount: 2,
+        stage: 'scoping',
+      },
+    });
+    expect(new Date(offer!.expiresAt).getTime()).toBe(NOW.getTime() + 20 * 60_000);
+    expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
+  });
+
+  it('lists a job to approve only while a draft quote waits for him, asking only about his unquoted jobs', async () => {
+    const asked: Array<[string, string, readonly string[]]> = [];
+    const drafts: DraftQuoteSource = async (scope, partyId, jobIds) => {
+      asked.push([scope.businessId, partyId, jobIds]);
+      return new Set([seeded.first.jobId, fixtures.first.jobs.grout, fixtures.first.jobs.shelves]);
+    };
+    const work = await read('handymanWork', { as: 'handyman', drafts });
+    expect(titles(work.toApprove)).toEqual(['Fix the dripping kitchen tap']);
+    expect(work.toApprove[0]).toMatchObject({ customerName: 'Test Customer', stage: 'scoping' });
+    expect(titles(work.quoted)).toEqual(['Re-grout the bathroom tiles']);
+    expect(asked).toEqual([[seeded.first.businessId, seeded.first.parties.contractor, [seeded.first.jobId]]]);
+
+    asked.length = 0;
+    const others = await read('handymanWork', { as: 'other', drafts });
+    expect(others.toApprove).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  it('holds nothing of another handyman’s, and no offer that was answered or ran out', async () => {
+    const mine = await read('handymanWork', { as: 'handyman' });
+    const everything = [...mine.offers.map((o) => o.job), ...mine.toApprove, ...mine.quoted, ...mine.booked];
+    expect(titles(everything)).not.toContain('Put up shelves in the study');
+    expect(titles(everything)).not.toContain('Repair the garden fence');
+    expect(titles(everything)).not.toContain('Clear and refix the gutter');
+
+    const others = await read('handymanWork', { as: 'other' });
+    expect(titles(others.offers.map((offer) => offer.job))).toEqual(['Clear and refix the gutter']);
+    expect(titles(others.quoted)).toEqual(['Put up shelves in the study']);
+    expect(others.toApprove).toEqual([]);
+    expect(others.booked).toEqual([]);
+  });
+
+  it('is one business’s work only: the same login in the other business sees that business’s jobs', async () => {
+    const first = await read('handymanWork', { as: 'handyman' });
+    const second = await read('handymanWork', { as: 'handyman', in: seeded.second });
+    const ids = (work: typeof first) =>
+      [...work.offers.map((o) => o.job), ...work.toApprove, ...work.quoted, ...work.booked].map(
+        (c) => c.jobId,
+      );
+    expect(ids(second)).toHaveLength(3);
+    expect(ids(second).filter((id) => ids(first).includes(id))).toEqual([]);
+    expect(second.offers[0]?.offerId).toBe(fixtures.second.openOfferId);
+  });
+});
+
+describe('GET /v1/jobs/:jobId', () => {
+  it('gives the job’s handyman the work, the materials, the photos, the customer and the door', async () => {
+    const sheet = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.grout });
+    expect(sheet.viewer).toBe('assigned');
+    expect(sheet.job.title).toBe('Re-grout the bathroom tiles');
+    expect(sheet.scope).toEqual({
+      summary: 'Rake out and re-grout the tiles round the bath, then reseal the edge.',
+      version: 1,
+    });
+    expect(sheet.tasks.map((task) => [task.title, task.estimatedMinutes])).toEqual([
+      ['Rake out the old grout', 90],
+      ['Re-grout and seal', 120],
+    ]);
+    expect(sheet.materials).toEqual([
+      { name: 'Grout, white', quantity: 2, unit: 'kg' },
+      { name: 'Sanitary silicone', quantity: 1, unit: 'tube' },
+    ]);
+    expect(sheet.photos).toHaveLength(3);
+    expect(sheet.photos[0]).toMatchObject({ kind: 'customer_photo', url: null });
+    expect(sheet.visit).toEqual({
+      customerName: 'Test Customer',
+      address: { line1: '3 Example Road', line2: null, town: 'Nottingham', postcode: 'NG3 1AA' },
+      accessNotes: 'Side gate is unlocked.',
+      parkingNotes: 'On the street, outside.',
+    });
+    expect(sheet.lead).toMatchObject({ partyId: seeded.first.parties.contractor, name: 'Test Handyman' });
+    // The chain and the event record are the desk's.
+    expect(sheet.offers).toEqual([]);
+    expect(sheet.timeline).toEqual([]);
+  });
+
+  it('gives the job’s handyman the work and his record, but not the door, once the job is done or cancelled', async () => {
+    const jobId = fixtures.first.jobs.grout;
+    const move = (from: JobStage, to: JobStage, key: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: to })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('test'),
+          subjectId: jobId,
+          jobId,
+          payload: { from, to },
+          idempotencyKey: `test:finished-sheet:${key}`,
+        });
+      });
+    try {
+      for (const [from, to] of [
+        ['quoted', 'done'],
+        ['done', 'cancelled'],
+      ] as const) {
+        await move(from, to, to);
+        const sheet = await read('jobSheet', { as: 'handyman', jobId });
+        expect(sheet.viewer).toBe('assigned');
+        expect(sheet.job.stage).toBe(to);
+        expect(sheet.materials).toHaveLength(2);
+        expect(sheet.lead).toMatchObject({ partyId: seeded.first.parties.contractor });
+        expect(sheet.visit).toBeNull();
+        expect(JSON.stringify(sheet)).not.toMatch(/Test Customer|Example Road|NG3 1AA|Side gate/);
+
+        const desk = await read('jobSheet', { as: 'operator', jobId });
+        expect(desk.visit?.accessNotes).toBe('Side gate is unlocked.');
+      }
+    } finally {
+      await move('cancelled', 'quoted', 'restored');
+    }
+  });
+
+  it('gives a handyman who has only been offered the job the work and the area, never whose home it is', async () => {
+    const sheet = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.doors });
+    expect(sheet.viewer).toBe('offered');
+    expect(sheet.job.area).toBe('Nottingham NG2');
+    expect(sheet.materials).toHaveLength(2);
+    expect(sheet.photos).toHaveLength(2);
+    expect(sheet.visit).toBeNull();
+    expect(sheet.lead).toBeNull();
+    expect(JSON.stringify(sheet)).not.toMatch(/Test Customer|Example Road|NG2 1AA/);
+  });
+
+  it('gives the desk the offer chain and what has happened, from the event record', async () => {
+    const sheet = await read('jobSheet', { as: 'operator', jobId: fixtures.first.jobs.fence });
+    expect(sheet.viewer).toBe('desk');
+    expect(sheet.visit?.customerName).toBe('Test Customer');
+    expect(sheet.lead).toBeNull();
+    expect(sheet.offers.map((o) => [o.rank, o.contractorName, o.response])).toEqual([
+      [1, 'Test Handyman', 'declined'],
+      [2, 'Test Handyman Two', 'timed_out'],
+    ]);
+    expect(sheet.timeline.map((event) => event.type)).toEqual([
+      'job.created',
+      'job.stage_changed',
+      'task.created',
+      'task.created',
+      'document.recorded',
+      'document.recorded',
+      'offer.made',
+      'offer.responded',
+      'offer.made',
+      'offer.responded',
+    ]);
+    expect(new Set(sheet.timeline.map((event) => event.actor))).toEqual(new Set(['system']));
+  });
+
+  it('lists the tasks in the order they were recorded, though one transaction wrote them at one moment', async () => {
+    const recorded: Array<[keyof DashboardFixtures['jobs'], string[]]> = [
+      ['doors', ['Hang three doors', 'Fit handles and latches']],
+      ['grout', ['Rake out the old grout', 'Re-grout and seal']],
+      ['fence', ['Replace two fence panels', 'Reset the loose post']],
+    ];
+    for (const business of [seeded.first, seeded.second]) {
+      const jobs = business === seeded.first ? fixtures.first.jobs : fixtures.second.jobs;
+      for (const [name, tasks] of recorded) {
+        const sheet = await read('jobSheet', { as: 'operator', in: business, jobId: jobs[name] });
+        expect(sheet.tasks.map((task) => task.title)).toEqual(tasks);
+      }
+    }
+  });
+
+  it('answers 404 for a job that is none of his, one that is not a job, and another business’s', async () => {
+    const none: Array<[Person, string, SeededBusiness?]> = [
+      // Another handyman's job; one he declined; one whose offer to him ran out.
+      ['handyman', fixtures.first.jobs.shelves],
+      ['handyman', fixtures.first.jobs.fence],
+      ['handyman', fixtures.first.jobs.gutter],
+      ['handyman', 'not-a-job-id'],
+      ['handyman', '00000000-0000-4000-8000-000000000000'],
+      // The other business's job, asked for in this one, and this one's asked for in the other.
+      ['operator', fixtures.second.jobs.fence],
+      ['operator', fixtures.first.jobs.fence, seeded.second],
+      ['handyman', fixtures.second.jobs.grout],
+    ];
+    for (const [as, jobId, business] of none) {
+      const response = await ask(pathOf('jobSheet', jobId), { as, ...(business ? { in: business } : {}) });
+      expect(response.status, `${as} ${jobId}`).toBe(404);
+      expect(await response.json()).toEqual({ error: 'not_found' });
+    }
+  });
+});
+
+describe('GET /v1/desk/exceptions', () => {
+  it('lists the jobs nobody holds after the offer chain ran out, the longest wait first, with the chain', async () => {
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(items.map((item) => [item.kind, item.job.title])).toEqual([
+      ['unassigned', 'Replace a cracked window pane'],
+      ['unassigned', 'Repair the garden fence'],
+    ]);
+    const [window, fence] = items;
+    expect(window).toMatchObject({
+      id: `unassigned:${fixtures.first.jobs.window}`,
+      reason: 'nobody_to_offer',
+      offers: [],
+      customerName: 'Test Customer',
+      since: new Date(NOW.getTime() - 180 * 60_000).toISOString(),
+    });
+    expect(fence).toMatchObject({ reason: 'offers_ran_out', job: { area: 'Nottingham NG5' } });
+    expect(fence?.kind === 'unassigned' && fence.offers.map((o) => o.response)).toEqual([
+      'declined',
+      'timed_out',
+    ]);
+  });
+
+  it('holds no job that needs no decision: one still being offered round, one the desk has since assigned', async () => {
+    const { items } = await read('deskExceptions', { as: 'owner' });
+    const waiting = items.map((item) => item.job.jobId);
+    expect(waiting).not.toContain(fixtures.first.jobs.gutter);
+    expect(waiting).not.toContain(fixtures.first.jobs.worktop);
+    expect(waiting).not.toContain(fixtures.first.jobs.doors);
+  });
+
+  it('is one business’s queue only', async () => {
+    const { items } = await read('deskExceptions', { as: 'operator', in: seeded.second });
+    expect(items.map((item) => item.job.jobId).sort()).toEqual(
+      [fixtures.second.jobs.window, fixtures.second.jobs.fence].sort(),
+    );
+  });
+
+  it('ranks what the lanes add with its own: the longest wait is first, whichever kind it is', async () => {
+    const { items: own } = await read('deskExceptions', { as: 'operator' });
+    const job = own[0]!.job;
+    const lanes: ExceptionSource = async (_scope, now) => [
+      {
+        id: 'held:complaint-1',
+        kind: 'held',
+        job,
+        customerName: 'Test Customer',
+        since: new Date(now.getTime() - 120 * 60_000).toISOString(),
+        reason: 'complaint',
+      },
+      {
+        id: 'outside_guardrails:quote-1',
+        kind: 'outside_guardrails',
+        job,
+        customerName: 'Test Customer',
+        since: new Date(now.getTime() - 600 * 60_000).toISOString(),
+        handymanName: 'Test Handyman',
+        estimatedMinutes: 120,
+        proposedMinutes: 180,
+        bandPercent: 25,
+      },
+    ];
+    const { unassignedJobs } = await import('./views/desk');
+    const { items } = await read('deskExceptions', { as: 'operator', sources: [unassignedJobs, lanes] });
+    expect(items.map((item: ExceptionItem) => item.id)).toEqual([
+      'outside_guardrails:quote-1',
+      `unassigned:${fixtures.first.jobs.window}`,
+      'held:complaint-1',
+      `unassigned:${fixtures.first.jobs.fence}`,
+    ]);
+  });
+});
+
+describe('GET /v1/desk/jobs', () => {
+  it('lists every open job in the business, newest first, with who holds it', async () => {
+    const { jobs } = await read('deskJobs', { as: 'operator' });
+    // The seeded job is as old as the clock that seeded it, so its place is not this test's to say.
+    const seededJob = jobs.find((job) => job.jobId === seeded.first.jobId);
+    expect(seededJob).toMatchObject({ title: 'Fix the dripping kitchen tap', leadName: 'Test Handyman' });
+    expect(jobs.filter((job) => job !== seededJob).map((job) => [job.title, job.leadName])).toEqual([
+      ['Hang three internal doors', null],
+      ['Clear and refix the gutter', null],
+      ['Repair the garden fence', null],
+      ['Replace a cracked window pane', null],
+      ['Re-grout the bathroom tiles', 'Test Handyman'],
+      ['Put up shelves in the study', 'Test Handyman Two'],
+      ['Fit a new kitchen worktop', 'Test Handyman'],
+    ]);
+    const second = await read('deskJobs', { as: 'operator', in: seeded.second });
+    expect(second.jobs).toHaveLength(8);
+    expect(second.jobs.map((job) => job.jobId).filter((id) => jobs.some((job) => job.jobId === id))).toEqual(
+      [],
+    );
+  });
+});
+
+describe('the readers of what a lane will shape', () => {
+  it('read a scope’s summary and materials, and treat anything else as not there', () => {
+    expect(readScope({})).toEqual({ summary: null, materials: [] });
+    expect(readScope(null)).toEqual({ summary: null, materials: [] });
+    expect(readScope({ summary: '  ', materials: 'two bags' })).toEqual({ summary: null, materials: [] });
+    expect(
+      readScope({
+        summary: ' Fit it. ',
+        materials: [
+          { name: 'Screws', quantity: 8 },
+          { name: '' },
+          { quantity: 2 },
+          'nails',
+          { name: 'Glue', quantity: -1, unit: 'tube' },
+        ],
+      }),
+    ).toEqual({
+      summary: 'Fit it.',
+      materials: [
+        { name: 'Screws', quantity: 8, unit: null },
+        { name: 'Glue', quantity: null, unit: 'tube' },
+      ],
+    });
+  });
+
+  it('give an area that is the town and the outward postcode, or nothing', () => {
+    const address = { line1: '1 Test Street', line2: null, town: 'Nottingham', postcode: 'NG1 1AA' };
+    expect(areaOf(address)).toBe('Nottingham NG1');
+    expect(areaOf({ ...address, town: null })).toBe('NG1');
+    expect(areaOf({ ...address, postcode: null })).toBe('Nottingham');
+    expect(areaOf({ line1: null, line2: null, town: null, postcode: null })).toBeNull();
+  });
+});
+
+describe('Clerk’s webhook', () => {
+  it('is mounted apart from the routes, and refused while no signing secret is configured', async () => {
+    const response = await createApp({ auth }).request(`${ORIGIN}/webhooks/clerk`, {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(response.status).toBe(503);
+    expect((await createApp({ auth }).request(`${ORIGIN}/webhooks/clerk`)).status).toBe(405);
+  });
+});

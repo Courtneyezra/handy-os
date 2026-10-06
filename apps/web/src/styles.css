@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+
+/*
+ * The identity, carried from the current app's admin: slate surfaces, one amber accent, Poppins.
+ * The palette is Tailwind's own slate and amber; what each shade is for is fixed in src/ui, and a
+ * screen is built from those pieces rather than from colours. See apps/web/README.md.
+ */
+@theme {
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-slate-950 font-sans text-slate-100 antialiased;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-amber-400;
+  }
+}
+
+@utility pb-safe {
+  /* Clear of the home indicator on a notched phone. */
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

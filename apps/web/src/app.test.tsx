@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+/** Who sees what: the sign-in, the navigation a person's capabilities give them, and the screens behind it. */
+import { BUSINESS_HEADER } from '@handy-os/contracts';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { fakeSignedIn } from './session/fake';
+import { BUSINESS_ID, job, meAs, offerCard } from './test/fixtures';
+import { answer, refusal, renderApp } from './test/harness';
+
+const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
+const navLabels = () =>
+  within(mainNav())
+    .getAllByRole('link')
+    .map((link) => link.textContent);
+
+const EMPTY_WORK = answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] });
+const EMPTY_QUEUE = answer('deskExceptions', { items: [] });
+
+describe('signed out', () => {
+  it('shows the provider’s sign-in and asks the API nothing', () => {
+    const { calls } = renderApp({ session: { status: 'signed_out' } });
+    expect(screen.getByText('Sign in with the fake provider')).toBeInTheDocument();
+    expect(calls).toEqual([]);
+  });
+
+  it('shows that it is loading while the provider has not said who is there', () => {
+    const { calls } = renderApp({ session: { status: 'loading' } });
+    expect(screen.getByRole('status')).toHaveTextContent('Loading');
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('a handyman', () => {
+  const answers = { ...answer('me', meAs('contractor', 'Test Handyman')), ...EMPTY_WORK };
+
+  it('lands on his work, and is offered nothing of the desk', async () => {
+    const { path } = renderApp({ answers });
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    expect(path()).toBe('/work');
+    expect(navLabels()).toEqual(['My work']);
+    expect(screen.getByText('Test Handyman')).toBeInTheDocument();
+    expect(screen.getAllByText('Handy Services').length).toBeGreaterThan(0);
+    // One screen, so no bar of them under the thumb.
+    expect(screen.queryByRole('navigation', { name: 'Main, on a phone' })).not.toBeInTheDocument();
+  });
+
+  it('finds no screen at the desk’s addresses, and the desk’s routes are never asked', async () => {
+    for (const at of ['/desk', '/desk/jobs']) {
+      const { calls, unmount } = renderApp({ answers, at });
+      expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+      expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
+      unmount();
+    }
+  });
+
+  it('sends his credential and names his business with every request', async () => {
+    const { calls } = renderApp({ answers });
+    await screen.findByRole('heading', { name: 'My work' });
+    expect(calls.map((call) => call.path)).toEqual(['/v1/me', '/v1/handyman/work']);
+    for (const call of calls)
+      expect(call.headers).toMatchObject({
+        authorization: 'Bearer fake-token',
+        [BUSINESS_HEADER]: BUSINESS_ID,
+      });
+  });
+});
+
+describe('Ben', () => {
+  const answers = { ...answer('me', meAs('operator', 'Test Operator')), ...EMPTY_QUEUE };
+
+  it('lands on what needs him, with every job one step away and no handyman’s list', async () => {
+    const { path } = renderApp({ answers });
+    expect(await screen.findByRole('heading', { name: 'Needs you' })).toBeInTheDocument();
+    expect(path()).toBe('/desk');
+    expect(navLabels()).toEqual(['Needs you', 'All jobs']);
+    expect(within(mainNav()).getByRole('link', { name: 'Needs you' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    const bar = screen.getByRole('navigation', { name: 'Main, on a phone' });
+    expect(
+      within(bar)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Needs you', 'All jobs']);
+  });
+
+  it('opens the list of every job, which says who holds each and that it is to look at', async () => {
+    const jobs = answer('deskJobs', {
+      jobs: [
+        { ...job(1, { title: 'Hang three internal doors' }), customerName: 'Test Customer', leadName: null },
+        {
+          ...job(2, { title: 'Re-grout the bathroom tiles', stage: 'quoted' }),
+          customerName: 'Test Customer',
+          leadName: 'Test Handyman',
+        },
+      ],
+    });
+    const { path } = renderApp({ answers: { ...answers, ...jobs } });
+    await userEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'All jobs' }),
+    );
+    expect(await screen.findByRole('heading', { name: 'All jobs' })).toBeInTheDocument();
+    expect(path()).toBe('/desk/jobs');
+    expect(screen.getByText('2 open jobs, newest first. To look, not to change.')).toBeInTheDocument();
+    const [first, second] = screen.getAllByRole('listitem');
+    expect(first).toHaveTextContent('Hang three internal doors');
+    expect(first).toHaveTextContent('Nobody yet');
+    expect(second).toHaveTextContent('Quoted');
+    expect(second).toHaveTextContent('Test Handyman');
+    expect(screen.queryByRole('button', { name: /assign|approve|edit/i })).not.toBeInTheDocument();
+  });
+
+  it('finds no screen at the handyman’s address', async () => {
+    const { calls } = renderApp({ answers, at: '/work' });
+    expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+    expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
+  });
+});
+
+describe('the founder', () => {
+  it('has the desk’s screens until the founder’s own views exist', async () => {
+    renderApp({ answers: { ...answer('me', meAs('owner')), ...EMPTY_QUEUE } });
+    await screen.findByRole('heading', { name: 'Needs you' });
+    expect(navLabels()).toEqual(['Needs you', 'All jobs']);
+  });
+});
+
+describe('someone the business has given nothing to do', () => {
+  it('is told their login has not been invited when the API says they are nobody, and can sign out', async () => {
+    const signOut = vi.fn(async () => {});
+    renderApp({ session: fakeSignedIn({ signOut }), answers: { '/v1/me': refusal(401, 'unauthenticated') } });
+    expect(
+      await screen.findByRole('heading', { name: 'This login has not been invited' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it('is nobody without asking when their login names no business', async () => {
+    const { calls } = renderApp({ session: fakeSignedIn({ businessId: null }) });
+    expect(
+      await screen.findByRole('heading', { name: 'This login has not been invited' }),
+    ).toBeInTheDocument();
+    expect(calls).toEqual([]);
+  });
+
+  it('is shown an empty home when their role opens no screen', async () => {
+    renderApp({ answers: answer('me', meAs('customer')) });
+    expect(await screen.findByText('Nothing for you here yet')).toBeInTheDocument();
+    expect(within(mainNav()).queryAllByRole('link')).toEqual([]);
+  });
+});
+
+describe('when the API cannot answer', () => {
+  it('says so, and asks again on request', async () => {
+    const answers: Record<string, unknown> = { '/v1/me': refusal(500, 'internal') };
+    const { calls } = renderApp({ answers });
+    expect(await screen.findByRole('heading', { name: 'Handy could not be reached' })).toBeInTheDocument();
+    Object.assign(answers, answer('me', meAs('contractor')), EMPTY_WORK);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    expect(calls.filter((call) => call.path === '/v1/me')).toHaveLength(2);
+  });
+});
+
+describe('signing out', () => {
+  it('is in the header for whoever is signed in', async () => {
+    const signOut = vi.fn(async () => {});
+    renderApp({
+      session: fakeSignedIn({ signOut }),
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('handymanWork', { offers: [offerCard(1)], toApprove: [], quoted: [], booked: [] }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+});

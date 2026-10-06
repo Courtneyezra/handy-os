@@ -6,6 +6,7 @@
  * the one place that decides (`authenticate` in @handy-os/identity). It decides nothing itself, and
  * what the principal may then do is asked of `can`.
  */
+import { BUSINESS_HEADER } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import {
   authenticate,
@@ -15,8 +16,8 @@ import {
   type Principal,
 } from '@handy-os/identity';
 
-/** The header a request names its business in: the business's id. It is a claim, checked against the login's links. */
-export const BUSINESS_HEADER = 'x-handy-business';
+// The header a request names its business in is the contract's: the web app sends the same one.
+export { BUSINESS_HEADER };
 
 /** The cookie Clerk keeps the session token in for a browser on the app's own origin. */
 const SESSION_COOKIE = '__session';
@@ -75,12 +76,18 @@ export async function authenticateRequest(auth: Auth, request: Request): Promise
   );
 }
 
+/**
+ * The one answer to a request from nobody. It is the same whatever was wrong, so it says nothing
+ * about which logins or businesses exist.
+ */
+export const unauthenticated = (): Response =>
+  Response.json({ error: 'unauthenticated' }, { status: 401, headers: { 'www-authenticate': 'Bearer' } });
+
 export type AuthenticatedHandler = (request: Request, principal: Principal) => Response | Promise<Response>;
 
 /**
  * Wrap a handler so it runs only for a signed-in principal; anyone else gets 401 and the handler is
- * never called. The answer is the same whatever was wrong, so it says nothing about which logins or
- * businesses exist.
+ * never called.
  */
 export function requireAuth(
   auth: Auth,
@@ -88,12 +95,7 @@ export function requireAuth(
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     const principal = await authenticateRequest(auth, request);
-    if (!principal) {
-      return Response.json(
-        { error: 'unauthenticated' },
-        { status: 401, headers: { 'www-authenticate': 'Bearer' } },
-      );
-    }
+    if (!principal) return unauthenticated();
     return handler(request, principal);
   };
 }

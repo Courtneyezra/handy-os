@@ -5,7 +5,7 @@
 commands:
   prepare: 'pnpm install --frozen-lockfile'
   # Every static gate CI runs. Each is at zero: there is no baseline of known failures.
-  lint: 'pnpm lint && pnpm format:check && pnpm typecheck && pnpm db:check && pnpm evals:list'
+  lint: 'pnpm lint && pnpm format:check && pnpm typecheck && pnpm db:check && pnpm evals:list && pnpm web:build'
   # No service or credential is needed: the database is an embedded Postgres, one per test file.
   test: 'pnpm test'
   format: 'pnpm format'

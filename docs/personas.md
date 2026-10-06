@@ -6,8 +6,8 @@ person it is for and what that person sees, it is not ready to build.
 The personas are as set on 6 October 2026. They describe roles, not real people: no customer's name,
 address, phone number or photo belongs in this document (see Data protection in `AGENTS.md`).
 
-"V1" below is the first version real customers use. Phase 0 builds none of these screens yet; each
-"sees in V1" list is the target a later phase is checked against, not a description of what exists.
+"V1" below is the first version real customers use. Each "sees in V1" list is the target a later
+phase is checked against, not a description of what exists; what is built is in `apps/web/README.md`.
 
 **WORKING ASSUMPTION: merchant of record.** Handy sells the job itself as principal, and the handyman
 is its self-employed subcontractor. That was set on 6 Oct 2026 and awaits a UK tax adviser's
