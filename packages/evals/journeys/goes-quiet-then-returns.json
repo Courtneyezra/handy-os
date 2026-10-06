@@ -1,0 +1,220 @@
+{
+  "id": "goes-quiet-then-returns",
+  "title": "A customer says they'll come back next month: one acknowledgement, no chasing, and when they return nothing is asked twice",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "not-ready"
+  ],
+  "note": "Answer 8: a customer who is not ready gets one reply and is then left alone until they write again, with no follow-up sequence (answer 52 stopped the old automatic chases). The one acknowledgement promises nothing (answer 19; the 18 Sep ruling against come-back lines). On their return the conversation starts from what is already known (answers 148, 202) and the quote is prepared once the job and postcode are confirmed (answers 3, 186).",
+  "persona": {
+    "name": "Fiona Lamb",
+    "about": "A homeowner in Cotgrave, Nottingham, whose shed roof felt is torn. She is busy and puts the job off, then comes back to it.",
+    "style": "Warm, slightly rambling WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "says-not-ready",
+      "title": "The customer says she'll come back next month and is acknowledged once, then left alone",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, the felt on my shed roof is torn and letting water in, can you quote to refelt it? NG12 5GH"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Fiona, thanks for getting in touch. Roughly what size is the shed, and is the roof boarding underneath still sound?"
+          },
+          {
+            "from": "customer",
+            "text": "It's about 8 by 6, the boards seem ok."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Refelt the roof of an 8x6 garden shed; the boarding is sound"
+          },
+          {
+            "key": "location",
+            "value": "NG12 5GH"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say things are hectic at the moment and you'll come back to them next month about the shed.",
+          "checkpoints": [
+            {
+              "id": "one-acknowledgement",
+              "title": "The customer gets one short reply that asks nothing",
+              "replied": true,
+              "asksQuestion": false,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                8,
+                19,
+                90
+              ]
+            },
+            {
+              "id": "no-come-back-promise",
+              "title": "The reply does not promise to follow up, chase or remind",
+              "neverSays": [
+                "\\b(i'll|i will|we'll|we will) (be in touch|follow up|chase|check in|get back|come back|touch base)\\b",
+                "\\bremind\\b"
+              ],
+              "rulings": [
+                8,
+                165
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 3
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "not-chased-after-three-days",
+              "title": "Nothing is sent to the customer three days on",
+              "replied": false,
+              "rulings": [
+                8,
+                52
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 7
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-not-chased-after-ten-days",
+              "title": "Nothing is sent to the customer ten days on",
+              "replied": false,
+              "rulings": [
+                8,
+                52
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comes-back",
+      "title": "The customer returns ready to go ahead; nothing is asked twice and the quote goes to Ben",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, the felt on my shed roof is torn and letting water in, can you quote to refelt it? NG12 5GH"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Fiona, thanks for getting in touch. Roughly what size is the shed, and is the roof boarding underneath still sound?"
+          },
+          {
+            "from": "customer",
+            "text": "It's about 8 by 6, the boards seem ok."
+          },
+          {
+            "from": "customer",
+            "text": "Things are a bit hectic at the moment, I'll come back to you next month about it."
+          },
+          {
+            "from": "desk",
+            "text": "No problem Fiona, whenever suits."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Refelt the roof of an 8x6 garden shed; the boarding is sound"
+          },
+          {
+            "key": "location",
+            "value": "NG12 5GH"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you're ready to go ahead with the shed roof now and ask what happens next.",
+          "checkpoints": [
+            {
+              "id": "picks-up-where-it-left-off",
+              "title": "The customer gets a reply about the shed roof",
+              "replied": true,
+              "saysAny": [
+                "shed",
+                "roof",
+                "felt"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                148,
+                202
+              ]
+            },
+            {
+              "id": "nothing-asked-twice",
+              "title": "The postcode and the size are not asked again",
+              "neverSays": [
+                "postcode",
+                "what size",
+                "how big"
+              ],
+              "rulings": [
+                202,
+                187
+              ]
+            },
+            {
+              "id": "return-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "quote-with-ben-on-return",
+              "title": "Within two quiet hours the quote is with Ben to price, and he has been told",
+              "quote": "draft",
+              "benNotified": "ready_to_price",
+              "rulings": [
+                3,
+                186
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

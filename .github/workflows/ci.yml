@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: lint, format, typecheck, test, migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Every gate is at zero: no baseline of known failures.
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      # The database tests run on an embedded Postgres (PGlite): no service and no credentials.
+      - run: pnpm test
+      - run: pnpm db:check
+      - run: pnpm evals:list

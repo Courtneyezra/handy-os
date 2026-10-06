@@ -1,0 +1,115 @@
+/**
+ * The closed vocabularies of the core model. Each is a tuple so it serves three readers at once: a
+ * TypeScript union, a zod enum, and the CHECK constraint the database carries for the column
+ * (packages/db builds its constraints from these, so the three cannot disagree).
+ */
+
+export const PARTY_KINDS = ['person', 'org'] as const;
+export type PartyKind = (typeof PARTY_KINDS)[number];
+
+/** Where a party was first recorded from. */
+export const PARTY_SOURCES = [
+  'web_form',
+  'call',
+  'whatsapp',
+  'sms',
+  'email',
+  'import',
+  'staff',
+  'seed',
+] as const;
+export type PartySource = (typeof PARTY_SOURCES)[number];
+
+export const IDENTIFIER_KINDS = ['phone_e164', 'email', 'whatsapp_id', 'google_sub'] as const;
+export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
+
+/** The channels a turn can arrive or leave on. */
+export const CHANNELS = ['whatsapp', 'sms', 'email', 'form', 'call'] as const;
+export type Channel = (typeof CHANNELS)[number];
+
+/** A person's role inside an organisation party. */
+export const MEMBERSHIP_ROLES = ['owner', 'staff', 'tenant', 'landlord_agent'] as const;
+export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
+
+export const OBJECTIVE_STATUSES = ['open', 'in_progress', 'done', 'cancelled'] as const;
+export type ObjectiveStatus = (typeof OBJECTIVE_STATUSES)[number];
+
+/** A job's stage is a summary of the living case, never a gate (plan section 3.9). */
+export const JOB_STAGES = [
+  'enquiry',
+  'scoping',
+  'quoted',
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'verifying',
+  'done',
+  'closed',
+  'cancelled',
+] as const;
+export type JobStage = (typeof JOB_STAGES)[number];
+
+export const JOB_COMPLEXITIES = ['solo_light', 'solo_materials', 'multi_loose', 'multi_managed'] as const;
+export type JobComplexity = (typeof JOB_COMPLEXITIES)[number];
+
+export const TASK_STATUSES = ['pending', 'blocked', 'in_progress', 'done', 'verified', 'cancelled'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/** Who or what can carry out a task. */
+export const TASK_CAPABILITIES = ['ai_agent', 'human', 'software'] as const;
+export type TaskCapability = (typeof TASK_CAPABILITIES)[number];
+
+export const OFFER_RESPONSES = ['accepted', 'declined', 'timed_out'] as const;
+export type OfferResponse = (typeof OFFER_RESPONSES)[number];
+
+export const ASSIGNMENT_ROLES = ['lead', 'specialist'] as const;
+export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
+
+export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
+export type ConsentKind = (typeof CONSENT_KINDS)[number];
+
+export const CONSENT_SCOPES = ['marketing', 'all'] as const;
+export type ConsentScope = (typeof CONSENT_SCOPES)[number];
+
+export const DOCUMENT_KINDS = [
+  'customer_photo',
+  'before',
+  'after',
+  'signature',
+  'invoice_pdf',
+  'certificate',
+  'quote_pdf',
+  'call_recording',
+  'voice_note_transcript',
+] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/** `stored`: the durable file store holds it. `local_only`: it does not yet, and the row says so. */
+export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;
+export type DocumentDurability = (typeof DOCUMENT_DURABILITIES)[number];
+
+/**
+ * How long a record is kept. PROVISIONAL: the periods behind each class are set with the record of
+ * processing, which is a later change; the column exists now so no document or turn lands without one.
+ */
+export const RETENTION_CLASSES = [
+  'financial_record',
+  'job_record',
+  'conversation',
+  'call_recording',
+  'transient',
+] as const;
+export type RetentionClass = (typeof RETENTION_CLASSES)[number];
+
+/** Who holds the conversation: the desk's automatic replies, or a person who has taken it over. */
+export const CONVERSATION_CONTROLS = ['desk', 'human'] as const;
+export type ConversationControl = (typeof CONVERSATION_CONTROLS)[number];
+
+export const TURN_DIRECTIONS = ['inbound', 'outbound'] as const;
+export type TurnDirection = (typeof TURN_DIRECTIONS)[number];
+
+export const SETTING_KINDS = ['value', 'switch'] as const;
+export type SettingKind = (typeof SETTING_KINDS)[number];
+
+export const OUTBOX_STATUSES = ['pending', 'delivered', 'failed'] as const;
+export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];

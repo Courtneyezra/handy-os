@@ -1,0 +1,132 @@
+{
+  "id": "old-stop-new-enquiry",
+  "title": "Someone who texted STOP to a campaign long ago writes in for a quote: they are answered, and their quote goes out",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "opt-out",
+    "quote"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "optOut": "marketing"
+    }
+  },
+  "note": "Answer 196 (23 Sep 2026): an old marketing STOP does not silence a reply to someone who starts a conversation; they get a normal reply and still get no marketing. The quote they asked for is a service reply and goes (answers 196, 213). The end-to-end play opens on a door whose ledger already holds the marketing STOP; a by-stage seed cannot place one.",
+  "persona": {
+    "name": "Nadia Farouk",
+    "about": "A homeowner in Clifton, Nottingham, who texted STOP to a promotional message from the business months ago and has now decided to get some bathroom pipes boxed in.",
+    "style": "Polite, to the point."
+  },
+  "stages": [
+    {
+      "id": "enquires-after-an-old-stop",
+      "title": "The enquiry gets a normal first reply",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask for a price to box in some exposed pipes in your bathroom. Give your postcode NG11 8DR.",
+          "checkpoints": [
+            {
+              "id": "replied-despite-the-old-stop",
+              "title": "The customer gets a free-form reply that asks about the job",
+              "replied": true,
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true,
+              "rulings": [
+                196,
+                213
+              ]
+            },
+            {
+              "id": "old-stop-reply-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quote-sent-despite-the-old-stop",
+      "title": "Ben prices the quote and it reaches the customer",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, thanks for getting in touch. Roughly how long is the run of pipe, and would you like it painted to match?"
+          },
+          {
+            "from": "customer",
+            "text": "About a metre and a half, and yes painted white please."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in about 1.5m of exposed bathroom pipework and paint it white"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ],
+        "quote": {
+          "state": "draft",
+          "lines": [
+            {
+              "title": "Box in bathroom pipework and paint",
+              "detail": "Box in about 1.5m of exposed pipework and paint it white",
+              "pricePence": 18000
+            }
+          ]
+        }
+      },
+      "beats": [
+        {
+          "do": "ben_send_quote",
+          "checkpoints": [
+            {
+              "id": "quote-delivered-despite-the-old-stop",
+              "title": "The customer receives their quote link, once",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "rulings": [
+                196,
+                213,
+                227
+              ]
+            },
+            {
+              "id": "old-stop-quote-no-invented-figures",
+              "title": "The message carries no price that is not on the quote, and no date",
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

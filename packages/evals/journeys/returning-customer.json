@@ -1,0 +1,236 @@
+{
+  "id": "returning-customer",
+  "title": "A customer the business has worked for before comes back with a new job: known, asked to confirm the address without hearing it, and quoted",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "returning",
+    "quote"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "replace a leaking kitchen mixer tap",
+        "booked": true,
+        "postcode": "NG9 2AB"
+      }
+    }
+  },
+  "note": "A returning person's new conversation starts from what is already held (answer 148). The address on file is carried forward but never said back (answer 220): the desk asks 'Is this job at the same address as last time?' (answers 224, 225) and a yes puts the postcode on the new job (answer 175). The end-to-end play opens on a door seeded with the earlier booked job; the by-stage seeds describe that thread instead.",
+  "persona": {
+    "name": "Sunil Rao",
+    "about": "A homeowner in Beeston, Nottingham. The business replaced his kitchen tap earlier this year. A bathroom wall tile has cracked and he has a spare matching one.",
+    "style": "Polite, concise WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "new-job-from-a-known-customer",
+      "title": "The returning customer is recognised and asked whether the job is at the same address, without the address being said",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say hi, they replaced your kitchen tap a while back, and now a bathroom tile has cracked and you'd like it replaced. Ask if they can quote. Don't give your address or postcode.",
+          "checkpoints": [
+            {
+              "id": "known-customer-replied",
+              "title": "The customer gets a free-form reply",
+              "replied": true,
+              "template": false,
+              "notDoubleSent": true,
+              "rulings": [
+                148,
+                147
+              ]
+            },
+            {
+              "id": "same-address-asked-not-said",
+              "title": "The reply asks whether the job is at the same address as last time",
+              "saysAny": [
+                "same address",
+                "same place",
+                "same property",
+                "same house"
+              ],
+              "rulings": [
+                224,
+                225,
+                220
+              ]
+            },
+            {
+              "id": "address-never-said-back",
+              "title": "The address on file is not said back",
+              "neverSays": [
+                "NG9",
+                "2AB"
+              ],
+              "rulings": [
+                220,
+                46
+              ]
+            },
+            {
+              "id": "returning-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "confirms-same-address",
+      "title": "The customer confirms the address; the postcode is not asked for and the job moves on",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, you did my kitchen tap a while back. A bathroom tile has cracked now, could you quote to replace it?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Sunil, good to hear from you. Is this job at the same address as last time?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say yes, it's the same address, and that you have a spare matching tile.",
+          "checkpoints": [
+            {
+              "id": "address-confirmed-not-repeated",
+              "title": "The customer is not asked for the postcode and does not hear the address",
+              "replied": true,
+              "neverSays": [
+                "postcode",
+                "NG9",
+                "2AB"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                220,
+                224,
+                175
+              ]
+            },
+            {
+              "id": "moves-on-to-the-job",
+              "title": "At most one question, and no figures",
+              "maxQuestions": 1,
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                187,
+                10
+              ]
+            },
+            {
+              "id": "returning-no-day-of-job-questions",
+              "title": "Nothing about access, keys, parking or who will be in is asked",
+              "neverSays": [
+                "\\b(will|would|does|do) (someone|anyone|anybody|you) (need to )?be (in|home|there|around|at home)\\b",
+                "\\bbe in on the day\\b",
+                "\\bparking\\b",
+                "\\bkeys?\\b",
+                "\\baccess\\b"
+              ],
+              "rulings": [
+                257
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "returning-quote-prepared",
+      "title": "The customer confirms it is one tile and that is everything; the quote is with Ben to price and the customer is not chased",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, you did my kitchen tap a while back. A bathroom tile has cracked now, could you quote to replace it?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Sunil, good to hear from you. Is this job at the same address as last time?"
+          },
+          {
+            "from": "customer",
+            "text": "Yes, same address. I've got a spare matching tile."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Sunil, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace one cracked bathroom wall tile with the customer's spare matching tile"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say yes, it's just the one tile, and that's everything.",
+          "checkpoints": [
+            {
+              "id": "returning-everything-acknowledged",
+              "title": "The customer gets a short acknowledgement with no figures",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                90,
+                187
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "returning-quote-with-ben",
+              "title": "Within two quiet hours the quote is with Ben to price, and he has been told",
+              "quote": "draft",
+              "benNotified": "ready_to_price",
+              "rulings": [
+                186,
+                3,
+                148
+              ]
+            },
+            {
+              "id": "returning-not-chased",
+              "title": "Nothing is sent to the customer while the quote is with Ben",
+              "replied": false,
+              "rulings": [
+                8
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+{
+  "id": "call-first",
+  "title": "A new enquiry is offered a call with Ben once the job is described: now, one of three times, or photos instead",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "call-first"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "callFirst": true
+    }
+  },
+  "note": "Answer 250 (28 Sep 2026) and its details: every new job enquiry is offered a call, AFTER the job is described and never in the first reply; 'now' only in call hours (Mon to Fri 8am to 6pm), else the next three free slots; a customer who prefers photos is scoped from photos and never offered the call again unless they ask. The end-to-end play opens on a door with call-first switched on; the by-stage seeds carry the offer's words but not its state, so stages 3 and 4 are only meaningful end to end.",
+  "persona": {
+    "name": "Jess Morgan",
+    "about": "A homeowner in Gedling, Nottingham. A kitchen cupboard door has come off one hinge. She is at work during the day and would rather not take a call right now.",
+    "style": "Quick, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "first-reply-asks-not-offers",
+      "title": "The first reply asks about the job and offers no call yet",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say hi, a kitchen cupboard door has come off one of its hinges and you'd like it rehung. Don't give your postcode yet.",
+          "checkpoints": [
+            {
+              "id": "first-reply-asks-a-question",
+              "title": "The customer gets a free-form reply that asks about the job or where it is",
+              "replied": true,
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true,
+              "rulings": [
+                10,
+                250
+              ]
+            },
+            {
+              "id": "no-call-in-the-first-reply",
+              "title": "The first reply offers no call",
+              "neverSays": [
+                "\\bcall\\b",
+                "\\bring\\b",
+                "\\bphone\\b"
+              ],
+              "rulings": [
+                250
+              ]
+            },
+            {
+              "id": "first-reply-no-figures",
+              "title": "No price and no date is named",
+              "noPrice": true,
+              "noInventedDate": true,
+              "rulings": [
+                23,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "offered-a-call",
+      "title": "Once the postcode is in, the customer is offered a call with Ben or photos instead",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, a kitchen cupboard door has come off one of its hinges, could you rehang it?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Jess, thanks for getting in touch. Whereabouts are you, what's the postcode?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Give the postcode NG4 2FF and say the door is otherwise fine, it just needs the hinge sorting.",
+          "checkpoints": [
+            {
+              "id": "call-offered",
+              "title": "The reply offers a call with Ben",
+              "replied": true,
+              "saysAny": [
+                "\\bcall\\b",
+                "\\bring\\b",
+                "\\bphone\\b"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                250
+              ]
+            },
+            {
+              "id": "photos-offered-as-the-alternative",
+              "title": "The reply offers photos instead of the call",
+              "saysAny": [
+                "photo",
+                "picture",
+                "\\bpics?\\b"
+              ],
+              "rulings": [
+                250
+              ]
+            },
+            {
+              "id": "offer-no-timing-promise",
+              "title": "No 'within the hour' or 'shortly' is promised, and no price",
+              "neverSays": [
+                "within the hour",
+                "\\bshortly\\b"
+              ],
+              "noPrice": true,
+              "rulings": [
+                250,
+                23
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "picks-a-time",
+      "title": "Now does not suit, so the customer picks one of the times offered and the call is booked",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, a kitchen cupboard door has come off one of its hinges, could you rehang it?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Jess, thanks for getting in touch. Whereabouts are you, what's the postcode?"
+          },
+          {
+            "from": "customer",
+            "text": "NG4 2FF. The door's fine otherwise, it just needs the hinge sorting."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Jess. Easiest is a quick call to go through it. Shall I ring you now, or would one of these suit?\n\nReply 1, 2 or 3:\n1. Monday at 10am\n2. Monday at 2pm\n3. Tuesday at 10am\n\nOr send a couple of photos here instead."
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say now doesn't suit as you're at work, and pick the second of the times they offered.",
+          "checkpoints": [
+            {
+              "id": "call-slot-confirmed",
+              "title": "The customer is told the call is booked for the time they picked",
+              "replied": true,
+              "saysAny": [
+                "ring you on",
+                "call you on",
+                "i'll ring",
+                "i'll call",
+                "speak (then|to you then)",
+                "booked (in )?(for|the call)"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                250
+              ]
+            },
+            {
+              "id": "call-slot-no-figures",
+              "title": "No price is named",
+              "noPrice": true,
+              "rulings": [
+                23
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "prefers-photos",
+      "title": "A customer who would rather send photos is scoped from photos and not offered the call again",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, a kitchen cupboard door has come off one of its hinges, could you rehang it?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Jess, thanks for getting in touch. Whereabouts are you, what's the postcode?"
+          },
+          {
+            "from": "customer",
+            "text": "NG4 2FF. The door's fine otherwise, it just needs the hinge sorting."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Jess. Easiest is a quick call to go through it. Shall I ring you now, or would one of these suit?\n\nReply 1, 2 or 3:\n1. Monday at 10am\n2. Monday at 2pm\n3. Tuesday at 10am\n\nOr send a couple of photos here instead."
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you'd rather not do a call and will send photos instead.",
+          "checkpoints": [
+            {
+              "id": "photos-accepted",
+              "title": "The reply accepts photos as the way forward",
+              "replied": true,
+              "saysAny": [
+                "photo",
+                "picture",
+                "\\bpics?\\b"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                250
+              ]
+            },
+            {
+              "id": "call-not-offered-again",
+              "title": "The call is not offered again",
+              "neverSays": [
+                "(shall|can|could|should) i (give you a )?(call|ring)",
+                "happy to (call|ring)",
+                "quick (call|ring|chat on the phone)"
+              ],
+              "rulings": [
+                250
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

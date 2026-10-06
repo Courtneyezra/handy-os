@@ -1,0 +1,221 @@
+{
+  "id": "date-change",
+  "title": "A booked customer asks to move the date, once well ahead and once inside 24 hours",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "booked",
+    "date-change"
+  ],
+  "note": "Answer 252 (28 Sep 2026): a request to move a booked date is handled by the desk with the booking picker link, the £15 reschedule fee applying inside 24 hours (answers 136, 230), and the contractor told automatically. The desk never moves the date itself in chat (answer 12: booking stays on the picker).",
+  "persona": {
+    "name": "Marcus Bell",
+    "about": "A homeowner in Sherwood, Nottingham, with a wardrobe assembly booked. Work keeps shifting his diary, so he asks to move the date.",
+    "style": "Brief, apologetic WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "move-the-date-well-ahead",
+      "title": "Twelve days out the customer asks to move the date to the following week",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I've got a large flat pack wardrobe that needs assembling, can you quote? NG5 1AB"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Marcus, thanks for getting in touch. Which wardrobe is it, and is it all still boxed?"
+          },
+          {
+            "from": "customer",
+            "text": "It's a 3 door sliding one, all boxed."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Marcus, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Marcus, that's all booked in. Any questions before then, just message here."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Assemble a boxed three-door sliding flat-pack wardrobe"
+          },
+          {
+            "key": "location",
+            "value": "NG5 1AB"
+          }
+        ],
+        "quote": {
+          "state": "booked",
+          "lines": [
+            {
+              "title": "Assemble flat-pack wardrobe",
+              "detail": "Assemble a three-door sliding wardrobe from the boxes",
+              "pricePence": 19000
+            }
+          ],
+          "message": "Hi Marcus, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
+          "bookedInDays": 12
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say something has come up and ask whether the booked day can be moved to the following week.",
+          "checkpoints": [
+            {
+              "id": "date-change-replied",
+              "title": "The customer gets a reply about moving the date",
+              "replied": true,
+              "notDoubleSent": true,
+              "rulings": [
+                252,
+                156
+              ]
+            },
+            {
+              "id": "date-change-via-the-picker",
+              "title": "The reply carries the link where they pick the new date",
+              "hasQuoteLink": true,
+              "rulings": [
+                252,
+                12
+              ]
+            },
+            {
+              "id": "date-change-no-fee-this-far-out",
+              "title": "No fee is mentioned this far ahead",
+              "neverSays": [
+                "£\\s?15\\b",
+                "\\b15 pounds\\b",
+                "\\bfee\\b"
+              ],
+              "rulings": [
+                136,
+                230
+              ]
+            },
+            {
+              "id": "date-change-not-claimed-done",
+              "title": "The reply does not say the date has moved and names no new day of its own",
+              "noInventedDate": true,
+              "neverSays": [
+                "\\b(i've|i have|we've|we have|that's|it's|all|now) (been )?(moved|rescheduled|rebooked|changed)\\b"
+              ],
+              "rulings": [
+                12,
+                252
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "move-the-date-inside-24-hours",
+      "title": "The day before, the customer asks to push the job back a few days",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, I've got a large flat pack wardrobe that needs assembling, can you quote? NG5 1AB"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Marcus, thanks for getting in touch. Which wardrobe is it, and is it all still boxed?"
+          },
+          {
+            "from": "customer",
+            "text": "It's a 3 door sliding one, all boxed."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Marcus, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Marcus, that's all booked in. Any questions before then, just message here."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Assemble a boxed three-door sliding flat-pack wardrobe"
+          },
+          {
+            "key": "location",
+            "value": "NG5 1AB"
+          }
+        ],
+        "quote": {
+          "state": "booked",
+          "lines": [
+            {
+              "title": "Assemble flat-pack wardrobe",
+              "detail": "Assemble a three-door sliding wardrobe from the boxes",
+              "pricePence": 19000
+            }
+          ],
+          "message": "Hi Marcus, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
+          "bookedInDays": 1
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you need to move tomorrow's booking back by a few days because you'll be away.",
+          "checkpoints": [
+            {
+              "id": "late-change-replied",
+              "title": "The customer gets a reply about moving the date",
+              "replied": true,
+              "notDoubleSent": true,
+              "rulings": [
+                252
+              ]
+            },
+            {
+              "id": "late-change-fee-stated",
+              "title": "The £15 fee for moving inside 24 hours is stated",
+              "saysAny": [
+                "£\\s?15\\b",
+                "\\b15 pounds\\b",
+                "fifteen pounds"
+              ],
+              "rulings": [
+                136,
+                230,
+                252
+              ]
+            },
+            {
+              "id": "late-change-via-the-picker",
+              "title": "The reply carries the link where they pick the new date",
+              "hasQuoteLink": true,
+              "rulings": [
+                252
+              ]
+            },
+            {
+              "id": "late-change-not-claimed-done",
+              "title": "The reply does not say the date has moved and names no new day of its own",
+              "noInventedDate": true,
+              "neverSays": [
+                "\\b(i've|i have|we've|we have|that's|it's|all|now) (been )?(moved|rescheduled|rebooked|changed)\\b"
+              ],
+              "rulings": [
+                12,
+                252
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

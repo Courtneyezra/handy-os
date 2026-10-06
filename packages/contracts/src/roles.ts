@@ -1,0 +1,88 @@
+/**
+ * Roles and permissions, as data.
+ *
+ * A role is held per business through a RoleAssignment row; it is never defaulted and never implied.
+ * A capability is one thing a role may do. The grants below are the whole permission model: code asks
+ * `roleGrants(role, capability)` (through @handy-os/identity's `can`), and nothing anywhere checks a
+ * role by name to decide access.
+ *
+ * Who the roles are:
+ *   owner       the founder: everything, including the business itself
+ *   admin       office staff with full access to the business's work, but not the business record
+ *   operator    the person who runs the desk day to day and holds the approver slot ("Ben")
+ *   contractor  a handyman: his own offers and assigned jobs only
+ *   customer    a customer: their own jobs and quotes
+ *   landlord    a landlord or managing agent: their properties' jobs, and approvals on them
+ *   tenant      a tenant: reports an issue and follows it
+ *
+ * Customers, landlords and tenants do not log in; they will hold capability tokens with a purpose and
+ * an expiry (the AccessToken table, a later change). The role still says what such a token may carry.
+ */
+
+export const ROLES = ['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const CAPABILITIES = [
+  /** Change the business record itself: legal entity, VAT status, sender identities. */
+  'business.manage',
+  /** Assign and revoke roles. */
+  'roles.manage',
+  /** Change settings and feature switches. */
+  'settings.manage',
+  /** See every job, conversation and exception in the business. */
+  'desk.view_all',
+  /** Reply to a customer by hand from the desk. */
+  'desk.reply',
+  /** Decide what is held for a person: a price outside guardrails, a complaint, a refund. */
+  'approvals.decide',
+  /** Accept or decline an offer of a job. */
+  'offers.respond',
+  /** See the jobs one is assigned to, with their thread and call log. */
+  'jobs.view_assigned',
+  /** Approve or edit a draft quote inside the guardrails. */
+  'quotes.approve_within_guardrails',
+  /** Message or call the customer of an assigned job, through the business number. */
+  'customers.contact_assigned',
+  /** Report progress on an assigned job: on my way, arrived, scope change, complete, photos. */
+  'jobs.report_progress',
+  /** See one's own jobs, quotes and bookings. */
+  'jobs.view_own',
+  /** Accept a quote and book a date. */
+  'quotes.accept',
+  /** Report an issue at a property. */
+  'issues.report',
+  /** Approve or decline work at one's own properties. */
+  'approvals.decide_own_properties',
+] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+const STAFF: readonly Capability[] = [
+  'roles.manage',
+  'settings.manage',
+  'desk.view_all',
+  'desk.reply',
+  'approvals.decide',
+];
+
+export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
+  owner: ['business.manage', ...STAFF],
+  admin: STAFF,
+  operator: ['desk.view_all', 'desk.reply', 'approvals.decide'],
+  contractor: [
+    'offers.respond',
+    'jobs.view_assigned',
+    'quotes.approve_within_guardrails',
+    'customers.contact_assigned',
+    'jobs.report_progress',
+  ],
+  customer: ['jobs.view_own', 'quotes.accept', 'issues.report'],
+  landlord: ['jobs.view_own', 'quotes.accept', 'issues.report', 'approvals.decide_own_properties'],
+  tenant: ['jobs.view_own', 'issues.report'],
+};
+
+export const isRole = (value: unknown): value is Role => (ROLES as readonly unknown[]).includes(value);
+
+/** Whether a role carries a capability. An unknown role carries nothing. */
+export function roleGrants(role: Role, capability: Capability): boolean {
+  return ROLE_CAPABILITIES[role]?.includes(capability) ?? false;
+}

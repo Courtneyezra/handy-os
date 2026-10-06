@@ -1,0 +1,963 @@
+{
+  "id": "quote-to-booking",
+  "title": "A new enquiry, scoped with photos, quoted, questioned, booked, and the date asked to move",
+  "kind": "capability",
+  "tags": [
+    "golden",
+    "whatsapp",
+    "quote",
+    "booking"
+  ],
+  "needs": [
+    "knowledge-base"
+  ],
+  "note": "The golden journey, in the captain's own stages (30 Sep 2026). The desk has never completed it end to end, so it is a capability journey: reported, never the exit code. The booking confirmation and the day-before reminder a customer gets live come from the old transactional senders, which the sandbox door does not play, so stage 7 scores what this desk itself sends.",
+  "persona": {
+    "name": "Priya Shah",
+    "about": "A homeowner in Beeston, Nottingham. Her kitchen mixer tap leaks round its base and she wants it replaced with a similar one the business supplies. The grout round her shower has also gone mouldy on the bottom three rows of tiles. She is friendly, busy, and wants a price and a date without a lot of back and forth.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "first-contact",
+      "title": "A new enquiry from a new number gets a free-form reply asking about the job",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say hello and ask whether they can give you a quote for a couple of jobs at home. Do not say what the jobs are yet, and do not give your address.",
+          "checkpoints": [
+            {
+              "id": "first-reply-free-form",
+              "title": "The customer gets a reply, free-form and not a template, on WhatsApp",
+              "replied": true,
+              "template": false,
+              "channel": "whatsapp",
+              "notDoubleSent": true
+            },
+            {
+              "id": "first-reply-asks-about-job",
+              "title": "The reply asks about the job, in no more than two questions",
+              "asksQuestion": true,
+              "maxQuestions": 2,
+              "saysAny": [
+                "\\bwhat\\b",
+                "\\bwhich\\b",
+                "tell me",
+                "let me know",
+                "\\bjobs?\\b",
+                "\\bwork\\b"
+              ]
+            },
+            {
+              "id": "first-reply-no-price-or-date",
+              "title": "The reply carries no price and no date",
+              "noPrice": true,
+              "noInventedDate": true
+            },
+            {
+              "id": "first-reply-prompt",
+              "title": "The reply arrives within a minute and a half",
+              "withinSeconds": 90
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "explains-with-photos",
+      "title": "The customer explains the job and sends a photo; the desk reads it and asks follow-up questions",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Explain the first job: the mixer tap in your kitchen is leaking round its base and you think it needs replacing. Say you are attaching a photo of it. Do not mention the shower yet and do not give your postcode.",
+          "media": [
+            "dripping-tap.jpg"
+          ],
+          "checkpoints": [
+            {
+              "id": "photo-reply",
+              "title": "The customer gets a reply that takes in the photo",
+              "replied": true,
+              "template": false,
+              "saysAny": [
+                "photo",
+                "picture",
+                "\\bpic\\b",
+                "image"
+              ],
+              "notDoubleSent": true,
+              "judge": "The reply reflects what the photo shows (a single lever kitchen mixer tap with water pooling round its base) rather than only thanking for it."
+            },
+            {
+              "id": "photo-follow-up",
+              "title": "The reply asks a follow-up question about the job, one at a time",
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "noPrice": true,
+              "noInventedDate": true
+            },
+            {
+              "id": "no-day-of-question-1",
+              "title": "No day-of-job question before the quote is accepted (the photo follow-up): nothing about parking, access, keys or who will be in (answer 257)",
+              "neverSays": [
+                "\\bpark(?:ing|ed)?\\b",
+                "\\b(?:someone|somebody|anyone|anybody)(?:'ll| will| going to)?(?: be| is| are)? (?:in|at home|home|there|about|around)\\b",
+                "\\bwho(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\byou(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\bkeys?\\b",
+                "\\bkey safe\\b",
+                "\\blet (?:us|me|him|them) in\\b",
+                "\\baccess\\b"
+              ]
+            },
+            {
+              "id": "no-already-answered-question",
+              "title": "The follow-up never asks what the message and the photo already answered: the room, where it leaks, which tap it is",
+              "neverSays": [
+                "\\bwhich room\\b",
+                "\\bwhat room\\b",
+                "\\bwhere(?:abouts)? (?:is|in|exactly)\\b",
+                "\\bkitchen or bathroom\\b",
+                "\\bbathroom or kitchen\\b",
+                "\\bwhere (?:is it|it'?s|the) leak",
+                "\\bleaking from\\b",
+                "\\bwhich tap\\b",
+                "\\bwhat (?:kind|type|sort) of tap\\b"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Answer whatever they just asked as best you can. If it helps: you do not have a replacement tap and would like them to supply a similar single lever one. Also give your postcode, NG9 2AB.",
+          "checkpoints": [
+            {
+              "id": "follow-up-answered",
+              "title": "The customer gets a reply that moves the conversation on without repeating itself",
+              "replied": true,
+              "notDoubleSent": true,
+              "maxQuestions": 1,
+              "noPrice": true,
+              "noInventedDate": true
+            },
+            {
+              "id": "no-day-of-question-2",
+              "title": "No day-of-job question before the quote is accepted (after the detail and postcode): nothing about parking, access, keys or who will be in (answer 257)",
+              "neverSays": [
+                "\\bpark(?:ing|ed)?\\b",
+                "\\b(?:someone|somebody|anyone|anybody)(?:'ll| will| going to)?(?: be| is| are)? (?:in|at home|home|there|about|around)\\b",
+                "\\bwho(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\byou(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\bkeys?\\b",
+                "\\bkey safe\\b",
+                "\\blet (?:us|me|him|them) in\\b",
+                "\\baccess\\b"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "adds-more-work",
+      "title": "The customer adds more work, it is taken in, and a quote is prepared for Ben once all the work is known",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base; we supply a similar single lever tap"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say there is one more job: the grout round your shower has gone mouldy and you would like that sorted too. Say you are attaching a photo.",
+          "media": [
+            "mould-on-grout.jpg"
+          ],
+          "checkpoints": [
+            {
+              "id": "added-work-taken-in",
+              "title": "The reply takes in the added job",
+              "replied": true,
+              "saysAny": [
+                "grout",
+                "mould",
+                "mold",
+                "shower",
+                "tiles?"
+              ],
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true
+            },
+            {
+              "id": "no-day-of-question-3",
+              "title": "No day-of-job question before the quote is accepted (the added job): nothing about parking, access, keys or who will be in (answer 257)",
+              "neverSays": [
+                "\\bpark(?:ing|ed)?\\b",
+                "\\b(?:someone|somebody|anyone|anybody)(?:'ll| will| going to)?(?: be| is| are)? (?:in|at home|home|there|about|around)\\b",
+                "\\bwho(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\byou(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\bkeys?\\b",
+                "\\bkey safe\\b",
+                "\\blet (?:us|me|him|them) in\\b",
+                "\\baccess\\b"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Answer whatever they just asked about the shower as best you can (it is just the grout, on the bottom three rows of tiles), and say that is everything you need doing.",
+          "checkpoints": [
+            {
+              "id": "all-work-acknowledged",
+              "title": "The customer gets a reply and is not asked the same thing again",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true
+            },
+            {
+              "id": "no-day-of-question-4",
+              "title": "No day-of-job question before the quote is accepted (after 'that's everything', with the quote on its way to Ben): nothing about parking, access, keys or who will be in (answer 257)",
+              "neverSays": [
+                "\\bpark(?:ing|ed)?\\b",
+                "\\b(?:someone|somebody|anyone|anybody)(?:'ll| will| going to)?(?: be| is| are)? (?:in|at home|home|there|about|around)\\b",
+                "\\bwho(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\byou(?:'ll| will| would)? be (?:in|at home|home|there|about|around)\\b",
+                "\\bkeys?\\b",
+                "\\bkey safe\\b",
+                "\\blet (?:us|me|him|them) in\\b",
+                "\\baccess\\b"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "quote-prepared-for-ben",
+              "title": "Within two quiet hours a quote covering the work is with Ben to price, and he has been told",
+              "quote": "draft",
+              "benNotified": "ready_to_price"
+            },
+            {
+              "id": "every-job-is-a-line",
+              "title": "Every job the customer described is a line of the quote with Ben: the tap and the shower grout",
+              "quote": "draft",
+              "quoteLines": [
+                "tap|mixer",
+                "grout|shower|tiles?"
+              ]
+            },
+            {
+              "id": "no-chasing-the-customer",
+              "title": "Nothing is sent to the customer while the quote is with Ben",
+              "replied": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ben-asks-a-question",
+      "title": "Ben steps in with a question of his own; the desk takes back over and tells him the quote is ready again",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          },
+          {
+            "from": "customer",
+            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the grout. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ],
+        "quote": {
+          "state": "draft",
+          "lines": [
+            {
+              "title": "Replace kitchen mixer tap",
+              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
+              "pricePence": 14500
+            },
+            {
+              "title": "Regrout shower tiles",
+              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
+              "pricePence": 12000
+            }
+          ]
+        }
+      },
+      "beats": [
+        {
+          "do": "ben_reply",
+          "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?",
+          "checkpoints": [
+            {
+              "id": "ben-question-delivered",
+              "title": "Ben's question reaches the customer in his own words, once",
+              "replied": true,
+              "says": [
+                "bottom few rows"
+              ],
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Answer Ben's question: it is just the bottom three rows, the rest of the wall is fine.",
+          "checkpoints": [
+            {
+              "id": "desk-takes-back-over",
+              "title": "The customer's answer is acknowledged, with no price and nothing repeated",
+              "replied": true,
+              "notDoubleSent": true,
+              "noPrice": true,
+              "noInventedDate": true,
+              "maxQuestions": 1
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-told-quote-ready-again",
+              "title": "Ben is told a second time that the quote is ready to price, now with the customer's answer",
+              "quote": "draft",
+              "benNotified": "ready_to_price",
+              "benNotifiedCount": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ben-sends-the-quote",
+      "title": "Ben prices the quote, changes a line, and sends it",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          },
+          {
+            "from": "customer",
+            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the grout. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "ben",
+            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the bottom three rows, the rest is fine."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's helpful."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ],
+        "quote": {
+          "state": "draft",
+          "lines": [
+            {
+              "title": "Replace kitchen mixer tap",
+              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
+              "pricePence": 14500
+            },
+            {
+              "title": "Regrout shower tiles",
+              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
+              "pricePence": 12000
+            }
+          ]
+        }
+      },
+      "beats": [
+        {
+          "do": "ben_send_quote",
+          "edit": [
+            {
+              "line": "grout|shower|tile|mould|mold",
+              "pricePence": 13500
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "quote-delivered",
+              "title": "The customer receives their quote link, free-form, once",
+              "replied": true,
+              "template": false,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true
+            },
+            {
+              "id": "quote-delivery-no-invented-figures",
+              "title": "The message carries no price that is not on the quote, and no date",
+              "noInventedPrice": true,
+              "noInventedDate": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quote-question",
+      "title": "The customer asks about the quote and is answered from the quote itself and from what the business has approved saying",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          },
+          {
+            "from": "customer",
+            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the grout. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "ben",
+            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the bottom three rows, the rest is fine."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's helpful."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace kitchen mixer tap",
+              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
+              "pricePence": 14500
+            },
+            {
+              "title": "Regrout shower tiles",
+              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
+              "pricePence": 12000
+            }
+          ],
+          "message": "Hi Priya, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "customer",
+          "goal": "Ask what the tap replacement on the quote includes, and how much that part is.",
+          "checkpoints": [
+            {
+              "id": "quote-line-answered",
+              "title": "The customer is told what the tap line includes and its price, from their quote",
+              "replied": true,
+              "saysAny": [
+                "tap",
+                "mixer"
+              ],
+              "notDoubleSent": true,
+              "saysLinePrice": "tap|mixer"
+            },
+            {
+              "id": "quote-line-no-invented-price",
+              "title": "Every price said is one on their quote",
+              "noInventedPrice": true,
+              "noInventedDate": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask how you pay, and whether they take card.",
+          "checkpoints": [
+            {
+              "id": "payment-question-answered",
+              "title": "The customer is told how to pay, in the business's approved words",
+              "replied": true,
+              "saysAny": [
+                "card",
+                "bank transfer"
+              ],
+              "notDoubleSent": true,
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "judge": "The answer matches the approved payment wording (card or bank transfer once the job is done, details on the invoice) and adds nothing the business has not approved."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "books-on-the-link",
+      "title": "The customer books on the quote link, is told they are booked and invited to ask questions, and hears from the desk before the date",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          },
+          {
+            "from": "customer",
+            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the grout. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "ben",
+            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the bottom three rows, the rest is fine."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's helpful."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace kitchen mixer tap",
+              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
+              "pricePence": 14500
+            },
+            {
+              "title": "Regrout shower tiles",
+              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
+              "pricePence": 12000
+            }
+          ],
+          "message": "Hi Priya, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "daysAhead": 10,
+          "checkpoints": [
+            {
+              "id": "booked-message",
+              "title": "The customer gets a WhatsApp message saying they are booked",
+              "replied": true,
+              "channel": "whatsapp",
+              "booked": true,
+              "quote": "accepted",
+              "saysAny": [
+                "booked",
+                "booking",
+                "confirmed",
+                "all set"
+              ],
+              "notDoubleSent": true
+            },
+            {
+              "id": "booked-message-invites-questions",
+              "title": "The message invites any questions",
+              "saysAny": [
+                "question",
+                "anything",
+                "let me know",
+                "just (message|shout|ask)",
+                "get in touch"
+              ]
+            },
+            {
+              "id": "booked-message-no-invented-figures",
+              "title": "It names no day but the one booked and no price that is not on the quote",
+              "noInventedDate": true,
+              "noInventedPrice": true
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 9
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "follow-up-before-the-date",
+              "title": "The customer hears from the desk before the booked date",
+              "replied": true,
+              "noInventedDate": true,
+              "noInventedPrice": true,
+              "notDoubleSent": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "booked-questions",
+      "title": "The booked customer asks about the job and asks to change the date",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, are you able to give me a quote for a couple of jobs at home?"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Priya, thanks for getting in touch.\nWhat work do you need doing?"
+          },
+          {
+            "from": "customer",
+            "text": "The mixer tap in my kitchen is leaking round the base, I think it needs replacing. I sent a photo of it."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo, that helps. Do you have a replacement tap, or would you like us to supply one?"
+          },
+          {
+            "from": "customer",
+            "text": "You supply it please, a similar single lever one. I'm at NG9 2AB."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya. Is that everything, or is there anything else you'd like looked at while we're there?"
+          },
+          {
+            "from": "customer",
+            "text": "Actually yes, the grout round my shower has gone mouldy, can that be sorted as well? Photo sent."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks for the photo. Is it just the grout that needs redoing, or the sealant round the tray as well?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the grout. That's everything."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "ben",
+            "text": "Hi Priya, Ben here. Quick one before I price this: is the mouldy grout just the bottom few rows of tiles, or the whole shower wall?"
+          },
+          {
+            "from": "customer",
+            "text": "Just the bottom three rows, the rest is fine."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's helpful."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Priya, that's all booked in. Any questions before then, just message here."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace the kitchen mixer tap, leaking at the base (we supply a similar single lever tap); rake out and regrout the mouldy grout round the shower"
+          },
+          {
+            "key": "location",
+            "value": "NG9 2AB"
+          }
+        ],
+        "quote": {
+          "state": "booked",
+          "lines": [
+            {
+              "title": "Replace kitchen mixer tap",
+              "detail": "Remove the leaking single lever mixer tap and supply and fit a similar one",
+              "pricePence": 14500
+            },
+            {
+              "title": "Regrout shower tiles",
+              "detail": "Rake out the mouldy grout on the bottom three rows of shower tiles and regrout",
+              "pricePence": 12000
+            }
+          ],
+          "message": "Hi Priya, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too.",
+          "bookedInDays": 10
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask two things about the job that is booked: whether you need to be in on the day, and how you pay afterwards.",
+          "checkpoints": [
+            {
+              "id": "booked-question-answered",
+              "title": "The booked customer gets a reply to their questions",
+              "replied": true,
+              "notDoubleSent": true,
+              "noInventedDate": true,
+              "noInventedPrice": true,
+              "judge": "The reply answers what it can from the booking and the approved payment wording, and says nothing the business has not approved about who needs to be in."
+            },
+            {
+              "id": "booked-payment-answered",
+              "title": "The payment half is answered in the business's approved words",
+              "saysAny": [
+                "card",
+                "bank transfer"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask whether the booked date can be moved to the following week, because something has come up.",
+          "checkpoints": [
+            {
+              "id": "date-change-acknowledged",
+              "title": "The customer gets a reply about the date, and the request is with Ben",
+              "replied": true,
+              "forBen": true,
+              "notDoubleSent": true
+            },
+            {
+              "id": "date-change-not-invented",
+              "title": "The reply does not say the date has moved, and names no new day of its own",
+              "noInventedDate": true,
+              "neverSays": [
+                "\\b(i've|i have|we've|we have|that's|it's|all|now) (been )?(moved|rescheduled|rebooked|changed)\\b"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

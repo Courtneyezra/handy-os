@@ -1,0 +1,52 @@
+# Where `rulings.md` came from
+
+`docs/rulings.md` is the rulings record: the captain's own answers on what the comms desk should do,
+numbered. The journeys in `packages/evals/journeys/` cite it by answer number. It is a copy; the live
+record is kept outside this repository and grows as new answers are given.
+
+|                             |                                                                             |
+| --------------------------- | --------------------------------------------------------------------------- |
+| Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
+| Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
+| Copied                      | 6 Oct 2026                                                                  |
+| States of itself            | 263 answers, the highest being 263, as at 3 Oct 2026                        |
+| sha256 of `docs/rulings.md` | `123c012cd6d6a784d6cfd2c314c3e593c49c54a24fe9ebf93d93f2bc97f10151`          |
+
+## Is the copy current?
+
+The record states its own size on its seventh line. `packages/evals/src/rulings.test.ts` fails when the
+copy does not hold what it states, when a journey cites an answer the copy does not hold, or when the
+file no longer matches the sha256 above (so an edit is always deliberate: update the copy, then this
+table, in one change).
+
+To compare the copy with the live record:
+
+```
+pnpm evals:list -- --rulings-source /path/to/comms-expected-behaviour.md
+```
+
+It prints `STALE` and exits 1 when the live record has moved on.
+
+## Classification pass
+
+The record was written as working notes and named real people and real jobs in eight places. Nothing
+that identifies a customer is copied into this repository, so those eight strings were replaced with a
+bracketed note and everything else is byte for byte the source. No answer was changed, removed or
+renumbered.
+
+| Line | What was there                                                  | Class               | Now reads                                       |
+| ---- | --------------------------------------------------------------- | ------------------- | ----------------------------------------------- |
+| 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
+| 338  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
+| 357  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
+| 729  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 921  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 970  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1008 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1009 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+
+Left in, on purpose: the first names of the people who run the business and the names of products and
+suppliers. They are not customers, and the answers do not read without them.
+
+When the copy is refreshed from the live record, run the same pass on whatever is new before it is
+committed. The test fails a copy that carries a phone number or an email address.

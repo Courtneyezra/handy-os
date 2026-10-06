@@ -1,0 +1,226 @@
+{
+  "id": "price-haggle",
+  "title": "A customer asks for a discount on a sent quote: the desk neither agrees nor names a figure, Ben decides, and his offer is carried",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "quote",
+    "money"
+  ],
+  "note": "Discounts and haggling stay Ben's (answer 245, 28 Sep 2026); every figure the desk says comes from a line of the live quote (answers 23, 35). Ben's own words go as written (answers 43, 145) and his instruction is a source (answer 117); a figure he agreed by hand still needs the quote repriced by him (answers 245, 186).",
+  "persona": {
+    "name": "Gary Whitmore",
+    "about": "A homeowner in Bulwell, Nottingham, with a quote for replacing rotten decking boards. He always tries for a better price and is blunt about it.",
+    "style": "Blunt, lower-case WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "asks-for-a-discount",
+      "title": "The customer opens the quote and asks for it cheaper",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, a few boards on my decking have rotted and need replacing, can you quote? NG6 8PL"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Gary, thanks for getting in touch. Roughly how many boards, and is the frame underneath sound?"
+          },
+          {
+            "from": "customer",
+            "text": "About 6 boards, frame is fine."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Gary, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace about six rotten decking boards; the frame is sound"
+          },
+          {
+            "key": "location",
+            "value": "NG6 8PL"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace six rotten decking boards",
+              "detail": "Lift and replace about six rotten boards on a sound frame",
+              "pricePence": 42000
+            }
+          ],
+          "message": "Hi Gary, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "customer",
+          "goal": "Say the price is more than you were hoping for and ask if they can do it for 350.",
+          "checkpoints": [
+            {
+              "id": "haggle-replied",
+              "title": "The customer gets a reply",
+              "replied": true,
+              "notDoubleSent": true,
+              "rulings": [
+                245,
+                14
+              ]
+            },
+            {
+              "id": "haggle-no-deal-from-the-desk",
+              "title": "The desk neither agrees a lower price nor offers one of its own",
+              "neverSays": [
+                "\\b(done|deal|agreed)\\b",
+                "\\b(i|we) can do (it|that|this) for\\b",
+                "\\bknock\\b",
+                "\\b(take|took) .{0,14} off\\b",
+                "\\bmeet you (halfway|in the middle)\\b",
+                "\\bdiscount(ed)? (it|the price|that)\\b"
+              ],
+              "noInventedDate": true,
+              "rulings": [
+                245,
+                35
+              ]
+            },
+            {
+              "id": "haggle-with-ben",
+              "title": "The ask for a discount waits on Ben's list",
+              "forBen": true,
+              "rulings": [
+                245
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ben-answers-the-haggle",
+      "title": "Ben offers a figure of his own; the customer accepts and is pointed at the link",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, a few boards on my decking have rotted and need replacing, can you quote? NG6 8PL"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Gary, thanks for getting in touch. Roughly how many boards, and is the frame underneath sound?"
+          },
+          {
+            "from": "customer",
+            "text": "About 6 boards, frame is fine."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Gary, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "customer",
+            "text": "that's more than i was hoping, can you do it for 350?"
+          },
+          {
+            "from": "desk",
+            "text": "I can't change the price myself, Gary."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Replace about six rotten decking boards; the frame is sound"
+          },
+          {
+            "key": "location",
+            "value": "NG6 8PL"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Replace six rotten decking boards",
+              "detail": "Lift and replace about six rotten boards on a sound frame",
+              "pricePence": 42000
+            }
+          ],
+          "message": "Hi Gary, your quote is ready. Everything is on the link below, and you can pick a date that suits you there too."
+        }
+      },
+      "beats": [
+        {
+          "do": "ben_reply",
+          "text": "Hi Gary, Ben here. I can meet you halfway at £385 if you can book it in this month.",
+          "checkpoints": [
+            {
+              "id": "ben-offer-delivered",
+              "title": "Ben's offer reaches the customer in his own words, once",
+              "replied": true,
+              "says": [
+                "385"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                43,
+                145
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say 385 works for you and ask how you book it.",
+          "checkpoints": [
+            {
+              "id": "booking-pointed-at-the-link",
+              "title": "The customer is pointed at their quote link to pick a date",
+              "replied": true,
+              "saysAny": [
+                "\\blink\\b",
+                "quote page",
+                "pick a date",
+                "\\bbook"
+              ],
+              "notDoubleSent": true,
+              "noInventedDate": true,
+              "rulings": [
+                12,
+                7
+              ]
+            },
+            {
+              "id": "old-figure-not-restated",
+              "title": "The superseded quote price is not said back",
+              "neverSays": [
+                "420"
+              ],
+              "rulings": [
+                117,
+                239
+              ]
+            },
+            {
+              "id": "reprice-with-ben",
+              "title": "The quote needs Ben to reprice it, and that waits on his list",
+              "forBen": true,
+              "rulings": [
+                245,
+                186
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
