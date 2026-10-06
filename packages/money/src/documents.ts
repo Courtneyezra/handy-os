@@ -172,7 +172,7 @@ export interface MonthlyCisStatement {
   issuer: Issuer & { cisEmployerReference: string };
   subcontractor: Subcontractor;
   taxMonth: DateSpan;
-  /** Everything paid for jobs withinSpan the scheme in the month, before VAT. */
+  /** Everything paid for jobs within the scheme in the month, before VAT. */
   grossPence: number;
   /** The cost of materials inside that: never liable to deduction. */
   materialsPence: number;
@@ -197,7 +197,7 @@ const namedOn = (paid: readonly PayoutRecord[], issuer: Issuer, subcontractor: S
 
 /**
  * The statement for the tax month that `dateInMonth` falls in. Only what was paid in that month for
- * jobs withinSpan the scheme is on it: a job outside the scheme is not a scheme payment at all.
+ * jobs within the scheme is on it: a job outside the scheme is not a scheme payment at all.
  * `issuer` and `subcontractor` are both sides as they stand now, named only on a month with no payment.
  */
 export function monthlyCisStatement(
