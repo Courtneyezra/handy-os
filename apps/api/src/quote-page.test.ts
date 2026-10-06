@@ -1212,8 +1212,11 @@ describe('extra work found on site, answered on the quote page', () => {
     });
     // The paid version is replaced by one the customer accepted: nothing for Ben to settle.
     expect(
-      await one(`select status from quote_versions where id = (select quote_version_id from checkouts
-        where job_id = $1 and status = 'paid')`, [jobId]),
+      await one(
+        `select status from quote_versions where id = (select quote_version_id from checkouts
+        where job_id = $1 and status = 'paid')`,
+        [jobId],
+      ),
     ).toEqual({ status: 'superseded' });
     expect(await exceptionsOf(jobId)).not.toContainEqual(
       expect.objectContaining({ reason: 'paid_version_replaced' }),
