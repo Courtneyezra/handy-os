@@ -10,8 +10,9 @@
  * (the quote behind a link, book-and-pay, the payment provider's signed webhook, the link's preview)
  * is mounted apart. The auth middleware, Clerk's webhook and the channel routes (provider webhooks,
  * each proving itself by signature over its raw body, including the signed voice routes, and the web
- * form) are built. No server is built yet. See boundaries.config.mjs for what this package may
- * import, and AGENTS.md for the one-path rules.
+ * form) are built. The production process is `src/main.ts`: it checks the environment, listens, and
+ * serves `/health` and `/ready`. See docs/deploy.md. See boundaries.config.mjs for what this package
+ * may import, and AGENTS.md for the one-path rules.
  */
 export { createApp, type AppOptions } from './app';
 export {

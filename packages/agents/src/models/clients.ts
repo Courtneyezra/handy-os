@@ -17,6 +17,7 @@
  *
  * The client is a dependency so every module above this line is testable with a scripted fake.
  */
+import { refuseProductionHost } from '@handy-os/contracts';
 import { computeCostPence } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
 import {
@@ -120,7 +121,9 @@ export class FaultModelClient implements ModelClient {
     private readonly inner: ModelClient,
     private readonly fault: () => ModelFault,
     private readonly composer: () => ComposerScript | null = () => null,
-  ) {}
+  ) {
+    refuseProductionHost('the fault model client');
+  }
   async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
     const f = this.fault();
     if (f === 'provider') {
@@ -193,7 +196,9 @@ export class FakeModelClient implements ModelClient {
         (call: { user: string; system: string; n: number }) => unknown | { refused: true } | { error: string }
       >
     >,
-  ) {}
+  ) {
+    refuseProductionHost('the fake model client');
+  }
   async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
     this.calls.push({
       role: call.role,

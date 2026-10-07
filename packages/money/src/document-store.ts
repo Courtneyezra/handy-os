@@ -11,7 +11,7 @@
  * business's scope before anything is read, and a random part that cannot be guessed.
  */
 import { randomBytes } from 'node:crypto';
-import { isUuid, type DocumentDurability } from '@handy-os/contracts';
+import { isUuid, refuseProductionHost, type DocumentDurability } from '@handy-os/contracts';
 
 export interface DocumentStore {
   /** What a row pointing into this store may claim: `local_only` until the store survives a restart. */
@@ -27,6 +27,7 @@ export interface FakeDocumentStore extends DocumentStore {
 }
 
 export function createFakeDocumentStore(): FakeDocumentStore {
+  refuseProductionHost('the fake document store');
   const kept = new Map<string, { bytes: Uint8Array; contentType: string }>();
   return {
     durability: 'local_only',

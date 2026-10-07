@@ -4,7 +4,7 @@
  * handymen and jobs to match. Nobody here is real.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { refuseProductionHost, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { assignRole } from '@handy-os/identity';
 import { setStandingDay } from '@handy-os/scheduling';
@@ -25,6 +25,7 @@ export interface FakeNotifier extends MatchingNotifier {
 }
 
 export function createFakeNotifier(): FakeNotifier {
+  refuseProductionHost('the fake notifier');
   const notices: RecordedNotice[] = [];
   let failing = 0;
   const take = (notice: RecordedNotice) => {

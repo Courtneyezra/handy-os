@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { PRODUCTION_ENV_KEYS, ProductionConfigError, loadProductionConfig } from './production-env';
+
+const SECRET = 'sk_live_secretvalue';
+
+function validEnv(overrides: Record<string, string> = {}): Record<string, string> {
+  const env: Record<string, string> = {
+    DATABASE_URL: 'postgres://handy:secret@ep-prod-marker.eu-central-1.aws.neon.tech/handy?sslmode=require',
+    HANDY_HOST: 'production',
+    HANDY_PRODUCTION_HOST_MARKER: 'ep-prod-marker',
+    HANDY_BUSINESS_ID: '018f6c2e-7b4a-7c3d-8e1f-9a0b1c2d3e4f',
+    HANDY_BUSINESS_SLUG: 'handy-services',
+    HANDY_BUSINESS_TRADING_NAME: 'Handy Services',
+    SITE_ADDRESS: 'handy.example.invalid',
+    CLERK_JWT_KEY: '-----BEGIN PUBLIC KEY-----\\nline\\n-----END PUBLIC KEY-----',
+    CLERK_AUTHORIZED_PARTIES: 'https://handy.example.invalid',
+    CLERK_WEBHOOK_SIGNING_SECRET: 'whsec_test',
+    CLERK_PUBLISHABLE_KEY: 'pk_test_publishable',
+    STRIPE_SECRET_KEY: SECRET,
+    STRIPE_WEBHOOK_SECRET: 'whsec_stripe',
+    TWILIO_ACCOUNT_SID: 'ACexample',
+    TWILIO_AUTH_TOKEN: 'twilio-token',
+    TWILIO_FROM_NUMBER: '+441632960000',
+    RESEND_API_KEY: 're_example',
+    RESEND_WEBHOOK_SECRET: 'whsec_resend',
+    RESEND_FROM_EMAIL: 'desk@handy.example.invalid',
+    DEEPGRAM_API_KEY: 'dg_example',
+    OPENROUTER_API_KEY: 'sk-or-example',
+    ANTHROPIC_API_KEY: 'sk-ant-example',
+    OBJECT_STORAGE_ENDPOINT: 'https://storage.example.invalid/',
+    OBJECT_STORAGE_BUCKET: 'handy',
+    OBJECT_STORAGE_REGION: 'eu-central-1',
+    OBJECT_STORAGE_ACCESS_KEY_ID: 'AKIAexample',
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: 'storage-secret',
+  };
+  return { ...env, ...overrides };
+}
+
+describe('loadProductionConfig', () => {
+  it.each([
+    'postgres://handy:secret@ep-prod-marker-pooler.eu-central-1.aws.neon.tech/handy?sslmode=require',
+    'postgres://handy:secret@ep-prod-marker.eu-central-1.aws.neon.tech/handy',
+  ])('refuses a pooled or unencrypted database URL', (DATABASE_URL) => {
+    expect(() => loadProductionConfig(validEnv({ DATABASE_URL }))).toThrow(/DATABASE_URL/);
+  });
+
+  it('names every required variable when the environment is empty, and not a secret', () => {
+    expect.assertions(3);
+    try {
+      loadProductionConfig({ STRIPE_SECRET_KEY: SECRET, PORT: 'nope' });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProductionConfigError);
+      const refused = error as ProductionConfigError;
+      expect(refused.missing).toEqual([
+        ...PRODUCTION_ENV_KEYS.filter((key) => key !== 'STRIPE_SECRET_KEY'),
+        'PORT',
+      ]);
+      expect(refused.message).not.toContain(SECRET);
+    }
+  });
+
+  it('names the database url and the marker when the host does not carry it', () => {
+    expect.assertions(2);
+    const env = validEnv({
+      DATABASE_URL: 'postgres://handy:secret@other-host.example.invalid/handy',
+    });
+    try {
+      loadProductionConfig(env);
+    } catch (error) {
+      const refused = error as ProductionConfigError;
+      expect(refused.missing).toEqual(['DATABASE_URL', 'HANDY_PRODUCTION_HOST_MARKER']);
+      expect(refused.message).not.toContain(SECRET);
+    }
+  });
+
+  it('returns the config with defaults, and never echoes a secret back through a field that is not one', () => {
+    const config = loadProductionConfig(validEnv());
+    expect(config.port).toBe(3000);
+    expect(config.workerPort).toBe(3001);
+    expect(config.publicBaseUrl).toBe('https://handy.example.invalid');
+    expect(config.clerkJwtKey).toBe('-----BEGIN PUBLIC KEY-----\nline\n-----END PUBLIC KEY-----');
+    expect(config.clerkAuthorizedParties).toEqual(['https://handy.example.invalid']);
+    expect(config.objectStorage.endpoint).toBe('https://storage.example.invalid');
+    expect(config.stripeSecretKey).toBe(SECRET);
+  });
+
+  it('names an invalid port even beside other invalid fields', () => {
+    expect(() =>
+      loadProductionConfig(validEnv({ PORT: '0', WORKER_PORT: '70000', HANDY_HOST: 'staging' })),
+    ).toThrow(/HANDY_HOST, PORT, WORKER_PORT/);
+  });
+});

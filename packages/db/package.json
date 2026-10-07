@@ -5,18 +5,20 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./production": "./src/production.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
-    "generate": "drizzle-kit generate",
-    "check": "node ../../tools/check-generated.mjs migrations -- drizzle-kit generate"
+    "generate": "tsx src/guard-host.ts && drizzle-kit generate",
+    "check": "tsx src/guard-host.ts && node ../../tools/check-generated.mjs migrations -- drizzle-kit generate"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.5.8",
     "@handy-os/contracts": "workspace:*",
-    "drizzle-orm": "^0.45.3"
+    "drizzle-orm": "^0.45.3",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "drizzle-kit": "^0.31.11",
     "zod": "^4.6.5"
   }

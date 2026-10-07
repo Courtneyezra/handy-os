@@ -1,0 +1,72 @@
+# One production image. The compose file picks the command: the API, the worker,
+# the migration, the business bootstrap, or the copy of the static web build.
+# Secrets are not baked in. The publishable Clerk key is public and is read
+# while the web app is built.
+
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable && corepack prepare pnpm@12.9.1 --activate
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY apps/worker/package.json apps/worker/package.json
+COPY packages/agents/package.json packages/agents/package.json
+COPY packages/comms/package.json packages/comms/package.json
+COPY packages/compliance/package.json packages/compliance/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/desk/package.json packages/desk/package.json
+COPY packages/domain/package.json packages/domain/package.json
+COPY packages/evals/package.json packages/evals/package.json
+COPY packages/identity/package.json packages/identity/package.json
+COPY packages/money/package.json packages/money/package.json
+COPY packages/orchestration/package.json packages/orchestration/package.json
+COPY packages/quoting/package.json packages/quoting/package.json
+COPY packages/scheduling/package.json packages/scheduling/package.json
+COPY packages/ui/package.json packages/ui/package.json
+RUN pnpm install --frozen-lockfile
+COPY . .
+ARG VITE_CLERK_PUBLISHABLE_KEY
+ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
+ENV VITE_API_BASE_URL=
+RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY"
+RUN pnpm web:build
+RUN node tools/bundle-server.mjs /app/dist
+
+FROM node:24-bookworm-slim AS runtime
+WORKDIR /app
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable && corepack prepare pnpm@12.9.1 --activate \
+ && groupadd --gid 10001 handy \
+ && useradd --uid 10001 --gid handy --home-dir /app --no-create-home --shell /usr/sbin/nologin handy
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY apps/worker/package.json apps/worker/package.json
+COPY packages/agents/package.json packages/agents/package.json
+COPY packages/comms/package.json packages/comms/package.json
+COPY packages/compliance/package.json packages/compliance/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/desk/package.json packages/desk/package.json
+COPY packages/domain/package.json packages/domain/package.json
+COPY packages/evals/package.json packages/evals/package.json
+COPY packages/identity/package.json packages/identity/package.json
+COPY packages/money/package.json packages/money/package.json
+COPY packages/orchestration/package.json packages/orchestration/package.json
+COPY packages/quoting/package.json packages/quoting/package.json
+COPY packages/scheduling/package.json packages/scheduling/package.json
+COPY packages/ui/package.json packages/ui/package.json
+# The bundle imports npm packages by name. A hoisted linker puts them where
+# Node resolves them, next to the bundle. The dev install stays isolated.
+RUN printf '\nnode-linker=hoisted\n' >> /app/.npmrc && pnpm install --frozen-lockfile --prod
+COPY --from=build /app/dist /app/dist
+COPY packages/db/migrations /app/migrations
+COPY --from=build /app/apps/web/dist /srv/web
+COPY deploy/healthcheck.mjs /app/deploy/healthcheck.mjs
+ENV NODE_ENV=production
+ENV HANDY_HOST=production
+ENV HANDY_MIGRATIONS_DIR=/app/migrations
+USER handy
+CMD ["node", "dist/api.js"]

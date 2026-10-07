@@ -11,6 +11,7 @@
  * the reading it was handed, never that a real reading would have been that one.
  */
 import { randomUUID } from 'node:crypto';
+import { refuseProductionHost } from '@handy-os/contracts';
 import {
   MemoryCaseFileStore,
   appendTurn,
@@ -40,6 +41,10 @@ export class RecordingGate implements OutboundGate {
   /** Set to refuse every send from now on, with this reason (the gate's own vocabulary, e.g. `opted_out`). */
   refuseWith: string | null = null;
   private readonly byKey = new Map<string, { result: GateResult; message: GateMessage }>();
+
+  constructor() {
+    refuseProductionHost('the recording gate');
+  }
 
   async send(message: GateMessage): Promise<GateResult> {
     this.asked.push(message);
@@ -132,6 +137,7 @@ export class StubDoor {
   private readonly now: () => Date;
 
   constructor(opts: StubDoorOptions = {}) {
+    refuseProductionHost('the stub door');
     const { models, ...deps } = opts;
     this.now = deps.now ?? (() => new Date());
     this.models = new FakeModelClient(models ?? {});

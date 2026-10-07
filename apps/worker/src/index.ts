@@ -8,10 +8,10 @@
  * (./desk-queue.ts, ./desk-intake.ts), which answers it through the one outbound gate
  * (./desk-gate.ts).
  *
- * There is no process entry point yet: starting one needs the production database connection, and
- * calling `workDeskQueue` on a schedule for each business is hosting, which is not built. Until then
- * the worker is driven in tests, on the embedded database with a clock the test sets. See
- * boundaries.config.mjs for what this package may import, and AGENTS.md for the one-path rules.
+ * The production process is `src/main.ts`: it checks the same environment as the API, consumes the
+ * queue, and works the one business's desk queue. Tests still drive the worker on the embedded
+ * database with a clock the test sets. See docs/deploy.md, boundaries.config.mjs for what this
+ * package may import, and AGENTS.md for the one-path rules.
  */
 export { queueHandlers, type HandlerDependencies } from './handlers';
 export { createHandymanNotifier } from './handyman-notifier';

@@ -16,7 +16,7 @@
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { DocumentDurability } from '@handy-os/contracts';
+import { refuseProductionHost, type DocumentDurability } from '@handy-os/contracts';
 import type { DocumentStore } from './document-store';
 
 const UNSIGNED_PAYLOAD = 'UNSIGNED-PAYLOAD';
@@ -83,6 +83,7 @@ export function memoryObjectStore(options?: {
   durability?: DocumentDurability;
   now?: () => Date;
 }): MemoryObjectStore {
+  refuseProductionHost('the memory object store');
   const durability = options?.durability ?? 'local_only';
   const now = options?.now ?? (() => new Date());
   const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();

@@ -8,5 +8,8 @@
   },
   "scripts": {
     "list": "tsx src/cli.ts --list"
+  },
+  "dependencies": {
+    "@handy-os/contracts": "workspace:*"
   }
 }
