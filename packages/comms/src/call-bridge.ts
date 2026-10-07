@@ -1808,10 +1808,10 @@ export async function noteBridgeRecording(
     recordingDocumentId: plan.recordingDocumentId,
     speakers: speakersFor(plan.direction),
   });
-  if (!text?.trim()) return;
+  const said = text?.trim() ? text : null;
   await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, plan.id);
-    if (!row) return;
-    await rememberTranscript(scope, { ...row, recordingDocumentId: plan.recordingDocumentId }, text, now);
+    if (!row || row.recording === 'transcribed' || (!said && row.recording === 'untranscribed')) return;
+    await rememberTranscript(scope, { ...row, recordingDocumentId: plan.recordingDocumentId }, said, now);
   });
 }
