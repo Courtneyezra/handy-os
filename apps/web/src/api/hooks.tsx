@@ -62,19 +62,25 @@ export function usePost<K extends ApiRouteKey>(
 /** The API's word for why a read failed, when it failed by refusal. */
 export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);
 
-/** Accept or decline an offer, then read his work and his day again. */
+/** The server's word that an offer has closed: its clock ran out, or someone else has it. */
+export const offerClosed = (error: unknown): boolean =>
+  error instanceof ApiFailure && error.status === 409 && error.code === 'closed';
+
+/** Accept or decline an offer, then read his work and his day again: on a closed offer too. */
 export function useOfferAnswer() {
   const client = useApiClient();
   const queries = useQueryClient();
+  const reread = () =>
+    Promise.all(
+      (['handymanWork', 'handymanDay', 'jobSheet'] as const).map((key) =>
+        queries.invalidateQueries({ queryKey: [key] }),
+      ),
+    );
   return useMutation({
     mutationFn: (input: { offerId: string; response: 'accepted' | 'declined' }) =>
       client.post('offerRespond', { offerId: input.offerId }, { response: input.response }),
-    onSuccess: () =>
-      Promise.all(
-        (['handymanWork', 'handymanDay', 'jobSheet'] as const).map((key) =>
-          queries.invalidateQueries({ queryKey: [key] }),
-        ),
-      ),
+    onSuccess: reread,
+    onError: (error) => (offerClosed(error) ? reread() : undefined),
   });
 }
 

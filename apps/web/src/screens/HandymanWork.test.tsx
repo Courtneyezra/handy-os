@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** One open offer fills the screen. With none, his lists, and the way into his day. */
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { assigned, handymanQuote, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
@@ -115,6 +115,26 @@ describe('the handyman’s list', () => {
     );
     expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Accept job' })).toBeInTheDocument();
+  });
+
+  it('says the offer has closed, and reads his work again, when the server refuses a late accept', async () => {
+    const offer = offerCard(1, { job: job(1, { title: 'Hang three internal doors' }) });
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanWork', { offers: [offer], toApprove: [], quoted: [], booked: [] }),
+        [`POST /v1/offers/${offer.offerId}/respond`]: refusal(409, 'closed'),
+      },
+    });
+    const workReads = () =>
+      calls.filter((call) => call.method === 'GET' && call.path === '/v1/handyman/work').length;
+    const accept = await screen.findByRole('button', { name: 'Accept job' });
+    const readsBefore = workReads();
+    await userEvent.click(accept);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^This offer has closed and gone to another handyman\.$/,
+    );
+    await waitFor(() => expect(workReads()).toBeGreaterThan(readsBefore));
   });
 
   it('shows no pay figure when the quote is not drafted yet', async () => {

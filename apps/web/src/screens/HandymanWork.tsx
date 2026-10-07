@@ -8,7 +8,7 @@ import { formatPence } from '@handy-os/domain';
 import { Button, OfferClock } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { LIVE_REFRESH_MS, useOfferAnswer, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { plural } from '../lib/format';
 import { CardLink, Muted, PageTitle, Section } from '../ui/chrome';
@@ -72,9 +72,12 @@ export function OfferScreen({ offer, now, count }: { offer: OfferCard; now: Date
           </Button>
         </div>
       )}
-      {answer.isError && (
-        <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
-      )}
+      {answer.isError &&
+        (offerClosed(answer.error) ? (
+          <p role="alert">This offer has closed and gone to another handyman.</p>
+        ) : (
+          <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
+        ))}
     </section>
   );
 }
