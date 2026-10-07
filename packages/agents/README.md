@@ -31,7 +31,9 @@ fixed lines and hands them back on a retry, so a turn handed over again records 
 `gate.ts` says the same. Nothing hosts the worker yet, so nothing runs outside a test.
 
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
-for the lane). The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
+for the lane). The one exception is a date change on a booked job: when a `dateChange` reader is
+handed in (the worker's is `apps/worker/src/date-change.ts`), the desk sends the assigned
+handyman's diary picker instead (rulings 136, 230, 252) and never moves the date in chat. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
 its own, `apps/worker/src/quote-draft.ts`) and the file is ready: the job confirmed, with its type
 and a full postcode. Without a drafter, or before the file is ready, a quoting subject is still
 held, and so is a question about a quote that has already gone out. Also not built here: the
