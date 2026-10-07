@@ -69,7 +69,7 @@ Customer pages use the Handy Services surface (navy, amber, Poppins). The handym
 and the founder view use the internal surface (slate and amber). `/gallery` renders each component
 on invented data; it is not in the navigation.
 
-`src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`,
+`src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`, `Eyebrow`, `Muted`,
 `CardLink`, `Empty`, `Failed`, `Loading`, `Notice`). The reference's customer line "ID checked ·
 insured · rated 4.9" is shown only from business settings when a screen has them.
 
