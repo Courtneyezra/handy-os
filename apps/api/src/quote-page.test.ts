@@ -1428,14 +1428,35 @@ describe('extra work found on site, answered on the quote page', () => {
       documents,
       notices,
     });
-    const refused = await telling(
-      new Request(`${API}${path('acceptExtraWork', token)}`, {
-        method: 'POST',
-        body: JSON.stringify({ extraWorkId: held.extraWorkId }),
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
+    const accept = () =>
+      telling(
+        new Request(`${API}${path('acceptExtraWork', token)}`, {
+          method: 'POST',
+          body: JSON.stringify({ extraWorkId: held.extraWorkId }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    const refused = await accept();
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(await one<{ total: number }>(invoice, [jobId])).toEqual(before);
+    // Ben is told: one card for the job, with the total the customer was asked to accept and what they paid.
+    const belowPaid = async () => (await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid');
+    const cards = await belowPaid();
+    expect(cards).toMatchObject([
+      {
+        kind: 'below_paid',
+        assignee: 'desk',
+        proposedTotalPence: shown.extraWork!.totalPence,
+        paidPence: shown.booking!.paidPence,
+      },
+    ]);
+    // Tapping accept again is refused the same way, and leaves that one open card.
+    const again = await accept();
+    expect([again.status, await again.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await belowPaid()).toEqual(cards);
     expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
       status: 'proposed',
     });

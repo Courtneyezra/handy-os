@@ -33,6 +33,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { raiseBelowPaid } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { extendInvoice } from '@handy-os/money';
@@ -851,6 +852,31 @@ async function authoriseCustomer(scope: BusinessScope, partyId: string, jobId: s
   if (can(principal, 'approvals.decide')) return;
   if (job.customerPartyId === partyId) return;
   throw new JobCommandError('not_found');
+}
+
+/**
+ * Accepting the extra work was refused because its total is below what the customer has paid. In its
+ * own transaction, after that refusal, Ben gets one card for the proposal the customer was asked to
+ * accept. Nothing is accepted and no money moves. Null when no proposal is waiting.
+ */
+export async function raiseExtraWorkBelowPaid(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; extraWorkId?: string },
+  refused: { proposedTotalPence: number; paidPence: number },
+) {
+  return withBusiness(db, context, async (scope) => {
+    const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
+    const open = rows[0]?.status === 'proposed' ? rows[0] : null;
+    if (!open) return null;
+    return raiseBelowPaid(scope, {
+      jobId: input.jobId,
+      versionId: open.quoteVersionId,
+      proposedTotalPence: refused.proposedTotalPence,
+      paidPence: refused.paidPence,
+      by: partyActor(input.byPartyId),
+    });
+  });
 }
 
 /**

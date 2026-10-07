@@ -396,7 +396,7 @@ export async function extendInvoice(
     throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
   }
   if (newTotal < paidPence) {
-    throw new TotalBelowPaidError(invoice.id);
+    throw new TotalBelowPaidError(invoice.id, newTotal, paidPence);
   }
   const outstandingPence = newTotal - paidPence;
   const vatPence = lineTotals(priced, await loadVatAccounting(scope)).vatPence;

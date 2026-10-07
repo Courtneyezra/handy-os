@@ -11,7 +11,7 @@ import {
   JobPhotoRequest,
   JobProgressRequest,
 } from '@handy-os/contracts';
-import type { Database } from '@handy-os/db';
+import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
   acceptExtraWork,
@@ -19,6 +19,7 @@ import {
   declineExtraWork,
   JobCommandError,
   proposeExtraWork,
+  raiseExtraWorkBelowPaid,
   recordTaskPhoto,
   reportProgress,
   type ObjectStore,
@@ -176,13 +177,31 @@ async function answered(request: Request): Promise<{ extraWorkId?: string }> {
   return extraWorkId ? { extraWorkId } : {};
 }
 
+/**
+ * Accept extra work, from the quote page or the desk. Refused below what the customer has paid, Ben
+ * gets a card for it once the accept has rolled back, and the refusal stands.
+ */
+export async function acceptOrRaiseBelowPaid(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; extraWorkId?: string },
+  notices?: GateDeps | null,
+) {
+  try {
+    return await acceptExtraWork(db, context, input, notices);
+  } catch (error) {
+    if (error instanceof TotalBelowPaidError) await raiseExtraWorkBelowPaid(db, context, input, error);
+    throw error;
+  }
+}
+
 export async function postExtraAccept(
   deps: CommandDeps,
   principal: Principal,
   jobId: string,
   request: Request,
 ) {
-  return acceptExtraWork(
+  return acceptOrRaiseBelowPaid(
     deps.db,
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },

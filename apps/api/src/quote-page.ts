@@ -62,12 +62,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseComplaint, raisePaidWithoutDate, resolveException } from '@handy-os/desk';
-import {
-  hasAcceptedExtraWork,
-  acceptExtraWork,
-  declineExtraWork,
-  pendingExtraWork,
-} from '@handy-os/orchestration';
+import { hasAcceptedExtraWork, declineExtraWork, pendingExtraWork } from '@handy-os/orchestration';
 import {
   cancelCheckout,
   failCheckout,
@@ -124,7 +119,7 @@ import {
   ukDay,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { commandFailure } from './commands';
+import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -887,7 +882,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const businessId = businessOfQuoteLinkToken(token);
     const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
-    const answer = decision === 'accept' ? acceptExtraWork : declineExtraWork;
+    const answer = decision === 'accept' ? acceptOrRaiseBelowPaid : declineExtraWork;
     try {
       await answer(
         deps.db,

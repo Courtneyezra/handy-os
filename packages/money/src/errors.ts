@@ -35,7 +35,11 @@ export class InvoiceExistsError extends MoneyRuleError {
 
 /** Accepted work would bring the invoice below what the customer has already paid. */
 export class TotalBelowPaidError extends MoneyRuleError {
-  constructor(invoiceId: string) {
+  constructor(
+    invoiceId: string,
+    readonly proposedTotalPence: number,
+    readonly paidPence: number,
+  ) {
     super(`accepted work cannot take invoice ${invoiceId} below what the customer has already paid`);
   }
 }

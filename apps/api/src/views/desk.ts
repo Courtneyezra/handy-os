@@ -204,6 +204,13 @@ function toItem(
       return { ...shared, kind: 'message_unsent', reason: row.context.refusal };
     case 'call_to_reconcile':
       return { ...shared, kind: 'call_to_reconcile' };
+    case 'below_paid':
+      return {
+        ...shared,
+        kind: 'below_paid',
+        proposedTotalPence: row.context.proposedTotalPence,
+        paidPence: row.context.paidPence,
+      };
     case 'held':
       return { ...shared, kind: 'held', reason: row.reason };
   }

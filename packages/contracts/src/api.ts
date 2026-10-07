@@ -309,6 +309,15 @@ export const CallToReconcileException = z.object({
 });
 export type CallToReconcileException = z.infer<typeof CallToReconcileException>;
 
+export const BelowPaidException = z.object({
+  ...exception,
+  kind: z.literal('below_paid'),
+  /** The total of the extra work's quote, less than what the customer had already paid. */
+  proposedTotalPence: z.number().int().nonnegative(),
+  paidPence: z.number().int().nonnegative(),
+});
+export type BelowPaidException = z.infer<typeof BelowPaidException>;
+
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
@@ -329,6 +338,7 @@ export const ExceptionItem = z.discriminatedUnion('kind', [
   ReceiptToCheckException,
   MessageUnsentException,
   CallToReconcileException,
+  BelowPaidException,
   HeldException,
 ]);
 export type ExceptionItem = z.infer<typeof ExceptionItem>;

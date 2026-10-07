@@ -1,0 +1,2 @@
+ALTER TABLE "exceptions" DROP CONSTRAINT "exceptions_kind_check";--> statement-breakpoint
+ALTER TABLE "exceptions" ADD CONSTRAINT "exceptions_kind_check" CHECK ("exceptions"."kind" in ('unassigned', 'outside_guardrails', 'complaint', 'refund', 'unallocated_payment', 'paid_without_date', 'receipt_to_check', 'message_unsent', 'call_to_reconcile', 'below_paid', 'held'));
