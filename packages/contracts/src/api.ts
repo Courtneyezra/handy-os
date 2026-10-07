@@ -694,6 +694,15 @@ export const QuotePageView = z.object({
       insured: z.string().min(1).max(80).optional(),
       /** `invoice.review_summary`, when set. */
       rating: z.string().min(1).max(80).optional(),
+      /** Insurance policy facts, only when the business has entered current proof in its settings. */
+      insurance: z
+        .object({
+          insurer: z.string().min(1).max(80),
+          validFrom: z.iso.date(),
+          validUntil: z.iso.date(),
+          limits: z.array(z.string().min(1).max(120)).min(1).max(8),
+        })
+        .optional(),
     })
     .optional(),
   /** Where "book another job" goes: the web enquiry form for this business. Set once the job is paid. */
@@ -1262,7 +1271,7 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.object({
       resolution: z.enum(EXCEPTION_RESOLUTIONS),
-      /** How it was settled. Required to close a `held` card. */
+      /** How it was settled. Required to close held and complaint cards. */
       note: z.string().trim().min(1).max(500).optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),

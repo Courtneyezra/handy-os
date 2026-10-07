@@ -298,7 +298,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.assignee === 'founder') {
     if (!canManage) return [];
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
-    return [...takeIt(), done(item)];
+    return [...takeIt(), item.kind === 'complaint' ? { ...done(item), needs: 'note' } : done(item)];
   }
   if (item.kind === 'unassigned')
     return [
@@ -306,7 +306,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
     ];
   if (item.kind === 'complaint')
-    return [{ label: 'Close it', key: 'resolveException', body: { resolution: 'cleared' } }];
+    return [{ label: 'Close it', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' }];
   if (item.kind === 'refund')
     return [done(item), { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' } }];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
@@ -414,9 +414,11 @@ export function ExceptionCard({
               <li key={option}>{option}</li>
             ))}
           </ul>
-          {actions.some((next) => next.needs === 'note') && (
+          {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
             <label className="hs-stack">
-              How you settled it
+              {item.kind === 'complaint'
+                ? 'What you did to put it right (include any refund or return visit)'
+                : 'How you settled it'}
               <textarea
                 value={note}
                 maxLength={500}
@@ -493,14 +495,14 @@ export function ExceptionCard({
                 <Button
                   variant="dark"
                   block={false}
-                  disabled={action.isPending}
+                  disabled={action.isPending || !given.note}
                   onClick={() => {
                     setFailed(false);
                     void action
                       .mutateAsync({
                         key: 'resolveException',
                         exceptionId: item.id,
-                        body: { resolution: 'refunded', amountPence: refundPence },
+                        body: { resolution: 'refunded', amountPence: refundPence, note: given.note },
                       })
                       .catch(() => setFailed(true));
                   }}

@@ -254,7 +254,7 @@ describe('the customer’s quote', () => {
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
     expect(screen.getByText(/no pay-later option/)).toBeInTheDocument();
-    expect(screen.getByText(/Guaranteed by Handy Services/)).toBeInTheDocument();
+    expect(screen.getByText(/Your job and payment stay on one record/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('You earn');
     expect(document.body.textContent).not.toContain('paid after sign-off');
     expect(screen.getByRole('link', { name: 'Message us' })).toHaveAttribute(
@@ -691,6 +691,24 @@ describe('the customer’s quote', () => {
       ...over,
     });
 
+  it('shows configured insurance proof and omits it when the business has not set it', async () => {
+    const insurance = {
+      insurer: 'Example Mutual',
+      validFrom: '2026-01-01',
+      validUntil: '2026-12-31',
+      limits: ['Public liability: £2,000,000'],
+    };
+    renderQuote([view()]);
+    expect(screen.queryByRole('region', { name: 'Insurance details' })).not.toBeInTheDocument();
+    cleanup();
+
+    renderQuote([view({ trust: { insurance } })]);
+    const details = await screen.findByRole('region', { name: 'Insurance details' });
+    expect(details).toHaveTextContent('Example Mutual');
+    expect(details).toHaveTextContent('1 Jan 2026 to 31 Dec 2026');
+    expect(details).toHaveTextContent('Public liability: £2,000,000');
+  });
+
   it('tracks a booked job, and says so when the date has passed without him setting off', async () => {
     const { unmount } = render(
       <Holder>
@@ -704,7 +722,13 @@ describe('the customer’s quote', () => {
     expect(booking).toHaveTextContent('£69 paid');
     expect(booking).toHaveTextContent('Two quick things for the day');
     expect(booking).toHaveTextContent('Reply on WhatsApp');
-    expect(booking).toHaveTextContent('Every job booked through Handy Services is guaranteed.');
+    const protection = screen.getAllByRole('region', { name: 'Handy booking protection' });
+    expect(protection).toHaveLength(1);
+    expect(protection[0]).toHaveTextContent('put it right at no charge within 12 months of the job');
+    expect(protection[0]).toHaveTextContent(
+      'If extra work is needed, you accept a revised quote before it starts.',
+    );
+    expect(protection[0]).toHaveTextContent('Your legal rights still apply.');
     expect(screen.getByRole('link', { name: 'Change the date' })).toHaveAttribute(
       'href',
       'https://wa.me/447700900123?text=I%20would%20like%20to%20change%20the%20date',

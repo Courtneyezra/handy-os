@@ -307,18 +307,22 @@ async function quoteOnPage(scope: BusinessScope, version: QuoteVersionView): Pro
  * The trust line, only from settings the business has set. An unset claim is left out, so the page
  * cannot print "insured" or a rating that nobody recorded.
  */
-async function trustOnPage(scope: BusinessScope): Promise<QuotePageView['trust']> {
-  const [identity, insured, rating] = await Promise.all([
+async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
+  const [identity, insured, rating, policy] = await Promise.all([
     readMoneySetting(scope, 'invoice.dbs'),
     readMoneySetting(scope, 'invoice.insured'),
     readMoneySetting(scope, 'invoice.review_summary'),
+    readMoneySetting(scope, 'insurance.policy'),
   ]);
+  const today = ukDay(now);
+  const insurance = policy && policy.validFrom <= today && today <= policy.validUntil ? policy : undefined;
   const trust = {
     ...(identity ? { identity } : {}),
     ...(insured ? { insured } : {}),
     ...(rating ? { rating } : {}),
+    ...(insurance ? { insurance } : {}),
   };
-  return identity || insured || rating ? trust : undefined;
+  return identity || insured || rating || insurance ? trust : undefined;
 }
 
 /** Booked, on the way, arrived, or done, from the job's stage and the handyman's last tap. */
@@ -376,7 +380,7 @@ async function pageOf(
   opening: boolean,
   apiBase: string,
 ): Promise<QuotePageView> {
-  const trust = await trustOnPage(scope);
+  const trust = await trustOnPage(scope, now);
   const base = {
     business: standing.business,
     customerFirstName: firstNameOf(standing.customerName),

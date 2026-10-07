@@ -1614,6 +1614,17 @@ describe('a concern about a paid job, and the trust line', () => {
       await setMoneySetting(scope, 'invoice.dbs', 'Identity checked', TEST);
       await setMoneySetting(scope, 'invoice.insured', 'Insured for the work', TEST);
       await setMoneySetting(scope, 'invoice.review_summary', 'Customers say the work is careful', TEST);
+      await setMoneySetting(
+        scope,
+        'insurance.policy',
+        {
+          insurer: 'Example Mutual',
+          validFrom: '2026-01-01',
+          validUntil: '2026-12-31',
+          limits: ['Public liability: £2,000,000'],
+        },
+        TEST,
+      );
     });
     // Last in the file: these settings stay on the shared database.
     const shown = await page(token);
@@ -1621,8 +1632,20 @@ describe('a concern about a paid job, and the trust line', () => {
       identity: 'Identity checked',
       insured: 'Insured for the work',
       rating: 'Customers say the work is careful',
+      insurance: {
+        insurer: 'Example Mutual',
+        validFrom: '2026-01-01',
+        validUntil: '2026-12-31',
+        limits: ['Public liability: £2,000,000'],
+      },
     });
     expect(JSON.stringify(shown)).not.toContain('4.9');
     expect(JSON.stringify(shown)).not.toContain('You earn');
+
+    // A policy that has run out is not shown as current proof; the other claims stay.
+    now = new Date('2027-01-01T10:00:00Z');
+    const lapsed = await page(token);
+    expect(lapsed.trust?.insurance).toBeUndefined();
+    expect(lapsed.trust?.identity).toBe('Identity checked');
   });
 });

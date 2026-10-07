@@ -120,6 +120,7 @@ export async function resolveDeskException(
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
+  if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {
     if (resolution !== 'approved' && resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
     const decision = resolution === 'approved' ? 'approve' : 'decline';

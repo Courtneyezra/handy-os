@@ -185,7 +185,11 @@ outstanding: presented, not issued again.
   The phone and mailbox on it are the business's own sender identities. Standard PDF fonts stand in
   for Poppins, which this repository does not carry. A character those fonts cannot draw is replaced, so a name cannot stop the invoice being presented. Insurance,
   review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
-  `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set.
+  `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set. Quote
+  and booking pages show policy proof only when `insurance.policy` contains the insurer, policy dates
+  and approved limit wording, and only while its dates cover today; it has no default. Every invoice
+  carries the put-right promise (no charge within 12 months of the job) and that legal rights still
+  apply.
 - The amount asked of the provider is the invoice's outstanding balance. Accepted extra work adds
   its lines to this invoice, with VAT on every line, and the balance becomes the new outstanding.
   Accepted work that would take the invoice below what the customer has already paid is refused

@@ -22,7 +22,8 @@ tracker and the web form:
   handyman, offer it round again, take it to the founder or back), each sent to the API. A message
   held because she has more than one live job and it names none (`which_job`) shows her words and the
   jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
-  her himself, which leaves it on no job. Beside it, every open job (`/desk/jobs`), to look at. Receipts
+  her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of
+  what was done to put it right, including any return visit. Beside it, every open job (`/desk/jobs`), to look at. Receipts
   sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing.
@@ -30,8 +31,11 @@ tracker and the web form:
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
   in one step. The balance is said under the button. There is no pay-later option. Once booked, the
   same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
-  work is accepted or declined, then the finished work and the balance. A trust line is shown only
-  when the business has set one. The web form (`/enquire/:businessId`) starts an enquiry: the postcode
+  work is accepted or declined, then the finished work and the balance. Beside the price and on the
+  finished job, one short note explains what booking through the business means: the job and payment
+  on one record, the no-charge put-right within 12 months, a revised quote accepted before extra work,
+  and legal rights still applying. A trust line is shown only when the business has set one, and
+  insurance details only from the `insurance.policy` setting (`packages/money/README.md`). The web form (`/enquire/:businessId`) starts an enquiry: the postcode
   and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
   email, and the success view does not read her number back. `docs/personas.md` says who each
   screen is for.

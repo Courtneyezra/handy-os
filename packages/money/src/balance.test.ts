@@ -126,6 +126,11 @@ describe('presenting the balance', () => {
     });
     expect(presented.payUrl).toMatch(/^https:\/\/pay\.example\.invalid\//);
     expect(presented.pdf[0]).toBe(0x25);
+    const words = pdfWords(presented.pdf);
+    expect(words).toContain(
+      'If the work is not right, we will put it right at no charge within 12 months of the job.',
+    );
+    expect(words).toContain('Your legal rights still apply.');
     expect(requests()).toBe(1);
     // The seeded customer has a plain STOP, so the invoice goes on email only.
     expect(sent.notices.map((notice) => notice.channel)).toEqual(['email']);
