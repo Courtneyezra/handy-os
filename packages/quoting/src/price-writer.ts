@@ -1,9 +1,10 @@
 /**
- * THE ONE PRICE WRITER. A price is stored in exactly this file, and every price it stores is one
- * the engine computed, or the reissue rule's fixed step from one: `draftQuote` stores the engine's
- * own draft, `approveOrEditQuote` stores what the engine makes of a person's change to the inputs,
- * `reissueQuote` stores a lapsed quote again at the price the rule gives. No command here takes a
- * price, and the lint refuses a write to the quote tables from anywhere else (eslint.config.mjs).
+ * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
+ * engine computed, or the reissue rule's fixed step from one, except `recordImportedQuote`, which
+ * stores a price the current app already charged, as version 1, at cutover. `draftQuote` stores the
+ * engine's own draft, `approveOrEditQuote` stores what the engine makes of a person's change to the
+ * inputs, `reissueQuote` stores a lapsed quote again at the price the rule gives. The lint refuses a
+ * write to the quote tables from anywhere else (eslint.config.mjs).
  *
  *   draftQuote            an estimate, priced by the engine, as the quote's draft version
  *   approveOrEditQuote    the assigned handyman (or the operator) approves a version as it stands,
@@ -17,6 +18,9 @@
  *   declineOfferedQuote   the customer declines extra work; the quote that stood is untouched
  *   reissueQuote          a version whose price lock lapsed is issued again when someone asks:
  *                         once at five per cent more, then once more at that price
+ *   recordImportedQuote   a price the current app already charged, stored as version 1. The engine
+ *                         does not recompute it. A draft can be repriced when someone approves it;
+ *                         a price that was already sent stays, and a person stands behind it
  *
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
  * written with its event in the same transaction, through the one event path.
@@ -24,11 +28,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   agentActor,
+  isJobCategory,
   isUuid,
   exceptionKey,
   partyActor,
   type Actor,
   type EnvelopeBreachKind,
+  type JobCategory,
   type JobStage,
   type QuoteReissueKind,
   type QuoteVersionStatus,
@@ -91,6 +97,7 @@ const {
   assignments,
   businesses,
   documents,
+  events,
   estimateAdjustments,
   extraWork,
   jobs,
@@ -1689,4 +1696,204 @@ export async function reissueQuote(
       depositPence,
     };
   });
+}
+
+export interface ImportedQuoteLine {
+  description: string;
+  category: JobCategory;
+  minutes: number;
+  labourPence: number;
+  materialsPence: number;
+}
+
+export interface ImportedQuote {
+  jobId: string;
+  /** Stable across runs. The same key stores the price once. */
+  sourceKey: string;
+  standing: 'draft' | 'approved';
+  /** The person who stands behind a price that was already sent. */
+  approvedByPartyId?: string;
+  lines: ImportedQuoteLine[];
+  depositPence: number;
+  by: Actor;
+}
+
+/**
+ * Store a price the current app already charged, as version 1 of the job's quote. The engine does
+ * not recompute it. A draft can be repriced when someone approves it later; a price that was already
+ * sent is stored approved, and a person stands behind it. Asked again, it changes nothing.
+ */
+export async function recordImportedQuote(
+  scope: BusinessScope,
+  input: ImportedQuote,
+): Promise<{ quoteId: string; versionId: string; versionNo: number; created: boolean }> {
+  if (!isUuid(input.jobId)) throw new JobNotFoundError(String(input.jobId));
+  if (!input.sourceKey.trim()) throw new TypeError('an imported quote needs a stable source key');
+  if (input.standing !== 'draft' && input.standing !== 'approved')
+    throw new TypeError('an imported quote is a draft or already sent');
+  if (input.lines.length < 1) throw new TypeError('an imported quote has at least one line');
+  if (input.standing === 'approved' && !isUuid(input.approvedByPartyId ?? ''))
+    throw new TypeError('a price that was already sent needs a person to stand behind it');
+
+  const whole = (pence: number, label: string) => {
+    if (!Number.isSafeInteger(pence) || pence < 0) throw new TypeError(`${label} is a whole number of pence`);
+  };
+  let labour = 0;
+  let materials = 0;
+  for (const line of input.lines) {
+    if (!line.description.trim()) throw new TypeError('an imported line needs a description');
+    if (!isJobCategory(line.category)) throw new TypeError('an imported line needs a known category');
+    if (!Number.isInteger(line.minutes) || line.minutes < 0)
+      throw new TypeError('an imported line takes a whole number of minutes');
+    whole(line.labourPence, 'labour');
+    whole(line.materialsPence, 'materials');
+    labour += line.labourPence;
+    materials += line.materialsPence;
+  }
+  const total = labour + materials;
+  whole(total, 'the total');
+  whole(input.depositPence, 'the deposit');
+  if (input.depositPence > total) throw new TypeError('the deposit is more than the price');
+
+  const idempotencyKey = `cutover:quote:${input.sourceKey}`;
+  const [seen] = await scope.tx
+    .select({ subjectId: events.subjectId })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  if (seen) {
+    const [version] = await scope.tx
+      .select({ id: quoteVersions.id, quoteId: quoteVersions.quoteId, versionNo: quoteVersions.versionNo })
+      .from(quoteVersions)
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, seen.subjectId)));
+    return {
+      quoteId: version?.quoteId ?? seen.subjectId,
+      versionId: version?.id ?? seen.subjectId,
+      versionNo: version?.versionNo ?? 1,
+      created: false,
+    };
+  }
+
+  const [existing] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
+  if (existing) {
+    const [version] = await scope.tx
+      .select({ id: quoteVersions.id, versionNo: quoteVersions.versionNo })
+      .from(quoteVersions)
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, existing.id)));
+    return {
+      quoteId: existing.id,
+      versionId: version?.id ?? existing.id,
+      versionNo: version?.versionNo ?? 1,
+      created: false,
+    };
+  }
+
+  const [job] = await scope.tx
+    .select({ scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (!job) throw new JobNotFoundError(input.jobId);
+  const [business] = await scope.tx
+    .select({ vatRegistered: businesses.vatRegistered })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  const vatRateBps = business?.vatRegistered ? 2000 : 0;
+  const quoteId = randomUUID();
+  const versionId = randomUUID();
+  const approvedBy = input.standing === 'approved' ? partyActor(input.approvedByPartyId ?? '') : null;
+  const written = input.lines.map((line, index) => {
+    const lineKey = `imported-${index}`;
+    const priced: PricedLine = {
+      lineId: lineKey,
+      description: line.description.trim(),
+      category: line.category,
+      pricingModel: 'time',
+      priceBasis: 'reference',
+      timeEstimateMinutes: line.minutes,
+      referencePricePence: line.labourPence,
+      suggestedPricePence: line.labourPence,
+      guardedPricePence: line.labourPence,
+      floorPence: null,
+      ceilingPence: null,
+      adjustmentFactors: [],
+      materials: [],
+      materialsCostPence: 0,
+      materialsWithMarginPence: line.materialsPence,
+      requiresMaterialCollection: false,
+      fixedTier: null,
+      sku: null,
+      adjustmentPence: 0,
+    };
+    const facts: LineFacts = {
+      lineKey,
+      skuId: null,
+      unitCount: null,
+      selectedTier: null,
+      minutes: line.minutes,
+      aiMinutes: line.minutes,
+      minutesLow: null,
+      minutesHigh: null,
+      allowanceMinutes: 0,
+      timeSource: 'operator',
+      confidence: null,
+      checkThis: true,
+      checkReason: 'imported from the current app; the price stood there',
+      flags: ['imported'],
+      assumptions: [],
+      notIncluded: [],
+      unresolved: null,
+      aiLabourPence: line.labourPence,
+    };
+    return { priced, facts };
+  });
+  const totals: PricedTotals = {
+    lineItems: written.map((line) => line.priced),
+    subtotalPence: labour,
+    totalMaterialsWithMarginPence: materials,
+    batchDiscount: { applied: false, discountPercent: 0, savingsPence: 0, reasoning: '' },
+    finalPricePence: total,
+    guardrails: {
+      floorTriggered: false,
+      ceilingTriggered: false,
+      marginCheckPassed: true,
+      returningCapTriggered: false,
+      adjustments: [],
+      originalPricePence: total,
+      adjustedPricePence: total,
+    },
+  };
+
+  await scope.tx.insert(quotes).values({ id: quoteId, businessId: scope.businessId, jobId: input.jobId });
+  await appendEvent(scope, {
+    type: 'quote.opened',
+    actor: input.by,
+    subjectId: quoteId,
+    payload: { jobId: input.jobId },
+    idempotencyKey: `quote.opened:${input.jobId}`,
+    jobId: input.jobId,
+  });
+  await writeVersion(scope, {
+    id: versionId,
+    quoteId,
+    jobId: input.jobId,
+    versionNo: 1,
+    status: input.standing,
+    supersedesVersionId: null,
+    scopeVersion: job.scopeVersion,
+    createdBy: input.by,
+    approvedBy,
+    envelope: input.standing === 'approved' ? { check: 'inside', breaches: [] } : null,
+    engineTotalPence: total,
+    totals,
+    depositPence: input.depositPence,
+    band: null,
+    pricing: { imported: true },
+    messaging: null,
+    vatRateBps,
+    lines: written,
+    idempotencyKey,
+  });
+  return { quoteId, versionId, versionNo: 1, created: true };
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "ledger_postings" DROP CONSTRAINT "ledger_postings_account_check";--> statement-breakpoint
+ALTER TABLE "ledger_postings" ADD CONSTRAINT "ledger_postings_account_check" CHECK ("ledger_postings"."account" in ('provider_clearing', 'bank', 'accounts_receivable', 'vat_control', 'cis_control', 'contractor_payable', 'unallocated_receipts', 'owner_equity', 'sales', 'subcontract_labour', 'materials', 'irrecoverable_vat', 'payment_fees'));

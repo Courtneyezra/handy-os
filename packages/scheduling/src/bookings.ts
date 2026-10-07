@@ -495,3 +495,116 @@ export async function rewalkBooking(
     moved: true,
   };
 }
+
+/** Two diary places clash when they share a day and one of them is a full day, or they are the same part of the day. */
+export function diaryOverlap(
+  slot: string,
+  days: readonly string[],
+  otherSlot: string,
+  otherDays: readonly string[],
+): boolean {
+  const sharesADay = days.some((day) => otherDays.includes(day));
+  if (!sharesADay) return false;
+  return slot === 'full_day' || otherSlot === 'full_day' || slot === otherSlot;
+}
+
+export interface ImportedBooking {
+  jobId: string;
+  contractorPartyId: string;
+  /** Calendar days, 'YYYY-MM-DD', first to last. */
+  days: string[];
+  slot: SlotType;
+  minutes: number;
+  by: Actor;
+}
+
+export interface ImportedBookingResult {
+  bookingId: string | null;
+  created: boolean;
+  /** Set when the row cannot be booked. A job that already has a place has no reason: nothing changes. */
+  reason?: string;
+}
+
+/**
+ * Put a job that is already in a handyman's diary straight in as confirmed. It does not ask the
+ * resolver to vouch for the day: the place was taken in the current app. A job that already has a
+ * place is left there. A place that shares a day with another held or confirmed booking of his, and
+ * is the same part of the day or either is a full day, is refused. A refusal is returned, not thrown.
+ */
+export async function recordImportedBooking(
+  scope: BusinessScope,
+  input: ImportedBooking,
+  now: Date = new Date(),
+): Promise<ImportedBookingResult> {
+  if (!isUuid(input.jobId) || !isUuid(input.contractorPartyId))
+    throw new TypeError('a booking is for a job and a handyman: both are uuids');
+  if (!(DIARY_SLOTS as readonly string[]).includes(input.slot))
+    return { bookingId: null, created: false, reason: 'unknown slot' };
+  if (
+    input.days.length < 1 ||
+    !input.days.every(isDay) ||
+    !input.days.every((day, index) => index === 0 || input.days[index - 1]! < day)
+  )
+    return { bookingId: null, created: false, reason: 'a day is not a date' };
+  if (input.slot !== 'full_day' && input.days.length > 1) {
+    return {
+      bookingId: null,
+      created: false,
+      reason: input.slot === 'am' ? 'a morning cannot span days' : 'an afternoon cannot span days',
+    };
+  }
+  if (!Number.isInteger(input.minutes) || input.minutes < 1)
+    return { bookingId: null, created: false, reason: 'work takes no time' };
+
+  await lockDiary(scope, input.contractorPartyId);
+  const live = await loadJobBooking(scope, input.jobId);
+  if (live) return { bookingId: live.id, created: false };
+
+  const others = await scope.tx
+    .select({ days: bookings.days, slot: bookings.slot })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.contractorPartyId, input.contractorPartyId),
+        inArray(bookings.status, ['held', 'confirmed']),
+      ),
+    );
+  if (others.some((other) => diaryOverlap(input.slot, input.days, other.slot, other.days)))
+    return { bookingId: null, created: false, reason: 'overlaps a booking already in the diary' };
+
+  const bookingId = randomUUID();
+  const holdExpiresAt = new Date(now.getTime() + 60_000);
+  await scope.tx.insert(bookings).values({
+    id: bookingId,
+    businessId: scope.businessId,
+    jobId: input.jobId,
+    contractorPartyId: input.contractorPartyId,
+    status: 'confirmed',
+    slot: input.slot,
+    days: input.days,
+    firstDay: input.days[0]!,
+    lastDay: input.days.at(-1)!,
+    minutes: input.minutes,
+    heldBy: input.by,
+    heldAt: now,
+    holdExpiresAt,
+    confirmedAt: now,
+  });
+  await appendEvent(scope, {
+    type: 'booking.confirmed',
+    actor: input.by,
+    subjectId: bookingId,
+    payload: {
+      contractorPartyId: input.contractorPartyId,
+      day: input.days[0]!,
+      slot: input.slot,
+      days: input.days.length,
+    },
+    idempotencyKey: `cutover:booking:${input.jobId}`,
+    occurredAt: now,
+    jobId: input.jobId,
+    partyId: input.contractorPartyId,
+  });
+  return { bookingId, created: true };
+}

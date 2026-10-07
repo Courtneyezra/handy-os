@@ -175,6 +175,9 @@ outstanding: presented, not issued again.
   When none was sent, delivered or is still with the provider (the email did not go, and neither
   WhatsApp nor SMS did, at once or when the provider reports it later), the invoice is on the
   operator's list. One channel that went is enough to keep it off.
+- A presented invoice with no pay link is on the operator's list at once (`no_payment_link`): no
+  reminder can be sent for it. Today that is an unpaid balance carried across at cutover
+  (`docs/cutover.md`).
 - The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
   and no bank account. It is kept in the document store under a key with an unguessable token,
   which is the customer's link to it: the invoice message carries that link, the quote page shows

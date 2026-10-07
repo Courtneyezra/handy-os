@@ -700,7 +700,7 @@ export async function jobsRecordedOnProperty(
   return rows.flatMap((row) => (row.closedAt ? [{ jobId: row.jobId, closedAt: row.closedAt }] : []));
 }
 
-export type BalanceExceptionReason = 'undelivered' | 'do_not_contact' | 'day_30';
+export type BalanceExceptionReason = 'undelivered' | 'no_payment_link' | 'do_not_contact' | 'day_30';
 
 /**
  * The invoice or a reminder reached the customer on no channel planned for it. Recorded once. A
@@ -764,7 +764,8 @@ export interface BalanceException {
 
 /**
  * Unpaid balances a person should see. One whose notice reached the customer on no channel it was
- * meant for is here at once. A do-not-contact is here from the first reminder day, because the reminders were not
+ * meant for is here at once, and so is one presented with no link to pay through (a balance carried
+ * across at cutover), because no reminder can be sent for it. A do-not-contact is here from the first reminder day, because the reminders were not
  * sent. Everyone else is here from day 30, when the cadence stops writing to the customer. Names are
  * not on this list.
  */
@@ -789,11 +790,13 @@ export async function balanceExceptions(scope: BusinessScope, now: Date): Promis
     const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));
     const reason: BalanceExceptionReason | null = invoice.balanceUndeliveredAt
       ? 'undelivered'
-      : stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
-        ? 'do_not_contact'
-        : daysSincePresented >= BALANCE_ESCALATION_STEP
-          ? 'day_30'
-          : null;
+      : !invoice.balancePayUrl
+        ? 'no_payment_link'
+        : stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
+          ? 'do_not_contact'
+          : daysSincePresented >= BALANCE_ESCALATION_STEP
+            ? 'day_30'
+            : null;
     if (!reason) continue;
     found.push({
       invoiceId: invoice.id,

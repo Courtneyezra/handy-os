@@ -33,6 +33,8 @@ export interface NewOptOut {
   /** The turn that said it. */
   turnId?: string;
   by: Actor;
+  /** Original timestamp when carrying an existing suppression across at cutover. */
+  recordedAt?: Date;
 }
 
 /**
@@ -43,6 +45,8 @@ export async function recordOptOut(
   scope: BusinessScope,
   optOut: NewOptOut,
 ): Promise<{ consentId: string; recorded: boolean }> {
+  if (optOut.recordedAt && !Number.isFinite(optOut.recordedAt.getTime()))
+    throw new TypeError('recordedAt must be a valid instant');
   const [held] = await scope.tx
     .select({ id: consents.id })
     .from(consents)
@@ -65,6 +69,7 @@ export async function recordOptOut(
     scope: optOut.scope,
     channel: optOut.channel ?? null,
     recordedFromTurnId: optOut.turnId ?? null,
+    ...(optOut.recordedAt ? { recordedAt: optOut.recordedAt } : {}),
   });
   await appendEvent(scope, {
     type: 'consent.recorded',
@@ -73,6 +78,7 @@ export async function recordOptOut(
     payload: { kind: 'opt_out', scope: optOut.scope },
     idempotencyKey: `consent.recorded:${consentId}`,
     partyId: optOut.partyId,
+    ...(optOut.recordedAt ? { occurredAt: optOut.recordedAt } : {}),
     ...(optOut.channel ? { channel: optOut.channel } : {}),
   });
   return { consentId, recorded: true };

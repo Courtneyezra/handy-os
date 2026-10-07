@@ -2,7 +2,8 @@
  * @handy-os/quoting
  *
  * The pricing engine, the estimator, and quote versions. Owns the ONE PRICE WRITER: a price is
- * stored only by price-writer.ts, and every price it stores is one the engine computed.
+ * stored only by price-writer.ts. Every price it stores is one the engine computed, except
+ * `recordImportedQuote`, which stores a price the current app already charged.
  *
  *   price / reprice          the engine: settings, the price list and the model are handed to it
  *   runEstimate              the estimator: it measures, and its belt refuses a price
@@ -18,6 +19,9 @@
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
  *   deliverApprovedQuote     the quote link, through the outbound gate, once a version is approved
+ *   recordImportedQuote      a price the current app already charged, stored as version 1 at cutover.
+ *                            The engine does not recompute it. A draft can be repriced when someone
+ *                            approves it; a price that was already sent stays, stood behind by a person
  *
  * See README.md for the rules and docs/pricing-provenance.md for where the engine came from.
  */
@@ -112,6 +116,7 @@ export {
   QuoteEditRejectedError,
   QuoteNotLapsedError,
   QuoteVersionNotFoundError,
+  recordImportedQuote,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
@@ -124,6 +129,8 @@ export {
   type OfferedDecision,
   type OfferedDecisionInput,
   type QuoteDecision,
+  type ImportedQuote,
+  type ImportedQuoteLine,
   type ReissuedQuote,
   type ReissueInput,
 } from './price-writer';

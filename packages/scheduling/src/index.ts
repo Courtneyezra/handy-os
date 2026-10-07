@@ -9,10 +9,13 @@
  * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held for a customer
  * while they pay, then booked, and the resolver takes both off what a day can offer. Moving a
  * booking (`rewalkBooking`) is for extra work the customer accepted. Cancelling a booking is a
- * later change. The customer is told through `sendJobNotice` (SMS).
+ * later change. A cutover booking (`recordImportedBooking`) is written straight in as confirmed, and
+ * a cutover standing day (`importStandingDay`) is stored without a vouch until someone gives one.
+ * The customer is told through `sendJobNotice` (SMS).
  */
 export {
   blockDate,
+  importStandingDay,
   setStandingDay,
   setTypedDay,
   unblockDate,
@@ -23,10 +26,12 @@ export {
   BookingNotConfirmedError,
   BookingNotFoundError,
   confirmBooking,
+  diaryOverlap,
   holdSlot,
   JobAlreadyBookedError,
   loadJobBooking,
   NoDayError,
+  recordImportedBooking,
   releaseHold,
   rewalkBooking,
   SLOT_HOLD_MINUTES,
@@ -35,6 +40,8 @@ export {
   type ConfirmedBooking,
   type HeldSlot,
   type HoldRequest,
+  type ImportedBooking,
+  type ImportedBookingResult,
   type RewalkResult,
 } from './bookings';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';

@@ -198,6 +198,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, provider: z.enum(LOGIN_PROVIDERS) }),
   },
+  'cutover.row_recorded': { subject: 'parties', version: 1, payload: none },
   'property.created': { subject: 'properties', version: 1, payload: none },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
   'job.created': {

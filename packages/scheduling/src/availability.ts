@@ -232,3 +232,60 @@ export async function unblockDate(
   });
   return { unblocked: true };
 }
+
+/**
+ * Store one weekday of a standing week brought across at cutover. Nobody has vouched for it, so the
+ * resolver does not offer it until someone does. A weekday that already has a row is left as it
+ * stands, including one somebody has since vouched for.
+ */
+export async function importStandingDay(
+  scope: BusinessScope,
+  input: {
+    partyId: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    isActive: boolean;
+    by: Actor;
+  },
+  now: Date = new Date(),
+): Promise<{ patternId: string; imported: boolean }> {
+  checkParty(input.partyId);
+  if (!Number.isInteger(input.dayOfWeek) || input.dayOfWeek < 0 || input.dayOfWeek > 6)
+    throw new TypeError('dayOfWeek is 0 (Sunday) to 6 (Saturday)');
+  checkWindow(input.startTime, input.endTime);
+  const [held] = await scope.tx
+    .select({ id: availabilityPatterns.id })
+    .from(availabilityPatterns)
+    .where(
+      and(
+        eq(availabilityPatterns.businessId, scope.businessId),
+        eq(availabilityPatterns.partyId, input.partyId),
+        eq(availabilityPatterns.dayOfWeek, input.dayOfWeek),
+      ),
+    );
+  if (held) return { patternId: held.id, imported: false };
+
+  const patternId = randomUUID();
+  await scope.tx.insert(availabilityPatterns).values({
+    id: patternId,
+    businessId: scope.businessId,
+    partyId: input.partyId,
+    dayOfWeek: input.dayOfWeek,
+    startTime: input.startTime,
+    endTime: input.endTime,
+    isActive: input.isActive,
+    confirmedBy: null,
+    confirmedAt: null,
+  });
+  await appendEvent(scope, {
+    type: 'availability.pattern_set',
+    actor: input.by,
+    subjectId: patternId,
+    payload: { partyId: input.partyId, dayOfWeek: input.dayOfWeek, isActive: input.isActive },
+    idempotencyKey: `cutover:standing:${input.partyId}:${input.dayOfWeek}`,
+    occurredAt: now,
+    partyId: input.partyId,
+  });
+  return { patternId, imported: true };
+}
