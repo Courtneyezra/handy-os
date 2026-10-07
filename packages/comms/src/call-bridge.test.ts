@@ -17,7 +17,6 @@ import { liftOptOut, recordOptOut, type Principal } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import {
   beginInboundCall,
-  noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
@@ -36,7 +35,9 @@ import {
   DEFAULT_RECORDING_NOTICE,
 } from './call-settings';
 import { setConversationControl } from './conversations';
-import { recordCallRecording } from './inbound';
+import { recordCallRecording, readCallRecording } from './inbound';
+import { storeCallRecording } from './recording-copy';
+import type { DocumentStore } from '@handy-os/money';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
   createFakeTranscriber,
@@ -646,12 +647,34 @@ describe('a handyman calling the customer', () => {
       `bridge:${call.bridgeId}`,
     ]);
     expect(empty?.body).toBe('');
-    await recordCallRecording(t.db, seeded.first, {
+    const attached = await recordCallRecording(t.db, seeded.first, {
       providerCallId: sid,
       recordingId: 'RElate0001',
     });
-    transcriber.text = '[Handyman]: The tap is done.';
-    await noteBridgeRecording(t.db, seeded.first, sid, deps());
+    if (attached.outcome !== 'recording_attached') throw new Error('recording not attached');
+    const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const store: DocumentStore = {
+      durability: 'stored',
+      put: async (key, bytes, contentType) => {
+        objects.set(key, { bytes, contentType });
+      },
+      get: async (key) => objects.get(key) ?? null,
+    };
+    const copyDeps = {
+      store,
+      provider: { read: async () => ({ bytes: new Uint8Array([1, 2]), contentType: 'audio/wav' }) },
+      bridge: deps({
+        transcriber: {
+          transcribe: async ({ recordingDocumentId }) => {
+            const audio = await readCallRecording(t.db, seeded.first, recordingDocumentId!, store);
+            expect(audio?.bytes).toEqual(new Uint8Array([1, 2]));
+            return '[Handyman]: The tap is done.';
+          },
+        },
+      }),
+    };
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
     const [filled] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
       `bridge:${call.bridgeId}`,
     ]);

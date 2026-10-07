@@ -6,13 +6,20 @@
 import {
   createResendProvider,
   createTwilioProvider,
+  createTwilioRecordingProvider,
   createTwilioVoiceProvider,
+  createDeepgramCallTranscriber,
+  readCallRecording,
   type BridgeDeps,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
-import { createUnavailablePaymentProvider } from '@handy-os/money';
+import {
+  createUnavailablePaymentProvider,
+  s3ObjectStore,
+  documentStoreFromObjectStore,
+} from '@handy-os/money';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { queueHandlers } from './handlers';
@@ -36,11 +43,32 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
     voice: createTwilioVoiceProvider(twilio),
     providers,
   };
+  const documents = documentStoreFromObjectStore(s3ObjectStore({ ...config.objectStorage, ...fetched }));
+  const transcriber = createDeepgramCallTranscriber({
+    apiKey: config.deepgramApiKey,
+    ...fetched,
+    readAudio: async ({ recordingDocumentId }) => {
+      if (!recordingDocumentId) throw new Error('recording document missing');
+      const audio = await readCallRecording(
+        db,
+        { businessId: config.businessId },
+        recordingDocumentId,
+        documents,
+      );
+      if (!audio) throw new Error('stored recording could not be read');
+      return audio;
+    },
+  });
   return {
     providers,
     bridge,
     handlers: queueHandlers({
       db,
+      recordings: {
+        store: documents,
+        provider: createTwilioRecordingProvider(twilio),
+        bridge: { ...bridge, transcriber },
+      },
       notifier: createHandymanNotifier(db, providers),
       providers,
       payments: createUnavailablePaymentProvider(),
