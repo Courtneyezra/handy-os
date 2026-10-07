@@ -84,8 +84,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   await expect(page.getByText('Nothing left to pay.')).toBeVisible();
   await shot(page, info, '12-customer-balance-paid');
-  await page.getByRole('link', { name: 'Book another job' }).tap();
-  await expect(page.getByRole('textbox').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Book again · ask for the same handyman' })).toHaveAttribute(
+    'href',
+    /^https:\/\/wa\.me\/.*Book%20again/,
+  );
   await shot(page, info, '13-customer-book-again');
 });
 

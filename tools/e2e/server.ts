@@ -119,10 +119,13 @@ const server = serve({
         );
       fake.settlePayment(reference, now());
       if (balance?.providerReference === reference) {
+        const payment = await payments.getPayment(reference);
         await withBusiness(database.db, business, (scope) =>
-          settleBalancePayment(scope, payments, {
+          settleBalancePayment(scope, {
             invoiceId: balance!.invoiceId,
             by: systemActor('iphone-payment'),
+            provider: payments.name,
+            payment,
           }),
         );
         return Response.redirect(`${origin}/quote/${quote.token}`, 303);
