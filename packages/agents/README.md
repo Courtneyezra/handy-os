@@ -28,9 +28,10 @@ the database and the business, which this package never opens. The gate keeps a 
 fixed lines and hands them back on a retry, so a turn handed over again records the reply that went.
 `gate.ts` says the same. Nothing hosts the worker yet, so nothing runs outside a test.
 
-Not built here: the Quoting, Scheduling and Service lanes (a subject for one is held for a person,
-named for the lane), the providers behind a photo description and a transcription (handed to the
-layer as routes), and the call bridge, which is `packages/comms`'s.
+Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
+for the lane). The Quoting lane drafts a quote when a drafter is handed in; without one, a quoting
+subject is still held. Also not built here: the providers behind a photo description and a
+transcription (handed to the layer as routes), and the call bridge, which is `packages/comms`'s.
 
 ## No model is called by a check
 

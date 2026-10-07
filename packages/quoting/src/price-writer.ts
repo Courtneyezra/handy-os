@@ -543,11 +543,15 @@ function draftLines(priced: PricedEstimate, estimate: QuoteEstimate): LineToWrit
         allowanceMinutes: suggestion.basis.allowanceMinutes,
         timeSource: suggestion.basis.timeSource,
         confidence: suggestion.basis.confidence,
-        checkThis: suggestion.checkThis,
-        checkReason: suggestion.reason,
+        // A line the coverage belt added was not in the intake's own list, so the handyman checks it.
+        checkThis: suggestion.checkThis || measured?.addedFromThread === true,
+        checkReason:
+          [suggestion.reason, measured?.addedFromThread ? 'added from the thread, check first' : null]
+            .filter((part): part is string => !!part)
+            .join('; ') || null,
         flags: measured?.flags ?? [],
         assumptions: measured?.assumptions ?? [],
-        notIncluded: [],
+        notIncluded: measured?.notIncluded ?? [],
         unresolved: measured?.unresolved ?? null,
         // Only a line the model priced by its description moves with its time at the rate it was priced at.
         aiLabourPence: line.priceBasis === 'model' ? line.guardedPricePence : null,
@@ -658,6 +662,13 @@ export async function draftQuote(
           ...(input.estimate.error ? { error: input.estimate.error } : {}),
           confidence: input.estimate.confidence,
           accessNotes: input.estimate.job.accessNotes,
+          // The model's own minutes, kept when history priced the line, so a later change can calibrate it.
+          lines: input.estimate.lines.map((l) => ({
+            lineKey: l.lineId,
+            modelMinutes: l.modelMinutes,
+            timeSource: l.timeSource,
+          })),
+          addedFromThread: input.estimate.lines.filter((l) => l.addedFromThread).map((l) => l.lineId),
         },
       },
       messaging: result.messaging,

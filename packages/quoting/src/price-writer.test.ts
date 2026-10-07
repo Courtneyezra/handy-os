@@ -225,6 +225,13 @@ describe('the engine’s draft', () => {
     expect(draft.pricing).toMatchObject({
       signals: { urgency: 'standard', materialsSupply: 'we_supply' },
       modelFallback: false,
+      estimate: {
+        lines: [
+          { lineKey: 'line_1', modelMinutes: 60, timeSource: 'model' },
+          { lineKey: 'line_2', modelMinutes: 90, timeSource: 'model' },
+        ],
+        addedFromThread: [],
+      },
     });
 
     const [tap, shelves] = draft.lines;
@@ -295,6 +302,45 @@ describe('the engine’s draft', () => {
       floorPence: 7_200,
       ceilingPence: 18_000,
       vatRateBps: 2000,
+    });
+  });
+
+  it('keeps the model’s minutes when history priced the line, and flags a line added from the thread', async () => {
+    const jobId = await newJob(seeded.first);
+    const drafted = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        intakeLines: [
+          { ...intake[0]!, notIncluded: ['making good the tiles'] },
+          { ...intake[1]!, addedFromThread: true },
+        ],
+      },
+      { llm: goodModel(), runner: goodRunner(), history: async () => [40, 50, 90], retryDelayMs: 0 },
+    );
+    const draft = await version(seeded.first, drafted.versionId);
+    const [tap, shelves] = draft.lines;
+    expect(tap).toMatchObject({
+      timeSource: 'history',
+      aiMinutes: 50,
+      notIncluded: ['making good the tiles'],
+      checkThis: false,
+    });
+    expect(shelves).toMatchObject({
+      timeSource: 'history',
+      aiMinutes: 50,
+      checkThis: true,
+    });
+    expect(shelves?.checkReason).toContain('added from the thread, check first');
+    expect(draft.pricing).toMatchObject({
+      estimate: {
+        lines: [
+          { lineKey: 'line_1', modelMinutes: 60, timeSource: 'history' },
+          { lineKey: 'line_2', modelMinutes: 90, timeSource: 'history' },
+        ],
+        addedFromThread: ['line_2'],
+      },
     });
   });
 

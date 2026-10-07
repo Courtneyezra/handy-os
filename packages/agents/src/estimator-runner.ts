@@ -1,0 +1,81 @@
+/**
+ * The adapters the worker hands the quoting package. The desk's model client speaks the estimator's
+ * tool loop and the engine's structured call. Nothing here prices: the price is written only by
+ * the quoting package's price writer.
+ */
+import { z } from 'zod';
+import type {
+  AgentRunner,
+  AgentRunRequest,
+  ModelClient as QuotingModel,
+  StructuredRequest,
+} from '@handy-os/quoting';
+import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
+
+const stepSchema = z.object({
+  tool: z.string().min(1),
+  input: z.record(z.string(), z.unknown()),
+});
+
+/**
+ * One structured call of the quoting package, made by the desk's client. A failure is thrown. An
+ * error whose words say `max_tokens` is kept as those words, so the estimator retries once.
+ */
+export function asQuotingModel(client: ModelClient): QuotingModel {
+  return {
+    async structured(request: StructuredRequest): Promise<unknown> {
+      const res = await client.structured({
+        role: 'specialist',
+        model: SPECIALIST_MODEL,
+        effort: 'medium',
+        system: request.system,
+        user: request.user,
+        schema: request.schema,
+        maxTokens: request.maxTokens,
+      });
+      if (res.output == null) throw new Error(res.error ?? 'the model returned nothing');
+      return res.output;
+    },
+  };
+}
+
+/**
+ * The estimator's tool loop. Each step names one tool. A thrown refusal is handed back as
+ * `{ refused }`. `submit_build` without a refusal ends the loop.
+ */
+export function asEstimatorRunner(client: ModelClient): AgentRunner {
+  return {
+    async run(request: AgentRunRequest) {
+      const transcript: string[] = [request.goal];
+      for (let turns = 1; turns <= request.maxTurns; turns++) {
+        const res = await client.structured({
+          role: 'specialist',
+          model: SPECIALIST_MODEL,
+          effort: 'medium',
+          system: request.system,
+          user: transcript.join('\n\n'),
+          schema: stepSchema,
+          maxTokens: request.maxTokens,
+        });
+        if (res.output == null) throw new Error(res.error ?? 'the model returned nothing');
+        const step = stepSchema.parse(res.output);
+        const tool = request.tools.find((t) => t.name === step.tool);
+        if (!tool) {
+          transcript.push(
+            `No tool named ${step.tool}. Use one of: ${request.tools.map((t) => t.name).join(', ')}.`,
+          );
+          continue;
+        }
+        try {
+          const result = await tool.run(step.input);
+          if (step.tool === 'submit_build') return { finalText: 'submitted', turns, model: SPECIALIST_MODEL };
+          transcript.push(`Tool ${step.tool} returned: ${JSON.stringify(result)}`);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          transcript.push(`Tool ${step.tool} returned: ${JSON.stringify({ refused: message })}`);
+        }
+      }
+      throw new Error(`the estimator used ${request.maxTurns} turns without submit_build`);
+    },
+  };
+}

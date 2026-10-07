@@ -180,7 +180,7 @@ export async function handleInboundTurn(
       if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
       return turn;
     });
-    result = await deps.desk.handleTurn(file, customerTurnOf(burst));
+    result = await deps.desk.handleTurn(file, customerTurnOf(burst), held.jobId ? { jobId: held.jobId } : {});
     for (const turn of burst) turn.handledBy = result.runId;
     file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
     await withBusiness(db, context, async (scope) => {

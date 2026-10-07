@@ -4,13 +4,13 @@
  * its connection. Every server is linked in process: no port is opened and no model is called.
  *
  * Lifted from handyservices-app `server/comms-v2/mcp/mcp.test.ts`. The cases for what did not come
- * across went with it: the ask agent's board reads, the HTTP mount, and the Diary, Quoting and
- * Service tools. Those three servers exist here and carry no tool until their lanes are built,
- * which is what the last block holds them to.
+ * across went with it: the ask agent's board reads, the HTTP mount, and the Diary and Service
+ * tools. Those two servers exist here and carry no tool until their lanes are built. Quoting
+ * lists the jobs the thread named; drafting is not a tool.
  */
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { MemoryCaseFileStore, customerTurnOf, open, type CaseFile } from '@handy-os/desk';
+import { MemoryCaseFileStore, customerTurnOf, open, recordFact, type CaseFile } from '@handy-os/desk';
 import { FakeModelClient } from '../models/clients';
 import { scope } from '../scoping-specialist';
 import { ToolConnection, TOOL_CATALOGUE, isRefusal, toolCallsLine } from './connection';
@@ -43,9 +43,14 @@ const scopingContexts = (file: CaseFile) => ({
   shared: { files: async () => singleFileView(() => file) },
 });
 
-/** The Quoting lane's connection: its own server carries no tool yet, so it needs no context of its own. */
-const quotingContexts = (file: CaseFile) => ({
+const sharedOnly = (file: CaseFile) => ({
   shared: { files: async () => singleFileView(() => file) },
+});
+
+/** The Quoting lane's connection: the jobs the thread named, and the shared reads. */
+const quotingContexts = (file: CaseFile) => ({
+  quoting: { file: (id: string) => (id === file.id ? structuredClone(file) : null) },
+  ...sharedOnly(file),
 });
 
 describe('which servers each connector reaches (answer 178)', () => {
@@ -301,14 +306,31 @@ describe('a call the transport fails', () => {
   });
 });
 
+describe('the quoting server', () => {
+  it('lists the jobs the thread named, and nothing that writes', async () => {
+    expect(TOOL_CATALOGUE.quoting).toEqual(['named_jobs']);
+    const file = fixture('The kitchen tap is leaking and the side gate latch is snapped');
+    recordFact(file, {
+      key: 'job_type',
+      value: 'leaking kitchen mixer tap; fix side gate latch',
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    const conn = await ToolConnection.open('quoting', quotingContexts(file));
+    const out = await conn.call<{ jobs: string[] }>('named_jobs', { caseFileId: file.id });
+    expect(isRefusal(out)).toBe(false);
+    if (!isRefusal(out)) expect(out.jobs).toEqual(['leaking kitchen mixer tap', 'fix side gate latch']);
+    await conn.close();
+  });
+});
+
 describe('the lanes that are not built yet', () => {
   it('have a server each that lists nothing, needs no context and refuses every call', async () => {
-    expect(TOOL_CATALOGUE.quoting).toEqual([]);
     expect(TOOL_CATALOGUE.diary).toEqual([]);
     expect(TOOL_CATALOGUE.service).toEqual([]);
     const file = fixture('Leaking tap');
-    for (const lane of ['quoting', 'diary', 'service'] as const) {
-      const conn = await ToolConnection.open(lane, quotingContexts(file));
+    for (const lane of ['diary', 'service'] as const) {
+      const conn = await ToolConnection.open(lane, sharedOnly(file));
       expect(conn.servers).toEqual([lane, 'shared']);
       expect((await conn.tools()).every((t) => t.server === 'shared')).toBe(true);
       const out = await conn.call('quote_status', { caseFileId: file.id });
@@ -321,5 +343,6 @@ describe('the lanes that are not built yet', () => {
 
   it('a server that carries tools is never connected without its context', async () => {
     await expect(ToolConnection.open('scoping', {})).rejects.toThrow(/the scoping server needs its context/);
+    await expect(ToolConnection.open('quoting', {})).rejects.toThrow(/the quoting server needs its context/);
   });
 });

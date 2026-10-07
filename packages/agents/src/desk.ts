@@ -9,7 +9,8 @@
  *                in its signed words, and the item waits for a person. Nothing stops the
  *                conversation whole (rulings 247, 254).
  *   gather       Scoping reads the turn and returns facts and a proposal, never prose
- *                (./scoping-specialist.ts).
+ *                (./scoping-specialist.ts). Quoting drafts when a drafter is handed in
+ *                (DeskDeps.quoting). Scheduling and Service are not lanes yet. Neither returns prose.
  *   call offer   once the customer has described the job, to a lead who has not spoken to a person
  *                (rulings 250, 258, 259; @handy-os/desk call-offer.ts).
  *   compose      one composer call, with at most one retry (./composer.ts).
@@ -22,9 +23,10 @@
  * Lifted from handyservices-app `server/comms-v2/desk/desk.ts`, whose `runTurn` this is with the
  * lanes that are not built here taken out. What that leaves different, on purpose:
  *
- *   - Quoting, Scheduling and Service are not lanes yet. A subject the router gives to one of them
- *     is held for a person as its own item, named for the lane that would have answered it, and the
- *     rest of the turn is still answered. No subject is dropped in silence.
+ *   - Quoting drafts when a drafter is handed in (DeskDeps.quoting). Scheduling and Service are not
+ *     lanes yet. A subject the router gives to one of them is held for a person as its own item,
+ *     named for the lane that would have answered it, and the rest of the turn is still answered.
+ *     No subject is dropped in silence.
  *   - There is no live quote, so no figure may be read from one: the router's money hook is the
  *     Quoting lane's to hand in (`quotingRoute`), and until it does money is a person's.
  *   - The send is the gate's. A shut WhatsApp window is the gate's refusal; the template that may
@@ -193,6 +195,7 @@ import {
   type OutboundGate,
 } from './gate';
 import { modelLayer, type ModelClient } from './models/clients';
+import { jobListState, quote, type QuotingLane } from './quoting-specialist';
 import {
   COMPLAINT_FAMILY,
   keepRoute,
@@ -277,6 +280,11 @@ export interface DeskDeps extends CaseFileDeps {
   notify?: (notice: DeskNotice) => Promise<void>;
   /** The Quoting lane's part in a route, once that lane exists. */
   quotingRoute?: QuotingRouteHook;
+  /**
+   * The Quoting lane. Absent, a subject routed to quoting is held as a lane that is not built.
+   * Present, a scoped job with no quote is drafted for the assigned handyman.
+   */
+  quoting?: QuotingLane;
   /** The channel layer's reading of an opt-out keyword in a turn's own words; null when there is none. */
   detectOptOut?: (body: string) => { keyword: string } | null;
   /** Handed every customer turn's verdict on the models. */
@@ -291,8 +299,11 @@ export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
 const OPT_OUT_HELD =
   'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
 
-/** The lanes this desk runs. A subject routed to any other is held for a person, named for that lane. */
+/** The lanes this desk runs before a drafter is handed in. Quoting joins them when one is. */
 const BUILT_LANES: ReadonlySet<string> = new Set(['scoping']);
+
+/** A quote has gone out: the lane does not draft another, and a question about it is not answered here. */
+const SENT_STAGES = new Set(['quoted', 'accepted', 'booked', 'done']);
 
 /** Turn kinds that ask the desk nothing: a thanks, a pause, a promise of more, not ready yet. */
 const ASKS_NOTHING: ReadonlySet<string> = new Set([
@@ -310,6 +321,8 @@ interface RunContext {
   lateArrivals: (() => Turn[]) | null;
   /** The call offer's answer this turn (which time suits, the slot booked, the ring now) until it has gone: it goes alone wherever the turn ends without it. */
   offerAnswerLine: FixedLine | null;
+  /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
+  jobId: string | null;
 }
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
@@ -345,6 +358,11 @@ export class Desk implements DeskLike {
 
   private fileDeps(): CaseFileDeps {
     return { now: this.now, newId: this.deps.newId };
+  }
+
+  /** Scoping always. Quoting once a drafter is handed in. Anything else is held. */
+  private builtLanes(): ReadonlySet<string> {
+    return this.deps.quoting ? new Set(['scoping', 'quoting']) : BUILT_LANES;
   }
 
   private log(line: string): void {
@@ -607,6 +625,10 @@ export class Desk implements DeskLike {
       note: `call offer: the nudge failed (${messageOf(error)})`,
       sent: null,
     }));
+    const aged = await this.draftAgedQuote(file).catch((error: unknown) => ({
+      note: `quoting: the quiet draft failed (${messageOf(error)})`,
+      calls: [] as ModelCallRecord[],
+    }));
     const quietNote = nudge?.sent
       ? "the call offer's one nudge is the only message a clock pass sends a customer"
       : waitingNote;
@@ -614,8 +636,8 @@ export class Desk implements DeskLike {
       file,
       party.personId,
       nudge?.sent?.runId ?? `run_${randomUUID()}`,
-      [],
-      `clock pass: ${quietNote}${nudge ? `; ${nudge.note}` : ''}`,
+      aged?.calls ?? [],
+      `clock pass: ${quietNote}${nudge ? `; ${nudge.note}` : ''}${aged ? `; ${aged.note}` : ''}`,
     );
     return nudge?.sent
       ? {
@@ -630,6 +652,39 @@ export class Desk implements DeskLike {
           landedTurnId: nudge.sent.turnId,
         }
       : nothingSent;
+  }
+
+  /**
+   * Two quiet hours after "is that everything?" with no reply, draft the quote and send nothing.
+   * The worker does not run the clock; a pass that does is the only thing that reaches this.
+   */
+  private async draftAgedQuote(file: CaseFile): Promise<{ note: string; calls: ModelCallRecord[] } | null> {
+    const lane = this.deps.quoting;
+    if (!lane || file.job.quoteRef || !isReady(file) || SENT_STAGES.has(file.stage)) return null;
+    if (jobListState(file, this.now()) !== 'aged') return null;
+    const turn = file.turns.findLast((t) => t.direction === 'inbound' && t.kind !== 'call_transcript');
+    const party = turn ? partyOf(file, turn.partyId) : undefined;
+    if (!turn || !party) return { note: 'quoting: no customer turn to draft from', calls: [] };
+    try {
+      const result = await quote(
+        file,
+        turn,
+        party,
+        { intent: 'quote_request', turnKind: 'acknowledgement', asks: [] },
+        this.client,
+        { lane, now: this.now, file: this.fileDeps() },
+      );
+      const failed = result.proposal.holds.find((h) => h.reason === 'draft_failed');
+      if (failed)
+        this.holdFor(file, 'no_source', `draft_failed: ${failed.match}`, {
+          turn,
+          asked: failed.match,
+          detail: 'the quoting lane',
+        });
+      return { note: result.note ?? 'quoting: the quiet draft ran', calls: result.calls };
+    } catch (error) {
+      return { note: `quoting: the quiet draft failed (${messageOf(error)})`, calls: [] };
+    }
   }
 
   // ---------------------------------------------------------------- one turn
@@ -678,6 +733,7 @@ export class Desk implements DeskLike {
       specialists: [],
       lateArrivals: opts.lateArrivals ?? null,
       offerAnswerLine: null,
+      jobId: opts.jobId ?? null,
     };
     let result: DeskResult;
     try {
@@ -997,6 +1053,8 @@ export class Desk implements DeskLike {
     let citedKbIds: string[] = [];
     const specialists = ctx.specialists;
     let scoping: SpecialistReturn | null = null;
+    /** The one job-list question is this turn's question, so the call offer waits. */
+    let quotingQuestion: boolean;
     // Thanks owed for media that came in well before this turn: a line after the composed reply, never the composer's own words.
     let lateAck: ((apologised: boolean) => FixedLine) | null = null;
     // A question added after everything else as its own bubble: the same-address question in the line
@@ -1369,6 +1427,19 @@ export class Desk implements DeskLike {
           );
           await callbackAsked(turn.body.trim().slice(0, 200), false);
         }
+        // Quoting, once a drafter is handed in: a scoped job is drafted here, before the stage moves to ready.
+        quotingQuestion = await this.gatherQuoting(
+          file,
+          turn,
+          party,
+          route,
+          client,
+          ctx,
+          calls,
+          specialists,
+          scoping,
+          holdFor,
+        );
         // A subject routed to a lane that is not built is held for a person, unless an item this turn already stands for the same words.
         // A quote request waiting on the Quoting lane is held the same, and is no reason to withhold the call offer (ruling 258).
         const waitsForQuoting = (a: Route['asks'][number]) =>
@@ -1417,6 +1488,7 @@ export class Desk implements DeskLike {
             stillListing: route.continuity === 'further_job',
             // The same-address question waits for the offer; everything else the reply already carries leaves the offer to a later turn.
             busy:
+              quotingQuestion ||
               heldBesideQuoting ||
               fixedLines.length > 0 ||
               !!afterLine ||
@@ -2356,7 +2428,63 @@ export class Desk implements DeskLike {
   }
 
   /**
-   * A subject the router gave to a lane this desk does not run yet (Quoting, Scheduling, Service):
+   * The Quoting lane, when a drafter is handed in. A scoped job with no quote is drafted on this
+   * turn. A quoting subject after the quote has gone out is held, not answered with a figure. A
+   * draft that fails is held as no source. Returns whether this turn owes the one job-list question.
+   */
+  private async gatherQuoting(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    route: Route,
+    client: ModelClient,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    specialists: SpecialistReturn[],
+    scoping: SpecialistReturn | null,
+    holdFor: (kind: HeldKind, reason: string, opts?: HoldOptions) => HeldItem | null,
+  ): Promise<boolean> {
+    const lane = this.deps.quoting;
+    if (!lane) return false;
+    const sent = SENT_STAGES.has(file.stage);
+    const wanted = route.subjects.includes('quoting') || (isReady(file) && !file.job.quoteRef);
+    if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
+    const result = await quote(file, turn, party, route, client, {
+      lane,
+      jobId: ctx.jobId,
+      now: this.now,
+      file: this.fileDeps(),
+    });
+    calls.push(...result.calls);
+    specialists.push(result);
+    if (result.error) this.log(`quoting: ${result.error}`);
+    const failed = result.proposal.holds.find((h) => h.reason === 'draft_failed');
+    if (failed)
+      holdFor('no_source', `draft_failed: ${failed.match}`, {
+        asked: failed.match,
+        detail: 'the quoting lane',
+      });
+    if (result.notes?.some((n) => n.kind === 'quote_unreadable') && route.subjects.includes('quoting')) {
+      for (const ask of route.asks) {
+        if (!lanesFor(ask.intent, file.stage).includes('quoting')) continue;
+        const asked = ask.asked?.trim() || turn.body.trim().slice(0, 200);
+        holdFor('no_source', `quote_unreadable: ${ask.intent}: ${asked.slice(0, 120)}`, {
+          asked,
+          detail: 'the quoting lane',
+        });
+      }
+    }
+    if (!result.notes?.some((n) => n.kind === 'job_list_check')) return false;
+    if (scoping) {
+      scoping.proposal.nextQuestion = null;
+      scoping.proposal.mentionPhotos = false;
+    }
+    return true;
+  }
+
+  /**
+   * A subject the router gave to a lane this desk does not run yet (Scheduling, Service, and
+   * Quoting when no drafter is handed in):
    * it is held for a person, named for the lane that would have answered it, so the reply answers
    * the rest and says nothing of that part. Each part of one message is its own item (ruling 155);
    * a later message for the same lane is noted onto the card that stands and its words join what
@@ -2374,7 +2502,7 @@ export class Desk implements DeskLike {
     let held = false;
     for (const ask of route.asks.filter(only)) {
       const lanes = lanesFor(ask.intent, file.stage);
-      if (!lanes.length || lanes.some((l) => BUILT_LANES.has(l))) continue;
+      if (!lanes.length || lanes.some((l) => this.builtLanes().has(l))) continue;
       // A lane the route did not carry is already a held ask of its own (`route.held`).
       if (!lanes.some((l) => route.subjects.includes(l))) continue;
       const lane = lanes.find((l) => route.subjects.includes(l)) ?? lanes[0]!;

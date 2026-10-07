@@ -21,6 +21,7 @@ import {
   type ServerName,
   type ToolSpec,
 } from './servers';
+import { QUOTING_TOOLS, type QuotingContext } from './quoting-server';
 import { SCOPING_TOOLS, type ScopingContext } from './scoping-server';
 import { SHARED_TOOLS, type SharedReadContext } from './shared-server';
 import { span, type ToolCallRecord } from '@handy-os/desk';
@@ -31,19 +32,19 @@ export type { ToolCallRecord };
 type NoContext = Record<string, never>;
 const NO_TOOLS: readonly ToolSpec<NoContext>[] = [];
 
-/** Each server's tools. The Quoting, Diary and Service servers exist and carry none until their lanes are built. */
+/** Each server's tools. Diary and Service carry none until those lanes are built. */
 export const SERVER_TOOLS = {
   scoping: SCOPING_TOOLS,
-  quoting: NO_TOOLS,
+  quoting: QUOTING_TOOLS,
   diary: NO_TOOLS,
   service: NO_TOOLS,
   shared: SHARED_TOOLS,
 } as const;
 
-/** Each server's context: what its tools may read. The lanes with no tools yet need none. */
+/** Each server's context: what its tools may read. A lane with no tools yet needs none. */
 export interface ServerContexts {
   scoping: ScopingContext;
-  quoting: NoContext;
+  quoting: QuotingContext;
   diary: NoContext;
   service: NoContext;
   shared: SharedReadContext;

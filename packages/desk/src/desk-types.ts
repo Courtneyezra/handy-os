@@ -89,6 +89,8 @@ export interface TurnOptions {
    * before the reply goes: any at all, and this run sends nothing and returns them as `joined`.
    */
   lateArrivals?: () => Turn[];
+  /** The job this conversation was opened for, when the intake already has one. */
+  jobId?: string;
 }
 
 export interface DeskLike {

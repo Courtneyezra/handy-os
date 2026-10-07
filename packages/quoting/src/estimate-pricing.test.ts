@@ -22,6 +22,9 @@ const line = (
   unresolved: null,
   procedure: [],
   assumptions: [],
+  modelMinutes: null,
+  notIncluded: [],
+  addedFromThread: false,
   ...over,
 });
 const tap = line({

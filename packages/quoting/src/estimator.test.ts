@@ -195,6 +195,9 @@ describe('the fold', () => {
       minutesHigh: 78,
       confidence: 'high',
       category: 'plumbing_minor',
+      modelMinutes: 60,
+      notIncluded: [],
+      addedFromThread: false,
     });
     expect(a?.reasoning).toMatch(/^6 similar jobs in the last 12 months: median 65 min/);
     expect(a?.assumptions).toEqual(['isolation valve works', 'standard 35mm cartridge']);
@@ -207,12 +210,14 @@ describe('the fold', () => {
       minutesHigh: 117,
       confidence: 'medium',
       category: 'shelving',
+      modelMinutes: 90,
     });
     expect(c).toMatchObject({
       timeSource: 'fallback',
       minutesPoint: 0,
       confidence: 'low',
       category: 'other',
+      modelMinutes: null,
     });
   });
 });
