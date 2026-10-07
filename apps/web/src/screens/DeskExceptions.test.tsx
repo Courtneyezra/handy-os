@@ -481,9 +481,12 @@ describe('the exceptions queue', () => {
     expect(card).toHaveTextContent('With the founder');
     expect(card).toHaveTextContent('£300.00');
     expect(within(card!).queryByRole('button')).toBeNull();
+    expect(screen.getByText('With the founder (1). They stay in the list above.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Repaint the hall' })).toBeInTheDocument();
     operatorView.unmount();
 
     renderApp({
+      at: '/desk',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
         ...answer('deskExceptions', { items: [refund] }),
@@ -636,5 +639,30 @@ describe('the exceptions queue', () => {
       { resolution: 'refunded' },
       { resolution: 'declined' },
     ]);
+  });
+
+  it('names the day, the jobs that are running fine, and the way into the brief', async () => {
+    renderApp({
+      answers: { ...ME, ...answer('deskExceptions', { items: [held], runningFine: 37 }) },
+    });
+    expect(await screen.findByText('Tuesday 6 October')).toBeInTheDocument();
+    expect(screen.getByText('37 jobs are running fine and are not shown.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "This morning's brief" })).toHaveAttribute('href', '/desk/brief');
+    expect(
+      within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Needs me' }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('says one job is running fine, when there is one', async () => {
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [], runningFine: 1 }) } });
+    expect(await screen.findByText('1 job is running fine and is not shown.')).toBeInTheDocument();
+  });
+
+  it('opens a quote outside the limits on its own screen', async () => {
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [outside] }) } });
+    expect(await screen.findByRole('link', { name: 'Open and decide' })).toHaveAttribute(
+      'href',
+      `/desk/item/${encodeURIComponent(outside.id)}`,
+    );
   });
 });

@@ -75,3 +75,80 @@ export function wordsOf(word: string): string {
 
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
+
+const LONG_DATE = new Intl.DateTimeFormat('en-GB', {
+  timeZone: ZONE,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
+const CALENDAR_DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'short',
+});
+
+/** A London date as "Tuesday 6 October". */
+export function longDateLabel(at: Date): string {
+  return LONG_DATE.format(at).replace(',', '');
+}
+
+/** Two calendar dates as "28 Sep to 4 Oct". The strings are already dates, not moments. */
+export function spanDates(from: string, to: string): string {
+  const start = new Date(`${from}T12:00:00Z`);
+  const end = new Date(`${to}T12:00:00Z`);
+  return `${CALENDAR_DAY.format(start)} to ${CALENDAR_DAY.format(end)}`;
+}
+
+/** A duration in seconds: "45s", "9m", "1m 20s", "3h 10m". */
+export function durationLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return mins ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+/** How a count moved against the period before: "2 more than the week before". */
+export function countComparison(now: number, before: number, period: 'week' | 'month'): string {
+  const diff = now - before;
+  if (diff === 0) return `the same as the ${period} before`;
+  return `${Math.abs(diff)} ${diff > 0 ? 'more' : 'fewer'} than the ${period} before`;
+}
+
+/** How a share moved, in percentage points. Null when either share cannot be counted. */
+export function rateComparison(now: number | null, before: number | null): string | null {
+  if (now === null || before === null) return null;
+  const points = Math.round((now - before) * 100);
+  if (points === 0) return 'the same as the week before';
+  return `${Math.abs(points)} points ${points > 0 ? 'up' : 'down'}`;
+}
+
+/** How a typical duration moved. "not available" when this one cannot be counted. */
+export function durationComparison(now: number | null, before: number | null): string {
+  if (now === null) return 'not available';
+  if (before === null) return 'the week before is not available';
+  const diff = now - before;
+  if (diff === 0) return 'the same as the week before';
+  return `${durationLabel(Math.abs(diff))} ${diff < 0 ? 'quicker' : 'slower'}`;
+}
+
+/** A share as a percentage. An em dash when there is nothing to divide by. */
+export function percentLabel(rate: number | null): string {
+  return rate === null ? '—' : `${Math.round(rate * 100)}%`;
+}
+
+/** Pence as pounds, to the penny. */
+export function poundsLabel(pence: number): string {
+  return `£${(pence / 100).toFixed(2)}`;
+}
+
+/** The queue's line for jobs that need no decision. */
+export function runningFineLabel(count: number): string {
+  return count === 1
+    ? '1 job is running fine and is not shown.'
+    : `${count} jobs are running fine and are not shown.`;
+}

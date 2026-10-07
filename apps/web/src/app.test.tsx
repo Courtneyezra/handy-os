@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeSignedIn } from './session/fake';
-import { BUSINESS_ID, job, meAs, offerCard } from './test/fixtures';
+import { BUSINESS_ID, emptyFounderView, job, meAs, offerCard } from './test/fixtures';
 import { answer, refusal, renderApp } from './test/harness';
 
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
@@ -50,7 +50,15 @@ describe('a handyman', () => {
   });
 
   it('finds no screen at the desk’s addresses, and the desk’s routes are never asked', async () => {
-    for (const at of ['/desk', '/desk/jobs']) {
+    for (const at of [
+      '/desk',
+      '/desk/jobs',
+      '/desk/brief',
+      '/desk/quality',
+      '/desk/handymen',
+      '/desk/item/outside_guardrails%3Aquote-1',
+      '/founder',
+    ]) {
       const { calls, unmount } = renderApp({ answers, at });
       expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
       expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
@@ -121,13 +129,31 @@ describe('Ben', () => {
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
   });
+
+  it('finds no founder view, and does not ask for it', async () => {
+    const { calls } = renderApp({ answers, at: '/founder' });
+    expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+    expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
+  });
 });
 
 describe('the founder', () => {
-  it('has the desk’s screens until the founder’s own views exist', async () => {
-    renderApp({ answers: { ...answer('me', meAs('owner')), ...EMPTY_QUEUE } });
+  it('lands on the week, and still has the desk', async () => {
+    const { path } = renderApp({
+      answers: { ...answer('me', meAs('owner', 'Test Owner')), ...answer('founderView', emptyFounderView()) },
+    });
+    expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();
+    expect(path()).toBe('/founder');
+    expect(navLabels()).toEqual(['The week', 'Needs you', 'All jobs']);
+  });
+});
+
+describe('office staff', () => {
+  it('keeps the desk and is not offered the founder’s week', async () => {
+    renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
     await screen.findByRole('heading', { name: 'Needs you' });
     expect(navLabels()).toEqual(['Needs you', 'All jobs']);
+    expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });
 

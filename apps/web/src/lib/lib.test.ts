@@ -60,7 +60,7 @@ describe('the navigation', () => {
       ROLES.map((role) => [role, navFor(ROLE_CAPABILITIES[role]).map((item) => item.label)]),
     );
     expect(labels).toEqual({
-      owner: ['Needs you', 'All jobs'],
+      owner: ['The week', 'Needs you', 'All jobs'],
       admin: ['Needs you', 'All jobs'],
       operator: ['Needs you', 'All jobs'],
       contractor: ['My work', 'Suggested day'],
@@ -75,6 +75,7 @@ describe('the navigation', () => {
     expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual(['All jobs']);
     expect(navFor(['approvals.decide']).map((item) => item.label)).toEqual(['Needs you']);
     expect(navFor(['offers.respond']).map((item) => item.label)).toEqual(['My work', 'Suggested day']);
+    expect(navFor(['business.manage']).map((item) => item.label)).toEqual(['The week']);
   });
 });
 

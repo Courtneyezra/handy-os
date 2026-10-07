@@ -12,7 +12,12 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch } from 'wouter';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
+import { DeskBrief } from './screens/DeskBrief';
+import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
+import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskQuality } from './screens/DeskQuality';
+import { FounderView } from './screens/FounderView';
 import { Gallery } from './screens/Gallery';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanWork } from './screens/HandymanWork';
@@ -140,14 +145,41 @@ function Screens({ me }: { me: MeView }) {
           </Gate>
         )}
       </Route>
-      <Route path="/desk">
-        <Gate me={me} route="deskExceptions">
-          <DeskExceptions />
+      <Route path="/founder">
+        <Gate me={me} route="founderView">
+          <FounderView />
         </Gate>
+      </Route>
+      <Route path="/desk/brief">
+        <Gate me={me} route="deskBrief">
+          <DeskBrief />
+        </Gate>
+      </Route>
+      <Route path="/desk/quality">
+        <Gate me={me} route="deskExceptions">
+          <DeskQuality />
+        </Gate>
+      </Route>
+      <Route path="/desk/handymen">
+        <Gate me={me} route="deskHandymen">
+          <DeskHandymen />
+        </Gate>
+      </Route>
+      <Route path="/desk/item/:exceptionId">
+        {({ exceptionId }) => (
+          <Gate me={me} route="deskExceptions">
+            <DeskException exceptionId={decodeURIComponent(exceptionId)} />
+          </Gate>
+        )}
       </Route>
       <Route path="/desk/jobs">
         <Gate me={me} route="deskJobs">
           <DeskJobs />
+        </Gate>
+      </Route>
+      <Route path="/desk">
+        <Gate me={me} route="deskExceptions">
+          <DeskExceptions />
         </Gate>
       </Route>
       <Route path="/gallery">

@@ -82,7 +82,10 @@ import {
   postProgress,
   type CommandDeps,
 } from './commands';
+import { deskBrief } from './views/brief';
 import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
+import { founderView } from './views/founder';
+import { deskHandymen } from './views/handymen';
 import { jobDates, handymanDay } from './views/day';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
@@ -309,6 +312,9 @@ export function createApp({
   });
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskBrief', ({ scope, principal, now }) => deskBrief(scope, now, principal.partyId));
+  serve('deskHandymen', ({ scope }) => deskHandymen(scope));
+  serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;
