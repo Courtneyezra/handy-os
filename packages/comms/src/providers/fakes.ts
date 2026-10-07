@@ -2,6 +2,7 @@
  * In-memory providers for tests and local development: they record what the gate handed them and
  * fail when told to. Nothing here touches a network.
  */
+import { refuseProductionHost } from '@handy-os/contracts';
 import {
   ProviderSendError,
   type EmailMessage,
@@ -24,6 +25,7 @@ export interface FakeMessagingProvider extends MessagingProvider {
 }
 
 export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvider {
+  refuseProductionHost('the fake messaging provider');
   const sent: FakeMessagingProvider['sent'] = [];
   const failures = new Map<string, number | null>();
   let n = 0;
@@ -61,6 +63,7 @@ export interface FakeEmailProvider extends EmailProvider {
 }
 
 export function createFakeEmailProvider(idPrefix = ''): FakeEmailProvider {
+  refuseProductionHost('the fake email provider');
   const sent: FakeEmailProvider['sent'] = [];
   const inbox = new Map<string, ReceivedEmail>();
   const failures = new Set<string>();

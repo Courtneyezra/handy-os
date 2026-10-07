@@ -2,14 +2,15 @@
  * Where a document's bytes are kept, under the `storageKey` its `documents` row points at. The row is
  * written in the same transaction the bytes are put in, so a row never points at nothing.
  *
- * The only implementation is the in-memory fake below. A durable store is hosting, which is not built.
+ * The in-memory fake below is for tests. The production store is `createS3DocumentStore` in
+ * @handy-os/orchestration: a row then says `stored`.
  *
  * The balance invoice's PDF is kept under a key with a token in it. The token is the customer's whole
  * credential for the link: it carries the business it belongs to, so a request can be put in that
  * business's scope before anything is read, and a random part that cannot be guessed.
  */
 import { randomBytes } from 'node:crypto';
-import { isUuid, type DocumentDurability } from '@handy-os/contracts';
+import { isUuid, refuseProductionHost, type DocumentDurability } from '@handy-os/contracts';
 
 export interface DocumentStore {
   /** What a row pointing into this store may claim: `local_only` until the store survives a restart. */
@@ -25,6 +26,7 @@ export interface FakeDocumentStore extends DocumentStore {
 }
 
 export function createFakeDocumentStore(): FakeDocumentStore {
+  refuseProductionHost('the fake document store');
   const kept = new Map<string, { bytes: Uint8Array; contentType: string }>();
   return {
     durability: 'local_only',

@@ -4,6 +4,7 @@
  * for production.
  */
 import { randomUUID } from 'node:crypto';
+import { refuseProductionHost } from '@handy-os/contracts';
 import { FIXTURE_SKUS, type SkuFixture } from '@handy-os/db/testing';
 import type { AgentRunner, AgentRunRequest, AgentTool, ModelClient, StructuredRequest } from './model';
 import { createSkuLookupFrom, type SkuLookup } from './sku';
@@ -45,6 +46,7 @@ export const FAKE_SUMMARY =
 
 /** A model client that answers from a script and records what it was asked. */
 export function createFakeModel(script: FakeModelScript = {}): FakeModel {
+  refuseProductionHost('the fake quoting model');
   const calls: StructuredRequest[] = [];
   let priceCalls = 0;
   const priceFor = script.priceFor ?? ((_id: string, reference: number) => Math.round(reference * 1.5));
@@ -92,6 +94,7 @@ export type ToolCaller = (name: string, input: unknown) => Promise<unknown>;
 export function createFakeRunner(
   script: (call: ToolCaller, request: AgentRunRequest, attempt: number) => Promise<void>,
 ): AgentRunner & { requests: AgentRunRequest[] } {
+  refuseProductionHost('the fake agent runner');
   const requests: AgentRunRequest[] = [];
   return {
     requests,
@@ -116,6 +119,7 @@ export function createFakeRunner(
 
 /** The fixture catalogue (or the SKUs given) as a price list the engine can read. */
 export function createFixtureSkuLookup(fixtures: readonly SkuFixture[] = FIXTURE_SKUS): SkuLookup {
+  refuseProductionHost('the fixture sku lookup');
   const businessId = randomUUID();
   return createSkuLookupFrom(
     fixtures.map((sku) => ({

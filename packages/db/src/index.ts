@@ -19,3 +19,4 @@ export {
 } from './client';
 export { appendEvent, DuplicateEventError, InvalidEventError, type RecordedEvent } from './events';
 export { DEFAULT_MAX_ATTEMPTS, enqueueJob, InvalidQueueJobError, type NewQueueJob } from './queue';
+export { databaseReady } from './ready';

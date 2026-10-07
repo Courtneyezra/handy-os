@@ -30,6 +30,7 @@
  * (case-file.ts `isConfirmedCarriedLocation`); only once they give it themselves is it an ordinary
  * `location` fact of their own turn and speakable like any other.
  */
+import { refuseProductionHost } from '@handy-os/contracts';
 import {
   formContextProven,
   isCarriedLocation,
@@ -381,7 +382,9 @@ export function startFromPerson(
 
 /** A memory reader for tests and the sandbox door's seed. */
 export class MemoryQuoteContext implements QuoteContextReader {
-  constructor(private readonly quotes: Array<ContextQuote & { phone: string }> = []) {}
+  constructor(private readonly quotes: Array<ContextQuote & { phone: string }> = []) {
+    refuseProductionHost('the memory quote context');
+  }
   add(q: ContextQuote & { phone: string }): void {
     this.quotes.push(q);
   }

@@ -11,6 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  refuseProductionHost,
   systemActor,
   type EventPayload,
   type EventType,
@@ -1270,6 +1271,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
  * single-business by accident. Every row is written the way a command writes one, with its event.
  */
 export async function seedTestBusinesses(db: Database): Promise<SeededBusinesses> {
+  refuseProductionHost('the test seed');
   const first = await seedBusiness(db, {
     slug: 'handy-services',
     tradingName: 'Handy Services',

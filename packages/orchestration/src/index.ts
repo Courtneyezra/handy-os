@@ -75,6 +75,7 @@ export {
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
 export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readDayPlanSettings } from './settings';
+export { createS3DocumentStore, createS3ObjectStore, safeObjectKey, type S3Config } from './s3-store';
 export { memoryObjectStore, type ObjectStore, type StoredObject } from './storage';
 export {
   assertRoutingConfigured,

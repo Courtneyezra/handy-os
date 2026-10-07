@@ -2,17 +2,18 @@
  * Test databases and the synthetic seed. Nothing here is for production: the database is an embedded
  * Postgres (PGlite) that lives in memory, and every person in the seed is invented.
  */
-import { fileURLToPath } from 'node:url';
+import { refuseProductionHost } from '@handy-os/contracts';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { Database } from './client';
+import { MIGRATIONS_FOLDER } from './migrations-folder';
 import * as schema from './schema';
 
 export { seedTestBusinesses, type SeededBusiness, type SeededBusinesses } from './seed';
 export { FIXTURE_MATERIAL_SKUS, FIXTURE_SERVICE_SKUS, FIXTURE_SKUS, type SkuFixture } from './sku-fixtures';
 
-export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../migrations', import.meta.url));
+export { MIGRATIONS_FOLDER };
 
 export interface TestDatabase {
   db: Database;
@@ -28,6 +29,7 @@ export interface TestDatabase {
 
 /** A fresh in-memory Postgres with every migration applied. One per test file; nothing is shared. */
 export async function createTestDatabase(): Promise<TestDatabase> {
+  refuseProductionHost('the test database');
   const client = new PGlite();
   const pglite = drizzle(client, { schema });
   const run = () => migrate(pglite, { migrationsFolder: MIGRATIONS_FOLDER });

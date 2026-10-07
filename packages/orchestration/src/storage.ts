@@ -1,8 +1,9 @@
 /**
- * Where a job's photos and the customer's signature are kept. The real store is a later change:
- * this is the interface, and the memory fake. No provider keys.
+ * Where a job's photos and the customer's signature are kept. The production store is the
+ * S3-compatible one (`s3-store.ts`). This file is the interface and the memory fake. No provider keys.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { refuseProductionHost } from '@handy-os/contracts';
 
 export interface StoredObject {
   storageKey: string;
@@ -17,6 +18,7 @@ export interface ObjectStore {
 
 /** An in-memory store. Keys are `memory/<business>/<id>`. A process restart forgets them. */
 export function memoryObjectStore(): ObjectStore {
+  refuseProductionHost('the memory object store');
   const held = new Set<string>();
   return {
     async put({ businessId, bytes }) {
