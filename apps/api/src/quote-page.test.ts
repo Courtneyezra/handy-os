@@ -41,7 +41,7 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
-import { recordImportedBooking } from '@handy-os/scheduling';
+import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
@@ -1909,7 +1909,7 @@ describe('customer date change — rulings 136, 230, 252', () => {
     expect(errors).toEqual([]);
   });
 
-  it('shows no picker for a booking brought over with no checkout', async () => {
+  async function imported() {
     const fixture = await quoted();
     await withBusiness(t.db, seeded.first, async (scope) => {
       const imported = await recordImportedBooking(
@@ -1944,5 +1944,29 @@ describe('customer date change — rulings 136, 230, 252', () => {
     });
     const view = await page(fixture.token);
     expect(view.dateChangeFeePence).toBeUndefined();
+    return fixture;
+  }
+
+  it('shows no picker for a booking brought over with no checkout', async () => {
+    await imported();
+  });
+
+  it('refuses to hold or confirm a new date for a booking with no paid checkout', async () => {
+    const fixture = await imported();
+    const before = await page(fixture.token);
+    const hold = await post(path('holdDateChange', fixture.token), { day: '2026-10-09', slot: 'pm' });
+    expect([hold.status, await hold.json()]).toEqual([409, { error: 'not_paid_online' }]);
+    // A hold made another way (Ben, from the desk) is still not confirmed through the page.
+    const held = await withBusiness(t.db, seeded.first, (scope) =>
+      holdDateChange(scope, { jobId: fixture.jobId, day: '2026-10-09', slot: 'pm', by: TEST }, now),
+    );
+    const confirm = await post(path('confirmDateChange', fixture.token), {
+      changeId: held.changeId,
+      acceptedFeePence: held.feePence,
+    });
+    expect([confirm.status, await confirm.json()]).toEqual([409, { error: 'not_paid_online' }]);
+    expect((await page(fixture.token)).booking).toEqual(before.booking);
+    const kept = `select first_day::text as day from bookings where job_id = $1 and status = 'confirmed'`;
+    expect(await t.admin(kept, [fixture.jobId])).toEqual([{ day: THU }]);
   });
 });

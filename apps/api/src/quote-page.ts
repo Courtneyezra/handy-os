@@ -733,6 +733,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const result = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
         if (!standing) return null;
+        // As the page: only a booking paid through its checkout is moved here. Ben moves any other.
+        if (!(await loadPaidCheckout(scope, standing.jobId))) return { unpaid: true as const };
         const by = partyActor(standing.customerPartyId);
         if (!confirm) {
           const choice = DateChangeChoice.safeParse(value);
@@ -748,6 +750,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       });
       if (!result) return json(404, NOT_FOUND, cors);
       if ('invalid' in result) return json(422, { error: 'invalid' }, cors);
+      if ('unpaid' in result) return json(409, { error: 'not_paid_online' }, cors);
       if ('hold' in result) return json(200, result.hold, cors);
       return json(200, QuotePageView.parse(result.page), cors);
     } catch (error) {
