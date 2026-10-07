@@ -153,7 +153,9 @@ but not yet done are the accountant's.
 ## The balance invoice
 
 The customer has one invoice. When the work is finished, the balance is what that invoice still has
-outstanding: presented, not issued again.
+outstanding: presented, not issued again. The rules below describe job-completion invoices; opening
+invoice collection and its stricter opt-out rules are owned by
+[docs/cutover.md](../../docs/cutover.md#opening-invoice-payment-links).
 
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry. Stripe uses a Payment Link limited to one
@@ -176,10 +178,12 @@ outstanding: presented, not issued again.
 - A notice is judged as a whole across every channel planned for it (`noteBalanceNoticeUnreached`).
   When none was sent, delivered or is still with the provider (the email did not go, and neither
   WhatsApp nor SMS did, at once or when the provider reports it later), the invoice is on the
-  operator's list. One channel that went is enough to keep it off.
+  operator's list. One channel that went is enough to keep it off. Notice planning also raises an
+  outstanding invoice immediately when there are no available channels, except for reminders
+  suppressed by do-not-contact, which use the day-7 operator exception.
 - A presented invoice with no pay link is on the operator's list at once (`no_payment_link`): no
-  reminder can be sent for it. Today that is an unpaid balance carried across at cutover
-  (`docs/cutover.md`).
+  reminder can be sent for it. For balances carried across at cutover, see the
+  [opening invoice payment-link step](../../docs/cutover.md#opening-invoice-payment-links).
 - The PDF is the branded invoice with VAT itemised on each line. It carries the provider's pay link
   and no bank account. It is kept in the document store under a key with an unguessable token,
   which is the customer's link to it: the invoice message carries that link, the quote page shows
