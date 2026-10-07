@@ -86,7 +86,33 @@ describe('loadProductionConfig', () => {
 
   it('names an invalid port even beside other invalid fields', () => {
     expect(() =>
-      loadProductionConfig(validEnv({ PORT: '0', WORKER_PORT: '70000', HANDY_HOST: 'staging' })),
+      loadProductionConfig(validEnv({ PORT: '0', WORKER_PORT: '70000', HANDY_HOST: 'unknown' })),
     ).toThrow(/HANDY_HOST, PORT, WORKER_PORT/);
+  });
+});
+
+const stagingEnv = () =>
+  validEnv({
+    HANDY_HOST: 'staging',
+    DATABASE_URL: 'postgres://handy:secret@ep-stage-marker.eu-central-1.aws.neon.tech/handy?sslmode=require',
+    HANDY_STAGING_DATABASE_HOST: 'ep-stage-marker.eu-central-1.aws.neon.tech',
+    STRIPE_SECRET_KEY: 'sk_test_invented',
+    OBJECT_STORAGE_BUCKET: 'staging-handy',
+  });
+
+describe('staging boot', () => {
+  it('accepts isolated test configuration and uses Railway PORT for worker readiness', () => {
+    const config = loadProductionConfig({ ...stagingEnv(), PORT: '4321' });
+    expect(config.staging).toBe(true);
+    expect(config.workerPort).toBe(4321);
+  });
+  it.each([
+    ['STRIPE_SECRET_KEY', 'sk_live_invented'],
+    ['CLERK_PUBLISHABLE_KEY', 'pk_live_invented'],
+    ['OBJECT_STORAGE_BUCKET', 'production-handy'],
+    ['HANDY_STAGING_DATABASE_HOST', 'other.example.invalid'],
+    ['HANDY_PRODUCTION_HOST_MARKER', 'ep-stage-marker'],
+  ])('refuses unsafe %s before opening connections', (key, value) => {
+    expect(() => loadProductionConfig({ ...stagingEnv(), [key]: value })).toThrow(ProductionConfigError);
   });
 });

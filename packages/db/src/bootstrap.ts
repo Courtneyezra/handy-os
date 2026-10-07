@@ -8,6 +8,7 @@ export interface BusinessBootstrap {
   id: string;
   slug: string;
   tradingName: string;
+  isTest?: boolean;
 }
 
 /**
@@ -26,7 +27,7 @@ export async function ensureBusiness(db: Database, spec: BusinessBootstrap): Pro
       id: spec.id,
       slug: spec.slug,
       tradingName: spec.tradingName,
-      isTest: false,
+      isTest: spec.isTest ?? false,
     });
     await appendEvent(scope, {
       type: 'business.created',

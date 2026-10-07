@@ -9,7 +9,12 @@ import {
   createTwilioVoiceProvider,
   type BridgeDeps,
 } from '@handy-os/comms';
-import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
+import {
+  loadProductionConfig,
+  reportFailure,
+  stagingChannelFetch,
+  type ProductionConfig,
+} from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
 import { createUnavailablePaymentProvider } from '@handy-os/money';
@@ -21,7 +26,11 @@ import { startDeskLoop } from './desk-loop';
 import { workDeskQueue } from './desk-worker';
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
-export function workerComposition(db: Database, config: ProductionConfig, fetchImpl?: typeof fetch) {
+export function workerComposition(
+  db: Database,
+  config: ProductionConfig,
+  fetchImpl: typeof fetch | undefined = config.staging ? stagingChannelFetch : undefined,
+) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const providers = {

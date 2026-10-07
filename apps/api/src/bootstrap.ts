@@ -10,6 +10,7 @@ async function main(): Promise<void> {
       id: config.businessId,
       slug: config.businessSlug,
       tradingName: config.businessTradingName,
+      isTest: config.staging ?? false,
     });
     await ensureProductionSenders(handle.db, config);
     console.log(outcome === 'created' ? 'business created' : 'business already present');

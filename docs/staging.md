@@ -1,0 +1,55 @@
+# Railway staging
+
+V1 is frozen. This is a separate, invented-data deployment for sign-off. Nothing here provisions accounts. API, worker and the static web server use `deploy/Dockerfile`, with three service commands. The browser talks to the API through the web server on the same origin; only web needs a public domain.
+
+## Founder account checklist
+
+Create a Railway project with an environment named `staging`, and three services named `api`, `worker`, and `web`. Keep staging secrets separate from production and do not copy production data.
+
+| Account    | What the founder creates                                                                                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Neon       | A new, empty staging project/database (or an empty schema-only branch). Never branch production customer data. Use a direct, non-pooler connection with `sslmode=require`.                                         |
+| Stripe     | Test secret key `sk_test_…`, test webhook endpoint and its `whsec_…` signing secret. Payments remain unavailable in this build.                                                                                    |
+| Twilio     | Test credentials, or a separate staging account and number. Do not configure production inbound numbers to staging. Staging outbound SMS, WhatsApp, email and calls are blocked in code regardless of credentials. |
+| Clerk      | Development application, `pk_test_…` publishable key, JWT public key and development webhook secret. Create only invented demo users.                                                                              |
+| Resend     | Separate restricted staging key and webhook secret; use a test sender. Resend keys have no test/live prefix; the outbound block supplies the safety boundary.                                                      |
+| OpenRouter | Separate key with a low provider-enforced spend limit, e.g. £5 equivalent; leave `COMMS_MODEL_GATEWAY` unset unless deliberately testing its cutover.                                                              |
+| Anthropic  | Separate key for the current default desk model route; enforce a low account budget too. The OpenRouter limit does not cap Anthropic.                                                                              |
+| Deepgram   | Separate staging key for transcription; do not supply real recordings.                                                                                                                                             |
+| R2/S3      | Empty bucket named `staging-handy` or another `staging-…` name, credentials restricted to that bucket, HTTPS endpoint and region. Allow only the staging web origin in bucket CORS.                                |
+
+Keys with no test/live distinction cannot be classified from their contents. Provider isolation and restricted credentials are required. Boot checks enforce the known Stripe and Clerk prefixes, the exact staging database hostname, a database hostname distinct from the production marker, and the staging bucket prefix. They do not prove ownership of those accounts. No real customer data is permitted in staging.
+
+## Configure and deploy
+
+1. Copy the variable names from `deploy/.env.example` into Railway shared variables for API and worker; fill every required value. Do not commit secrets. Set `HANDY_HOST=staging` explicitly (the image defaults to production). Set `HANDY_STAGING_DATABASE_HOST` to the complete hostname of the empty Neon staging endpoint. `HANDY_PRODUCTION_HOST_MARKER` remains the actual production endpoint marker, at least eight characters, and must not occur in the staging hostname. Set `DATABASE_URL` to the staging direct URL.
+2. Choose a new staging business UUID, slug and trading name for `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, and `HANDY_BUSINESS_TRADING_NAME`. Use only invented data.
+3. Generate the web service's Railway HTTPS domain. Put its bare hostname in `SITE_ADDRESS`, and its `https://` origin in `CLERK_AUTHORIZED_PARTIES`. Configure the Clerk development application for that origin.
+4. Use repository root `/` for each service. Set the service Config File Path to `/deploy/railway/api.json`, `/deploy/railway/worker.json`, and `/deploy/railway/web.json` respectively. Each selects the same Dockerfile. Set `VITE_CLERK_PUBLISHABLE_KEY` on all three builds to the same development publishable key as `CLERK_PUBLISHABLE_KEY`. This is public; secret keys are runtime variables only. Builds from the same commit and public build key have the same artifact contents; Railway may build each service separately.
+5. Set API `PORT=3000`, worker `PORT=3001`, and web `PORT=8080`. Web needs only `PORT`, `VITE_CLERK_PUBLISHABLE_KEY`, and `API_INTERNAL_URL=http://api.railway.internal:3000`; never give web provider secrets. API and worker use the shared variables above. Staging worker readiness uses `PORT` so Railway can probe it. Keep API and worker off public domains.
+6. Deploy API first. Only API has a pre-deploy command: `node dist/migrate.js && node dist/bootstrap.js`. It applies pending migrations once per API deploy through the existing journal and registers the business senders. A failed command prevents that service starting. Set a 300-second pre-deploy timeout in Railway. Deploy worker only after API succeeds, then web. Disable independent automatic worker deploys; repeat this order for releases that change schema. Keep one worker replica and zero overlapping worker deployments.
+7. Health checks use `/ready`. API checks the database; worker checks database and queue startup; web proxies API readiness. `/health` remains the liveness check. Railway health checks gate a deployment, rather than continuously monitoring it. Review logs after deployment.
+
+These config paths and pre-deploy semantics follow [Railway config as code](https://docs.railway.com/config-as-code) and [pre-deploy commands](https://docs.railway.com/deployments/pre-deploy-command). For shutdown, allow at least 300 seconds for worker draining in the service settings. Rollback means redeploying the previous commit/image; migrations do not run backwards.
+
+## Seed invented accounts
+
+In the Clerk development dashboard create demo owner, operator and contractor users, using Clerk's supported test identities. Do not add a customer's email or phone. Record their development user ids as `STAGING_CLERK_OWNER_SUBJECT`, `STAGING_CLERK_OPERATOR_SUBJECT`, and `STAGING_CLERK_CONTRACTOR_SUBJECT` on API. The customer uses a quote link rather than a login.
+
+Run once in an API service shell, with its existing staging environment:
+
+```sh
+node dist/staging-seed.js
+```
+
+The command refuses production configuration before connecting. It creates four invented parties (Demo owner, operator, contractor and customer), gives their roles through the role service and links the supplied Clerk development subjects through the login service. It is repeatable; it does not overwrite records, move money, create quotes or send messages. Demo party ids end in `0001`, `0002`, `0003`, `0004`, respectively, under `00000000-0000-4000-8000-`. New enquiries and jobs are created through the existing application flows, not direct SQL. Use invented addresses, `.invalid` email addresses and Ofcom drama phone numbers (`+447700900xxx`, `+441632960xxx`).
+
+Configure development webhooks on the public web origin using the paths in [deploy.md](deploy.md#accounts-and-variables), substituting the staging business id. Clerk webhook claims still require an invited or linked identity. Do not expose unsigned bypass endpoints or stub authentication.
+
+## iPhone and end-to-end sign-off
+
+Open the web HTTPS domain in Safari on an iPhone. In macOS Xcode, launch Simulator, choose an iPhone device, open Safari and enter the same URL. The simulator runs the browser application, not a native iOS app. Sign in with the development demo accounts; check founder, operator and contractor surfaces, navigation, scrolling and forms. Safari's Develop menu can inspect a connected iPhone or simulator page.
+
+Run `pnpm check` locally before a staging release; tests use fakes, embedded Postgres and at most two workers, without provider calls. The browser test lane and `packages/evals/v1` provide the V1 journey evidence. Use their documented commands and fixtures for end-to-end assertions; staging complements those checks with HTTPS, Clerk development sessions, deployment and mobile layout checks.
+
+This deployment deliberately cannot deliver external channel messages or place calls. Stripe checkout, refunds and payouts are unavailable until a payment adapter is built. Test those journey paths with the existing fake payment provider in the automated harness; never declare live or Stripe test checkout proven by this staging deployment. Verify unsafe key prefixes and a production database marker refuse boot, `/ready` succeeds, unauthenticated private routes refuse access, and each linked demo account receives only its role's access. Review the event record and exceptions queue after each invented enquiry.

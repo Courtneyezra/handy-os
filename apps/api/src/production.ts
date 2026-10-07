@@ -1,3 +1,4 @@
+import { stagingChannelFetch } from '@handy-os/contracts';
 /**
  * The production API: one business and live channel providers. No payment provider is configured
  * until a live one is built: the quote page offers no book-and-pay, and a refund Ben resolves is
@@ -44,6 +45,7 @@ export function createProductionApp(
     accountSid: config.twilioAccountSid,
     authToken: config.twilioAuthToken,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -52,6 +54,7 @@ export function createProductionApp(
   const email = createResendProvider({
     apiKey: config.resendApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   });
   const providers = { messaging, email };
   const transcriber = createDeepgramCallTranscriber({
