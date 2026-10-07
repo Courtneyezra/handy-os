@@ -1,0 +1,14 @@
+<!-- @dsCard group="Layout" height=70 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>TabBar — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:0}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+function D(){var s=React.useState(1);return h(H.TabBar,{tabs:["Home","My day","Jobs","Messages"],current:s[0],onChange:s[1],label:"Handyman"});}mount(h(H.Screen,null,h(D)));
+</script>
+</body>
+</html>

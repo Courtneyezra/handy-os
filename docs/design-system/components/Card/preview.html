@@ -1,0 +1,26 @@
+<!-- @dsCard group="Layout" height=420 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Card — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:0}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+var K=H.Card;
+mount(h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}},
+ h(H.Screen,{surface:"internal"},h(H.Body,null,
+  h(K,null,h("b",null,"Kitchen tap + shower grout"),h("div",{className:"hs-mut"},"Beeston NG9 · 2.1 miles from you")),
+  h(K,{tone:"total"},h(H.KeyValue,{rows:[["Total time","3h 15m"],["You earn",h("span",{style:{color:"var(--amber-400)"}},"£104")]]})),
+  h(K,{tone:"quiet",className:"hs-tiny"},h("b",null,"Not on the list?")," Add it with a photo of the receipt."),
+  h(K,{tone:"input"},"Search the price list"))),
+ h(H.Screen,{surface:"customer"},h(H.Body,null,
+  h(K,{tone:"note"},h("b",null,"Two quick things for the day"),h("div",{className:"hs-tiny hs-mut"},"Where can Dan park, and will someone be in?")),
+  h(K,{tone:"decision"},h("b",null,"Needs a ruling (2)")),
+  h(K,{tone:"limit"},h("b",null,"2 · Re-grout shower, 3 rows")),
+  h(K,{tone:"ask",className:"hs-tiny"},h("b",null,"Need longer than 2 hours?")," Tell Ben why."))),
+ ));
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+/* Generated from tokens.json */
+:root {
+  --navy: #1B2A4A;
+  --amber: #F5A623;
+  --cream: #FFF8EC;
+  --page-customer: #F7F8FC;
+  --white: #FFFFFF;
+  --slate-900: #0f172a;
+  --slate-800: #1e293b;
+  --slate-700: #334155;
+  --slate-600: #475569;
+  --slate-500: #64748b;
+  --slate-400: #94a3b8;
+  --slate-300: #cbd5e1;
+  --slate-200: #e2e8f0;
+  --slate-100: #f1f5f9;
+  --slate-50: #f8fafc;
+  --amber-400: #fbbf24;
+  --amber-500: #f59e0b;
+  --amber-100: #fef3c7;
+  --amber-700: #b45309;
+  --amber-800: #92400e;
+  --good: #15803d;
+  --good-bg: #dcfce7;
+  --bad: #b91c1c;
+  --bad-bg: #fee2e2;
+  --bad-line: #fca5a5;
+  --slot-line: #D0D5E3;
+  --space-screen: 14px;
+  --space-gap: 12px;
+  --space-row: 10px;
+  --space-tight: 8px;
+  --radius-card: 22px;
+  --radius-price: 24px;
+  --radius-kpi: 20px;
+  --radius-inset: 14px;
+  --radius-check: 6px;
+  --radius-bar: 5px;
+  --radius-pill: 999px;
+  --touch-target: 44px;
+  --frame-phone: 390px;
+  --frame-laptop: 1440px;
+  --bp-column: 600px;
+  --bp-wide: 900px;
+  --column-max: 560px;
+  --card-min: 340px;
+  --font-sans: Poppins, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.amount { font-family: var(--font-sans); font-size: 44px; line-height: 1; font-weight: 800; }
+.head-price { font-family: var(--font-sans); font-size: 30px; line-height: 1; font-weight: 800; }
+.kpi { font-family: var(--font-sans); font-size: 26px; line-height: 1.1; font-weight: 800; }
+.stepper { font-family: var(--font-sans); font-size: 20px; line-height: 1.42; font-weight: 800; }
+.big { font-family: var(--font-sans); font-size: 18px; line-height: 1.2; font-weight: 700; }
+.logo { font-family: var(--font-sans); font-size: 15px; line-height: 1.42; font-weight: 800; letter-spacing: -0.01em; }
+.button { font-family: var(--font-sans); font-size: 14px; line-height: 1.42; font-weight: 700; }
+.body { font-family: var(--font-sans); font-size: 13px; line-height: 1.42; font-weight: 400; }
+.tiny { font-family: var(--font-sans); font-size: 11px; line-height: 1.42; font-weight: 400; }
+.chip { font-family: var(--font-sans); font-size: 10.5px; line-height: 1.42; font-weight: 700; }
+.eyebrow { font-family: var(--font-sans); font-size: 10px; line-height: 1.42; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; }

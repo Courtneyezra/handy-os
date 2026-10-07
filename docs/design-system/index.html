@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Handy OS components</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="components/bundle.css">
+<script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="components/bundle.js"></script>
+<style>html,body{margin:0;height:100%} #root{min-height:100%}</style></head>
+<body><div id="root"></div>
+<script>
+/* Resize the window: phone layout under 600px, centred column above, desk columns from 900px. */
+var H=window.HandyOS,h=React.createElement,B=H.Button;
+ReactDOM.createRoot(document.getElementById("root")).render(h(H.Screen,{surface:"internal",layout:"wide"},
+ h(H.TopBar,{eyebrow:"Tuesday 6 October",title:"4 things need you",sub:"37 jobs are running fine and are not shown"}),
+ h(H.Body,null,
+  h(H.ExceptionCard,{kind:"complaint",rank:1,waited:"waiting 2h 10m",title:"“The new grout is a different white”",detail:"Sandra K., West Bridgford · asks for £60 back",actions:[h(B,{variant:"ghost",size:"sm",key:1},"Send Leon back"),h(B,{variant:"dark",size:"sm",key:2},"Refund £60")]}),
+  h(H.ExceptionCard,{kind:"unassigned",rank:2,waited:"waiting 48m",title:"Fence panel repair · Arnold NG5",detail:"Leon declined. Dan did not answer in 30 min.",actions:[h(B,{variant:"ghost",size:"sm",key:1},"Offer again"),h(B,{variant:"dark",size:"sm",key:2},"Assign by hand")]}),
+  h(H.ExceptionCard,{kind:"range",rank:3,waited:"waiting 25m",title:"Dan asks for +40% time",detail:"AI 1h 40m, Dan wants 2h 20m",actions:[h(B,{variant:"dark",size:"sm",key:1},"Open and decide ›")]}),
+  h(H.ExceptionCard,{kind:"quality",rank:4,waited:"3 jobs · oldest 5h",title:"Completion photos to check"},h("div",{style:{marginTop:8}},h(H.Photos,{size:56,items:[{label:"Tap"},{label:"Shelf"},{label:"Door"}]})))),
+ h(H.TabBar,{tabs:["Needs me","Quality","Handymen","All jobs"],current:0,label:"Desk"})));
+</script></body></html>

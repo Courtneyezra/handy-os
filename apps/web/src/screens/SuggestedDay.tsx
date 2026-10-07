@@ -3,16 +3,13 @@
  * against the aim. It shows; it does not book. The customer price is not on this screen.
  */
 import { formatPence } from '@handy-os/domain';
-import { Banknote, Car, Clock, Timer } from 'lucide-react';
+import { Card, Chip } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, timeLabel } from '../lib/format';
-import { Badge } from '../ui/badge';
-import { Card, Section } from '../ui/card';
-import { Fact } from '../ui/fact';
+import { PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { PageTitle } from '../ui/text';
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
@@ -33,7 +30,7 @@ export function SuggestedDay() {
   const stops = view.stops;
 
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-8">
+    <div className="hs-stack">
       <PageTitle
         title="Suggested day"
         about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
@@ -41,44 +38,38 @@ export function SuggestedDay() {
       {stops.length === 0 ? (
         <Empty title="No suggested jobs">
           The day is clear.{' '}
-          <Link href="/work" className="font-semibold text-amber-300 hover:text-amber-200">
-            My work
+          <Link href="/work">
+            <b>My work</b>
           </Link>
         </Empty>
       ) : (
         <Section title="Timeline" count={view.jobCount} about={minutesLabel(view.workMinutes)}>
-          <ol className="flex flex-col gap-3">
+          <ol className="hs-stack">
             {stops.map((stop) => (
-              <li key={stop.jobId} className="flex flex-col gap-2">
+              <li key={stop.jobId} className="hs-stack">
                 {stop.driveMinutesBefore > 0 && (
-                  <p className="flex items-center gap-1.5 px-1 text-xs font-semibold text-slate-400">
-                    <Car aria-hidden className="h-3.5 w-3.5" />
-                    {stop.driveMinutesBefore} min drive
-                  </p>
+                  <p className="hs-tiny hs-mut">{stop.driveMinutesBefore} min drive</p>
                 )}
-                <Card className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={stop.state === 'offer' ? 'amber' : 'slate'}>
-                      {stop.state === 'offer' && <Timer aria-hidden className="h-3.5 w-3.5" />}
-                      {stop.state === 'offer' ? 'Offer' : 'Accepted'}
-                    </Badge>
-                    <span className="text-xs text-slate-400">{timeLabel(stop.startAt, now)}</span>
-                  </div>
-                  <h3 className="text-lg leading-snug font-bold text-white">{stop.title}</h3>
-                  {stop.area && <p className="text-sm text-slate-400">{stop.area}</p>}
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    <Fact icon={Clock}>{minutesLabel(stop.durationMinutes)}</Fact>
-                    <Fact icon={Banknote}>Your pay {formatPence(stop.payPence)}</Fact>
+                <Card>
+                  <div className="hs-stack">
+                    <div className="hs-row">
+                      <Chip tone={stop.state === 'offer' ? 'a' : 'g'}>
+                        {stop.state === 'offer' ? 'Offer' : 'Accepted'}
+                      </Chip>
+                      <span className="hs-tiny hs-mut">{timeLabel(stop.startAt, now)}</span>
+                    </div>
+                    <h3 className="hs-big">{stop.title}</h3>
+                    {stop.area && <p className="hs-tiny hs-mut">{stop.area}</p>}
+                    <div className="hs-row">
+                      <span>{minutesLabel(stop.durationMinutes)}</span>
+                      <span>Your pay {formatPence(stop.payPence)}</span>
+                    </div>
                   </div>
                 </Card>
               </li>
             ))}
           </ol>
-          {!view.withinDriveLimit && (
-            <p className="text-sm text-amber-300">
-              A drive on this day is over the {view.maxDriveMinutes} min limit.
-            </p>
-          )}
+          {!view.withinDriveLimit && <p>A drive on this day is over the {view.maxDriveMinutes} min limit.</p>}
         </Section>
       )}
     </div>

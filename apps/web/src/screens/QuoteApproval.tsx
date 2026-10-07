@@ -3,15 +3,13 @@
  * on it, and the engine prices the result. His pay is the only money on the screen.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
-import { ArrowLeft } from 'lucide-react';
+import { Button, Card } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { usePost, useRoute } from '../api/hooks';
 import { minutesLabel } from '../lib/format';
-import { Button } from '../ui/button';
-import { Card } from '../ui/card';
+import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { Muted, PageTitle } from '../ui/text';
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
@@ -131,11 +129,7 @@ function poundsToPence(text: string): number | null {
 }
 
 const back = (
-  <Link
-    href="/work"
-    className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white"
-  >
-    <ArrowLeft aria-hidden className="h-4 w-4" />
+  <Link href="/work" className="hs-tiny">
     Back
   </Link>
 );
@@ -149,7 +143,7 @@ function ReceiptForm({ onAdd }: { onAdd: (material: DraftMaterial) => void }) {
 
   return (
     <form
-      className="flex flex-col gap-2"
+      className="hs-stack"
       onSubmit={(event) => {
         event.preventDefault();
         const qty = Number(quantity);
@@ -182,43 +176,39 @@ function ReceiptForm({ onAdd }: { onAdd: (material: DraftMaterial) => void }) {
           .catch(() => setError('That photo could not be read.'));
       }}
     >
-      <label className="flex flex-col gap-1 text-sm text-slate-300">
+      <label className="hs-stack">
         Receipt name
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          className="min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white"
-        />
+        <input value={name} onChange={(event) => setName(event.target.value)} className="hs-field" />
       </label>
-      <label className="flex flex-col gap-1 text-sm text-slate-300">
+      <label className="hs-stack">
         Quantity
         <input
           value={quantity}
           onChange={(event) => setQuantity(event.target.value)}
           inputMode="numeric"
-          className="min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white"
+          className="hs-field"
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm text-slate-300">
+      <label className="hs-stack">
         What you paid, in pounds
         <input
           value={paid}
           onChange={(event) => setPaid(event.target.value)}
           inputMode="decimal"
-          className="min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white"
+          className="hs-field"
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm text-slate-300">
+      <label className="hs-stack">
         Receipt photo
         <input
           type="file"
           accept="image/*"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          className="text-sm text-slate-300"
+          className="hs-field"
         />
       </label>
-      {error && <p className="text-sm text-amber-300">{error}</p>}
-      <Button type="submit" variant="quiet">
+      {error && <p style={{ color: 'var(--amber-700)' }}>{error}</p>}
+      <Button type="submit" variant="ghost">
         Add the receipt
       </Button>
     </form>
@@ -243,23 +233,23 @@ function LineEditor({
   );
 
   return (
-    <Card className="flex flex-col gap-4">
+    <Card className="hs-stack">
       <div>
-        <h2 className="text-lg font-bold text-white">{line.description}</h2>
-        <p className="text-sm text-slate-300">{minutesLabel(line.minutes)}</p>
-        {needsBen(line) && <p className="text-sm text-amber-300">Ben will check this time.</p>}
+        <h2 className="hs-big">{line.description}</h2>
+        <p>{minutesLabel(line.minutes)}</p>
+        {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
       </div>
       {!locked && step != null && (
-        <div className="flex gap-2">
+        <div className="hs-row">
           <Button
-            variant="quiet"
+            variant="ghost"
             aria-label={`Less time on ${line.description}`}
             onClick={() => onChange({ ...line, minutes: Math.max(1, line.minutes - step) })}
           >
             − {step} min
           </Button>
           <Button
-            variant="quiet"
+            variant="ghost"
             aria-label={`More time on ${line.description}`}
             onClick={() => onChange({ ...line, minutes: Math.min(MAX_MINUTES, line.minutes + step) })}
           >
@@ -268,16 +258,16 @@ function LineEditor({
         </div>
       )}
       {line.materials.length > 0 && (
-        <ul className="flex flex-col gap-2">
+        <ul className="hs-stack">
           {line.materials.map((material) => (
-            <li key={material.key} className="flex items-center justify-between gap-3 text-sm text-slate-200">
+            <li key={material.key} className="hs-row hs-sp">
               <span>
                 {material.name} × {material.quantity}
                 {material.receipt ? ` · what you paid ${pounds(material.receipt.receiptUnitPence)}` : ''}
               </span>
               {!locked && (
                 <Button
-                  variant="quiet"
+                  variant="ghost"
                   onClick={() =>
                     onChange({
                       ...line,
@@ -293,14 +283,10 @@ function LineEditor({
         </ul>
       )}
       {!locked && available.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm text-slate-300">
+        <div className="hs-row">
+          <label>
             Price list
-            <select
-              value={skuCode}
-              onChange={(event) => setSkuCode(event.target.value)}
-              className="ml-2 min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-3 text-white"
-            >
+            <select value={skuCode} onChange={(event) => setSkuCode(event.target.value)} className="hs-field">
               <option value="">Choose</option>
               {available.map((item) => (
                 <option key={item.skuCode} value={item.skuCode}>
@@ -310,7 +296,7 @@ function LineEditor({
             </select>
           </label>
           <Button
-            variant="quiet"
+            variant="ghost"
             onClick={() => {
               const item = catalogue.find((candidate) => candidate.skuCode === skuCode);
               if (!item) return;
@@ -344,7 +330,7 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
   if (quote.isPending) return <Loading label="Loading the quote" />;
   if (quote.isError)
     return (
-      <div className="mx-auto flex max-w-xl flex-col gap-4">
+      <div className="hs-stack">
         {back}
         <Failed what="the quote" onRetry={() => void quote.refetch()} />
       </div>
@@ -360,7 +346,7 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
   let outcome: ReactNode = null;
   if (decide.data?.status === 'approved') {
     outcome = (
-      <p className="text-sm text-slate-200">
+      <p>
         {decide.data.sent
           ? 'Approved. The customer has the link.'
           : 'Approved. The link could not be sent just now.'}
@@ -368,24 +354,22 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
     );
   } else if (decide.data?.status === 'held') {
     outcome = (
-      <p className="text-sm text-amber-300">Sent to Ben to check. The customer does not have it yet.</p>
+      <p style={{ color: 'var(--amber-700)' }}>Sent to Ben to check. The customer does not have it yet.</p>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-6">
+    <div className="hs-stack">
       {back}
       <PageTitle
         title="Check the quote"
         about="Change the time or the materials. Your pay updates when you approve."
       />
-      <p className="text-xl font-bold text-white">
-        Your pay {pounds(decide.data?.payPence ?? view.payPence)}
-      </p>
-      {view.pendingDecision && <p className="text-sm text-amber-300">Ben is checking a change.</p>}
+      <p className="hs-big">Your pay {pounds(decide.data?.payPence ?? view.payPence)}</p>
+      {view.pendingDecision && <p style={{ color: 'var(--amber-700)' }}>Ben is checking a change.</p>}
       {!view.editable && <Muted>This quote has gone to the customer.</Muted>}
       {decide.isError && (
-        <p className="text-sm text-amber-300">That change was not saved. Reload and try again.</p>
+        <p style={{ color: 'var(--amber-700)' }}>That change was not saved. Reload and try again.</p>
       )}
       {outcome}
       {view.lines.length ? (

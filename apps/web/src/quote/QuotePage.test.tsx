@@ -247,6 +247,8 @@ describe('the customer’s quote', () => {
       'https://wa.me/447700900123',
     );
     expect(screen.getByText(/VAT registration GB000000009/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('ID checked');
+    expect(document.body.textContent).not.toContain('rated 4.9');
     // The page offers a date and a payment. It never asks the customer to type a price.
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(payButton()).toBeDisabled();

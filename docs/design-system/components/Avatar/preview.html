@@ -1,0 +1,14 @@
+<!-- @dsCard group="Customer" height=80 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Avatar — preview</title>
+<style>html,body{margin:0;background:var(--page-customer)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-cust"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h("div",{className:"hs-row"},h(H.Avatar,{initials:"DH"}),h("div",null,h("b",null,"Dan H.")," is doing your job",h("div",{className:"hs-tiny hs-mut"},"Kitchen tap and shower grout · about 3 hours"))));
+</script>
+</body>
+</html>

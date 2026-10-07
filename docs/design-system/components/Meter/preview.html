@@ -1,0 +1,14 @@
+<!-- @dsCard group="Status" height=100 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Meter — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:0}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h(H.Screen,{surface:"internal"},h(H.TopBar,{eyebrow:"Suggested day",title:"Thursday 8 October"},h("div",{className:"hs-row hs-sp",style:{marginTop:10}},h("span",null,h("b",{style:{color:"var(--amber-400)",fontSize:20}},"£144")," of £200 aim"),h("span",{className:"hs-tiny",style:{color:"var(--slate-400)"}},"2 jobs")),h(H.Meter,{value:144,max:200,label:"Day total",style:{marginTop:6}}))));
+</script>
+</body>
+</html>

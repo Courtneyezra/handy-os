@@ -1,37 +1,30 @@
-@import 'tailwindcss';
-
 /*
- * The identity, carried from the current app's admin: slate surfaces, one amber accent, Poppins.
- * The palette is Tailwind's own slate and amber; what each shade is for is fixed in src/ui, and a
- * screen is built from those pieces rather than from colours. See apps/web/README.md.
+ * App-level layout on top of @handy-os/ui. Colour, type and components come from that package.
+ * Poppins is loaded in main.tsx.
  */
-@theme {
-  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
-
-  /*
-   * The customer's quote page keeps the look customers already know from the current app's quote
-   * page: a light page, navy blocks and the brand's green. Used only under src/quote.
-   */
-  --color-brand: #7db00e;
-  --color-brand-dark: #5a8209;
-  --color-navy: #1d2d3d;
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
 }
 
-@layer base {
-  html {
-    color-scheme: dark;
-  }
-
-  body {
-    @apply bg-slate-950 font-sans text-slate-100 antialiased;
-  }
-
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-amber-400;
-  }
+body {
+  font-family: var(--font-sans);
+  background: var(--slate-50);
+  color: var(--slate-900);
 }
 
-@utility pb-safe {
-  /* Clear of the home indicator on a notched phone. */
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+.hs-nav-wide {
+  display: none;
+}
+
+@media (min-width: 600px) {
+  .hs-nav-wide {
+    display: block;
+  }
+
+  .hs-nav-phone {
+    display: none;
+  }
 }

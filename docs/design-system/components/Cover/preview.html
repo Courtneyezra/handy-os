@@ -1,0 +1,33 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Cover</title>
+<style>
+html,body{margin:0;background:var(--white)}
+.wrap{position:relative;width:960px;height:288px;overflow:hidden;background:var(--white)}
+svg{position:absolute;inset:0}
+.navy{fill:var(--navy)} .amber{fill:var(--amber)} .ink{fill:var(--slate-900)} .amb4{fill:var(--amber-400)}
+.slab{rx:var(--radius-card)}
+.key{fill:var(--slate-700);rx:calc(var(--touch-target) / 2);ry:calc(var(--touch-target) / 2)} .key.amb{fill:var(--amber-400)}
+.txt{position:absolute;left:40px;bottom:36px;max-width:400px}
+.name{font:700 88px/.92 var(--font-sans);color:var(--navy);margin:0;letter-spacing:-.02em}
+.tag{font:400 14px/20px var(--font-sans);color:var(--slate-500);margin:12px 0 0}
+</style></head>
+<body><div class="wrap">
+<svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+<!-- blocks: navy slab 160x320, amber 320x136, slate-900 216x168, amber-400 88x168; radius-card corners
+     arrangement: one tall navy slab bleeding top and bottom; amber bleeding top-right over a slate-900 and amber-400 pair
+     pattern: soft, large radii -> round 44px stepper keys (touch-target, half-width corners), one merged two-wide into a pill like the buttons; the handyman's one-handed keys are the most Handy OS thing in the prototype
+     steps: touch-target 44px, gap 16px; radii radius-card 22px, touch-target / 2 -->
+<rect class="navy slab" x="480" y="-16" width="160" height="320"/>
+<rect class="amber slab" x="656" y="-16" width="320" height="136"/>
+<rect class="ink slab" x="656" y="136" width="216" height="168"/>
+<rect class="amb4 slab" x="888" y="136" width="88" height="168"/>
+<rect class="key" x="680" y="160" width="44" height="44"/>
+<rect class="key" x="740" y="160" width="44" height="44"/>
+<rect class="key amb" x="800" y="160" width="44" height="44"/>
+<rect class="key" x="680" y="220" width="104" height="44"/>
+<rect class="key" x="800" y="220" width="44" height="44"/>
+</svg>
+<div class="txt"><p class="name">Handy OS</p><p class="tag">Slate and amber for the van and the desk; navy and amber for the customer.</p></div>
+</div></body></html>

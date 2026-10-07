@@ -26,7 +26,7 @@ export const PACKAGES = {
   web: {
     dir: 'apps/web',
     about: 'Customer pages, the contractor app and the Handy Desk dashboards (React). Phase 1.',
-    mayImport: ['contracts', 'domain'],
+    mayImport: ['contracts', 'domain', 'ui'],
   },
   api: {
     dir: 'apps/api',
@@ -107,5 +107,11 @@ export const PACKAGES = {
     dir: 'packages/evals',
     about: 'The journey catalogue (the signed spec), the journey schema, the spend guard and run lock.',
     mayImport: ['contracts', 'domain'],
+  },
+  ui: {
+    dir: 'packages/ui',
+    about:
+      'Design tokens and the React components for both surfaces: customer pages in navy and amber, the handyman app and the desk in slate and amber.',
+    mayImport: [],
   },
 };

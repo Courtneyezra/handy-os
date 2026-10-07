@@ -1,0 +1,14 @@
+<!-- @dsCard group="Handyman" height=110 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>OfferClock — preview</title>
+<style>html,body{margin:0;background:var(--slate-900)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int hs-dark"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}},h(H.OfferClock,{seconds:1458}),h(H.OfferClock,{seconds:1800,paused:true})));
+</script>
+</body>
+</html>
