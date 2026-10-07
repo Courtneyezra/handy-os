@@ -1084,3 +1084,5 @@ and the evals, and the data-protection rules. Start there.
 `docs/personas.md` is the persona playbook: who needs what, and the checklist to run a feature against.
 
 The annotated prototypes are in `docs/design/v1-screens.html`.
+
+For V1 sign-off on Railway and iPhone Safari or Simulator, follow [the staging guide](docs/staging.md).

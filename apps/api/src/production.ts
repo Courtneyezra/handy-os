@@ -5,6 +5,9 @@ import {
   createTwilioProvider,
   createTwilioVoiceProvider,
   readCallRecording,
+  stagingPhoneAllowed,
+  stagingProviders,
+  stagingVoice,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
@@ -48,7 +51,10 @@ export function createProductionApp(
     apiKey: config.resendApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
-  const providers = { messaging, email };
+  const allow = config.stagingAllowlist;
+  const providers = allow ? stagingProviders({ messaging, email }, allow) : { messaging, email };
+  const voice = createTwilioVoiceProvider(twilio);
+  const dialAllowed = allow ? stagingPhoneAllowed(allow) : undefined;
   const payments =
     config.stripeSecretKey && config.stripeWebhookSecret
       ? createStripePaymentProvider({
@@ -95,9 +101,10 @@ export function createProductionApp(
     notices: { providers },
     delivery: { providers },
     calls: {
-      voice: createTwilioVoiceProvider(twilio),
+      voice: allow ? stagingVoice(voice, allow) : voice,
       publicBaseUrl: config.publicBaseUrl,
       transcriber,
+      ...(dialAllowed ? { dialAllowed } : {}),
     },
     quotePage: {
       payments,
@@ -109,6 +116,7 @@ export function createProductionApp(
       onError,
     },
     channels: {
+      ...(allow ? { stagingAllowlist: allow } : {}),
       publicBaseUrl: config.publicBaseUrl,
       webBaseUrl: config.webBaseUrl,
       secretsFor: (businessId) =>
@@ -120,6 +128,7 @@ export function createProductionApp(
         return providers;
       },
       transcriber,
+      ...(dialAllowed ? { dialAllowed } : {}),
       onError,
     },
   });

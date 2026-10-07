@@ -170,7 +170,7 @@ These are copies of the signed specification. They are not edited to fit the cod
   (`docs/rulings-provenance.md` is the pattern). A file that cannot be classified is not copied.
 - Test photos are free-licence images with their source on record
   (`packages/evals/journeys/media/README.md`). Never a customer's photo.
-- No non-production database ever holds a real person.
+- No non-production database ever holds a real person, except staging may hold phone, email and WhatsApp name identifiers of allowlisted consenting testers (the founder, Ben and named test handymen in STAGING_ALLOWED_PHONES / STAGING_ALLOWED_EMAILS). Refuse every non-allowlisted inbound identifier before storage. Staging data is never copied anywhere and the staging database is wiped when sign-off ends.
 
 ## Open questions
 

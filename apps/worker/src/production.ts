@@ -10,6 +10,9 @@ import {
   createTwilioVoiceProvider,
   createDeepgramCallTranscriber,
   readCallRecording,
+  stagingPhoneAllowed,
+  stagingProviders,
+  stagingVoice,
   type BridgeDeps,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
@@ -32,13 +35,14 @@ import { workDeskQueue } from './desk-worker';
 export function workerComposition(db: Database, config: ProductionConfig, fetchImpl?: typeof fetch) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
-  const providers = {
-    messaging: createTwilioProvider({
-      ...twilio,
-      statusCallbackUrl: `${config.publicBaseUrl}/webhooks/twilio/${config.businessId}/message-status`,
-    }),
-    email: createResendProvider({ apiKey: config.resendApiKey, ...fetched }),
-  };
+  const messaging = createTwilioProvider({
+    ...twilio,
+    statusCallbackUrl: `${config.publicBaseUrl}/webhooks/twilio/${config.businessId}/message-status`,
+  });
+  const email = createResendProvider({ apiKey: config.resendApiKey, ...fetched });
+  const allow = config.stagingAllowlist;
+  const providers = allow ? stagingProviders({ messaging, email }, allow) : { messaging, email };
+  const voice = createTwilioVoiceProvider(twilio);
   const payments =
     config.stripeSecretKey && config.stripeWebhookSecret
       ? createStripePaymentProvider({
@@ -49,8 +53,9 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
       : createUnavailablePaymentProvider();
   const bridge: BridgeDeps = {
     publicBaseUrl: config.publicBaseUrl,
-    voice: createTwilioVoiceProvider(twilio),
+    voice: allow ? stagingVoice(voice, allow) : voice,
     providers,
+    ...(allow ? { dialAllowed: stagingPhoneAllowed(allow) } : {}),
   };
   const documents = documentStoreFromObjectStore(s3ObjectStore({ ...config.objectStorage, ...fetched }));
   const transcriber = createDeepgramCallTranscriber({

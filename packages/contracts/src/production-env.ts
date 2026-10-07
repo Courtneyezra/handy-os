@@ -95,7 +95,7 @@ export const productionEnvSchema = z
   })
   .superRefine((value, ctx) => {
     const fail = (key: ProductionEnvKey) => ctx.addIssue({ code: 'custom', path: [key], message: key });
-    if (value.HANDY_HOST !== PRODUCTION_HOST) fail(HANDY_HOST_ENV);
+    if (![PRODUCTION_HOST, 'staging'].includes(value.HANDY_HOST)) fail(HANDY_HOST_ENV);
     if (value.HANDY_PRODUCTION_HOST_MARKER.length < PRODUCTION_HOST_MARKER_MIN) {
       fail(PRODUCTION_HOST_MARKER_ENV);
     }
@@ -112,6 +112,7 @@ export const productionEnvSchema = z
     if (
       host &&
       value.HANDY_PRODUCTION_HOST_MARKER.length >= PRODUCTION_HOST_MARKER_MIN &&
+      value.HANDY_HOST === PRODUCTION_HOST &&
       !host.includes(value.HANDY_PRODUCTION_HOST_MARKER)
     ) {
       fail(DATABASE_URL_ENV);
@@ -146,7 +147,17 @@ export interface ObjectStorageConfig {
   secretAccessKey: string;
 }
 
+/** Who staging may reach: every send and every call leg to anyone else is refused. */
+export interface StagingAllowlist {
+  /** E.164. */
+  phones: readonly string[];
+  /** Lower case. */
+  emails: readonly string[];
+}
+
 export interface ProductionConfig {
+  staging?: boolean;
+  stagingAllowlist?: StagingAllowlist;
   databaseUrl: string;
   hostMarker: string;
   businessId: string;
@@ -187,6 +198,13 @@ function namesOf(issues: readonly { path: PropertyKey[] }[]): string[] {
   return ordered;
 }
 
+function listOf(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 function portProblem(raw: string | undefined, fallback: number): number | null {
   const value = raw?.trim() ?? '';
   if (!value) return fallback;
@@ -200,9 +218,32 @@ function portProblem(raw: string | undefined, fallback: number): number | null {
  * invalid variable. Nothing here opens a connection or calls a provider.
  */
 export function loadProductionConfig(env: Env): ProductionConfig {
-  const input = Object.fromEntries(PRODUCTION_ENV_KEYS.map((key) => [key, env[key]?.trim() ?? '']));
+  const input = Object.fromEntries(PRODUCTION_ENV_KEYS.map((key) => [key, env[key]?.trim() ?? ''])) as Record<
+    ProductionEnvKey,
+    string
+  >;
   const parsed = productionEnvSchema.safeParse(input);
   const problems = new Set<string>(parsed.success ? [] : namesOf(parsed.error.issues));
+  const staging = input.HANDY_HOST === 'staging';
+  const stagingAllowlist: StagingAllowlist = {
+    phones: listOf(env.STAGING_ALLOWED_PHONES),
+    emails: listOf(env.STAGING_ALLOWED_EMAILS).map((email) => email.toLowerCase()),
+  };
+  if (staging) {
+    const host = databaseHost(input.DATABASE_URL);
+    const stagingHost = env.HANDY_STAGING_DATABASE_HOST?.trim();
+    if (!stagingHost || host !== stagingHost || host.includes(input.HANDY_PRODUCTION_HOST_MARKER)) {
+      problems.add('DATABASE_URL');
+      problems.add('HANDY_STAGING_DATABASE_HOST');
+    }
+    if (!input.STRIPE_SECRET_KEY.startsWith('sk_test_')) problems.add('STRIPE_SECRET_KEY');
+    if (!input.CLERK_PUBLISHABLE_KEY.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
+    if (!input.OBJECT_STORAGE_BUCKET.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
+    if (!stagingAllowlist.phones.length || !stagingAllowlist.phones.every(isE164))
+      problems.add('STAGING_ALLOWED_PHONES');
+    if (!stagingAllowlist.emails.length || !stagingAllowlist.emails.every(isCanonicalEmail))
+      problems.add('STAGING_ALLOWED_EMAILS');
+  }
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);
   if (port === null) problems.add('PORT');
@@ -216,6 +257,8 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     .filter(Boolean);
   const origin = `https://${value.SITE_ADDRESS}`;
   return {
+    staging,
+    ...(staging ? { stagingAllowlist } : {}),
     databaseUrl: value.DATABASE_URL,
     hostMarker: value.HANDY_PRODUCTION_HOST_MARKER,
     businessId: value.HANDY_BUSINESS_ID,
@@ -246,6 +289,6 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       secretAccessKey: value.OBJECT_STORAGE_SECRET_ACCESS_KEY,
     },
     port,
-    workerPort,
+    workerPort: staging ? port : workerPort,
   };
 }

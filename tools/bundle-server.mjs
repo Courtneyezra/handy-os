@@ -52,6 +52,7 @@ const result = await build({
     worker: 'apps/worker/src/main.ts',
     migrate: 'apps/api/src/migrate.ts',
     bootstrap: 'apps/api/src/bootstrap.ts',
+    'staging-seed': 'apps/api/src/staging-seed.ts',
   },
   bundle: true,
   platform: 'node',

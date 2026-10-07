@@ -126,6 +126,8 @@ export interface BridgeDeps {
   providers?: Providers;
   /** What places the assignee's leg. The inbound ladder does not use it. */
   voice?: VoiceProvider;
+  /** Whether a number may be dialled. Absent, any number may. Staging hands in its allowlist. */
+  dialAllowed?: (phone: string) => boolean;
 }
 
 export type PlaceCallRefusal =
@@ -790,6 +792,10 @@ export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean>
   );
 }
 
+function dialAllowed(deps: BridgeDeps, phone: string): boolean {
+  return deps.dialAllowed ? deps.dialAllowed(phone) : true;
+}
+
 function recordingOn(row: Bridge): boolean {
   return row.recording !== null;
 }
@@ -835,7 +841,8 @@ export async function onAssigneeAnswered(
       const settings = await loadCallSettings(scope);
       const line = await businessLine(scope);
       const customerPhone = row.customerPartyId ? await phoneOf(scope, row.customerPartyId) : null;
-      if (!line || !customerPhone || customerPhone === line.number) return HANGUP_TWIML;
+      if (!line || !customerPhone || customerPhone === line.number || !dialAllowed(deps, customerPhone))
+        return HANGUP_TWIML;
       return customerDial(settings, row, customerPhone, line.number, deps.publicBaseUrl, scope.businessId);
     }
     if (row.status !== 'ringing_assignee') return HANGUP_TWIML;
@@ -849,8 +856,22 @@ export async function onAssigneeAnswered(
     const barred = row.customerPartyId
       ? await optOutBarring(scope, row.customerPartyId, 'service_reply')
       : null;
-    if (!settings.enabled || !line || !customerPhone || customerPhone === line.number || barred) {
-      const error = !settings.enabled ? 'switched_off' : barred ? 'do_not_contact' : 'no_customer_phone';
+    const refusedDial = !!customerPhone && !dialAllowed(deps, customerPhone);
+    if (
+      !settings.enabled ||
+      !line ||
+      !customerPhone ||
+      customerPhone === line.number ||
+      barred ||
+      refusedDial
+    ) {
+      const error = !settings.enabled
+        ? 'switched_off'
+        : barred
+          ? 'do_not_contact'
+          : refusedDial
+            ? 'not_allowed'
+            : 'no_customer_phone';
       await advance(scope, row, ['ringing_assignee'], 'refused', { error }, now);
       return sayThenHangup(settings.voice, REFUSED_LINE);
     }
@@ -1284,7 +1305,7 @@ async function inboundDial(
 ): Promise<string | null> {
   const settings = await loadCallSettings(scope);
   const line = await businessLine(scope);
-  if (!line || to === line.number) return null;
+  if (!line || to === line.number || !dialAllowed(deps, to)) return null;
   const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
   const recorded = recordingOn(row);
   return dialTwiml({
@@ -1430,6 +1451,7 @@ export async function beginInboundCall(
       { assignee: assigneePhone, business: settings.benPhone },
       { assignee: false, business: false },
       line.number,
+      deps.dialAllowed,
     );
     let conversationId: string | null = null;
     if (customerPartyId) {
@@ -1627,7 +1649,12 @@ export async function onInboundDialEnded(
     const callerGone = ended.callStatus?.toLowerCase() === 'completed';
     const next =
       line && !callerGone
-        ? nextInboundLeg({ assignee: assigneePhone, business: settings.benPhone }, tried, line.number)
+        ? nextInboundLeg(
+            { assignee: assigneePhone, business: settings.benPhone },
+            tried,
+            line.number,
+            deps.dialAllowed,
+          )
         : 'text';
     if (next === 'business' && line && settings.benPhone) {
       const moved = await advance(

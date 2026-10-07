@@ -1,6 +1,6 @@
 # Deploy
 
-One image on the existing Hetzner VPS. Caddy terminates TLS and serves the web app. The API and the worker are the same image, with different commands. Neon is the database, outside the VPS. Nothing in this repository creates those accounts or calls those providers.
+Production uses one image on the existing Hetzner VPS. Caddy terminates TLS and serves the web app. The API and the worker are the same image, with different commands. Neon is the database, outside the VPS. Account provisioning is manual; the running services call the configured providers. For the separate test-mode Railway deployment, see [staging.md](staging.md).
 
 `deploy/.env` holds the secrets. It is gitignored. `deploy/.env.example` lists every name the process requires, and no others. Copy it and fill the values. A missing or invalid name is printed when the process refuses to start. The value is not printed.
 
@@ -54,7 +54,7 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 
 A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
 
-No production database holds a real person's data except the live one this file is for. Test data stays in the embedded database the tests boot themselves.
+Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.
 
 ## Deploy
 
