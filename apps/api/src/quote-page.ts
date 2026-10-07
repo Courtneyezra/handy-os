@@ -82,6 +82,9 @@ import {
   readMoneySetting,
   recordPaymentRequested,
   settleCheckout,
+  settleBalancePayment,
+  refundCustomer,
+  expireCheckout,
   TODAYS_PAYMENT_TERMS,
   type DocumentStore,
   type PaymentProvider,
@@ -118,7 +121,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
@@ -504,6 +507,7 @@ async function startCheckout(
   request: QuoteCheckoutRequest,
   sessionMinutes: number,
   now: Date,
+  enforceMinimum = false,
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
@@ -535,6 +539,8 @@ async function startCheckout(
     now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000,
     lock.lockedUntil.getTime(),
   );
+  if (enforceMinimum && windowEnds - now.getTime() < sessionMinutes * 60_000)
+    throw new CheckoutRefused('quote_expired');
   try {
     const held = await holdSlot(
       scope,
@@ -680,7 +686,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let started;
     try {
       started = await inBusinessOf(token, (scope) =>
-        startCheckout(scope, token, parsed.data, payments.minSessionMinutes, now),
+        startCheckout(scope, token, parsed.data, payments.minSessionMinutes, now, payments.name === 'stripe'),
       );
     } catch (error) {
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
@@ -696,6 +702,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
       const asked = await payments.requestPayment({
         idempotencyKey: row.id,
+        businessId,
+        checkoutId: row.id,
         amountPence: row.amountPence,
         currency: 'GBP',
         jobId: standing.jobId,
@@ -737,19 +745,102 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     const event = payments.readWebhook({
       rawBody: body,
-      signature: request.headers.get(PAYMENT_SIGNATURE_HEADER),
+      signature: request.headers.get(
+        payments.name === 'stripe' ? 'stripe-signature' : PAYMENT_SIGNATURE_HEADER,
+      ),
       secret,
       now,
     });
     if (event === null) return json(403, { error: 'invalid_signature' });
     if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
 
+    if (event.businessId && event.businessId !== businessId) return json(403, { error: 'wrong_business' });
+
     const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
     let confirmationFor: string | null = null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
+      if (event.type === 'payment.refunded') {
+        const refund = event.refundRequest;
+        if (!refund?.ledgerKey || refund.businessId !== businessId) return 'ignored';
+        const confirmed = await payments.refundPayment(refund);
+        if (confirmed.status !== 'succeeded') return 'refund_pending';
+        const result = await refundCustomer(scope, {
+          jobId: refund.jobId,
+          amountPence: confirmed.amountPence,
+          by: PROVIDER_ACTOR,
+          at: confirmed.succeededAt ?? event.occurredAt,
+          idempotencyKey: refund.ledgerKey,
+        });
+        const [exception] = await scope.tx
+          .select()
+          .from(schema.exceptions)
+          .where(
+            and(eq(schema.exceptions.businessId, businessId), eq(schema.exceptions.id, refund.ledgerKey)),
+          );
+        if (exception)
+          await resolveException(scope, {
+            key: exception.publicKey,
+            resolution: 'refunded',
+            by: PROVIDER_ACTOR,
+            at: event.occurredAt,
+          });
+        return result.recorded ? 'refunded' : 'already_refunded';
+      }
+      const [balance] = await scope.tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(
+          and(
+            eq(invoices.businessId, businessId),
+            eq(invoices.balanceProvider, payments.name),
+            or(
+              eq(invoices.balanceProviderReference, event.reference),
+              ...(event.invoiceId ? [eq(invoices.id, event.invoiceId)] : []),
+            ),
+          ),
+        );
+      if (balance && event.type === 'payment.failed') return 'failed';
+      if (balance && event.type === 'payment.expired') return 'expired';
+      if (balance)
+        return (
+          await settleBalancePayment(scope, deps.payments, { invoiceId: balance.id, by: PROVIDER_ACTOR })
+        ).outcome;
+      if (event.type === 'payment.expired') {
+        const [checkout] = await scope.tx
+          .select()
+          .from(schema.checkouts)
+          .where(
+            and(
+              eq(schema.checkouts.businessId, businessId),
+              eq(schema.checkouts.provider, payments.name),
+              eq(schema.checkouts.providerReference, event.reference),
+            ),
+          );
+        if (checkout && (await expireCheckout(scope, checkout.id, now)))
+          await releaseHold(
+            scope,
+            { bookingId: checkout.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
+            now,
+          );
+        return checkout ? 'expired' : 'nothing_to_do';
+      }
       if (event.type === 'payment.failed') {
+        if (event.checkoutId) {
+          const [checkout] = await scope.tx
+            .select()
+            .from(schema.checkouts)
+            .where(
+              and(
+                eq(schema.checkouts.businessId, businessId),
+                eq(schema.checkouts.id, event.checkoutId),
+                eq(schema.checkouts.provider, payments.name),
+              ),
+            );
+          if (!checkout?.providerReference) return 'nothing_to_do';
+          payment.providerReference = checkout.providerReference;
+        }
         const failed = await failCheckout(scope, payment, now);
         if (failed)
           await releaseHold(

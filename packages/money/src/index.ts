@@ -5,7 +5,7 @@
  * VAT on every line, the deposit and pay-in-full rules, the Construction Industry Scheme, the
  * handyman's payout and every document he needs, book-and-pay (the checkout that takes the deposit
  * and issues the invoice when the money arrives), the balance invoice when the work is finished,
- * and the payment-provider seam with its fake.
+ * and the payment-provider seam with its fake and Stripe adapter.
  *
  * Built on the working assumption of 6 Oct 2026, pending a UK tax adviser's confirmation: Handy
  * sells the job as principal and the handyman is its self-employed subcontractor. README.md has the
@@ -38,3 +38,4 @@ export * from './settings';
 export * from './statements';
 export * from './threshold-watch';
 export * from './vat';
+export * from './stripe';

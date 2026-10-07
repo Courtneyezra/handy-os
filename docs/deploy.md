@@ -44,7 +44,7 @@ The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public ke
 
 Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again.
 
-Stripe's keys are required at boot. The live charge adapter is not in this build. Until it is, the quote page offers no date to book and pay, a checkout answers 503 `payments_not_configured` before any date is held, the Stripe webhook answers 503 `payments_not_configured`, a refund Ben resolves is refused, and paying a handyman is refused. Create the Stripe account now. Card charging waits for that adapter.
+Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. Contractor payouts remain unavailable. See the Stripe card payments section below.
 
 `DEEPGRAM_API_KEY` is required at boot, but call transcription is not live yet. A call's recording stays with Twilio, and nothing copies it into object storage. When a recorded call ends, the reader finds the recording not stored, marks the call `call.recording_not_stored`, logs it, and keeps the call untranscribed. Transcription goes live with the recording-storage follow-up.
 
@@ -95,3 +95,32 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-bu
 `--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
 
 Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for both job files and invoice documents. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
+
+## Stripe card payments
+
+Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in the deployment environment, never in a file committed to this repository. The production API and worker use the same merchant account and the zod-validated configuration. Handy Services is the seller; Stripe collects the invoice's existing gross GBP amount. The Handy invoice already includes VAT on every line, so Stripe automatic tax is not enabled.
+
+In Stripe, create an account webhook endpoint at `https://SITE_ADDRESS/webhooks/payments/HANDY_BUSINESS_ID` (the API's public origin followed by `/webhooks/payments/` and the production business UUID). Set its signing secret as `STRIPE_WEBHOOK_SECRET`. Use API version `2026-09-30.endive`, matching the pinned `stripe@23.0.0` SDK, and enable:
+
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `checkout.session.expired`
+- `payment_intent.payment_failed`
+- `refund.created`
+- `refund.updated`
+- `refund.failed`
+
+Stripe sends the signature in `stripe-signature`. The API verifies the untouched raw body with the SDK and refuses signatures more than five minutes from the current time, including future timestamps. Keep the host clock synchronized. A verified event for another business is refused. Paid events settle through the existing deposit/booking or balance paths; duplicate deliveries post no duplicate payment or refund.
+
+Deposits use card-only hosted Checkout, with the recorded checkout expiry and metadata for the business, job and checkout. The declared payment window is 31 minutes, allowing one minute to create the session before Stripe's 30-minute minimum is checked. A price lock with too little time left is refused before a hold is created. Cancelling an unpaid checkout expires its Stripe session; a payment that won the race remains payable through the settlement path.
+
+Balances use card-only Payment Links, limited to one completed payment. The link remains usable after the invoice's fourteen-day due date and opens a fresh Checkout session when the customer returns. Its completed session is mapped back to the persisted Payment Link reference before posting the balance.
+
+Approve refunds through Ben's exceptions queue, which retains the existing per-job founder limit. The adapter uses only payments recorded for that business and job, including unallocated receipts. Stripe's charge limits also refuse more than the job paid. A refund can span deposit and balance charges; successful portions survive an interrupted retry, and a pending or partially failed aggregate is not posted until the whole approved amount succeeds. Refund confirmation webhooks reuse the original approval and ledger key. Refunds created manually in the Stripe Dashboard do not carry that approval metadata and are ignored; they require separate reconciliation.
+
+Contractor payouts are not implemented by this adapter; `sendPayout` refuses rather than claiming success. Stripe's normal payouts to the merchant's own bank account are managed in Stripe.
+
+Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Prices and refund permissions, and the webhook endpoint above.
+
+References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).

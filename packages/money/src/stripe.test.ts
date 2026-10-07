@@ -1,0 +1,383 @@
+import Stripe from 'stripe';
+import { describe, expect, it, vi } from 'vitest';
+import { createStripePaymentProvider } from './stripe';
+
+const now = new Date('2026-10-07T08:00:00Z');
+const session = {
+  id: 'cs_invented',
+  currency: 'gbp',
+  amount_total: 12000,
+  url: 'https://checkout.example.invalid',
+  status: 'open',
+  payment_status: 'unpaid',
+  expires_at: now.getTime() / 1000 + 1800,
+  metadata: { businessId: 'business-invented', jobId: 'job-invented' },
+};
+function setup() {
+  const sdk = new Stripe('placeholder-for-offline-tests');
+  const create = vi.fn().mockResolvedValue(session);
+  const retrieve = vi.fn().mockResolvedValue(session);
+  const expire = vi.fn().mockResolvedValue({ ...session, status: 'expired' });
+  sdk.checkout.sessions.create = create;
+  sdk.checkout.sessions.retrieve = retrieve;
+  sdk.checkout.sessions.expire = expire;
+  return {
+    sdk,
+    create,
+    retrieve,
+    expire,
+    provider: createStripePaymentProvider({
+      secretKey: 'placeholder-for-offline-tests',
+      returnUrl: 'https://example.invalid/paid',
+      client: sdk,
+    }),
+  };
+}
+const request = {
+  idempotencyKey: 'checkout-invented',
+  businessId: 'business-invented',
+  checkoutId: 'checkout-invented',
+  jobId: 'job-invented',
+  amountPence: 12000,
+  currency: 'GBP' as const,
+  expiresAt: new Date(now.getTime() + 1800000),
+};
+
+describe('Stripe provider (no network)', () => {
+  it('creates card Checkout in GBP with the existing expiry and scoped retry key', async () => {
+    const { provider, create } = setup();
+    expect(await provider.requestPayment(request)).toMatchObject({
+      reference: session.id,
+      status: 'pending',
+      amountPence: 12000,
+      expiresAt: request.expiresAt,
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'payment',
+        allowed_payment_method_types: ['card'],
+        expires_at: session.expires_at,
+        metadata: { businessId: request.businessId, jobId: request.jobId, checkoutId: request.checkoutId },
+        line_items: [
+          expect.objectContaining({
+            price_data: expect.objectContaining({ currency: 'gbp', unit_amount: 12000 }),
+          }),
+        ],
+      }),
+      { idempotencyKey: 'business-invented:checkout-invented' },
+    );
+    await expect(provider.requestPayment({ ...request, amountPence: 1.5 })).rejects.toThrow();
+    await expect(provider.requestPayment({ ...request, businessId: undefined })).rejects.toThrow();
+  });
+  it('keeps balance links payable after the invoice due date and stops after one payment', async () => {
+    const { provider, sdk, retrieve } = setup();
+    const link = {
+      id: 'plink_invented',
+      url: 'https://buy.example.invalid',
+      active: true,
+      metadata: { amountPence: '12000' },
+    };
+    sdk.prices.create = vi.fn().mockResolvedValue({ id: 'price_invented' });
+    sdk.paymentLinks.create = vi.fn().mockResolvedValue(link);
+    sdk.paymentLinks.retrieve = vi.fn().mockResolvedValue(link);
+    const list = vi.fn().mockImplementation(() => ({ async *[Symbol.asyncIterator]() {} }));
+    sdk.checkout.sessions.list = list;
+    const asked = await provider.requestPayment({
+      ...request,
+      invoiceId: 'invoice-invented',
+      expiresAt: undefined,
+    });
+    expect(asked).toMatchObject({ reference: link.id, expiresAt: null, payUrl: link.url });
+    expect(sdk.paymentLinks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        restrictions: { completed_sessions: { limit: 1 } },
+        payment_method_types: ['card'],
+        metadata: expect.objectContaining({ invoiceId: 'invoice-invented', businessId: request.businessId }),
+      }),
+      { idempotencyKey: 'business-invented:checkout-invented' },
+    );
+    expect((await provider.getPayment(link.id))?.status).toBe('pending');
+    const paid = {
+      ...session,
+      payment_status: 'paid',
+      status: 'complete',
+      payment_link: link.id,
+      payment_intent: { latest_charge: { created: now.getTime() / 1000 } },
+    };
+    list.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() {
+        yield paid;
+      },
+    }));
+    retrieve.mockResolvedValue(paid);
+    expect(await provider.getPayment(link.id)).toMatchObject({
+      reference: link.id,
+      status: 'succeeded',
+      succeededAt: now,
+      expiresAt: null,
+    });
+    const secret = 'invented-offline-secret';
+    const rawBody = JSON.stringify({
+      id: 'evt_balance',
+      type: 'checkout.session.completed',
+      created: now.getTime() / 1000,
+      data: { object: paid },
+    });
+    const signature = sdk.webhooks.generateTestHeaderString({
+      payload: rawBody,
+      secret,
+      timestamp: now.getTime() / 1000,
+    });
+    expect(provider.readWebhook({ rawBody, signature, secret, now })).toMatchObject({
+      reference: link.id,
+      type: 'payment.succeeded',
+    });
+  });
+  it('expires unpaid sessions and leaves paid sessions alone', async () => {
+    const { provider, retrieve, expire } = setup();
+    expect((await provider.cancelPayment(session.id))?.status).toBe('cancelled');
+    retrieve.mockResolvedValue({
+      ...session,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: { latest_charge: { created: now.getTime() / 1000 } },
+    });
+    expect(await provider.cancelPayment(session.id)).toMatchObject({ status: 'succeeded', succeededAt: now });
+    expect(expire).toHaveBeenCalledTimes(1);
+  });
+  it('verifies raw signatures and rejects tampering, stale/future signatures and wrong secrets', () => {
+    const { provider, sdk } = setup();
+    const rawBody = JSON.stringify({
+      id: 'evt_invented',
+      type: 'checkout.session.completed',
+      created: now.getTime() / 1000,
+      data: { object: { ...session, payment_status: 'paid' } },
+    });
+    const secret = 'invented-offline-webhook-secret';
+    const sign = (timestamp = now.getTime() / 1000) =>
+      sdk.webhooks.generateTestHeaderString({ payload: rawBody, secret, timestamp });
+    const delivery = { rawBody, signature: sign(), secret, now };
+    expect(provider.readWebhook(delivery)).toMatchObject({
+      id: 'evt_invented',
+      type: 'payment.succeeded',
+      reference: session.id,
+      businessId: request.businessId,
+    });
+    for (const change of [
+      { rawBody: `${rawBody} ` },
+      { secret: 'wrong' },
+      { signature: null },
+      { signature: sign(now.getTime() / 1000 - 301) },
+      { signature: sign(now.getTime() / 1000 + 301) },
+    ])
+      expect(provider.readWebhook({ ...delivery, ...change })).toBeNull();
+    const unpaid = rawBody.replace('paid"', 'unpaid"');
+    expect(
+      provider.readWebhook({
+        ...delivery,
+        rawBody: unpaid,
+        signature: sdk.webhooks.generateTestHeaderString({
+          payload: unpaid,
+          secret,
+          timestamp: now.getTime() / 1000,
+        }),
+      }),
+    ).toBe('ignored');
+  });
+  it('maps expiry and failure without claiming payment', () => {
+    const { provider, sdk } = setup();
+    for (const [type, expected] of [
+      ['checkout.session.expired', 'payment.expired'],
+      ['checkout.session.async_payment_failed', 'payment.failed'],
+    ]) {
+      const rawBody = JSON.stringify({
+        id: 'evt_invented',
+        type,
+        created: now.getTime() / 1000,
+        data: { object: session },
+      });
+      const secret = 'invented-offline-secret';
+      const signature = sdk.webhooks.generateTestHeaderString({
+        payload: rawBody,
+        secret,
+        timestamp: now.getTime() / 1000,
+      });
+      expect(provider.readWebhook({ rawBody, secret, signature, now })).toMatchObject({ type: expected });
+    }
+  });
+  it('maps signed refund confirmation back to the approved request and ignores pending refunds', () => {
+    const { provider, sdk } = setup();
+    const refundRequest = {
+      idempotencyKey: 'attempt',
+      businessId: request.businessId,
+      jobId: request.jobId,
+      ledgerKey: 'exception',
+      amountPence: 5000,
+      currency: 'GBP',
+      paymentReferences: [session.id],
+    };
+    const secret = 'invented-offline-secret';
+    const read = (status: string) => {
+      const rawBody = JSON.stringify({
+        id: 'evt_refund',
+        type: 'refund.updated',
+        created: now.getTime() / 1000,
+        data: { object: { id: 're_invented', status, metadata: { request: JSON.stringify(refundRequest) } } },
+      });
+      const signature = sdk.webhooks.generateTestHeaderString({
+        payload: rawBody,
+        secret,
+        timestamp: now.getTime() / 1000,
+      });
+      return provider.readWebhook({ rawBody, signature, secret, now });
+    };
+    expect(read('succeeded')).toMatchObject({ type: 'payment.refunded', amountPence: 5000, refundRequest });
+    expect(read('pending')).toBe('ignored');
+    expect(read('failed')).toBe('ignored');
+  });
+  it('maps card declines through the app checkout metadata', () => {
+    const { provider, sdk } = setup();
+    const secret = 'invented-offline-secret';
+    const rawBody = JSON.stringify({
+      id: 'evt_declined',
+      type: 'payment_intent.payment_failed',
+      created: now.getTime() / 1000,
+      data: {
+        object: {
+          id: 'pi_invented',
+          currency: 'gbp',
+          amount: 12000,
+          metadata: { businessId: request.businessId, checkoutId: request.checkoutId },
+        },
+      },
+    });
+    const signature = sdk.webhooks.generateTestHeaderString({
+      payload: rawBody,
+      secret,
+      timestamp: now.getTime() / 1000,
+    });
+    expect(provider.readWebhook({ rawBody, signature, secret, now })).toMatchObject({
+      type: 'payment.failed',
+      checkoutId: request.checkoutId,
+    });
+  });
+  it('keeps a partially failed refund pending and retries only the failed portion', async () => {
+    const { provider, sdk, retrieve } = setup();
+    const charges = [
+      { id: 'ch_a', paid: true, currency: 'gbp', amount: 8000, amount_refunded: 0 },
+      { id: 'ch_b', paid: true, currency: 'gbp', amount: 4000, amount_refunded: 0 },
+    ];
+    const refunds: Stripe.Refund[] = [];
+    retrieve.mockImplementation(async (id: string) => ({
+      ...session,
+      payment_intent: { latest_charge: charges[id === 'cs_a' ? 0 : 1] },
+    }));
+    sdk.refunds.list = vi.fn().mockImplementation(({ charge }: { charge: string }) => ({
+      async *[Symbol.asyncIterator]() {
+        yield* refunds.filter((refund) => refund.charge === charge);
+      },
+    }));
+    const create = vi
+      .fn()
+      .mockImplementation(async (input: { charge: string; amount: number; metadata: Stripe.Metadata }) => {
+        const failed = input.charge === 'ch_b' && refunds.length === 1;
+        const refund = {
+          ...input,
+          id: `re_${refunds.length}`,
+          status: failed ? 'failed' : 'succeeded',
+          created: now.getTime() / 1000,
+          failure_reason: failed ? 'insufficient_funds' : null,
+        } as Stripe.Refund;
+        refunds.push(refund);
+        if (!failed) charges.find((charge) => charge.id === input.charge)!.amount_refunded += input.amount;
+        return refund;
+      });
+    sdk.refunds.create = create;
+    const refundRequest = {
+      idempotencyKey: 'attempt',
+      businessId: request.businessId,
+      jobId: request.jobId,
+      ledgerKey: 'exception',
+      amountPence: 10000,
+      currency: 'GBP' as const,
+      paymentReferences: ['cs_a', 'cs_b'],
+    };
+    expect(await provider.refundPayment(refundRequest)).toMatchObject({ status: 'pending' });
+    expect(await provider.refundPayment(refundRequest)).toMatchObject({
+      status: 'succeeded',
+      amountPence: 10000,
+    });
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ charge: 'ch_b', amount: 2000 }), {
+      idempotencyKey: 'business-invented:attempt:ch_b:1',
+    });
+    expect(charges.map((charge) => charge.amount_refunded)).toEqual([8000, 2000]);
+  });
+  it('splits refunds across this job’s charges and recovers a partial retry without refunding twice', async () => {
+    const { provider, sdk, retrieve } = setup();
+    const refunds: Stripe.Refund[] = [];
+    const charges = [
+      { id: 'ch_a', paid: true, currency: 'gbp', amount: 8000, amount_refunded: 0 },
+      { id: 'ch_b', paid: true, currency: 'gbp', amount: 4000, amount_refunded: 0 },
+    ];
+    retrieve.mockImplementation(async (id: string) => ({
+      ...session,
+      payment_intent: { latest_charge: charges[id === 'cs_a' ? 0 : 1] },
+    }));
+    sdk.refunds.list = vi.fn().mockImplementation(({ charge }: { charge: string }) => ({
+      async *[Symbol.asyncIterator]() {
+        yield* refunds.filter((refund) => refund.charge === charge);
+      },
+    }));
+    const createRefund = vi
+      .fn()
+      .mockImplementation(async (input: { charge: string; amount: number; metadata: Stripe.Metadata }) => {
+        if (input.charge === 'ch_b' && refunds.length === 1) throw new Error('connection interrupted');
+        const refund = {
+          id: `re_${input.charge}`,
+          ...input,
+          status: 'succeeded',
+          created: now.getTime() / 1000,
+        } as Stripe.Refund;
+        refunds.push(refund);
+        charges.find((charge) => charge.id === input.charge)!.amount_refunded += input.amount;
+        return refund;
+      });
+    sdk.refunds.create = createRefund;
+    const refundRequest = {
+      ...request,
+      idempotencyKey: 'attempt-invented',
+      ledgerKey: 'exception-invented',
+      amountPence: 10000,
+      paymentReferences: ['cs_a', 'cs_b'],
+    };
+    await expect(provider.refundPayment(refundRequest)).rejects.toThrow('connection interrupted');
+    createRefund.mockImplementation(
+      async (input: { charge: string; amount: number; metadata: Stripe.Metadata }) => {
+        const refund = {
+          id: 're_b',
+          ...input,
+          status: 'succeeded',
+          created: now.getTime() / 1000,
+        } as Stripe.Refund;
+        refunds.push(refund);
+        charges[1]!.amount_refunded += input.amount;
+        return refund;
+      },
+    );
+    expect(await provider.refundPayment(refundRequest)).toMatchObject({
+      status: 'succeeded',
+      amountPence: 10000,
+    });
+    expect(await provider.refundPayment(refundRequest)).toMatchObject({
+      status: 'succeeded',
+      amountPence: 10000,
+    });
+    expect(createRefund).toHaveBeenCalledTimes(3);
+    await expect(
+      provider.refundPayment({ ...refundRequest, idempotencyKey: 'another', amountPence: 3000 }),
+    ).rejects.toThrow('exceeds');
+    await expect(provider.refundPayment({ ...refundRequest, businessId: 'other' })).rejects.toThrow(
+      'another job',
+    );
+  });
+});

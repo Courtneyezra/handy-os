@@ -25,7 +25,7 @@ import {
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider } from '@handy-os/money';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import {
   assignByOperator,
   decideHeldExtraWork,
@@ -209,10 +209,8 @@ async function refundThroughProvider(
   { now, note, payments }: { now: Date; note?: string; payments?: PaymentProvider | null },
 ): Promise<ExceptionActionResult> {
   const by = partyActor(principal.partyId);
-  const step: { outcome: 'resolved' | 'reassigned' } | { attempt: string } = await withBusiness(
-    db,
-    principal,
-    async (scope) => {
+  const step: { outcome: 'resolved' | 'reassigned' } | { attempt: string; paymentReferences: string[] } =
+    await withBusiness(db, principal, async (scope) => {
       const pending = open.context.pendingPence;
       if (pending !== undefined && pending !== amountPence) throw new DeskActionError(400, 'bad_request');
       const refunded = await refundedOnJob(scope, jobId);
@@ -245,13 +243,46 @@ async function refundThroughProvider(
       }
       if (!payments) throw new DeskActionError(503, 'payments_not_configured');
       await assertRefundable(scope, jobId, amountPence);
-      return { attempt: await refundAttemptKey(scope, open.id) };
-    },
-  );
+      const recorded = await scope.tx
+        .select({ reference: schema.payments.providerReference })
+        .from(schema.payments)
+        .where(
+          and(
+            eq(schema.payments.businessId, scope.businessId),
+            eq(schema.payments.jobId, jobId),
+            eq(schema.payments.provider, payments.name),
+          ),
+        );
+      const unallocated = await scope.tx
+        .select({ reference: schema.checkouts.providerReference })
+        .from(schema.checkouts)
+        .where(
+          and(
+            eq(schema.checkouts.businessId, scope.businessId),
+            eq(schema.checkouts.jobId, jobId),
+            eq(schema.checkouts.provider, payments.name),
+            isNotNull(schema.checkouts.unallocatedEntryId),
+          ),
+        );
+      return {
+        attempt: await refundAttemptKey(scope, open.id),
+        paymentReferences: [
+          ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
+        ],
+      };
+    });
   if ('outcome' in step) return { id: open.key, outcome: step.outcome };
 
   const refund = await payments!
-    .refundPayment({ idempotencyKey: step.attempt, amountPence, currency: 'GBP', jobId })
+    .refundPayment({
+      idempotencyKey: step.attempt,
+      amountPence,
+      currency: 'GBP',
+      jobId,
+      businessId: principal.businessId,
+      ledgerKey: open.id,
+      paymentReferences: step.paymentReferences,
+    })
     .catch(() => null);
   if (refund?.status !== 'succeeded') {
     const reason =

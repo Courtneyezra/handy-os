@@ -575,6 +575,45 @@ describe('book and pay in one step', () => {
     expect(QuoteCheckoutStarted.parse(await near.json()).holdExpiresAt).toBe(hoursOn(48).toISOString());
   });
 
+  it('refuses Stripe checkout when the remaining price lock cannot fit its minimum session', async () => {
+    const { token, jobId } = await quoted();
+    await page(token, 'open');
+    now = minutesOn(-10, hoursOn(48));
+    let requested = false;
+    const stripe = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...payments,
+        name: 'stripe',
+        minSessionMinutes: 31,
+        requestPayment: async (request) => {
+          requested = true;
+          return payments.requestPayment(request);
+        },
+      },
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    const response = await stripe(
+      new Request(`${API}${path('checkout', token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...DEPOSIT, day: '2026-10-09' }),
+      }),
+    );
+    expect([response.status, await response.json()]).toEqual([409, { error: 'quote_expired' }]);
+    expect(requested).toBe(false);
+    expect(await one('select count(*)::int as count from checkouts where job_id = $1', [jobId])).toEqual({
+      count: 0,
+    });
+    expect(await one('select count(*)::int as count from bookings where job_id = $1', [jobId])).toEqual({
+      count: 0,
+    });
+  });
+
   it('gives a press after a failed request to the provider a full window, not what was left of the first', async () => {
     const { token, jobId } = await quoted();
     const stripeLike = createFakePaymentProvider({ now: () => now, minSessionMinutes: 30 });
@@ -786,6 +825,21 @@ describe('the payment provider’s webhook', () => {
     const guessed = pdfToken.slice(0, 22) + 'A'.repeat(22);
     expect((await get(invoicePdfPath(guessed))).status).toBe(404);
     expect((await get(invoicePdfPath('not-a-token'))).status).toBe(404);
+
+    const balanceReference = referenceOf(presented.payUrl!);
+    payments.settlePayment(balanceReference, now);
+    expect(
+      (await webhook(balanceReference, { businessId: seeded.second.businessId, secret: SECRET })).status,
+    ).toBe(503);
+    expect(await (await webhook(balanceReference)).json()).toEqual({ ok: true, outcome: 'recorded' });
+    expect(await (await webhook(balanceReference)).json()).toEqual({ ok: true, outcome: 'recorded' });
+    expect(
+      await one(`select count(*)::int as count from payments where job_id = $1 and provider_reference = $2`, [
+        jobId,
+        balanceReference,
+      ]),
+    ).toEqual({ count: 1 });
+    expect((await page(token)).booking?.balancePence).toBe(0);
   });
 
   it('changes nothing when the provider delivers the same payment again', async () => {

@@ -429,6 +429,7 @@ async function presentBalance(
     if (before.balancePence > 0) {
       const payment = await provider.requestPayment({
         idempotencyKey: `balance:${invoice.id}`,
+        businessId: scope.businessId,
         amountPence: before.balancePence,
         currency: 'GBP',
         invoiceId: invoice.id,

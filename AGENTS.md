@@ -10,10 +10,10 @@ people who run the business see all of it and step in only on exceptions.
 This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
-versions, the customer's quote page with book-and-pay through the fake payment provider, Ben's desk
+versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
 with the 8am brief, and the founder's week. The handyman approves or edits a quote, and the desk decides one that left the steps.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
-message. No live payment is built yet.
+message. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
 ## Module map
 
@@ -30,7 +30,7 @@ allow.
 | `packages/ui`            | Design tokens and the React components for both surfaces: customer pages in navy and amber, the handyman app and the desk in slate and amber     | built                                                                                                                                                                                                                         |
 | `packages/quoting`       | Engine orchestration, estimator, quote versions, quote links. Owns the one price writer                                                          | built, with quote links; sends the approved quote link                                                                                                                                                                        |
 | `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Holds a slot while the customer pays, then books it | resolver, bookings and job notices built                                                                                                                                                                                      |
-| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                            | built; no live provider                                                                                                                                                                                                       |
+| `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                            | built, with Stripe card payments and refunds; no live contractor payouts                                                                                                                                                      |
 | `packages/comms`         | Channel adapters, templates, window state. Owns the one outbound gate                                                                            | gate, inbound, and the call bridge                                                                                                                                                                                            |
 | `packages/desk`          | The conversation record, the lexicon, the eleven guards, fixed lines, the renderer, human and handyman replies, and Ben's exceptions queue       | record, guards, the exceptions queue and the durable store                                                                                                                                                                    |
 | `packages/compliance`    | Processors registry, retention, erasure, task-type registry                                                                                      | empty                                                                                                                                                                                                                         |
