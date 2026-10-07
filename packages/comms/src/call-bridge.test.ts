@@ -3,7 +3,7 @@
  * Each open bridge is finished before the next one starts: a handyman has one.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type BridgeStatus } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -679,6 +679,60 @@ describe('a handyman calling the customer', () => {
     ]);
     expect(filled?.body).toBe('[Handyman]: The tap is done.');
     expect((await row(call.bridgeId)).recording).toBe('transcribed');
+    transcriber.text = '[Handyman]: On my way.';
+  });
+
+  it('leaves a stored recording with no words untranscribed, for the desk, once', async () => {
+    transcriber.text = null;
+    const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    const sid = await parentSid(call.bridgeId);
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { answeredBy: 'human', callSid: sid },
+      deps(),
+    );
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { dialStatus: 'completed', dialCallSid: 'CAsilentcust', durationSeconds: 8 },
+      deps(),
+    );
+    const attached = await recordCallRecording(t.db, seeded.first, {
+      providerCallId: sid,
+      recordingId: 'REsilent0001',
+    });
+    if (attached.outcome !== 'recording_attached') throw new Error('recording not attached');
+    const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const store: RecordingCopyStore = {
+      durability: 'stored',
+      put: async (key, bytes, contentType) => {
+        objects.set(key, { bytes, contentType });
+      },
+      get: async (key) => objects.get(key) ?? null,
+    };
+    const transcribe = vi.fn(async () => '  ');
+    const copyDeps = {
+      store,
+      provider: { read: async () => ({ bytes: new Uint8Array([3]), contentType: 'audio/wav' }) },
+      bridge: deps({ transcriber: { transcribe } }),
+    };
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect((await row(call.bridgeId)).recording).toBe('untranscribed');
+    expect(await t.admin('select durability from documents where id = $1', [attached.documentId])).toEqual([
+      { durability: 'stored' },
+    ]);
+    const [review] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [call.bridgeId],
+    );
+    expect(review?.n).toBe(1);
     transcriber.text = '[Handyman]: On my way.';
   });
 });
