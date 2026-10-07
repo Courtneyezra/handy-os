@@ -19,16 +19,19 @@ export function OfferRow({ offer, now, actions }: { offer: OfferCard; now: Date;
   const elapsed = offer.paused ? 0 : (now.getTime() - new Date(offer.clockAt).getTime()) / 1000;
   return (
     <li className="hs-stack">
-      <CardLink href={jobHref(offer.job.jobId)}>
-        <OfferClock
-          seconds={Math.max(0, offer.workingSecondsLeft - elapsed)}
-          total={offer.workingSecondsTotal}
-          paused={offer.paused}
-        />
-        <h3 className="hs-big">{offer.job.title}</h3>
-        <JobFacts job={offer.job} />
-        {offer.distanceMiles !== null && <p>About {plural(offer.distanceMiles, 'mile')} from you</p>}
-      </CardLink>
+      {/* The offer clock is drawn for a dark surface, as the design system shows it. */}
+      <div className="hs-dark">
+        <CardLink href={jobHref(offer.job.jobId)}>
+          <OfferClock
+            seconds={Math.max(0, offer.workingSecondsLeft - elapsed)}
+            total={offer.workingSecondsTotal}
+            paused={offer.paused}
+          />
+          <h3 className="hs-big">{offer.job.title}</h3>
+          <JobFacts job={offer.job} />
+          {offer.distanceMiles !== null && <p>About {plural(offer.distanceMiles, 'mile')} from you</p>}
+        </CardLink>
+      </div>
       {actions}
     </li>
   );

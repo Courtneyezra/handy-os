@@ -9,6 +9,21 @@ body,
   margin: 0;
 }
 
+a {
+  color: inherit;
+}
+
+a.hs-card {
+  text-decoration: none;
+}
+
+ul,
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 body {
   font-family: var(--font-sans);
   background: var(--slate-50);
