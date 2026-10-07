@@ -118,7 +118,7 @@ messages, form intake and both call directions. The API tests cover the existing
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
 Ben's sign-off on the property, and an invoice delivered after STOP.
 
-One journey remains pending and must be listed as gaps in the PR description:
+One journey remains pending and must be listed as a gap in the PR description:
 
 - `lead-to-handyman-approved-quote`: a scoped draft does not automatically start the offer chain.
   The individual scoping, matching and approval services exist, but connecting the new lead to
