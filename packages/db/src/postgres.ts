@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
+import { reportFailure } from '@handy-os/contracts';
 import type { Database } from './client';
 import { migrationsFolder } from './migrations-folder';
 import { queueJobs } from './queue-schema';
@@ -20,6 +21,9 @@ export interface ProductionHandle {
  */
 export function openDatabase(databaseUrl: string): ProductionHandle {
   const pool = new Pool({ connectionString: databaseUrl, max: 10 });
+  // The database may end an idle connection (Neon does on a restart or suspend). The pool drops that
+  // client; with no listener the process would die on the event.
+  pool.on('error', (error) => reportFailure({ about: 'database pool' }, error));
   const db = drizzle(pool, { schema: { ...schema, queueJobs } }) as unknown as Database;
   return { db, close: () => pool.end() };
 }

@@ -60,7 +60,8 @@ COPY packages/scheduling/package.json packages/scheduling/package.json
 COPY packages/ui/package.json packages/ui/package.json
 # The bundle imports npm packages by name. A hoisted linker puts them where
 # Node resolves them, next to the bundle. The dev install stays isolated.
-RUN printf '\nnode-linker=hoisted\n' >> /app/.npmrc && pnpm install --frozen-lockfile --prod
+# pnpm 12 reads the linker from the workspace file, not from .npmrc.
+RUN printf '\nnodeLinker: hoisted\n' >> /app/pnpm-workspace.yaml && pnpm install --frozen-lockfile --prod
 COPY --from=build /app/dist /app/dist
 COPY packages/db/migrations /app/migrations
 COPY --from=build /app/apps/web/dist /srv/web
