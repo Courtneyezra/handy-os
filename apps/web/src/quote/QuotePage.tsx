@@ -545,9 +545,7 @@ function Accepted({
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
-  const extra = view.extraWork ? (
-    <ExtraWork view={view} client={client} onChanged={onChanged} />
-  ) : null;
+  const extra = view.extraWork ? <ExtraWork view={view} client={client} onChanged={onChanged} /> : null;
   if (view.visit === 'done' && booking)
     return (
       <Panel>
@@ -607,7 +605,7 @@ function Tracker({
   const steps: { title: string; note?: string; done: boolean }[] = [
     {
       title: 'Quote accepted',
-      note: `Deposit ${pounds(booking.paidPence)} paid`,
+      note: `${pounds(booking.paidPence)} paid`,
       done: true,
     },
     {
@@ -656,7 +654,9 @@ function Tracker({
         ))}
       </div>
       {datePassed && (
-        <p role="status">This date has passed and the job has not started. Message us and we will sort a new one.</p>
+        <p role="status">
+          This date has passed and the job has not started. Message us and we will sort a new one.
+        </p>
       )}
       <Card tone="note">
         <b>Two quick things for the day</b>
@@ -734,7 +734,7 @@ function JobDone({
       <KeyValue
         rows={[
           ['Fixed price', pounds(quote.totalPence)],
-          ['Deposit paid', pounds(booking.paidPence)],
+          ['Paid', pounds(booking.paidPence)],
           ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
         ]}
       />
@@ -744,7 +744,10 @@ function JobDone({
         </a>
       )}
       {photos.length > 0 && booking.balancePence > 0 && !booking.balancePayUrl && (
-        <p role="status">The balance is being prepared.</p>
+        <p role="status">
+          Your bill is being prepared. We will not ask you to pay until it is here.
+          {view.business.whatsapp ? ' Message us if you have a question.' : ''}
+        </p>
       )}
       {booking.balancePence === 0 && <p>Nothing left to pay.</p>}
       {booking.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
@@ -758,10 +761,18 @@ function JobDone({
           <Button variant="line" onClick={() => setThanks('Thank you. That is useful to know.')}>
             It was ok
           </Button>
-          <Button variant="navy" disabled={tell.isPending} onClick={() => tell.mutate({ reason: 'not_happy' })}>
+          <Button
+            variant="navy"
+            disabled={tell.isPending}
+            onClick={() => tell.mutate({ reason: 'not_happy' })}
+          >
             Not happy
           </Button>
-          <Button variant="ghost" disabled={tell.isPending} onClick={() => tell.mutate({ reason: 'not_right' })}>
+          <Button
+            variant="ghost"
+            disabled={tell.isPending}
+            onClick={() => tell.mutate({ reason: 'not_right' })}
+          >
             Something's not right
           </Button>
         </div>
@@ -777,8 +788,8 @@ function JobDone({
         </a>
       )}
       <p className="hs-tiny hs-mut">
-        If something is not right, tell us and {view.handymanName ?? 'your handyman'} comes back. Guaranteed by{' '}
-        {view.business.name}.
+        If something is not right, tell us and {view.handymanName ?? 'your handyman'} comes back. Guaranteed
+        by {view.business.name}.
       </p>
     </section>
   );
@@ -818,17 +829,14 @@ function ExtraWork({
   return (
     <section aria-label="Extra work" className="hs-stack">
       <Card tone="decision" className="hs-stack">
-        <h2>
-          {name} has found something extra
-        </h2>
+        <h2>{name} has found something extra</h2>
         <p>
           Extra work: {extra.title}, {pounds(extra.pricePence)}. He is at yours now. Nothing extra is done
           until you say yes.
           {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
         </p>
         <p>
-          <span className="hs-tiny hs-mut">New fixed price</span>{' '}
-          <b>{pounds(extra.totalPence)}</b>
+          <span className="hs-tiny hs-mut">New fixed price</span> <b>{pounds(extra.totalPence)}</b>
           {view.quote ? <span className="hs-tiny hs-mut"> was {pounds(view.quote.totalPence)}</span> : null}
           <span className="hs-tiny"> extra {pounds(extra.pricePence)}</span>
         </p>
@@ -856,7 +864,10 @@ function ExtraWork({
         </Button>
         {view.business.whatsapp && (
           <a
-            href={whatsappLink(view.business.whatsapp, `I have a question about the extra work: ${extra.title}`)}
+            href={whatsappLink(
+              view.business.whatsapp,
+              `I have a question about the extra work: ${extra.title}`,
+            )}
             className="hs-btn hs-btn-line hs-grow"
           >
             Ask a question

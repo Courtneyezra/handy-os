@@ -32,11 +32,11 @@ export function EnquiryPage({ client }: EnquiryPageProps) {
   const [message, setMessage] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<FormEnquiryRequest | null>(null);
 
   const send = useMutation({
     mutationFn: (request: FormEnquiryRequest) => client.submit(request),
-    onSuccess: () => setSent(true),
+    onSuccess: (_, request) => setSent(request),
     onError: (error: unknown) => {
       const failure = error instanceof EnquiryFailure ? error : new EnquiryFailure(0, 'unreachable', []);
       setInvalid(failure.fields);
@@ -85,7 +85,11 @@ export function EnquiryPage({ client }: EnquiryPageProps) {
         {sent ? (
           <Card className="hs-stack">
             <h1>We've got it</h1>
-            <p role="status">We'll reply on WhatsApp. If we can't reach you there, we'll text.</p>
+            <p role="status">
+              {sent.phone
+                ? "We'll reply on WhatsApp. If we can't reach you there, we'll text."
+                : "We'll reply by email."}
+            </p>
           </Card>
         ) : (
           <Card>

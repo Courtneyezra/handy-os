@@ -104,9 +104,9 @@ describe('the web form', () => {
     await user.type(screen.getByLabelText('Email'), 'pat@example.invalid');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      "We'll reply on WhatsApp. If we can't reach you there, we'll text.",
-    );
+    const reply = await screen.findByRole('status');
+    expect(reply).toHaveTextContent("We'll reply by email.");
+    expect(reply).not.toHaveTextContent(/WhatsApp|text/);
     expect(document.body.textContent).not.toContain(PHONE);
     expect(document.body.textContent).not.toContain('pat@example.invalid');
     expect(sent).toHaveLength(2);

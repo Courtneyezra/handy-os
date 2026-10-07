@@ -1271,6 +1271,23 @@ describe('extra work found on site, answered on the quote page', () => {
       newQuoteLinkToken(seeded.first.businessId),
     );
     expect(stranger.status).toBe(404);
+
+    // The invoice still charges the quote less the deposit, so the larger balance shown has no pay link.
+    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId, by: TEST },
+      { provider: payments, pdf: { documents, publicBaseUrl: API }, deliver: async () => {}, at: now },
+    );
+    expect(presented.payUrl).not.toBeNull();
+    const done = QuotePageView.parse(
+      await (await telling(new Request(`${API}${path('view', token)}`))).json(),
+    );
+    expect(done.visit).toBe('done');
+    expect(done.booking?.balancePence).toBe(Math.max(0, edited.totalPence - done.booking!.paidPence));
+    expect(done.booking?.balancePence).not.toBe(13_500);
+    expect(done.booking?.balancePayUrl).toBeNull();
     expect(errors).toEqual([]);
   });
 

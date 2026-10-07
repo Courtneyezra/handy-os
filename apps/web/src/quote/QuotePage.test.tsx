@@ -661,7 +661,7 @@ describe('the customer’s quote', () => {
     expect(screen.getByRole('heading', { name: "You're booked in, Test" })).toBeInTheDocument();
     expect(booking).toHaveTextContent('Wed 7 Oct, morning, with Sam.');
     expect(booking).toHaveTextContent('Sam has set off');
-    expect(booking).toHaveTextContent('Deposit £69 paid');
+    expect(booking).toHaveTextContent('£69 paid');
     expect(booking).toHaveTextContent('Two quick things for the day');
     expect(booking).toHaveTextContent('Reply on WhatsApp');
     expect(booking).toHaveTextContent('Every job booked through Handy Services is guaranteed.');
@@ -731,9 +731,33 @@ describe('the customer’s quote', () => {
       </Holder>,
     );
     expect(await screen.findByRole('img', { name: 'Finished work' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('The balance is being prepared.');
+    expect(screen.getByRole('status')).toHaveTextContent('Your bill is being prepared.');
     expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
     hideWaiting();
+
+    // Quote £204, deposit £69, extra £60 accepted: the invoice still charges £135, so £195 has no link.
+    const extended = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      quote: { ...OPEN.quote!, totalPence: 26_400 },
+      booking: { ...paid, balancePence: 19_500, balancePayUrl: null },
+    });
+    const { unmount: hideExtended } = render(
+      <Holder>
+        <QuotePage client={answering(extended)} />
+      </Holder>,
+    );
+    const finished = await screen.findByRole('region', { name: 'The finished work' });
+    expect(finished).toHaveTextContent('Paid£69');
+    expect(finished).not.toHaveTextContent('Deposit paid');
+    expect(screen.getByRole('status')).toHaveTextContent('Your bill is being prepared.');
+    expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Message us if you have a question.');
+    expect(screen.getByRole('link', { name: 'Message us' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('wa.me'),
+    );
+    hideExtended();
 
     const settled = booked({
       visit: 'done',

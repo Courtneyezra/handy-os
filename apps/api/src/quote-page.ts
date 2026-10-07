@@ -128,8 +128,7 @@ import { commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
-const { assignments, businesses, documents, invoices, jobs, objectives, parties, senderIdentities } =
-  schema;
+const { assignments, businesses, documents, invoices, jobs, objectives, parties, senderIdentities } = schema;
 
 export interface QuotePageDeps {
   db: Database;
@@ -409,6 +408,9 @@ async function pageOf(
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
+    const balancePence = extended
+      ? Math.max(0, extended.totalPence - balance.paidPence)
+      : balance.outstandingPence;
     return {
       ...base,
       state: 'accepted',
@@ -417,11 +419,9 @@ async function pageOf(
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
         paidPence: balance.paidPence,
-        balancePence: extended
-          ? Math.max(0, extended.totalPence - balance.paidPence)
-          : balance.outstandingPence,
+        balancePence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
-        balancePayUrl: visit.balancePayUrl,
+        balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
       },
       extraWork: await extraWorkOnPage(scope, standing.jobId),
       visit: visit.visit,
