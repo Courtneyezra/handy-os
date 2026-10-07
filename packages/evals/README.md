@@ -111,17 +111,20 @@ loosens a later run. A run the cap or the lock refused or stopped exits 3.
 
 ## V1 coverage and remaining gaps
 
-Fifteen of the sixteen phase 1 journeys run with scripted model responses, fake channel, voice,
+All phase 1 journeys run with scripted model responses, fake channel, voice,
 payment and object providers, and an embedded database. The signed catalogue remains unchanged.
 The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
 messages, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
 Ben's sign-off on the property, and an invoice delivered after STOP.
 
-All V1 journeys are now played by the worker or API stub doors. The lead-to-quote journey
+The lead-to-quote journey
 starts with an inbound enquiry, scopes its job and postcode, runs the queue's automatic offer chain,
-and checks delivery after the handyman approves. Matching uses the latest quote's categories when
-the new lead has no task rows yet; once work tasks exist, their required skills remain authoritative.
+and requires delivery of the offer notice to the selected handyman before he accepts. A second
+worker pass delivers his quote-approval notice, which must arrive before he approves; the door then
+checks delivery of the approved quote link to the customer. Both handyman notices use the outbound
+gate with fake messaging providers. The matching and duration fallback is owned by
+[`jobNeeds`](../orchestration/src/matcher.ts), also used by day planning.
 
 The call journey also verifies that both legs use the business number and the transcript turn
 carries the job ID. The inbound journey drives the assignee and business fallback callbacks before

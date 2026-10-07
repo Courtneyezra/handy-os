@@ -1,7 +1,7 @@
 /**
  * Matching: who a job is put to, and in what order. Three things decide it, and nothing else:
  *
- *   skills        he covers every skill and accreditation the job's tasks name;
+ *   skills        he covers every skill and accreditation returned by `jobNeeds`;
  *   area          the property is inside the radius he works from his base;
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
@@ -70,7 +70,12 @@ export interface JobNeeds {
   location: LatLng | null;
 }
 
-/** Read what a job needs from its tasks (a cancelled task asks nothing), then its draft quote. */
+/**
+ * Non-cancelled tasks own skills, accreditations and duration. With none, the latest quote version
+ * supplies skills from categories and duration via onSiteMinutes; it supplies no accreditations.
+ * Matching and day planning share this fallback so a new lead's work still consumes capacity.
+ * See matcher.test.ts for draft-duration and task-precedence regressions.
+ */
 export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<JobNeeds> {
   if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
   const [job] = await scope.tx
@@ -141,8 +146,8 @@ export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCand
 }
 
 /**
- * The handymen a job could go to, best first. Empty when nobody fits, and when the job's tasks name
- * no skill: a job nobody has scoped cannot be matched to anybody.
+ * The handymen a job could go to, best first. Empty when nobody fits or `jobNeeds` yields no skill:
+ * a job nobody has scoped cannot be matched to anybody.
  */
 export const matchJob: JobMatcher = async (scope, query, now) => {
   const needs = await jobNeeds(scope, query.jobId);
