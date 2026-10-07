@@ -514,6 +514,38 @@ describe('the exceptions queue', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Take it' }));
   });
 
+  it('closes a founder’s complaint only with what was done to put it right', async () => {
+    const item: ExceptionItem = {
+      id: 'complaint:complaint-9',
+      kind: 'complaint',
+      reason: 'complaint',
+      job: job(8, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(15),
+      urgency: 90,
+      assignee: 'founder',
+      refundedPence: 0,
+    };
+    const { calls } = renderApp({
+      at: '/desk',
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    const close = await screen.findByRole('button', { name: 'Done' });
+    expect(close).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
+      'Return visit booked.',
+    );
+    await userEvent.click(close);
+    expect(calls).toContainEqual(
+      expect.objectContaining({ body: { resolution: 'cleared', note: 'Return visit booked.' } }),
+    );
+  });
+
   it('closes a complaint, or refunds it, and sends more than £250 to the founder', async () => {
     const item: ExceptionItem = {
       id: 'complaint:complaint-1',

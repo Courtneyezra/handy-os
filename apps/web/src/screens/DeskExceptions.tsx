@@ -298,7 +298,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.assignee === 'founder') {
     if (!canManage) return [];
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
-    return [...takeIt(), done(item)];
+    return [...takeIt(), item.kind === 'complaint' ? { ...done(item), needs: 'note' } : done(item)];
   }
   if (item.kind === 'unassigned')
     return [
