@@ -1641,5 +1641,11 @@ describe('a concern about a paid job, and the trust line', () => {
     });
     expect(JSON.stringify(shown)).not.toContain('4.9');
     expect(JSON.stringify(shown)).not.toContain('You earn');
+
+    // A policy that has run out is not shown as current proof; the other claims stay.
+    now = new Date('2027-01-01T10:00:00Z');
+    const lapsed = await page(token);
+    expect(lapsed.trust?.insurance).toBeUndefined();
+    expect(lapsed.trust?.identity).toBe('Identity checked');
   });
 });

@@ -689,7 +689,6 @@ function Tracker({
           </a>
         </div>
       )}
-      <ProtectionSummary businessName={view.business.name} />
     </section>
   );
 }
@@ -898,7 +897,8 @@ function ProtectionSummary({ businessName }: { businessName: string }) {
         <p>
           Your job and payment stay on one Handy record. If the work is not right, tell us and we will review
           it and put it right at no charge within 12 months of the job. Any agreed fix or return visit is
-          recorded against your job. Your legal rights still apply.
+          recorded against your job. If extra work is needed, you accept a revised quote before it starts.
+          Your legal rights still apply.
         </p>
       </Card>
     </section>

@@ -414,7 +414,7 @@ export function ExceptionCard({
               <li key={option}>{option}</li>
             ))}
           </ul>
-          {(item.kind === 'complaint' || actions.some((next) => next.needs === 'note')) && (
+          {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
             <label className="hs-stack">
               {item.kind === 'complaint'
                 ? 'What you did to put it right (include any refund or return visit)'
@@ -495,18 +495,14 @@ export function ExceptionCard({
                 <Button
                   variant="dark"
                   block={false}
-                  disabled={action.isPending || (item.kind === 'complaint' && !given.note)}
+                  disabled={action.isPending || !given.note}
                   onClick={() => {
                     setFailed(false);
                     void action
                       .mutateAsync({
                         key: 'resolveException',
                         exceptionId: item.id,
-                        body: {
-                          resolution: 'refunded',
-                          amountPence: refundPence,
-                          ...(item.kind === 'complaint' ? { note: given.note } : {}),
-                        },
+                        body: { resolution: 'refunded', amountPence: refundPence, note: given.note },
                       })
                       .catch(() => setFailed(true));
                   }}

@@ -127,6 +127,16 @@ describe('VAT accounting is a fact of the business and a setting, not code', () 
     await expect(
       first((scope) => setMoneySetting(scope, 'vat.scheme', 'not_registered' as 'standard', TEST)),
     ).rejects.toThrow(/not a valid value/);
+    await expect(
+      first((scope) =>
+        setMoneySetting(
+          scope,
+          'insurance.policy',
+          { insurer: 'Example Mutual', validFrom: '2026-12-31', validUntil: '2026-01-01', limits: ['Cover'] },
+          TEST,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(MoneySettingError);
   });
 });
 

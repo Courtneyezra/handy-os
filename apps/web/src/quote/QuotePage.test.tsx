@@ -722,8 +722,13 @@ describe('the customer’s quote', () => {
     expect(booking).toHaveTextContent('£69 paid');
     expect(booking).toHaveTextContent('Two quick things for the day');
     expect(booking).toHaveTextContent('Reply on WhatsApp');
-    expect(booking).toHaveTextContent('put it right at no charge within 12 months of the job');
-    expect(booking).toHaveTextContent('Your legal rights still apply.');
+    const protection = screen.getAllByRole('region', { name: 'Handy booking protection' });
+    expect(protection).toHaveLength(1);
+    expect(protection[0]).toHaveTextContent('put it right at no charge within 12 months of the job');
+    expect(protection[0]).toHaveTextContent(
+      'If extra work is needed, you accept a revised quote before it starts.',
+    );
+    expect(protection[0]).toHaveTextContent('Your legal rights still apply.');
     expect(screen.getByRole('link', { name: 'Change the date' })).toHaveAttribute(
       'href',
       'https://wa.me/447700900123?text=I%20would%20like%20to%20change%20the%20date',
