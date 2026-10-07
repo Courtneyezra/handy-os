@@ -1047,6 +1047,7 @@ export class Desk implements DeskLike {
     // Mixed or higher-priority requests retain the existing per-item route handling.
     if (
       this.deps.dateChange &&
+      (!ctx.pickerOnly || (!route.fallback && route.asks.length > 0)) &&
       (dateChangeMatch(turn.body) || route.exceptions.includes('date_change')) &&
       route.exceptions.every((e) => e === 'date_change') &&
       route.asks.every((a) => a.intent === 'changing_booked_date' || a.intent === 'booking')
