@@ -588,9 +588,129 @@ function Accepted({
   return (
     <Panel>
       {extra}
+      {view.dateChangeFeePence !== undefined && (
+        <ChangeDate view={view} client={client} onChanged={onChanged} />
+      )}
       <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} />
       <Price view={view} quote={quote} />
     </Panel>
+  );
+}
+
+/** The same diary picker on a booked job; the existing date stays until confirmation. */
+function ChangeDate({
+  view,
+  client,
+  onChanged,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const queries = useQueryClient();
+  const [day, setDay] = useState('');
+  const [slot, setSlot] = useState<DiarySlot>('am');
+  const [held, setHeld] = useState<{ changeId: string; feePence: number } | null>(null);
+  const choose = useMutation({
+    mutationFn: async () => {
+      if (!client.holdDateChange) throw new Error('unavailable');
+      return client.holdDateChange({ day, slot });
+    },
+    onSuccess: setHeld,
+    onError: onChanged,
+  });
+  const confirm = useMutation({
+    mutationFn: async () => {
+      if (!held || !client.confirmDateChange) throw new Error('unavailable');
+      return client.confirmDateChange({ changeId: held.changeId, acceptedFeePence: held.feePence });
+    },
+    onSuccess: (next) => {
+      queries.setQueryData(['quote'], next);
+      setHeld(null);
+      setDay('');
+    },
+    onError: () => {
+      setHeld(null);
+      onChanged();
+    },
+  });
+  const chosen = view.dates.find((d) => d.day === day);
+  return (
+    <section id="change-date" aria-label="Change your date" className="hs-stack">
+      <h2>Change your date</h2>
+      <p>
+        {view.dateChangeFeePence
+          ? 'Moving inside 24 hours adds £15 to your invoice.'
+          : 'You can move your date free of charge at least 24 hours ahead.'}{' '}
+        Your current booking stays until you confirm.
+      </p>
+      {held ? (
+        <>
+          <p>
+            Confirm {bookingLabel([day], slot)}
+            {held.feePence ? ' and add £15 to your invoice' : ' with no fee'}?
+          </p>
+          <Button variant="hy" busy={confirm.isPending} onClick={() => confirm.mutate()}>
+            Confirm new date
+          </Button>
+          <Button variant="ghost" onClick={() => setHeld(null)}>
+            Choose another date
+          </Button>
+        </>
+      ) : (
+        <>
+          {view.dates.length === 0 ? (
+            <p>No dates are available just now. Please message us.</p>
+          ) : (
+            <>
+              <label>
+                New date
+                <select
+                  aria-label="New date"
+                  value={day}
+                  onChange={(e) => {
+                    const next = view.dates.find((d) => d.day === e.target.value);
+                    setDay(e.target.value);
+                    setSlot(next?.slots[0] ?? 'am');
+                  }}
+                >
+                  <option value="">Choose a date</option>
+                  {view.dates.map((d) => (
+                    <option key={d.day} value={d.day}>
+                      {dayLabel(d.day)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {chosen && (
+                <label>
+                  Time
+                  <select
+                    aria-label="New time"
+                    value={slot}
+                    onChange={(e) => setSlot(e.target.value as DiarySlot)}
+                  >
+                    {chosen.slots.map((s) => (
+                      <option key={s} value={s}>
+                        {s === 'am' ? 'Morning' : s === 'pm' ? 'Afternoon' : 'Full day'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <Button variant="hy" disabled={!day} busy={choose.isPending} onClick={() => choose.mutate()}>
+                Hold new date
+              </Button>
+            </>
+          )}
+        </>
+      )}
+      {(choose.isError || confirm.isError) && (
+        <p role="alert">
+          That date or fee has changed. Please choose again. Your current booking is still in place.
+        </p>
+      )}
+    </section>
   );
 }
 

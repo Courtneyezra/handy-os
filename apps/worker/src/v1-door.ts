@@ -41,7 +41,14 @@ import {
 } from '@handy-os/desk';
 import type { Beat, Journey, JourneyDoor, BeatObservation } from '@handy-os/evals';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
-import { createFakePaymentProvider } from '@handy-os/money';
+import {
+  invoiceFeePence,
+  openCheckout,
+  pricedLinesOfQuote,
+  recordPaymentRequested,
+  settleCheckout,
+  createFakePaymentProvider,
+} from '@handy-os/money';
 import { respondToOffer, startOfferChain } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
@@ -52,6 +59,18 @@ import {
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { and, eq } from 'drizzle-orm';
+import {
+  addDays,
+  ukDay,
+  holdSlot,
+  confirmBooking,
+  setStandingDay,
+  dateChangePicker,
+  holdDateChange,
+  confirmDateChange,
+  loadJobBooking,
+} from '@handy-os/scheduling';
 import { workDeskQueue } from './desk-worker';
 import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
@@ -114,6 +133,13 @@ const fresh = (): Play => ({
 
 const scriptRouter = (text: string) => {
   if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
+  if (/move the booking|reschedule/i.test(text))
+    return routerReading({
+      intent: 'changing_booked_date',
+      exception: 'date_change',
+      turnKind: 'question',
+      asks: [{ intent: 'changing_booked_date', words: text }],
+    });
   if (/not happy|peeling|sealant/i.test(text))
     return routerReading({
       intent: 'complaint_refund_trust',
@@ -172,7 +198,7 @@ export function createV1Door(
   });
   const worker: Worker = createWorker({
     db,
-    handlers: queueHandlers({ db, notifier, payments: createFakePaymentProvider(), bridge }),
+    handlers: queueHandlers({ db, notifier, providers, payments: createFakePaymentProvider(), bridge }),
     clock: now,
   });
 
@@ -297,56 +323,58 @@ export function createV1Door(
     await withBusiness(db, business, (scope) => startOfferChain(scope, { jobId, by: DESK }, at));
   };
 
-  const prepareDraft = async (): Promise<void> => {
-    const jobId = await withBusiness(db, business, async (scope) => {
-      const objectiveId = randomUUID();
-      await scope.tx.insert(schema.objectives).values({
-        id: objectiveId,
-        businessId: scope.businessId,
-        title: 'Tap and shelves',
-        requestedByPartyId: business.parties.customer,
-      });
-      await appendEvent(scope, {
-        type: 'objective.created',
-        actor: FIXTURE,
-        subjectId: objectiveId,
-        payload: {},
-        idempotencyKey: `v1:objective:${objectiveId}`,
-      });
-      const created = randomUUID();
-      await scope.tx.insert(schema.jobs).values({
-        id: created,
-        businessId: scope.businessId,
-        objectiveId,
-        customerPartyId: business.parties.customer,
-        stage: 'scoping',
-      });
-      await appendEvent(scope, {
-        type: 'job.created',
-        actor: FIXTURE,
-        subjectId: created,
-        payload: { objectiveId, stage: 'scoping' },
-        idempotencyKey: `v1:job:${created}`,
-        jobId: created,
-      });
-      const assignmentId = randomUUID();
-      await scope.tx.insert(schema.assignments).values({
-        id: assignmentId,
-        businessId: scope.businessId,
-        jobId: created,
-        contractorPartyId: business.parties.contractor,
-        role: 'lead',
-      });
-      await appendEvent(scope, {
-        type: 'assignment.made',
-        actor: FIXTURE,
-        subjectId: assignmentId,
-        payload: { jobId: created, contractorPartyId: business.parties.contractor, role: 'lead' },
-        idempotencyKey: `v1:assignment:${assignmentId}`,
-        jobId: created,
-      });
-      return created;
-    });
+  const prepareDraft = async (existingJobId?: string): Promise<void> => {
+    const jobId =
+      existingJobId ??
+      (await withBusiness(db, business, async (scope) => {
+        const objectiveId = randomUUID();
+        await scope.tx.insert(schema.objectives).values({
+          id: objectiveId,
+          businessId: scope.businessId,
+          title: 'Tap and shelves',
+          requestedByPartyId: business.parties.customer,
+        });
+        await appendEvent(scope, {
+          type: 'objective.created',
+          actor: FIXTURE,
+          subjectId: objectiveId,
+          payload: {},
+          idempotencyKey: `v1:objective:${objectiveId}`,
+        });
+        const created = randomUUID();
+        await scope.tx.insert(schema.jobs).values({
+          id: created,
+          businessId: scope.businessId,
+          objectiveId,
+          customerPartyId: business.parties.customer,
+          stage: 'scoping',
+        });
+        await appendEvent(scope, {
+          type: 'job.created',
+          actor: FIXTURE,
+          subjectId: created,
+          payload: { objectiveId, stage: 'scoping' },
+          idempotencyKey: `v1:job:${created}`,
+          jobId: created,
+        });
+        const assignmentId = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id: assignmentId,
+          businessId: scope.businessId,
+          jobId: created,
+          contractorPartyId: business.parties.contractor,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: FIXTURE,
+          subjectId: assignmentId,
+          payload: { jobId: created, contractorPartyId: business.parties.contractor, role: 'lead' },
+          idempotencyKey: `v1:assignment:${assignmentId}`,
+          jobId: created,
+        });
+        return created;
+      }));
     const drafted = await draftScopedQuote(
       db,
       business,
@@ -371,8 +399,10 @@ export function createV1Door(
     const view = await withBusiness(db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
     if (!view) throw new Error('the draft was not stored');
     play.jobId = jobId;
-    play.partyId = business.parties.customer;
-    play.phone = business.customerPhone;
+    if (!existingJobId) {
+      play.partyId = business.parties.customer;
+      play.phone = business.customerPhone;
+    }
     play.quoteId = drafted.quoteId;
     play.versionId = drafted.versionId;
     play.lines = view.lines.map((line) => ({ lineKey: line.lineKey, description: line.description }));
@@ -436,8 +466,119 @@ export function createV1Door(
     play.jobId = opened.jobId;
   };
 
+  const prepareBooked = async (journey: Journey): Promise<void> => {
+    clock.ms = TUESDAY;
+    await prepareMessage(journey);
+    await prepareDraft(play.jobId!);
+    await approveOrEditQuote(
+      db,
+      business,
+      { versionId: play.versionId!, byPartyId: business.parties.contractor },
+      now(),
+    );
+    await withBusiness(db, business, async (scope) => {
+      for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: true,
+            by: FIXTURE,
+          },
+          now(),
+        );
+      const view = await loadQuoteVersion(scope, play.versionId!);
+      if (!view) throw new Error('no approved quote');
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: play.jobId!,
+          contractorPartyId: business.parties.contractor,
+          day: '2026-10-09',
+          slot: 'am',
+          minutes: 150,
+          by: FIXTURE,
+        },
+        now(),
+      );
+      const { checkout } = await openCheckout(
+        scope,
+        {
+          jobId: play.jobId!,
+          quoteVersionId: play.versionId!,
+          lines: pricedLinesOfQuote(view.lines),
+          bookingId: held.bookingId,
+          paymentOption: 'deposit_then_balance',
+          expiresAt: held.holdExpiresAt,
+          by: FIXTURE,
+        },
+        now(),
+      );
+      const providerReference = randomUUID();
+      await recordPaymentRequested(
+        scope,
+        {
+          checkoutId: checkout.id,
+          provider: 'fake',
+          providerReference,
+          payUrl: `https://pay.example.invalid/${providerReference}`,
+          by: FIXTURE,
+        },
+        now(),
+      );
+      await settleCheckout(scope, {
+        provider: 'fake',
+        providerReference,
+        amountPence: checkout.amountPence,
+        receivedAt: now(),
+        by: FIXTURE,
+      });
+      await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, now());
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, play.jobId!)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: FIXTURE,
+        subjectId: play.jobId!,
+        payload: { from: 'quoted', to: 'scheduled' },
+        idempotencyKey: `v1:scheduled:${play.jobId}`,
+        jobId: play.jobId!,
+        occurredAt: now(),
+      });
+    });
+  };
+
   const act = async (beat: Beat, journey: Journey): Promise<void> => {
     switch (beat.do) {
+      case 'change_date': {
+        if (!play.jobId) throw new Error('no booked job');
+        await withBusiness(db, business, async (scope) => {
+          const picker = await dateChangePicker(scope, play.jobId!, now());
+          const choice = picker.dates.find((d) => d.day >= addDays(ukDay(now()), beat.daysAhead));
+          if (!choice) throw new Error('no new diary slot');
+          const old = await loadJobBooking(scope, play.jobId!);
+          const held = await holdDateChange(
+            scope,
+            { jobId: play.jobId!, day: choice.day, slot: choice.slots[0]!, by: FIXTURE },
+            now(),
+          );
+          const still = await loadJobBooking(scope, play.jobId!);
+          if (old?.firstDay !== still?.firstDay) throw new Error('hold moved original');
+          await confirmDateChange(
+            scope,
+            { jobId: play.jobId!, changeId: held.changeId, acceptedFeePence: held.feePence, by: FIXTURE },
+            now(),
+          );
+          const moved = await loadJobBooking(scope, play.jobId!);
+          if (moved?.firstDay !== choice.day) throw new Error('move not stored');
+        });
+        return;
+      }
       case 'customer':
         await customer(beat.text ?? '', beat.channel ?? 'whatsapp');
         return;
@@ -707,7 +848,17 @@ export function createV1Door(
       ? kept.some((turn) => turn.body.toLowerCase().includes(play.messageText!.toLowerCase()))
       : false;
     const template = mine.find((wire) => wire.template)?.template;
+    const fees = play.jobId
+      ? await withBusiness(db, business, (scope) => invoiceFeePence(scope, play.jobId!))
+      : 0;
+    const handymanNotified = wiresSince(sentAt, emailAt).some(
+      (wire) =>
+        wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
+        /now booked for/i.test(wire.body),
+    );
     return {
+      invoiceFeePence: fees,
+      handymanNotified,
       received: mine.map((wire) => wire.body),
       channel: mine.at(-1)?.channel ?? null,
       template: template ?? (mine.length ? false : null),
@@ -726,9 +877,11 @@ export function createV1Door(
   return {
     prepare: async (journey) => {
       play = fresh();
+      clock.ms = TUESDAY;
       currentText = '';
       if (journey.fixture === 'offer-chain') await prepareOffers();
       else if (journey.fixture === 'draft-quote') await prepareDraft();
+      else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (journey.id === 'web-form-lead')

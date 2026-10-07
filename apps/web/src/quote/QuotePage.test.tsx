@@ -916,3 +916,48 @@ it('explains a replacement before the customer chooses to book the fresh quote',
   expect(await screen.findByText(/Your previous handyman could not take this job/)).toBeInTheDocument();
   expect(screen.getByText(/book if you’re happy/)).toBeInTheDocument();
 });
+
+describe('changing a booked date', () => {
+  it('holds the choice, discloses the fee, and shows the new booking only after confirmation', async () => {
+    const user = userEvent.setup();
+    const current = view({
+      state: 'accepted',
+      dateChangeFeePence: 1500,
+      dates: [{ day: '2026-10-08', slots: ['pm'] }],
+      booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500, invoiceUrl: null },
+    });
+    let selected: unknown;
+    let confirmed: unknown;
+    const client: QuoteClient = {
+      ...answering(current),
+      holdDateChange: async (choice) => {
+        selected = choice;
+        return { changeId: EXTRA_ID, feePence: 1500, holdExpiresAt: '2026-10-06T10:20:00Z' };
+      },
+      confirmDateChange: async (answer) => {
+        confirmed = answer;
+        return {
+          ...current,
+          booking: { ...current.booking!, days: ['2026-10-08'], slot: 'pm', balancePence: 15000 },
+        };
+      },
+    };
+    render(
+      <Holder>
+        <QuotePage client={client} />
+      </Holder>,
+    );
+    await screen.findByRole('heading', { name: 'Change your date' });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'New date' }), '2026-10-08');
+    await user.click(screen.getByRole('button', { name: 'Hold new date' }));
+    await screen.findByRole('button', { name: 'Confirm new date' });
+    expect(selected).toEqual({ day: '2026-10-08', slot: 'pm' });
+    expect(screen.getByRole('region', { name: 'Your booking' })).toHaveTextContent('Wed 7 Oct, morning');
+    expect(screen.getByRole('region', { name: 'Change your date' })).toHaveTextContent('add £15');
+    await user.click(screen.getByRole('button', { name: 'Confirm new date' }));
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Your booking' })).toHaveTextContent('Thu 8 Oct, afternoon'),
+    );
+    expect(confirmed).toEqual({ changeId: EXTRA_ID, acceptedFeePence: 1500 });
+  });
+});

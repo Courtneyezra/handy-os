@@ -41,7 +41,8 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
-import { eq } from 'drizzle-orm';
+import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -780,7 +781,6 @@ describe('the payment provider’s webhook', () => {
     const accepted = await page(token);
     expect(accepted).toMatchObject({
       state: 'accepted',
-      dates: [],
       checkout: null,
       booking: { days: [WED], slot: 'am', paidPence: 6_900, balancePence: 13_500 },
       quote: { totalPence: 20_400 },
@@ -1802,5 +1802,171 @@ describe('while no payment provider is configured', () => {
       }),
     );
     expect([response.status, await response.json()]).toEqual([503, { error: 'payments_not_configured' }]);
+  });
+});
+
+describe('customer date change — rulings 136, 230, 252', () => {
+  async function booked(day = WED) {
+    const fixture = await quoted();
+    const started = await checkout(fixture.token, { ...DEPOSIT, day });
+    payments.settlePayment(referenceOf(started.payUrl), now);
+    const [row] = await t.admin<{ provider_reference: string }>(
+      `select provider_reference from checkouts where job_id = $1`,
+      [fixture.jobId],
+    );
+    expect((await webhook(row!.provider_reference)).status).toBe(200);
+    return fixture;
+  }
+
+  it('holds the proposed date without releasing the original, then moves once and adds the late fee once', async () => {
+    const fixture = await booked();
+    const before = await page(fixture.token);
+    expect(before.dateChangeFeePence).toBe(1500); // Wednesday 09:00 UK is 22 hours from now.
+    const originalBalance = before.booking!.balancePence;
+    const response = await post(path('holdDateChange', fixture.token), { day: THU, slot: 'am' });
+    expect(response.status).toBe(200);
+    const held = (await response.json()) as { changeId: string; feePence: number };
+    expect(held.feePence).toBe(1500);
+    const competitor = await seedQuoteFixture(t.db, seeded.first, { handyman: fixture.handyman });
+    const taken = await post(path('checkout', competitor.token), { ...DEPOSIT, day: THU });
+    expect(taken.status).toBe(409);
+
+    expect((await page(fixture.token)).booking!.days).toEqual([WED]);
+    expect(
+      await t.admin(`select status from bookings where job_id = $1 and status in ('held', 'confirmed')`, [
+        fixture.jobId,
+      ]),
+    ).toHaveLength(2);
+    const confirm = () =>
+      post(path('confirmDateChange', fixture.token), { changeId: held.changeId, acceptedFeePence: 1500 });
+    const changed = await confirm();
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toMatchObject({
+      booking: { days: [THU], balancePence: originalBalance + 1500 },
+    });
+    expect((await confirm()).status).toBe(200);
+    expect((await page(fixture.token)).booking!.balancePence).toBe(originalBalance + 1500);
+    expect(
+      await t.admin(
+        `select * from queue.jobs where type = 'handyman.notify' and payload->>'subjectId' = $1`,
+        [held.changeId],
+      ),
+    ).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('rejects confirmation of a superseded hold without moving or charging', async () => {
+    const fixture = await booked();
+    const before = await page(fixture.token);
+    const first = await post(path('holdDateChange', fixture.token), { day: THU, slot: 'am' });
+    const held = (await first.json()) as { changeId: string };
+    const second = await post(path('holdDateChange', fixture.token), { day: THU, slot: 'pm' });
+    expect(second.status).toBe(200);
+    const stale = await post(path('confirmDateChange', fixture.token), {
+      changeId: held.changeId,
+      acceptedFeePence: 1500,
+    });
+    expect(stale.status).toBe(409);
+    expect((await page(fixture.token)).booking).toEqual(before.booking);
+  });
+
+  it('an expired proposed hold leaves the old date and invoice intact', async () => {
+    const fixture = await booked();
+    const before = await page(fixture.token);
+    const response = await post(path('holdDateChange', fixture.token), { day: THU, slot: 'pm' });
+    const held = (await response.json()) as { changeId: string };
+    now = minutesOn(21);
+    const refused = await post(path('confirmDateChange', fixture.token), {
+      changeId: held.changeId,
+      acceptedFeePence: 1500,
+    });
+    expect(refused.status).toBe(409);
+    const after = await page(fixture.token);
+    expect(after.booking!.days).toEqual([WED]);
+    expect(after.booking!.balancePence).toBe(before.booking!.balancePence);
+  });
+  it('moves for free more than 24 hours ahead and rejects a hold belonging to a different job', async () => {
+    const fixture = await booked(THU);
+    const other = await booked(THU);
+    const before = await page(fixture.token);
+    expect(before.dateChangeFeePence).toBe(0);
+    const response = await post(path('holdDateChange', fixture.token), { day: '2026-10-09', slot: 'pm' });
+    expect(response.status).toBe(200);
+    const held = (await response.json()) as { changeId: string };
+    const wrong = await post(path('confirmDateChange', other.token), {
+      changeId: held.changeId,
+      acceptedFeePence: 0,
+    });
+    expect(wrong.status).toBe(409);
+    const moved = await post(path('confirmDateChange', fixture.token), {
+      changeId: held.changeId,
+      acceptedFeePence: 0,
+    });
+    expect(moved.status).toBe(200);
+    expect(await moved.json()).toMatchObject({
+      booking: { days: ['2026-10-09'], slot: 'pm', balancePence: before.booking!.balancePence },
+    });
+    expect(errors).toEqual([]);
+  });
+
+  async function imported() {
+    const fixture = await quoted();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const imported = await recordImportedBooking(
+        scope,
+        {
+          jobId: fixture.jobId,
+          contractorPartyId: fixture.handyman,
+          days: [THU],
+          slot: 'am',
+          minutes: 180,
+          by: TEST,
+        },
+        now,
+      );
+      expect(imported.created).toBe(true);
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: TEST,
+        subjectId: fixture.jobId,
+        payload: { from: job!.stage, to: 'scheduled' },
+        idempotencyKey: `test:scheduled:${fixture.jobId}`,
+        jobId: fixture.jobId,
+      });
+    });
+    const view = await page(fixture.token);
+    expect(view.dateChangeFeePence).toBeUndefined();
+    return fixture;
+  }
+
+  it('shows no picker for a booking brought over with no checkout', async () => {
+    await imported();
+  });
+
+  it('refuses to hold or confirm a new date for a booking with no paid checkout', async () => {
+    const fixture = await imported();
+    const before = await page(fixture.token);
+    const hold = await post(path('holdDateChange', fixture.token), { day: '2026-10-09', slot: 'pm' });
+    expect([hold.status, await hold.json()]).toEqual([409, { error: 'not_paid_online' }]);
+    // A hold made another way (Ben, from the desk) is still not confirmed through the page.
+    const held = await withBusiness(t.db, seeded.first, (scope) =>
+      holdDateChange(scope, { jobId: fixture.jobId, day: '2026-10-09', slot: 'pm', by: TEST }, now),
+    );
+    const confirm = await post(path('confirmDateChange', fixture.token), {
+      changeId: held.changeId,
+      acceptedFeePence: held.feePence,
+    });
+    expect([confirm.status, await confirm.json()]).toEqual([409, { error: 'not_paid_online' }]);
+    expect((await page(fixture.token)).booking).toEqual(before.booking);
+    const kept = `select first_day::text as day from bookings where job_id = $1 and status = 'confirmed'`;
+    expect(await t.admin(kept, [fixture.jobId])).toEqual([{ day: THU }]);
   });
 });

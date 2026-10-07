@@ -253,6 +253,13 @@
       "when": 1791357757755,
       "tag": "0035_majestic_gauntlet",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1791366968662,
+      "tag": "0036_fluffy_freak",
+      "breakpoints": true
     }
   ]
 }

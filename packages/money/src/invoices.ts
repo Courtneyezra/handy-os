@@ -26,7 +26,7 @@ import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentTerms } from './payment-
 import { pence, sumPence } from './pence';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { loadVatAccounting } from './settings';
-import { lineTotals, vatDueOnPayment, vatInPayment } from './vat';
+import { lineTotals, vatDueOnPayment, vatInPayment, pricedLine } from './vat';
 
 const { events, invoices, jobs, payments } = schema;
 
@@ -406,10 +406,12 @@ export async function extendInvoice(
   if (priced.length === 0) {
     throw new InvalidLinesError('accepted extra work needs lines to charge, each with its VAT rate');
   }
-  const newTotal = sumPence(priced.map((line) => line.grossPence));
-  if (newTotal !== pence(input.totalPence, 'the accepted total')) {
+  const quotedTotal = sumPence(priced.map((line) => line.grossPence));
+  if (quotedTotal !== pence(input.totalPence, 'the accepted total')) {
     throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
   }
+  priced.push(...invoice.lines.filter((line) => line.kind === 'fee'));
+  const newTotal = sumPence(priced.map((line) => line.grossPence));
   if (newTotal < paidPence) {
     throw new TotalBelowPaidError(invoice.id, newTotal, paidPence);
   }
@@ -452,4 +454,72 @@ export async function extendInvoice(
     balancePayUrl: invoice.balancePayUrl,
     extended: true,
   };
+}
+
+/** Rulings 136, 230, 252: a confirmed move inside 24 hours adds £15 once to the job invoice. */
+export async function addLateDateChangeFee(
+  scope: BusinessScope,
+  input: { jobId: string; changeId: string; by: Actor },
+  now: Date = new Date(),
+): Promise<void> {
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    )
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice for job', input.jobId);
+  const key = `invoice.date_change_fee:${input.changeId}`;
+  const [seen] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+  if (seen) return;
+  const lines = [...invoice.lines, pricedLine('reschedule_fee', 'fee', 1500)];
+  const totals = lineTotals(lines, await loadVatAccounting(scope));
+  const paid = await paidSoFar(scope, invoice.id);
+  await scope.tx
+    .update(invoices)
+    .set({
+      lines,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      status: 'open',
+      balancePayUrl: null,
+      balanceProvider: null,
+      balanceProviderReference: null,
+    })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.extended',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: {
+      jobId: input.jobId,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      balancePence: totals.grossPence - paid,
+      cisInScope: invoice.cisInScope,
+    },
+    idempotencyKey: key,
+    occurredAt: now,
+    jobId: input.jobId,
+    partyId: invoice.customerPartyId,
+  });
+}
+
+/** The fees already added to a job, kept when a later extra-work quote changes its labour. */
+export async function invoiceFeePence(scope: BusinessScope, jobId: string): Promise<number> {
+  const [invoice] = await scope.tx
+    .select({ lines: invoices.lines })
+    .from(invoices)
+    .where(
+      and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
+    );
+  return sumPence(invoice?.lines.filter((line) => line.kind === 'fee').map((line) => line.grossPence) ?? []);
 }

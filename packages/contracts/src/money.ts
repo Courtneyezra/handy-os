@@ -22,8 +22,8 @@ export const IsoDate = z.iso.date();
 
 // ---------------------------------------------------------------- priced lines
 
-/** Whether a line is the handyman's time or goods. The deposit rule and the scheme deduction both turn on it. */
-export const LINE_KINDS = ['labour', 'materials'] as const;
+/** Labour, goods, or a business fee. Fees never count as the handyman's labour or materials. */
+export const LINE_KINDS = ['labour', 'materials', 'fee'] as const;
 export type LineKind = (typeof LINE_KINDS)[number];
 
 /**
@@ -50,6 +50,7 @@ export const LINE_CATEGORIES = [
   'waste_removal',
   'pressure_washing',
   'system_small_addition',
+  'reschedule_fee',
 ] as const;
 export type LineCategory = (typeof LINE_CATEGORIES)[number];
 

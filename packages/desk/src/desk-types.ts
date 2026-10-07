@@ -91,6 +91,11 @@ export interface TurnOptions {
   lateArrivals?: () => Turn[];
   /** The job this conversation was opened for, when the intake already has one. */
   jobId?: string;
+  /**
+   * A turn on a booked job that its handyman holds: the desk answers it only with the date picker,
+   * and otherwise sends nothing so the turn stays his.
+   */
+  pickerOnly?: boolean;
 }
 
 export interface DeskLike {

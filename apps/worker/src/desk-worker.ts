@@ -8,6 +8,7 @@ import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
 import { detectOptOut, type Providers, type BridgeDeps } from '@handy-os/comms';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { callFirst } from './call-first';
+import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import { quotingLane } from './quote-draft';
@@ -25,6 +26,8 @@ export interface DeskWorkerDeps {
    */
   desk?: Omit<DeskDeps, 'gate' | 'detectOptOut' | 'now'>;
   now?: () => Date;
+  /** Origin where the existing customer quote link is served. */
+  publicBaseUrl?: string;
   quietMs?: number;
   onError?: QueueDeps['onError'];
   draining?: QueueDeps['draining'];
@@ -45,6 +48,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         deps.bridge ? { ...deps.bridge, providers: deps.providers } : undefined,
         deps.now ?? (() => new Date()),
       ),
+    dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
     quoting: deps.desk?.quoting ?? quotingLane(db, context, client),
     gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
     detectOptOut: (body) => {

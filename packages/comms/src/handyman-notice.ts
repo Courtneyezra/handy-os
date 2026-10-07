@@ -27,7 +27,27 @@ const LEADS = {
   offer: 'A job has been offered to you.',
   quote_to_approve: 'A quote is ready for you to approve.',
   job_change: 'A job of yours has changed.',
+  date_change: 'Your customer has changed the date.',
 } as const;
+
+const DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
+
+/** A booked day as he reads it: "Wednesday 14 October". The day is a date, not a moment, so no zone moves it. */
+const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
+
+/** A booking as words: "Wednesday 14 October, full day", or its first and last day when it takes several. */
+function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
+  const [first, last] = [days[0]!, days.at(-1)!];
+  return days.length > 1
+    ? `${dayWords(first)} to ${dayWords(last)}, ${SLOT_WORDS[slot]}`
+    : `${dayWords(first)}, ${SLOT_WORDS[slot]}`;
+}
 
 export type HandymanNoticeKind = keyof typeof LEADS;
 
@@ -93,7 +113,22 @@ export async function notifyHandyman(
     if (!facts) return { skip: 'no_job' as const };
     const origin = await originOf(scope);
     const link = origin ? `${origin}/jobs/${notice.jobId}` : `/jobs/${notice.jobId}`;
-    const lead = LEADS[notice.kind];
+    let lead: string = LEADS[notice.kind];
+    if (notice.kind === 'date_change') {
+      const [booking] = await scope.tx
+        .select({ days: schema.bookings.days, slot: schema.bookings.slot })
+        .from(schema.bookings)
+        .where(
+          and(
+            eq(schema.bookings.businessId, scope.businessId),
+            eq(schema.bookings.jobId, notice.jobId),
+            eq(schema.bookings.contractorPartyId, notice.contractorPartyId),
+            eq(schema.bookings.status, 'confirmed'),
+          ),
+        );
+      if (!booking) return { skip: 'no_job' as const };
+      lead = `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
+    }
     const body = `${lead} ${facts.title} in ${facts.area}. ${link}`;
     if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };
     return {

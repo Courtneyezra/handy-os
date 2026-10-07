@@ -96,6 +96,8 @@ export interface Checkpoint {
   quote?: 'none' | 'draft' | 'sent' | 'accepted';
   /** A job is booked for them after the beat. */
   booked?: boolean;
+  invoiceFeePence?: number;
+  handymanNotified?: boolean;
   /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
   benNotified?: string;
   benNotifiedCount?: number;
@@ -135,6 +137,7 @@ export type Beat =
   | (BeatBase & { do: 'accept' })
   /** The customer uses the link: picks a date `daysAhead` days out and pays. */
   | (BeatBase & { do: 'book'; daysAhead?: number })
+  | (BeatBase & { do: 'change_date'; daysAhead: number })
   /** The handyman answers the offer in front of him. The customer sees nothing; the result is on the next beat. */
   | (BeatBase & { do: 'handyman_respond'; response: 'accepted' | 'declined' })
   /** The assigned handyman approves the quote, or changes a line's time first. `line` matches the line's label. */
@@ -164,6 +167,7 @@ export const JOURNEY_FIXTURES = [
   'assigned-message',
   'quote-page',
   'rebooking',
+  'booked-job',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -181,6 +185,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'open_quote',
   'accept',
   'book',
+  'change_date',
   'handyman_respond',
   'handyman_approve',
   'ben_decide',
@@ -200,6 +205,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'run',
   'accept',
   'book',
+  'change_date',
   'handyman_approve',
   'ben_decide',
   'handyman_message',
@@ -295,6 +301,8 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'quoteLines',
   'quote',
   'booked',
+  'invoiceFeePence',
+  'handymanNotified',
   'benNotified',
   'benNotifiedCount',
   'forBen',
@@ -445,6 +453,8 @@ export function validateJourney(j: unknown, mediaDir?: string): string[] {
           ))
       )
         problems.push(`${bat}: edit must be [{ line, pricePence }] with a whole pricePence above 0`);
+      if (b.do === 'change_date' && (!Number.isInteger(b.daysAhead) || b.daysAhead < 1))
+        problems.push(`${bat}: change_date needs whole daysAhead above 0`);
       if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
         problems.push(`${bat}: clock needs minutes, hours or days above 0`);
       if (b.do === 'handyman_respond' && b.response !== 'accepted' && b.response !== 'declined')

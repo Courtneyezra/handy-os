@@ -41,7 +41,7 @@ import {
   NoCompletionPhotoError,
   NotFoundError,
 } from './errors';
-import { extendInvoice, issueInvoice } from './invoices';
+import { addLateDateChangeFee, extendInvoice, issueInvoice } from './invoices';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { setMoneySetting } from './settings';
 import { addCompletionPhoto, BLINDS_LINES, newJob, pay, REPAIR_LINES, TEST } from './test-support';
@@ -824,6 +824,28 @@ describe('accepted extra work on the invoice', () => {
       by: TEST,
       extraWorkId,
     });
+
+  it('keeps a late date-change fee through extra work and collects it through the existing balance path', async () => {
+    const prepared = await first((scope) =>
+      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
+    );
+    const changeId = randomUUID();
+    await first((scope) => addLateDateChangeFee(scope, { jobId: prepared.jobId, changeId, by: TEST }, at));
+    await first((scope) => addLateDateChangeFee(scope, { jobId: prepared.jobId, changeId, by: TEST }, at));
+    const updated = await first((scope) => extend(scope, prepared.jobId, randomUUID()));
+    expect(updated).toMatchObject({ totalGrossPence: 27_900, outstandingPence: 21_000 });
+    const { provider, amounts } = asking();
+    await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: recording().deliver, at },
+    );
+    expect(amounts).toEqual([21_000]);
+    const invoice = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
+    expect(invoice?.lines.filter((line) => line.kind === 'fee')).toHaveLength(1);
+    expect(invoice?.lines.find((line) => line.kind === 'fee')).toMatchObject({ grossPence: 1500 });
+  });
 
   it('charges the £195 balance, with VAT on every line, and asks the provider for that amount', async () => {
     const prepared = await first((scope) =>

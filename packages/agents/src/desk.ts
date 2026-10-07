@@ -110,6 +110,7 @@ import {
   recordAskedAfterDecline,
   recordDeclined,
   recordFact,
+  RECORD_READ_FIELD_PREFIX,
   recordNudge,
   recordOffer,
   recordRun,
@@ -288,6 +289,12 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
+  /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
+  dateChange?: (
+    file: CaseFile,
+    jobId: string | null,
+    now: Date,
+  ) => Promise<{ url: string; feePence: number } | null>;
   /** The channel layer's reading of an opt-out keyword in a turn's own words; null when there is none. */
   detectOptOut?: (body: string) => { keyword: string } | null;
   /** Handed every customer turn's verdict on the models. */
@@ -323,6 +330,8 @@ interface RunContext {
   offerAnswerLine: FixedLine | null;
   /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
   jobId: string | null;
+  /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
+  pickerOnly: boolean;
 }
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
@@ -734,6 +743,7 @@ export class Desk implements DeskLike {
       lateArrivals: opts.lateArrivals ?? null,
       offerAnswerLine: null,
       jobId: opts.jobId ?? null,
+      pickerOnly: opts.pickerOnly ?? false,
     };
     let result: DeskResult;
     try {
@@ -1032,6 +1042,124 @@ export class Desk implements DeskLike {
         'hold',
       );
     }
+
+    // Rulings 12, 136, 230, 252: a date request sends the diary picker, never moves it in chat.
+    // Mixed or higher-priority requests retain the existing per-item route handling.
+    if (
+      this.deps.dateChange &&
+      (!ctx.pickerOnly || (!route.fallback && route.asks.length > 0)) &&
+      (dateChangeMatch(turn.body) || route.exceptions.includes('date_change')) &&
+      route.exceptions.every((e) => e === 'date_change') &&
+      route.asks.every((a) => a.intent === 'changing_booked_date' || a.intent === 'booking')
+    ) {
+      const picker = await this.deps.dateChange(file, ctx.jobId, this.now());
+      if (picker) {
+        const choice = chooseChannel(party, turn, this.now());
+        if (!choice.ok) return this.nothing(file, party.personId, runId, calls, choice.reason, 'hold');
+        const window = windowOf(party, choice.channel, this.now());
+        const text = `Choose a new date from your handyman's diary: ${picker.url}\n\n${picker.feePence ? 'Moving inside 24 hours adds £15 to your invoice.' : ''}\n\nYour booking stays until you confirm.`;
+        const factIds: string[] = [];
+        for (const [key, value] of [
+          ['date_change_fee', picker.feePence ? '£15' : '£0'],
+          ['date_change_window', '24 hours'],
+        ] as const) {
+          const fact = recordFact(
+            file,
+            {
+              key,
+              value,
+              source: {
+                kind: 'customer_record',
+                customerId: party.personId,
+                field: `${RECORD_READ_FIELD_PREFIX}${key}`,
+              },
+              by: DESK_APPROVER,
+            },
+            this.fileDeps(),
+          );
+          if (fact.ok) factIds.push(fact.value.id);
+        }
+        const guards = runGuards({
+          file,
+          party,
+          turn,
+          // The link is ours, not words: its random token can read as a figure or a day ("-6p").
+          reply: text.replace(picker.url, ''),
+          factIds,
+          lookedUp: factIds,
+          kbIds: [],
+          kbRows: [],
+          fixedLines: [],
+          proposedSubject: null,
+          liveQuoteRefs: new Set(),
+          composed: null,
+          shape: null,
+        });
+        if (!guards.ok)
+          return this.heldSilently(
+            file,
+            party.personId,
+            turn,
+            ctx,
+            calls,
+            `date picker failed guards: ${guards.failures.join('; ')}`,
+            'send_refused',
+            0,
+            guards,
+          );
+        const rendered = render(choice.channel, text, { name: party.name });
+        if (!rendered.ok)
+          return this.nothing(
+            file,
+            party.personId,
+            runId,
+            calls,
+            'date picker could not be rendered',
+            'hold',
+          );
+        const sent = await this.send(file, party, {
+          channel: choice.channel,
+          window,
+          bubbles: rendered.bubbles,
+          runId,
+          key: `${ctx.turnId}:date-change`,
+          lines: [],
+          factIds,
+          kbIds: [],
+          calls,
+          answers: messagesOf(turn),
+        });
+        const result = this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'date change answered with the diary picker (rulings 136, 230, 252)',
+        );
+        return sent.ok
+          ? {
+              ...result,
+              decision: 'send',
+              factIds,
+              guards: guards.guards,
+              channel: sent.channel,
+              windowState: window.state,
+              bubbles: sent.bubbles,
+              approver: DESK_APPROVER,
+              delivered: true,
+              landedTurnId: sent.turnId,
+            }
+          : { ...result, decision: 'hold', note: sent.reason };
+      }
+    }
+    if (ctx.pickerOnly)
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'not a date change the picker answers: the turn stays with the assigned handyman',
+      );
 
     // The call offer (rulings 250, 258, 259), only while call-first is switched on: an offer
     // standing on the conversation is read against this turn in code. A decline is recorded before

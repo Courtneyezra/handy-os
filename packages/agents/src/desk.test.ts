@@ -992,3 +992,186 @@ describe('a customer asks whether the desk is a real person', () => {
     expect(again.file.callOffer!.history.map((h) => h.event)).toEqual(['offered']);
   });
 });
+
+describe('the booked date picker (rulings 136, 230, 252)', () => {
+  it.each([
+    { feePence: 0, channel: 'whatsapp' as const },
+    { feePence: 1500, channel: 'whatsapp' as const },
+    { feePence: 1500, channel: 'sms' as const },
+  ])(
+    'answers through the one gate with the diary picker and fee $feePence on $channel, without claiming a move',
+    async ({ feePence, channel }) => {
+      const door = tapDoor(['never composed'], {
+        dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence }),
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'changing_booked_date',
+              exception: 'date_change',
+              asks: [{ intent: 'changing_booked_date', words: 'Can we move the booked date?' }],
+            }),
+        },
+      });
+      const { result, file, received } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Can we move the booked date?',
+        channel,
+      });
+      expect(result.decision, result.note ?? undefined).toBe('send');
+      expect(received.join(' ')).toContain('https://app.example.invalid/quote/test#change-date');
+      expect(received.join(' ')).toContain('until you confirm');
+      if (feePence) expect(received.join(' ')).toContain('£15');
+      else expect(received.join(' ')).not.toMatch(/£15|\bfee\b/i);
+      expect(file.held).toHaveLength(0);
+      expect(door.gate.sent).toHaveLength(1);
+      expect(door.calls('composer')).toBe(0);
+    },
+  );
+
+  it('sends the picker whatever its link token happens to spell', async () => {
+    // A random token can end in what reads as a figure ("-6p") or a day; it is a link, not the desk's words.
+    const url = 'https://handy.example.invalid/q/Diu2mZYVSLibnaFI5YX6Eg4RXs_E41cAgFM-6p#change-date';
+    const door = tapDoor(['never composed'], {
+      dateChange: async () => ({ url, feePence: 0 }),
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'changing_booked_date',
+            exception: 'date_change',
+            asks: [{ intent: 'changing_booked_date', words: 'Can we move the booked date?' }],
+          }),
+      },
+    });
+    const { result, file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can we move the booked date?',
+    });
+    expect(result.decision, result.note ?? undefined).toBe('send');
+    expect(received.join(' ')).toContain(url);
+    expect(file.held).toHaveLength(0);
+  });
+
+  it('sends nothing for a mixed message on a booked job its handyman holds, so it stays his', async () => {
+    let asked = 0;
+    const door = tapDoor(['Thanks, what is the postcode?'], {
+      dateChange: async () => {
+        asked += 1;
+        return { url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 };
+      },
+      models: {
+        router: ({ n }) =>
+          n === 1
+            ? routerReading()
+            : routerReading({
+                intent: 'changing_booked_date',
+                exception: 'date_change',
+                asks: [
+                  { intent: 'changing_booked_date', words: 'can he come another day this week' },
+                  { intent: 'quote_request', words: "the tap's dripping again" },
+                ],
+              }),
+      },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const sentBefore = door.gate.sent.length;
+    const composedBefore = door.calls('composer');
+    const turn = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "the tap's dripping again, can he come another day this week and bring a washer",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!turn.ok) throw new Error(turn.reason);
+    const result = await door.desk.handleTurn(file, turn.value, { pickerOnly: true });
+    expect(result.decision).toBe('none');
+    expect(result.delivered).toBe(false);
+    expect(asked).toBe(0);
+    expect(door.gate.sent).toHaveLength(sentBefore);
+    expect(door.calls('composer')).toBe(composedBefore);
+    expect(file.held).toHaveLength(0);
+  });
+
+  it('sends nothing for a booked job its handyman holds when the reading fails', async () => {
+    let asked = 0;
+    const door = tapDoor(['Thanks, what is the postcode?'], {
+      dateChange: async () => {
+        asked += 1;
+        return { url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 };
+      },
+      models: { router: ({ n }) => (n === 1 ? routerReading() : { unreadable: true }) },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const sentBefore = door.gate.sent.length;
+    const turn = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "the tap's dripping again, can he come another day this week and bring a washer",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!turn.ok) throw new Error(turn.reason);
+    const result = await door.desk.handleTurn(file, turn.value, { pickerOnly: true });
+    expect(result.decision).toBe('none');
+    expect(asked).toBe(0);
+    expect(door.gate.sent).toHaveLength(sentBefore);
+  });
+
+  it('sends nothing for a booked job its handyman holds when the lane has no picker for it', async () => {
+    let asked = 0;
+    const door = tapDoor(['Thanks, what is the postcode?'], {
+      dateChange: async () => {
+        asked += 1;
+        return null;
+      },
+      models: {
+        router: ({ n }) =>
+          n === 1
+            ? routerReading()
+            : routerReading({
+                intent: 'changing_booked_date',
+                exception: 'date_change',
+                asks: [{ intent: 'changing_booked_date', words: 'Can we move the booking?' }],
+              }),
+      },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const sentBefore = door.gate.sent.length;
+    const turn = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: 'Can we move the booking to next week?',
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!turn.ok) throw new Error(turn.reason);
+    const result = await door.desk.handleTurn(file, turn.value, { pickerOnly: true });
+    expect(asked).toBe(1);
+    expect(result.decision).toBe('none');
+    expect(door.gate.sent).toHaveLength(sentBefore);
+  });
+});

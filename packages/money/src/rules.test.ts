@@ -222,6 +222,7 @@ describe('the Construction Industry Scheme', () => {
       'garden_maintenance',
       'waste_removal',
       'system_small_addition',
+      'reschedule_fee',
     ];
     for (const category of outside) expect(jobWithinCis([lineOf(category)]), category).toBe(false);
     expect(jobWithinCis(outside.map(lineOf))).toBe(false);

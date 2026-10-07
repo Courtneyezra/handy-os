@@ -1501,6 +1501,8 @@ export const bookings = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
+    /** A proposed move holds another slot while the original booking remains confirmed. */
+    changeOfBookingId: uuid('change_of_booking_id'),
     contractorPartyId: uuid('contractor_party_id').notNull(),
     status: text('status', { enum: BOOKING_STATUSES }).notNull(),
     slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
@@ -1521,6 +1523,11 @@ export const bookings = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    within('bookings_change_fk', [t.businessId, t.changeOfBookingId], [t.businessId, t.id]),
+    check(
+      'bookings_change_check',
+      sql`${t.changeOfBookingId} is null or (${t.changeOfBookingId} <> ${t.id} and ${t.status} <> 'confirmed')`,
+    ),
     within('bookings_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     within(
       'bookings_contractor_party_fk',
@@ -1530,7 +1537,10 @@ export const bookings = pgTable(
     // A job has one place in the diary at a time.
     uniqueIndex('bookings_live_job_key')
       .on(t.businessId, t.jobId)
-      .where(sql`${t.status} in ('held', 'confirmed')`),
+      .where(sql`${t.status} in ('held', 'confirmed') and ${t.changeOfBookingId} is null`),
+    uniqueIndex('bookings_live_change_key')
+      .on(t.businessId, t.changeOfBookingId)
+      .where(sql`${t.status} = 'held'`),
     index('bookings_contractor_idx').on(t.businessId, t.contractorPartyId, t.firstDay, t.lastDay),
     oneOf('bookings_status_check', t.status, BOOKING_STATUSES),
     oneOf('bookings_slot_check', t.slot, DIARY_SLOTS),

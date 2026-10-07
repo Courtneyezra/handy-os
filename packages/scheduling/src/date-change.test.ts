@@ -1,0 +1,17 @@
+import { describe, expect, it } from 'vitest';
+import { bookedStart, lateDateChangeFee } from './date-change';
+
+describe('late-change boundary (rulings 136, 230)', () => {
+  it('is free exactly 24 elapsed hours ahead and £15 a millisecond inside', () => {
+    const start = bookedStart('2026-10-07', 'am');
+    expect(start.toISOString()).toBe('2026-10-07T08:00:00.000Z');
+    expect(lateDateChangeFee('2026-10-07', 'am', new Date(start.getTime() - 86_400_000))).toBe(0);
+    expect(lateDateChangeFee('2026-10-07', 'am', new Date(start.getTime() - 86_400_000 + 1))).toBe(1500);
+  });
+  it('uses the booked slot start and elapsed time over the UK clock change', () => {
+    expect(bookedStart('2026-10-26', 'pm').toISOString()).toBe('2026-10-26T14:00:00.000Z');
+    expect(bookedStart('2026-03-30', 'am').toISOString()).toBe('2026-03-30T08:00:00.000Z');
+    expect(lateDateChangeFee('2026-10-26', 'pm', new Date('2026-10-25T14:00:00Z'))).toBe(0);
+    expect(lateDateChangeFee('2026-10-26', 'pm', new Date('2026-10-25T14:00:01Z'))).toBe(1500);
+  });
+});

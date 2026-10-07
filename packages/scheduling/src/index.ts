@@ -8,10 +8,12 @@
  *
  * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held for a customer
  * while they pay, then booked, and the resolver takes both off what a day can offer. Moving a
- * booking (`rewalkBooking`) is for extra work the customer accepted. Cancelling a booking is a
- * later change. A cutover booking (`recordImportedBooking`) is written straight in as confirmed, and
- * a cutover standing day (`importStandingDay`) is stored without a vouch until someone gives one.
- * The customer is told through `sendJobNotice` (SMS).
+ * booking (`rewalkBooking`) is for extra work the customer accepted. A customer date change holds
+ * a proposed slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230,
+ * 252). The late fee and the queued handyman notice commit with the move. A cutover booking
+ * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
+ * (`importStandingDay`) is stored without a vouch until someone gives one. Customer notices use
+ * `sendJobNotice` (SMS).
  */
 export {
   blockDate,
@@ -105,3 +107,11 @@ export {
 } from './working-hours';
 
 export { nextCallbackSlots, bookCallback, dueCallback, remindCallback, type CallbackSlot } from './callbacks';
+export {
+  bookedStart,
+  lateDateChangeFee,
+  dateChangePicker,
+  holdDateChange,
+  confirmDateChange,
+  DateChangeFeeChangedError,
+} from './date-change';

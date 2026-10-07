@@ -13,6 +13,7 @@
     "@handy-os/identity": "workspace:*",
     "@handy-os/quoting": "workspace:*",
     "drizzle-orm": "^0.45.3",
-    "@handy-os/desk": "workspace:*"
+    "@handy-os/desk": "workspace:*",
+    "@handy-os/money": "workspace:*"
   }
 }

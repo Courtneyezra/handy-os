@@ -197,6 +197,12 @@ outstanding: presented, not issued again.
   Accepted work that would take the invoice below what the customer has already paid is refused
   (`TotalBelowPaidError`, `below_paid` at the API), and a `below_paid` card goes on Ben's queue.
   The handyman's pay is still his share of the labour net of VAT.
+- A customer date change confirmed inside 24 elapsed hours of the booked UK slot start adds £15
+  (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
+  Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
+  so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
+  it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
+  proposed date charges nothing and leaves the original booking in place.
 - The handyman's pay is an input at sign-off. Pay tiers are not built.
 - Signing off sets the job's stage to `closed`. That is the record of the job on its property.
 
