@@ -155,6 +155,23 @@ opt-outs again before each channel and fallback; reminders recheck current opt-o
 Tests use fake providers and embedded databases, with at most two workers; no live payment or
 customer message is needed to validate this step.
 
+### Switch-over dry-run checklist
+
+The evidence so far uses fake providers only. These six live scenarios remain unverified and must
+be checked during the authorised switch-over dry run:
+
+- [ ] Preview an imported unpaid invoice, create its payment link, retry without duplication, and
+      confirm customer payment clears the opening receivable without recording another sale.
+- [ ] Confirm reminders follow days 7, 14 and 21 from link creation while preserving the original
+      invoice due date.
+- [ ] Record STOP and confirm opening collection, reminders and delayed fallback stay suppressed.
+- [ ] Confirm an invoice without contact channels remains visible to Ben as `undelivered` after
+      collection and reminders.
+- [ ] Confirm pending initial, reminder and fallback notices are flagged in both preview and
+      collection reports without redelivery. Such notices can stay pending; Ben must check the
+      collection report and the gate's pending turns after the run.
+- [ ] Confirm Ben sees the opening-invoice controls and unauthorised users cannot invoke collection.
+
 ## Source classification and test provenance
 
 The mapping was authored from a read-only inspection of `shared/schema.ts` and the booking engine in

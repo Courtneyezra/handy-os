@@ -1020,13 +1020,19 @@ describe('collecting opening invoices', () => {
       const invoiceId = prepared.invoice.invoiceId;
       const provider = createFakePaymentProvider();
       const providers = createFakeProviders();
-      const entered = Promise.withResolvers<void>();
-      const resume = Promise.withResolvers<void>();
+      let signalEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        signalEntered = resolve;
+      });
+      let resumeDelivery!: () => void;
+      const resume = new Promise<void>((resolve) => {
+        resumeDelivery = resolve;
+      });
       let calls = 0;
       providers.email.sendEmail = async () => {
         calls += 1;
-        entered.resolve();
-        await resume.promise;
+        signalEntered();
+        await resume;
         return { id: `pending-test:${invoiceId}` };
       };
       const gate = { providers, now: () => at };
@@ -1046,7 +1052,7 @@ describe('collecting opening invoices', () => {
         };
         sending = sendMessage(t.db, seeded.first, message, gate);
         await Promise.race([
-          entered.promise,
+          entered,
           sending.then(() => {
             throw new Error('send did not reach the fake provider');
           }),
@@ -1088,7 +1094,7 @@ describe('collecting opening invoices', () => {
         }
         expect(calls).toBe(1);
       } finally {
-        resume.resolve();
+        resumeDelivery();
         await sending;
       }
       expect(
