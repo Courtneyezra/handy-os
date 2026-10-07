@@ -138,8 +138,11 @@ balance payment request and stable provider key, and stores the provider referen
 requires no completion photos. The old invoice remains the tax document. It updates the balance
 presentation instant to link creation, records its typed event in that transaction and queues the
 normal days 7, 14, 21 and 30 from that instant. Day 30 sends nothing. An overdue source due date
-therefore stays overdue in reminder wording. `no_payment_link` clears immediately; failed delivery
-can instead raise `undelivered` through the normal outbound path.
+therefore stays overdue in reminder wording. `no_payment_link` clears immediately. If no contact
+channel is available, notice planning raises `undelivered` immediately, including on later reminders;
+failed delivery can also raise it through the normal outbound path. An unpaid linked opening invoice
+whose reminders are suppressed by a live opt-out is on the operator's list from day 7 as
+`do_not_contact`.
 
 A partial pass is safe to retry. Existing links are never requested again and reminder dedupe keys
 prevent a second cadence. Retrying an already linked invoice retries initial delivery with the same
