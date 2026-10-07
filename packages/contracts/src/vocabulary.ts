@@ -165,9 +165,10 @@ export const MESSAGE_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 export type MessageChannel = (typeof MESSAGE_CHANNELS)[number];
 
 /**
- * Why a message is sent, which decides what an opt-out bars. `marketing` is anything the business
+ * Why a message is sent. `marketing` is anything the business
  * chose to start; `service_reply` is an answer to the person's own enquiry or a message their job
- * needs. A plain STOP bars marketing only; a do-not-contact bars both (rulings 196, 213, 214).
+ * needs. Identity's optOutCovers combines this purpose with sender policy to decide what an opt-out
+ * bars (rulings 196, 213, 214).
  */
 export const OUTBOUND_PURPOSES = ['marketing', 'service_reply'] as const;
 export type OutboundPurpose = (typeof OUTBOUND_PURPOSES)[number];

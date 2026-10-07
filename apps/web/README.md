@@ -30,7 +30,8 @@ tracker and the web form:
   (`/desk/jobs`), to look at. Receipts
   sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
-  lines; before 8am it has not opened, and it sends nothing.
+  lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
+  the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
   in one step. The balance is said under the button. There is no pay-later option. Once booked, the

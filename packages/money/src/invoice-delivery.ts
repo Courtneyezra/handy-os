@@ -1,5 +1,6 @@
 /**
- * Which channels carry a balance invoice, or one of its reminders, after a customer asked us to stop.
+ * Which channels carry a job-completion balance invoice, or its reminders, after a customer asked
+ * us to stop. Opening-invoice suppression is owned by balance.ts and its outbound sender policy.
  *
  * The rulings, applied here and nowhere else for this send:
  *
