@@ -326,7 +326,7 @@ async function advance(
   });
   const moved = { ...row, ...next };
   if (
-    (to === 'assignee_missed' || to === 'failed') &&
+    (to === 'assignee_missed' || (to === 'failed' && row.parentCallSid)) &&
     row.direction === 'outbound' &&
     row.runId?.startsWith('ben:') &&
     row.conversationId

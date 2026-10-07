@@ -288,4 +288,23 @@ describe('production call-first', () => {
     expect(await deps.times.nowCanRing(ringAt)).toBe(false);
     expect(await deps.times.nowCanRing(new Date(ringAt.getTime() + 61 * 60_000))).toBe(true);
   });
+
+  it('queues no retry when the dial to Ben never reached the provider', async () => {
+    const phone = `+447700900${n++}`;
+    const arrived = await write(phone, 'My shed roof leaks.');
+    await work(models());
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    const ringAt = new Date(at.getTime() + 5 * 60 * 60_000);
+    voice.failNext();
+    const call = await callFirst(t.db, seeded.first, bridge, () => ringAt).acts!.ringNow(
+      stored!.file,
+      'dial-fail-test',
+    );
+    expect(call).toEqual({ ok: false, detail: 'dial_failed' });
+    const queued = await t.admin<{ count: number }>(
+      "select count(*)::int as count from queue.jobs j join bridge_calls b on b.id::text = j.payload->>'bridgeId' where j.business_id = $1 and j.type = $2 and b.run_id = $3",
+      [seeded.first.businessId, 'call.ben_missed', 'ben:dial-fail-test'],
+    );
+    expect(queued[0]?.count).toBe(0);
+  });
 });

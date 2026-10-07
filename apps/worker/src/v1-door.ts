@@ -151,6 +151,7 @@ export function createV1Door(
   const voice = createFakeVoiceProvider();
   const clock = { ms: TUESDAY };
   const now = () => new Date(clock.ms);
+  const bridge = { publicBaseUrl: 'https://api.handy.example.invalid', voice, providers };
   let currentText = '';
   let benReplies = 0;
   let phones = 820;
@@ -171,7 +172,7 @@ export function createV1Door(
   });
   const worker: Worker = createWorker({
     db,
-    handlers: queueHandlers({ db, notifier, payments: createFakePaymentProvider() }),
+    handlers: queueHandlers({ db, notifier, payments: createFakePaymentProvider(), bridge }),
     clock: now,
   });
 
@@ -207,7 +208,7 @@ export function createV1Door(
       const done = await workDeskQueue(db, business, {
         providers,
         now,
-        bridge: { publicBaseUrl: 'https://api.handy.example.invalid', voice },
+        bridge,
         desk: { client },
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
