@@ -40,13 +40,28 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { addWorkingMinutes } from '@handy-os/scheduling';
+import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
 import { JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
 import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
 
 const { assignments, jobs, offers } = schema;
+
+/** Where an open offer's clock stands at `now`: whether it is waiting for opening, and what working time is left. */
+export interface OfferClockReading {
+  paused: boolean;
+  workingSecondsLeft: number;
+  workingSecondsTotal: number;
+}
+
+export function offerClockAt(expiresAt: Date, now: Date): OfferClockReading {
+  return {
+    paused: !isWithinClock(now, DEFAULT_OFFER_CLOCK),
+    workingSecondsLeft: Math.floor(workingMillisBetween(now, expiresAt, DEFAULT_OFFER_CLOCK) / 1000),
+    workingSecondsTotal: DEFAULT_OFFER_TIMEOUT_MINUTES * 60,
+  };
+}
 
 /** The chain moving on by itself: the next offer after a decline, the hand-over to the operator. */
 const OFFER_CHAIN = systemActor('offer-chain');

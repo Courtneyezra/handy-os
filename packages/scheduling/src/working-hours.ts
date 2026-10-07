@@ -84,3 +84,20 @@ export function addWorkingMinutes(from: Date, minutes: number, clock: WorkingClo
   }
   return new Date(t);
 }
+
+/** The time between two instants that falls inside the clock, in milliseconds: none when `to` is not after `from`. */
+export function workingMillisBetween(from: Date, to: Date, clock: WorkingClock): number {
+  const end = to.getTime();
+  let t = from.getTime();
+  let counted = 0;
+  for (let i = 0; i < MAX_ITERATIONS && t < end; i++) {
+    t = nextWorkingSlot(new Date(t), clock).getTime();
+    if (t >= end) break;
+    const p = ukParts(new Date(t));
+    const toClose = ((clock.endHour - p.hour) * 60 - p.minute) * MINUTE - (t % MINUTE);
+    const step = Math.min(end - t, toClose);
+    counted += step;
+    t += step;
+  }
+  return counted;
+}

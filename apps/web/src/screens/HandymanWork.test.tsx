@@ -76,6 +76,32 @@ describe('the handyman’s list', () => {
     expect(document.body).not.toHaveTextContent('£');
   });
 
+  it('shows an out-of-hours offer as paused, with its working time left and not the hours until morning', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanWork', {
+          offers: [
+            offerCard(1, {
+              offeredAt: minutesAgo(0),
+              expiresAt: minutesAgo(-690),
+              paused: true,
+              workingSecondsLeft: 1800,
+            }),
+          ],
+          toApprove: [],
+          quoted: [],
+          booked: [],
+        }),
+      },
+    });
+    const offer = await within(await screen.findByRole('region', { name: 'Offers' })).findByRole('listitem');
+    expect(within(offer).getByRole('img', { name: 'Paused until 8am' })).toBeInTheDocument();
+    expect(offer).toHaveTextContent('30:00');
+    expect(offer).not.toHaveTextContent('690');
+    expect(offer).not.toHaveTextContent('Yours for');
+  });
+
   it('says a list is empty rather than leaving a gap, and drops an offer that has run out', async () => {
     renderApp({
       answers: {

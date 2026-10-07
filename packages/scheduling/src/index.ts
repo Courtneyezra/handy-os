@@ -93,5 +93,6 @@ export {
   isWithinClock,
   nextWorkingSlot,
   OFFICE_HOURS,
+  workingMillisBetween,
   type WorkingClock,
 } from './working-hours';

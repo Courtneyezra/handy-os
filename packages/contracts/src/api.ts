@@ -95,6 +95,14 @@ export const OfferCard = z.object({
   job: JobCard,
   offeredAt: at,
   expiresAt: at,
+  /** Out of the offer clock's hours at `clockAt`: the count waits for the next opening. */
+  paused: z.boolean(),
+  /** The working time left at `clockAt`, counted only inside the offer clock. */
+  workingSecondsLeft: z.number().int().nonnegative(),
+  /** The offer's whole working allowance. */
+  workingSecondsTotal: z.number().int().positive(),
+  /** When the clock fields were read. */
+  clockAt: at,
   /** Why him, as the matcher recorded it. */
   skills: z.array(z.string()),
   distanceMiles: z.number().nonnegative().nullable(),

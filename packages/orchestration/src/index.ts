@@ -61,12 +61,14 @@ export {
   OfferNotDueError,
   OfferNotFoundError,
   OfferStillOpenError,
+  offerClockAt,
   respondToOffer,
   startOfferChain,
   unassignedJobs,
   type ChainStep,
   type OfferAnswer,
   type OfferChainOptions,
+  type OfferClockReading,
   type UnassignedJob,
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';

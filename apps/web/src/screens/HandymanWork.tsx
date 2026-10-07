@@ -16,13 +16,14 @@ import { JobFacts } from './JobFacts';
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
 
 export function OfferRow({ offer, now, actions }: { offer: OfferCard; now: Date; actions?: ReactNode }) {
-  const expiresAt = new Date(offer.expiresAt).getTime();
+  const elapsed = offer.paused ? 0 : (now.getTime() - new Date(offer.clockAt).getTime()) / 1000;
   return (
     <li className="hs-stack">
       <CardLink href={jobHref(offer.job.jobId)}>
         <OfferClock
-          seconds={(expiresAt - now.getTime()) / 1000}
-          total={(expiresAt - new Date(offer.offeredAt).getTime()) / 1000}
+          seconds={Math.max(0, offer.workingSecondsLeft - elapsed)}
+          total={offer.workingSecondsTotal}
+          paused={offer.paused}
         />
         <h3 className="hs-big">{offer.job.title}</h3>
         <JobFacts job={offer.job} />
@@ -86,7 +87,7 @@ function AssignedList({
 
 export function HandymanWork() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const now = useNow();
+  const now = useNow(1_000);
 
   if (work.isPending) return <Loading label="Loading your work" />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
