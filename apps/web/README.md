@@ -118,14 +118,14 @@ contract so a test cannot render a shape the API would never send. The quote pag
 business in the form's address, is the credential.
 
 Once a job is done or closed, it offers “Book again · ask for the same handyman” through the business
-WhatsApp number, or through the web form when the business has none, with the completed job reference
-at the start of the customer's editable message. On WhatsApp, SMS or email the desk checks that the
+WhatsApp number, or through the web form when the business has none, with the handyman's first name and
+the completed job reference in the customer's editable message. On WhatsApp, SMS or email the desk checks that the
 sender owns that job before retaining property context and preferring the handyman; a web form proves
-nothing of who sent it, so it opens an ordinary enquiry with the reference as a note for the desk. What
-the customer sends next is about the new work until its enquiry is scoped, for up to 48 hours
-(adjustable), never the live visit's handyman's unless the message names that job. While the
-customer's desk file is open on other work still going, the request and what follows it are held for
-Ben instead. A web form never changes where the customer's own messages go. The previous handyman is preferred only among eligible matches; a replacement is explained
+nothing of who sent it, so it opens an ordinary enquiry with the reference as a note for the desk. The
+pre-filled message reads "Book again with <first name> (job <reference>) - what I need doing: ", so
+that one message carries the new work. Only it opens the repeat; every later message is routed as any
+other. While the customer's desk file is open on other work still going, the request is held for Ben
+instead. The previous handyman is preferred only among eligible matches; a replacement is explained
 on the fresh quote before the customer chooses to book. Tracker and completion pages direct changes,
 problems and requests for a replacement to the same Handy desk. Capacity is checked normally.
 

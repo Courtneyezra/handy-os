@@ -606,11 +606,11 @@ export const QuotePageLine = z.object({
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
 
 /**
- * The words "Book again" writes to the desk: the completed job, the request for the same handyman,
- * and a prompt for the new work, so her first message can carry it.
+ * The words "Book again" writes to the desk: the handyman she asks for, the completed job's reference,
+ * and a prompt, so this one message can carry the new work.
  */
-export const bookAgainMessage = (jobId: string) =>
-  `Book again: ${jobId}. I would like to ask for the same handyman for new work.\nWhat do you need doing this time? `;
+export const bookAgainMessage = (jobId: string, handymanFirstName: string | null) =>
+  `Book again with ${handymanFirstName ?? 'the same handyman'} (job ${jobId}) - what I need doing: `;
 
 export const QuotePageView = z.object({
   state: z.enum(QUOTE_PAGE_STATES),

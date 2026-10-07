@@ -455,7 +455,7 @@ async function pageOf(
       ...(standing.stage === 'done' || standing.stage === 'closed'
         ? {
             bookAgainPath: standing.business.whatsapp
-              ? `https://wa.me/${standing.business.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(bookAgainMessage(standing.jobId))}`
+              ? `https://wa.me/${standing.business.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(bookAgainMessage(standing.jobId, standing.handyman ? firstNameOf(standing.handyman.name) : null))}`
               : `/enquire/${scope.businessId}?again=${standing.jobId}`,
           }
         : {}),

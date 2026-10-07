@@ -53,8 +53,6 @@ export {
   holdForWhichJob,
   liveJobsOf,
   openFileOfUnendedJob,
-  pendingRepeatOf,
-  REPEAT_WINDOW_MS,
   unendedJob,
   readHeldTurn,
   repeatJobIdOf,

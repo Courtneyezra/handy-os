@@ -44,8 +44,6 @@ import {
   linkConversationJob,
   liveJobsOf,
   openFileOfUnendedJob,
-  pendingRepeatOf,
-  REPEAT_WINDOW_MS,
   repeatJobIdOf,
   turnWords,
   unendedJob,
@@ -126,17 +124,9 @@ export interface IntakeDeps {
   now?: () => Date;
   /** The quiet window. By default the signed eight seconds (ruling 91). */
   quietMs?: number;
-  /** How long after a "Book again" her messages stay with it: the channel layer's (`InboundDeps`). */
-  repeatWindowMs?: number;
 }
 
 type TurnRow = typeof turns.$inferSelect;
-
-/** The quiet window, and how long after a "Book again" her messages stay with it. */
-interface Windows {
-  quietMs: number;
-  repeatWindowMs: number;
-}
 
 const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => ({
   go: false,
@@ -171,10 +161,9 @@ export async function handleInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
-  const windows = { quietMs, repeatWindowMs: deps.repeatWindowMs ?? REPEAT_WINDOW_MS };
-  const routed = await withBusiness(db, context, (scope) => routeOrHold(scope, turnId, now(), windows));
+  const routed = await withBusiness(db, context, (scope) => routeOrHold(scope, turnId, now(), quietMs));
   if (routed) return routed;
-  const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), windows));
+  const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), quietMs));
   if (!prepared.go) return prepared.outcome;
 
   const { held, turnIds, holder, routeTo } = prepared;
@@ -256,12 +245,7 @@ export async function dropBurstOf(
 
 // ---------------------------------------------------------------- landing the turn
 
-async function prepare(
-  scope: BusinessScope,
-  turnId: string,
-  now: Date,
-  { quietMs, repeatWindowMs }: Windows,
-): Promise<Prepared> {
+async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs: number): Promise<Prepared> {
   const [row] = await scope.tx
     .select()
     .from(turns)
@@ -316,11 +300,9 @@ async function prepare(
   // A reply that will be routed to the handyman on her one live job is not held for that window.
   // A turn already on another job that has not ended, or held for Ben, stays where it was put: a
   // later enquiry must not take it, even when its queue row is still pending. With more than one
-  // live job, her other turns that name no job are held for Ben by their own queue rows, unless
-  // they follow a "Book again": those are the repeat enquiry's.
-  const repeating = await pendingRepeatOf(scope, row.conversationId, row.occurredAt, repeatWindowMs);
+  // live job, her other turns that name no job are held for Ben by their own queue rows.
   const quiet =
-    (live.length !== 1 || standing?.jobId !== live[0]!.jobId) &&
+    (live.length !== 1 || repeatJobIdOf(row) !== null) &&
     (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
   const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
@@ -329,7 +311,7 @@ async function prepare(
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
     if (turn.jobId && turn.jobId !== standing?.jobId && (await unendedJob(scope, turn.jobId))) continue;
-    if (!turn.jobId && turn.id !== row.id && live.length > 1 && !repeating) continue;
+    if (!turn.jobId && turn.id !== row.id && live.length > 1) continue;
     if (!turn.jobId && (await heldForJob(scope, turn.id))) continue;
     if (standing && turn.id !== row.id && repeatJobIdOf(turn)) continue;
     burst.push(turn);
@@ -371,7 +353,7 @@ async function prepare(
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.
     // More than one live job is not a guess, so those turns stay unnamed.
-    if (standing.jobId && (live.length <= 1 || standing.jobId === repeating?.jobId))
+    if (standing.jobId && live.length <= 1)
       for (const turn of burst)
         await attributeTurnToJob(scope, { turnId: turn.id, jobId: standing.jobId, by: DESK_INTAKE });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
@@ -425,16 +407,15 @@ async function routeOf(
  * is read as if it named none, except that with more than one live job it is the desk's, not held.
  * With more than one live job a turn that names none is held for Ben once she is quiet, and no file
  * is opened. With exactly one, it is put on that job and routed the same way. A "Book again" is
- * never a live job's, nor is what she sends after it until its enquiry is scoped or its window
- * ends: with her desk file open on another job still going they are held for Ben together, and
- * otherwise they are the desk's. Anything else is the desk's, which opens a file only when she has
- * none whose job is still going.
+ * never a live job's: with her desk file open on a job still going it is held for Ben, and otherwise
+ * it is the desk's. What she sends after it is routed as any other message. Anything else is the
+ * desk's, which opens a file only when she has none whose job is still going.
  */
 async function routeOrHold(
   scope: BusinessScope,
   turnId: string,
   now: Date,
-  { quietMs, repeatWindowMs }: Windows,
+  quietMs: number,
 ): Promise<IntakeOutcome | null> {
   const [row] = await scope.tx
     .select()
@@ -453,17 +434,13 @@ async function routeOrHold(
   // Close a file whose job has ended before choosing, including when the message is then held.
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   // Repeat work belongs to the desk rather than an unrelated live visit: it opens its own enquiry,
-  // where ownership is checked, and what she sends after it is about that work. While her desk file
-  // is open on another job still going, they are held for Ben.
-  const repeat = repeatJobIdOf(row)
-    ? { jobId: null }
-    : row.jobId
-      ? null
-      : await pendingRepeatOf(scope, row.conversationId, row.occurredAt, repeatWindowMs);
-  if (repeat) {
-    if (!standing?.jobId || standing.jobId === repeat.jobId) return null;
+  // where ownership is checked. While her desk file is open on a job still going, it is held for Ben.
+  if (repeatJobIdOf(row)) {
+    if (!standing?.jobId) return null;
+    if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };
     const jobIds = [...new Set([...live.map((job) => job.jobId), standing.jobId])];
-    return holdBurst(scope, row, jobIds, now, quietMs);
+    await holdForWhichJob(scope, { turnIds: [row.id], jobIds, by: DESK_INTAKE });
+    return { outcome: 'held_for_job', turnIds: [row.id], jobIds };
   }
   if (row.jobId && (await unendedJob(scope, row.jobId))) {
     // Already on a job that is going: a live one is that handyman's; any other is the conversation
@@ -480,13 +457,20 @@ async function routeOrHold(
   }
   if (live.length > 1) {
     if (row.jobId) return null;
-    return holdBurst(
-      scope,
-      row,
-      live.map((job) => job.jobId),
-      now,
-      quietMs,
-    );
+    if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };
+    const quiet = row.channel === 'whatsapp' || row.channel === 'sms';
+    const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
+    const burst: TurnRow[] = [];
+    for (const turn of unread.some((unreadTurn) => unreadTurn.id === row.id) ? unread : [...unread, row])
+      if (!turn.jobId && !(await heldForJob(scope, turn.id))) burst.push(turn);
+    burst.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+    if (!burst.length) return { outcome: 'skipped', reason: 'already_handled' };
+    const due = burst[burst.length - 1]!.occurredAt.getTime() + quietMs;
+    if (quiet && due > now.getTime()) return { outcome: 'waiting', until: new Date(due) };
+    const turnIds = burst.map((turn) => turn.id);
+    const jobIds = live.map((job) => job.jobId);
+    await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
+    return { outcome: 'held_for_job', turnIds, jobIds };
   }
   if (live.length !== 1) return null;
   const only = live[0]!;
@@ -500,29 +484,6 @@ async function routeOrHold(
     turnIds: [row.id],
     contractorPartyId: only.contractorPartyId,
   };
-}
-
-/** Hold her turns that name no job for Ben, between `jobIds`, once she is quiet: no file is opened. */
-async function holdBurst(
-  scope: BusinessScope,
-  row: TurnRow,
-  jobIds: string[],
-  now: Date,
-  quietMs: number,
-): Promise<IntakeOutcome> {
-  if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };
-  const quiet = row.channel === 'whatsapp' || row.channel === 'sms';
-  const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
-  const burst: TurnRow[] = [];
-  for (const turn of unread.some((unreadTurn) => unreadTurn.id === row.id) ? unread : [...unread, row])
-    if (!turn.jobId && !(await heldForJob(scope, turn.id))) burst.push(turn);
-  burst.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
-  if (!burst.length) return { outcome: 'skipped', reason: 'already_handled' };
-  const due = burst[burst.length - 1]!.occurredAt.getTime() + quietMs;
-  if (quiet && due > now.getTime()) return { outcome: 'waiting', until: new Date(due) };
-  const turnIds = burst.map((turn) => turn.id);
-  await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
-  return { outcome: 'held_for_job', turnIds, jobIds };
 }
 
 /**

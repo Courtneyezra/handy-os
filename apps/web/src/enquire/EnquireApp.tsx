@@ -30,7 +30,7 @@ export function EnquireApp({ businessId, search = '', api }: EnquireAppProps) {
     <QueryClientProvider client={queries}>
       <EnquiryPage
         client={client}
-        {...(again && isUuid(again) ? { message: bookAgainMessage(again) } : {})}
+        {...(again && isUuid(again) ? { message: bookAgainMessage(again, null) } : {})}
       />
     </QueryClientProvider>
   );
