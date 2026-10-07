@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    maxWorkers: 2,
     include: ['{apps,packages,tools}/**/*.test.{ts,tsx}'],
     maxWorkers: 2,
     // Each database test file boots its own embedded Postgres (PGlite); nothing is shared.

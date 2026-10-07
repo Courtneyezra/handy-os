@@ -573,3 +573,35 @@ describe('the seam for the routed day', () => {
     expect(asked).toEqual([[], [far]]);
   });
 });
+
+// V1 C04: preference uses the existing offer chain and preserves a free decline.
+describe('V1 repeat offer chain', () => {
+  it('offers the eligible previous handyman first, then falls back after a free decline', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const source = await job({ skills: [] });
+    const operator = await who(seeded.first.parties.operator);
+    await inFirst((scope) =>
+      assignByOperator(scope, { jobId: source, contractorPartyId: far, by: operator }, NOW),
+    );
+    await inFirst(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scope: { repeatJobId: source } })
+        .where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: DESK,
+        subjectId: jobId,
+        payload: { objectiveId: seeded.first.objectiveId, stage: 'enquiry' },
+        idempotencyKey: `test:repeat:${jobId}`,
+        jobId,
+      });
+    });
+    const preferred = offeredTo(await start(jobId));
+    expect(preferred.contractorPartyId).toBe(far);
+    const declined = await answer(preferred.offerId, far, 'declined');
+    expect(declined.response).toBe('declined');
+    if (declined.response !== 'declined') throw new Error('expected decline');
+    expect(offeredTo(declined.next).contractorPartyId).toBe(near);
+  });
+});

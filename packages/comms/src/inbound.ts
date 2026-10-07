@@ -188,10 +188,12 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   // One live job: the turn and its photos are about that job. More than one: neither is guessed.
   // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
   const live = await liveJobsOf(scope, turn.from.partyId);
-  const jobId = live.length === 1 ? live[0]!.jobId : null;
+  // A completed-job repeat button starts new work at the desk, even if another visit is live.
+  const repeatRequest = /^Book again: [0-9a-f-]{36}\b/i.test(turn.body);
+  const jobId = !repeatRequest && live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: live.length > 1 ? null : (jobId ?? (await unendedJob(scope, conversation.jobId))),
+    jobId: repeatRequest || live.length > 1 ? null : (jobId ?? (await unendedJob(scope, conversation.jobId))),
     media: turn.media ?? [],
   });
   const turnId = randomUUID();

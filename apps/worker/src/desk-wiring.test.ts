@@ -22,7 +22,11 @@ import {
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { eq } from 'drizzle-orm';
+import { loadPrincipal } from '@handy-os/identity';
+import { assignByOperator } from '@handy-os/orchestration';
+import { addTestJob } from '@handy-os/orchestration/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -823,4 +827,63 @@ describe('who the desk does not answer', () => {
     const { file } = await storedFor(lead.partyId);
     expect(file.turns.at(-1)).toMatchObject({ channel: 'call' });
   });
+});
+
+// C04/C06: the completed-job button reaches the desk even with another live visit.
+it('scopes a repeat at the Handy desk after proving the sender, without inheriting a price', async () => {
+  await withBusiness(t.db, business, async (scope) => {
+    const [source] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, business.jobId));
+    await scope.tx.update(schema.jobs).set({ stage: 'closed' }).where(eq(schema.jobs.id, business.jobId));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: DESK_INTAKE,
+      subjectId: business.jobId,
+      payload: { from: source!.stage, to: 'closed' },
+      idempotencyKey: 'test:rebooking:closed',
+      jobId: business.jobId,
+    });
+  });
+  const liveJobId = await addTestJob(t.db, business, {
+    customerPartyId: business.parties.customer,
+    skills: ['tap'],
+  });
+  await withBusiness(t.db, business, async (scope) => {
+    const operator = await loadPrincipal(scope, business.parties.operator);
+    await assignByOperator(
+      scope,
+      { jobId: liveJobId, contractorPartyId: business.parties.contractor, by: operator! },
+      now(),
+    );
+    await scope.tx.update(schema.jobs).set({ stage: 'scheduled' }).where(eq(schema.jobs.id, liveJobId));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: DESK_INTAKE,
+      subjectId: liveJobId,
+      payload: { from: 'scoping', to: 'scheduled' },
+      idempotencyKey: 'test:repeat:other-live',
+      jobId: liveJobId,
+    });
+  });
+  const lead = await writesIn(
+    business.customerPhone,
+    `Book again: ${business.jobId}. I would like the same handyman for new work.`,
+  );
+  const [inbound] = await t.admin('select job_id from turns where id = $1', [lead.turnId]);
+  expect(inbound).toMatchObject({ job_id: null });
+  later(QUIET_MS);
+  const client = tapModels(['Thanks. What would you like done this time?']);
+  const processed = (await workDeskQueue(t.db, business, worker(client))).turns.find(
+    (turn) => turn.turnId === lead.turnId,
+  )!;
+  expect(processed.outcome.outcome).toBe('handled');
+  const held = await storedFor(business.parties.customer);
+  expect(held.jobId).not.toBe(business.jobId);
+  expect(held.jobId).not.toBe(liveJobId);
+  const [repeat] = await t.admin('select property_id, scope from jobs where id = $1', [held.jobId]);
+  expect(repeat).toMatchObject({ property_id: business.propertyId, scope: { repeatJobId: business.jobId } });
+  expect(await t.admin('select id from quotes where job_id = $1', [held.jobId])).toEqual([]);
+  expect(wiresTo(business.customerPhone).at(-1)).toMatchObject({ from: business.businessPhone });
 });

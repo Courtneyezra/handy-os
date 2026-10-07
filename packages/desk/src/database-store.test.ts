@@ -324,3 +324,50 @@ describe('the durable store', () => {
     });
   });
 });
+
+// V1 C04: a repeat is a new enquiry, with identity-bound context and no old price.
+describe('V1 completed job to repeat enquiry', () => {
+  it('prefills only for the original customer and never carries quote or tasks forward', async () => {
+    const { jobId, propertyId } = seeded.first;
+    const partyId = seeded.first.parties.customer;
+    await moveJob(jobId, 'closed');
+    const repeat = await inBusiness((scope) =>
+      openEnquiryJob(scope, {
+        customerPartyId: partyId,
+        by: TEST,
+        repeatJobId: jobId,
+      }),
+    );
+    const [row] = await t.admin<{ stage: string; property_id: string; scope: unknown }>(
+      'select stage, property_id, scope from jobs where id = $1',
+      [repeat.jobId],
+    );
+    expect(row).toMatchObject({ stage: 'enquiry', property_id: propertyId, scope: { repeatJobId: jobId } });
+    expect(repeat.jobId).not.toBe(jobId);
+    const quote = await t.admin('select id from quotes where job_id = $1', [repeat.jobId]);
+    expect(quote).toHaveLength(0);
+    const foreign = await inBusiness(
+      (scope) =>
+        openEnquiryJob(scope, {
+          customerPartyId: seeded.second.parties.customer,
+          by: TEST,
+          repeatJobId: jobId,
+        }),
+      seeded.second,
+    );
+    const [hidden] = await t.admin<{ property_id: string | null; scope: unknown }>(
+      'select property_id, scope from jobs where id = $1',
+      [foreign.jobId],
+    );
+    expect(hidden).toMatchObject({ property_id: null, scope: {} });
+    const stranger = await inBusiness((scope) =>
+      openEnquiryJob(scope, {
+        customerPartyId: seeded.first.parties.tenant,
+        by: TEST,
+        repeatJobId: jobId,
+      }),
+    );
+    const [unbound] = await t.admin('select property_id, scope from jobs where id = $1', [stranger.jobId]);
+    expect(unbound).toMatchObject({ property_id: null, scope: {} });
+  });
+});

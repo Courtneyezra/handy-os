@@ -296,7 +296,9 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   // A turn already on another job that has not ended, or held for Ben, stays where it was put: a
   // later enquiry must not take it, even when its queue row is still pending. With more than one
   // live job, her other turns that name no job are held for Ben by their own queue rows.
-  const quiet = live.length !== 1 && (row.channel === 'whatsapp' || row.channel === 'sms');
+  const quiet =
+    (live.length !== 1 || /^Book again: [0-9a-f-]{36}\b/i.test(wordsOf(row))) &&
+    (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
   const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
     (t) => !done(standing?.file.turns.find((x) => x.id === t.id)),
@@ -353,7 +355,14 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     return { go: true, held, turnIds: wait.turnIds, holder, routeTo };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
-  const { jobId } = await openEnquiryJob(scope, { customerPartyId: from.partyId, by: DESK_INTAKE });
+  const repeatJobId = ['whatsapp', 'sms', 'email'].includes(first.channel)
+    ? /^Book again: ([0-9a-f-]{36})\b/i.exec(wordsOf(first))?.[1]
+    : undefined;
+  const { jobId } = await openEnquiryJob(scope, {
+    customerPartyId: from.partyId,
+    by: DESK_INTAKE,
+    ...(repeatJobId ? { repeatJobId } : {}),
+  });
   await linkConversationJob(scope, { conversationId: row.conversationId, jobId, by: DESK_INTAKE });
   for (const turn of burst) {
     await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE });
@@ -415,6 +424,12 @@ async function routeOrHold(
     );
   if (!from) return null;
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return null;
+  // Repeat work belongs to the desk rather than an unrelated live visit. Ownership is checked on opening.
+  if (
+    ['whatsapp', 'sms', 'email'].includes(row.channel) &&
+    /^Book again: [0-9a-f-]{36}\b/i.test(wordsOf(row))
+  )
+    return null;
   const live = await liveJobsOf(scope, from.partyId);
   // Close a file whose job has ended before choosing, including when the message is then held.
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });

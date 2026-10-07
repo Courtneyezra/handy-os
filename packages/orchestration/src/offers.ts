@@ -222,11 +222,33 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   const { now } = step;
   if (!isJobOpen(job)) return { outcome: 'stopped' };
   const made = await offersOf(scope, job.id);
-  const [next] = await step.match(
+  const candidates = await step.match(
     scope,
     { jobId: job.id, exclude: made.map((o) => o.contractorPartyId) },
     now,
   );
+  const [repeat] = await scope.tx
+    .select({ scope: jobs.scope })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
+  const sourceId = (repeat?.scope as { repeatJobId?: unknown } | null)?.repeatJobId;
+  const [preferred] =
+    typeof sourceId === 'string' && isUuid(sourceId)
+      ? await scope.tx
+          .select({ partyId: assignments.contractorPartyId })
+          .from(assignments)
+          .where(
+            and(
+              eq(assignments.businessId, scope.businessId),
+              eq(assignments.jobId, sourceId),
+              eq(assignments.role, 'lead'),
+              isNull(assignments.releasedAt),
+            ),
+          )
+      : [];
+  // The normal matcher still decides vetting, skills, area and capacity. Preference never bypasses it.
+  const next =
+    candidates.find((candidate) => candidate.contractorPartyId === preferred?.partyId) ?? candidates[0];
 
   if (!next) {
     const reason: EscalationReason = made.length ? 'chain_exhausted' : 'no_match';

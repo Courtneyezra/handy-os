@@ -745,9 +745,9 @@ describe('the payment provider’s webhook', () => {
       quote: { totalPence: 20_400 },
       visit: 'booked',
       photos: [],
-      bookAgainPath: `/enquire/${seeded.first.businessId}`,
     });
     expect(accepted.trust).toBeUndefined();
+    expect(accepted.bookAgainPath).toBeUndefined();
     // Accepted, it takes no second payment.
     const again = await post(path('checkout', token), { ...DEPOSIT, day: THU });
     expect([again.status, await again.json()]).toEqual([409, { error: 'already_accepted' }]);
@@ -771,6 +771,12 @@ describe('the payment provider’s webhook', () => {
     const shown = await page(token);
     expect(shown.booking?.invoiceUrl).toBe(presented.invoiceUrl);
     expect(shown.visit).toBe('done');
+    const repeatLink = new URL(shown.bookAgainPath!);
+    expect(repeatLink.host).toBe('wa.me');
+    expect(repeatLink.pathname).toBe('/' + seeded.first.businessPhone.replace(/\D/g, ''));
+    expect(repeatLink.searchParams.get('text')).toBe(
+      `Book again: ${jobId}. I would like to ask for the same handyman for new work.`,
+    );
     expect(shown.photos).toEqual([{ label: 'Finished work' }]);
     expect(shown.booking?.balancePayUrl).toBe(presented.payUrl);
     expect(presented.invoiceUrl.startsWith(`${API}/public/v1/invoices/`)).toBe(true);

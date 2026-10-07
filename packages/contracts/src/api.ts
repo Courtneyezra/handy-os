@@ -705,8 +705,10 @@ export const QuotePageView = z.object({
         .optional(),
     })
     .optional(),
-  /** Where "book another job" goes: the web enquiry form for this business. Set once the job is paid. */
+  /** Where "book again" goes: a message to the Handy desk. Set only for completed work. */
   bookAgainPath: z.string().min(1).optional(),
+  /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
+  repeatHandymanUnavailable: z.boolean().optional(),
   /**
    * Extra work the handyman found on site, waiting for the customer to accept or decline before he
    * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the

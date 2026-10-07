@@ -142,6 +142,7 @@ describe('the V1 journeys', () => {
         'balance-invoice-close-recorded-on-property',
         'booking-from-handyman-diary',
         'complaint',
+        'completed-job-rebooking',
         'web-form-lead',
         'handyman-calls-through-bridge',
         'inbound-call-routed-to-assignee-then-missed-call-text',

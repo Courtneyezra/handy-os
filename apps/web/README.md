@@ -116,3 +116,12 @@ a fixed session, a fixed clock, and an API that is a table of answers, each chec
 contract so a test cannot render a shape the API would never send. The quote page is tested on its own
 (`src/quote/`) and the web form (`src/enquire/`): the same rule, and no session, because the link, or the
 business in the form's address, is the credential.
+
+Completed work offers “Book again · ask for the same handyman” through the business WhatsApp number,
+with the completed job reference in the customer's editable message. The desk checks the sender's
+identity and ownership before retaining property context, starts a fresh enquiry and scopes a new
+quote. The previous handyman is preferred only among eligible matches; a replacement is explained
+on the fresh quote before the customer chooses to book. Tracker and completion pages direct changes,
+problems and requests for a replacement to the same Handy desk. Capacity is checked normally.
+
+V1 evidence: `completed-job-rebooking`, the repeat offer-chain tests and the quote page tests.

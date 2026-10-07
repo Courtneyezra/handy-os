@@ -838,7 +838,7 @@ describe('the customer’s quote', () => {
     expect(screen.getByRole('img', { name: 'Finished work 2' })).toBeInTheDocument();
     expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Book another job' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Book again · ask for the same handyman' })).toHaveAttribute(
       'href',
       '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
     );
@@ -909,4 +909,10 @@ describe('the customer’s quote', () => {
     );
     expect(await screen.findByRole('region', { name: 'Your booking' })).toHaveTextContent(line);
   });
+});
+
+it('explains a replacement before the customer chooses to book the fresh quote', async () => {
+  renderQuote([view({ repeatHandymanUnavailable: true })]);
+  expect(await screen.findByText(/Your previous handyman could not take this job/)).toBeInTheDocument();
+  expect(screen.getByText(/book if you’re happy/)).toBeInTheDocument();
 });

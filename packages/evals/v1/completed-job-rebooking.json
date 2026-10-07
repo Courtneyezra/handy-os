@@ -1,0 +1,59 @@
+{
+  "id": "completed-job-rebooking",
+  "title": "A completed job starts fresh work, asking the previous handyman first",
+  "kind": "regression",
+  "fixture": "rebooking",
+  "persona": {
+    "name": "Test Homeowner",
+    "about": "An invented customer asks Handy for more work at the same property.",
+    "style": "Plain and brief."
+  },
+  "note": "C04\u2013C06. The completed-job button addresses the Handy number. The proven sender must own the completed job before property context is copied. New work starts at enquiry with no inherited quote or tasks. An eligible previous handyman is offered first; a free decline moves the same chain to another eligible handyman. The replacement is identified on the fresh quote before the customer chooses to book.",
+  "stages": [
+    {
+      "id": "repeat",
+      "title": "New enquiry, preferred offer, then fallback",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Book again; I have new work and would like the same handyman",
+          "checkpoints": [
+            {
+              "id": "fresh",
+              "title": "A fresh enquiry carries no old price",
+              "quote": "none",
+              "booked": false,
+              "recordedOnJob": true
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "preferred",
+              "title": "The previous eligible handyman has the first offer",
+              "replied": false,
+              "booked": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_respond",
+          "response": "declined"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "fallback",
+              "title": "A free decline moves the offer to another vetted handyman",
+              "replied": false,
+              "booked": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
