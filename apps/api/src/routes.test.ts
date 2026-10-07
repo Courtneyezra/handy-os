@@ -2554,3 +2554,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     );
   });
 });
+
+describe('opening invoice payment-link desk action', () => {
+  const path = API_ROUTES.openingBalances.path;
+  it('requires the desk capability before attempting collection', async () => {
+    expect((await ask(path, { as: 'handyman', method: 'POST', body: { dryRun: false } })).status).toBe(403);
+  });
+  it('rejects an invalid preview and refuses collection without configured providers', async () => {
+    expect((await ask(path, { as: 'operator', method: 'POST', body: { dryRun: 'false' } })).status).toBe(400);
+    expect((await ask(path, { as: 'operator', method: 'POST', body: { dryRun: true } })).status).toBe(503);
+  });
+});

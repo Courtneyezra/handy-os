@@ -39,5 +39,9 @@ export * from './statements';
 export * from './threshold-watch';
 export * from './vat';
 export * from './stripe';
+<<<<<<< HEAD
 
 export { addLateDateChangeFee, invoiceFeePence } from './invoices';
+=======
+export * from './balance-notice';
+>>>>>>> 7ccb309 (Collect opening invoices through balance payment links and reminders)

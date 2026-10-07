@@ -41,7 +41,13 @@ import {
 } from '@handy-os/contracts';
 import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
-import type { PaymentProvider } from '@handy-os/money';
+import {
+  requestOpeningBalances,
+  sendBalanceNotices,
+  NotFoundError as MoneyNotFoundError,
+  MoneyRuleError,
+  type PaymentProvider,
+} from '@handy-os/money';
 import {
   assertRoutingConfigured,
   isMemoryObjectStore,
@@ -444,7 +450,7 @@ export function createApp({
   });
 
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
-  const servePost = <K extends 'resolveException' | 'reassignException'>(
+  const servePost = <K extends 'resolveException' | 'reassignException' | 'openingBalances'>(
     key: K,
     act: (ask: {
       principal: Principal;
@@ -471,6 +477,30 @@ export function createApp({
       }
     });
   };
+
+  servePost('openingBalances', async ({ principal, body, now }) => {
+    const input = body as { dryRun: boolean; invoiceId?: string };
+    if (!payments || !notices) throw new DeskActionError(503, 'payments_not_configured');
+    try {
+      return {
+        items: await requestOpeningBalances(
+          auth.db,
+          principal,
+          { ...input, by: partyActor(principal.partyId) },
+          {
+            provider: payments,
+            at: now,
+            deliver: (outbound) =>
+              sendBalanceNotices(auth.db, principal, outbound, { ...notices, now: () => now }),
+          },
+        ),
+      };
+    } catch (error) {
+      if (error instanceof MoneyNotFoundError) throw new DeskActionError(404, 'not_found');
+      if (error instanceof MoneyRuleError) throw new DeskActionError(400, 'bad_request');
+      throw error;
+    }
+  });
 
   servePost('resolveException', ({ principal, params, body, now }) => {
     const { resolution, note, amountPence } = body as {

@@ -1307,6 +1307,23 @@ export const API_ROUTES = {
     response: QuoteApprovalResult,
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
+  openingBalances: {
+    path: '/v1/desk/opening-invoices/payment-links',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ dryRun: z.boolean().default(true), invoiceId: id.optional() }),
+    response: z.object({
+      items: z.array(
+        z.object({
+          invoiceId: id,
+          jobId: id,
+          balancePence: pence,
+          outcome: z.enum(['would_send', 'linked', 'already_linked', 'opted_out', 'nothing_due']),
+          channels: z.array(z.enum(['email', 'whatsapp'])),
+        }),
+      ),
+    }),
+  },
   resolveException: {
     path: '/v1/desk/exceptions/:exceptionId/resolve',
     method: 'POST',

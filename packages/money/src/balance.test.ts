@@ -13,9 +13,10 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { liftOptOut, recordOptOut } from '@handy-os/identity';
+import { liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import {
+  requestOpeningBalances,
   balanceExceptions,
   balanceInvoice,
   completeJob,
@@ -968,5 +969,138 @@ describe('accepted extra work on the invoice', () => {
     expect(view.totalGrossPence).toBe(20_400);
     const full = await first((scope) => balanceInvoice(scope, paidUp.invoice.invoiceId));
     expect(full.totalGrossPence).toBe(19_788);
+  });
+});
+
+describe('collecting opening invoices', () => {
+  const opening = () =>
+    first(async (scope) => {
+      const prepared = await readyJob(scope);
+      await scope.tx
+        .update(schema.invoices)
+        .set({ balancePresentedAt: new Date('2026-09-01T00:00:00Z'), balanceDueOn: '2026-09-14' })
+        .where(
+          and(
+            eq(schema.invoices.businessId, scope.businessId),
+            eq(schema.invoices.id, prepared.invoice.invoiceId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'invoice.issued',
+        actor: TEST,
+        subjectId: prepared.invoice.invoiceId,
+        payload: {
+          jobId: prepared.jobId,
+          paymentOption: 'deposit_then_balance',
+          totalGrossPence: prepared.invoice.totalGrossPence,
+          vatPence: prepared.invoice.vatPence,
+          dueOnAcceptancePence: prepared.invoice.dueOnAcceptancePence,
+          cisInScope: false,
+        },
+        idempotencyKey: `cutover:invoices:${prepared.invoice.invoiceId}`,
+      });
+      return prepared;
+    });
+
+  it('previews without IO, links once, restarts cadence and settles through the normal payment path', async () => {
+    await first(async (scope) => {
+      for (const consent of await optOutsOfParty(scope, seeded.first.parties.customer))
+        await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
+    });
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider, requests } = countingProvider();
+    const sent = recording();
+    const input = { invoiceId, by: TEST, dryRun: true };
+    const deps = { provider, deliver: sent.deliver, at };
+    expect(await requestOpeningBalances(t.db, seeded.first, input, deps)).toMatchObject([
+      { outcome: 'would_send', channels: ['email', 'whatsapp'] },
+    ]);
+    expect(requests()).toBe(0);
+    expect(sent.notices).toHaveLength(0);
+    expect(
+      (await first((scope) => balanceExceptions(scope, at))).find((r) => r.invoiceId === invoiceId)?.reason,
+    ).toBe('no_payment_link');
+    await expect(requestOpeningBalances(t.db, seeded.second, input, deps)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps)).toMatchObject(
+      [{ outcome: 'linked' }],
+    );
+    expect(await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps)).toMatchObject(
+      [{ outcome: 'already_linked' }],
+    );
+    expect(requests()).toBe(1);
+    expect(sent.notices[0]?.body).toContain('Pay here:');
+    const view = await first((scope) => balanceInvoice(scope, invoiceId));
+    expect(view.dueOn).toBe('2026-09-14');
+    expect(view.presentedAt).toEqual(at);
+    expect(
+      (await first((scope) => balanceExceptions(scope, at))).some((r) => r.invoiceId === invoiceId),
+    ).toBe(false);
+    const queued = await first((scope) =>
+      scope.tx
+        .select()
+        .from(queueSchema.queueJobs)
+        .where(eq(queueSchema.queueJobs.businessId, seeded.first.businessId)),
+    );
+    const reminders = queued.filter((r) => (r.payload as { invoiceId?: string }).invoiceId === invoiceId);
+    expect(reminders).toHaveLength(4);
+    expect(reminders.map((r) => r.runAt.getTime()).sort()).toEqual(
+      [7, 14, 21, 30].map((step) => at.getTime() + step * DAY),
+    );
+    const [stored] = await first((scope) =>
+      scope.tx.select().from(schema.invoices).where(eq(schema.invoices.id, invoiceId)),
+    );
+    // countingProvider wraps the seam, so settle using a provider-shaped successful answer.
+    await first((scope) =>
+      settleBalancePayment(scope, {
+        invoiceId,
+        by: TEST,
+        provider: provider.name,
+        payment: {
+          reference: stored!.balanceProviderReference!,
+          status: 'succeeded',
+          amountPence: view.balancePence,
+          payUrl: view.payUrl!,
+          succeededAt: at,
+          expiresAt: null,
+        },
+      }),
+    );
+    expect((await first((scope) => balanceInvoice(scope, invoiceId))).balancePence).toBe(0);
+  });
+
+  it('skips every live opt-out, including STOP, and suppresses later reminders', async () => {
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider, requests } = countingProvider();
+    const sent = recording();
+    const consent = await first((scope) =>
+      recordOptOut(scope, {
+        partyId: seeded.first.parties.customer,
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        scope: 'marketing',
+        by: TEST,
+      }),
+    );
+    const result = await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { invoiceId, by: TEST, dryRun: false },
+      { provider, deliver: sent.deliver, at },
+    );
+    expect(result).toMatchObject([{ outcome: 'opted_out', channels: [] }]);
+    expect(requests()).toBe(0);
+    expect(sent.notices).toHaveLength(0);
+    expect(
+      await runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId, step: 7, now: at },
+        { deliver: sent.deliver },
+      ),
+    ).toMatchObject({ sent: 0, skipped: 'suppressed' });
+    await first((scope) => liftOptOut(scope, { consentId: consent.consentId, by: TEST }));
   });
 });

@@ -34,6 +34,8 @@ export interface SenderEntry {
   kind: SenderKind;
   /** Passes a do-not-contact. The captain's ruling 214 names the invoice alone. */
   passesDoNotContact?: true;
+  /** Cutover collection never contacts a customer with any live opt-out. */
+  respectsEveryOptOut?: true;
   /**
    * A WhatsApp that fails, for any reason and whenever the provider says so, goes by SMS with the
    * same words. Every other sender falls back only when the recipient is not on WhatsApp.
@@ -99,6 +101,14 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'invoice_reminder' },
     purpose: 'service_reply',
     kind: 'operational',
+    smsWhenWhatsAppFails: true,
+  },
+  'system.opening_invoice': {
+    what: 'payment links and reminders for opening invoices imported at cutover',
+    actor: { is: 'system', name: 'opening_invoice' },
+    purpose: 'service_reply',
+    kind: 'operational',
+    respectsEveryOptOut: true,
     smsWhenWhatsAppFails: true,
   },
   'system.lead_followup': {
