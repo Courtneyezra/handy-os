@@ -21,6 +21,7 @@
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { onSiteMinutes } from '@handy-os/quoting';
 import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
@@ -89,6 +90,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')),
     );
   let categories: string[] = [];
+  let quoteMinutes = 0;
   if (work.length === 0) {
     const [quote] = await scope.tx
       .select({ id: quotes.id })
@@ -101,22 +103,25 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
         .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
         .orderBy(desc(quoteVersions.versionNo))
         .limit(1);
-      if (version)
-        categories = (
-          await scope.tx
-            .select({ category: quoteLines.category })
-            .from(quoteLines)
-            .where(
-              and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)),
-            )
-        ).map((line) => line.category.replace(/_minor$/, ''));
+      if (version) {
+        const lines = await scope.tx
+          .select({
+            category: quoteLines.category,
+            minutes: quoteLines.minutes,
+            allowanceMinutes: quoteLines.allowanceMinutes,
+          })
+          .from(quoteLines)
+          .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
+        categories = lines.map((line) => line.category.replace(/_minor$/, ''));
+        quoteMinutes = onSiteMinutes(lines);
+      }
     }
   }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
   return {
     skills: distinct(work.length ? work.flatMap((t) => t.requiredSkills) : categories),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
-    minutes: work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0),
+    minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
     location:
       job.latitude !== null && job.longitude !== null
         ? { latitude: job.latitude, longitude: job.longitude }

@@ -71,6 +71,7 @@ import {
   confirmDateChange,
   loadJobBooking,
 } from '@handy-os/scheduling';
+import { createHandymanNotifier } from './handyman-notifier';
 import { workDeskQueue } from './desk-worker';
 import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
@@ -176,6 +177,8 @@ export function createV1Door(
 ): JourneyDoor {
   const providers: FakeProviders = createFakeProviders();
   const notifier = createFakeNotifier();
+  const gateNotifier = createHandymanNotifier(db, providers);
+  const handymanPhones = new Map<string, string>();
   const voice = createFakeVoiceProvider();
   const clock = { ms: TUESDAY };
   const now = () => new Date(clock.ms);
@@ -233,7 +236,19 @@ export function createV1Door(
   });
   const worker: Worker = createWorker({
     db,
-    handlers: queueHandlers({ db, notifier, providers, payments: createFakePaymentProvider(), bridge }),
+    handlers: queueHandlers({
+      db,
+      notifier: {
+        offerMade: (notice) =>
+          handymanPhones.has(notice.contractorPartyId)
+            ? gateNotifier.offerMade(notice)
+            : notifier.offerMade(notice),
+        jobUnassigned: (notice) => notifier.jobUnassigned(notice),
+      },
+      providers,
+      payments: createFakePaymentProvider(),
+      bridge,
+    }),
     clock: now,
   });
 
@@ -364,10 +379,26 @@ export function createV1Door(
 
   const prepareLeadOffer = async (): Promise<void> => {
     await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
+    handymanPhones.set(business.parties.contractor, business.contractorPhone);
     clock.ms = Date.now();
     const at = now();
-    await addTestHandyman(db, business, { skills: ['plumbing'], base: milesNorth(1), now: at });
-    await addTestHandyman(db, business, { skills: ['plumbing'], base: milesNorth(3), now: at });
+    for (const miles of [1, 3]) {
+      const partyId = await addTestHandyman(db, business, {
+        skills: ['plumbing'],
+        base: milesNorth(miles),
+        now: at,
+      });
+      const phone = nextPhone();
+      await withBusiness(db, business, (scope) =>
+        addIdentifier(scope, {
+          partyId,
+          address: { kind: 'phone_e164', value: phone },
+          source: 'staff',
+          by: FIXTURE,
+        }),
+      );
+      handymanPhones.set(partyId, phone);
+    }
   };
 
   const prepareDraft = async (existingJobId?: string): Promise<void> => {
@@ -600,6 +631,20 @@ export function createV1Door(
     });
   };
 
+  const requireHandymanDelivery = (partyId: string, lead: string): void => {
+    const phone = handymanPhones.get(partyId);
+    if (
+      !phone ||
+      !providers.messaging.sent.some(
+        (message) =>
+          message.to.replaceAll(/\D/g, '') === phone.replaceAll(/\D/g, '') &&
+          message.body.includes(lead) &&
+          message.body.includes(`/jobs/${play.jobId}`),
+      )
+    )
+      throw new Error('the selected handyman did not receive the notice');
+  };
+
   const act = async (beat: Beat, journey: Journey): Promise<void> => {
     switch (beat.do) {
       case 'change_date': {
@@ -642,6 +687,8 @@ export function createV1Door(
           )
         )[0];
         if (!open) throw new Error('there is no open offer to answer');
+        if (journey.id === 'lead-to-handyman-approved-quote')
+          requireHandymanDelivery(open.contractor_party_id, 'A job has been offered to you.');
         const by = await withBusiness(db, business, (scope) =>
           loadPrincipal(scope, open.contractor_party_id),
         );
@@ -659,6 +706,8 @@ export function createV1Door(
           [business.businessId, play.jobId],
         );
         if (!assignment) throw new Error('the job has no assigned handyman');
+        if (journey.id === 'lead-to-handyman-approved-quote')
+          requireHandymanDelivery(assignment.contractor_party_id, 'A quote is ready for you to approve.');
         const lines = (beat.lines ?? []).map((change) => {
           const re = new RegExp(change.line, 'i');
           const line = play.lines.find((item) => re.test(item.description));

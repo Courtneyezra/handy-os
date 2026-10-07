@@ -3,6 +3,10 @@
  * handyman said to an earlier offer comes into it.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { openEnquiryJob } from '@handy-os/desk';
+import { draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { partyActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -83,6 +87,52 @@ describe('skills', () => {
     });
     await expect(inFirst((scope) => jobNeeds(scope, seeded.second.jobId))).rejects.toThrow(JobNotFoundError);
   });
+});
+
+it('uses draft on-site time for matching without tasks', async () => {
+  const by = systemActor('test-fixture');
+  const who = await handyman({ skills: ['plumbing'] });
+  await inFirst(async (scope) => {
+    for (const dayOfWeek of [1, 2, 3, 4, 5])
+      await setStandingDay(
+        scope,
+        {
+          partyId: who,
+          dayOfWeek,
+          startTime: '09:00',
+          endTime: '09:30',
+          isActive: true,
+          by,
+        },
+        new Date(NOW.getTime() + 1),
+      );
+  });
+  const { jobId } = await inFirst((scope) =>
+    openEnquiryJob(scope, {
+      customerPartyId: seeded.first.parties.customer,
+      by,
+    }),
+  );
+  const draft = await draftQuoteFromIntake(
+    t.db,
+    seeded.first,
+    {
+      jobId,
+      intakeLines: [{ lineId: 'tap', title: 'Repair tap', category: 'plumbing_minor' }],
+    },
+    {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes: 60, confidence: 'high' } }] });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  const view = await inFirst((scope) => loadQuoteVersion(scope, draft.versionId));
+  const minutes = onSiteMinutes(view!.lines);
+  expect(minutes).toBeGreaterThanOrEqual(60);
+  expect((await inFirst((scope) => jobNeeds(scope, jobId))).minutes).toBe(minutes);
+  expect(await ids(jobId)).not.toContain(who);
 });
 
 describe('area', () => {
