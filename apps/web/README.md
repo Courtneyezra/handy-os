@@ -1,8 +1,8 @@
 # @handy-os/web
 
-The web app. Two dashboards are built, Ben works his queue from one of them, the handyman answers
-offers, checks quotes and works his day, and the customer has the quote page, the tracker and the web
-form:
+The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week,
+the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
+tracker and the web form:
 
 - **The handyman's work** (`/work`), for a phone. An open offer fills the screen: the working-hours
   clock, his pay, and accept or decline. With none open, it lists jobs with a draft quote waiting for
@@ -22,7 +22,10 @@ form:
   handyman, offer it round again, take it to the founder or back), each sent to the API. A message
   held because she has more than one live job and it names none (`which_job`) shows her words and the
   jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
-  her himself, which leaves it on no job. Beside it, every open job (`/desk/jobs`), to look at.
+  her himself, which leaves it on no job. Beside it, every open job (`/desk/jobs`), to look at. Receipts
+  sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
+  (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
+  lines; before 8am it has not opened, and it sends nothing.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
   in one step. The balance is said under the button. There is no pay-later option. Once booked, the
@@ -30,8 +33,12 @@ form:
   work is accepted or declined, then the finished work and the balance. A trust line is shown only
   when the business has set one. The web form (`/enquire/:businessId`) starts an enquiry: the postcode
   and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
-  email, and the success view does not read her number back. The founder's views are a later change. `docs/personas.md` says who each
+  email, and the success view does not read her number back. `docs/personas.md` says who each
   screen is for.
+- **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
+  month against the one before. A figure this record cannot count says it is not available. A refund
+  that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
+  the provider.
 
 ## How it is put together
 

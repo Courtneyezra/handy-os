@@ -5,6 +5,7 @@ import { useNow } from '../lib/clock';
 import { plural, STAGE_LABELS, timeLabel } from '../lib/format';
 import { CardLink, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 
@@ -17,7 +18,8 @@ export function DeskJobs() {
   const { jobs } = list.data;
 
   return (
-    <div className="hs-stack">
+    <div className="hs-stack hs-span">
+      <DeskTabs />
       <PageTitle
         title="All jobs"
         about={`${plural(jobs.length, 'open job')}, newest first. To look, not to change.`}

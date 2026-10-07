@@ -38,7 +38,8 @@ export function AppShell({
   const [location] = useLocation();
   const items = navFor(me.capabilities);
   const hasBar = items.length > 1;
-  const wide = location.startsWith('/desk') || location.startsWith('/gallery');
+  const wide =
+    location.startsWith('/desk') || location.startsWith('/gallery') || location.startsWith('/founder');
 
   return (
     <Screen surface="internal" layout={wide ? 'wide' : 'column'} style={{ minHeight: '100dvh' }}>

@@ -202,6 +202,12 @@ describe('every route under /v1', () => {
       ['offerRespond', 'customer'],
       ['jobReceipt', 'operator'],
       ['jobReceipt', 'customer'],
+      ['deskBrief', 'handyman'],
+      ['deskBrief', 'customer'],
+      ['deskHandymen', 'handyman'],
+      ['founderView', 'handyman'],
+      ['founderView', 'operator'],
+      ['founderView', 'customer'],
     ];
     for (const [key, as] of refused) {
       const post = key === 'offerRespond' || key === 'jobReceipt';
@@ -1911,5 +1917,220 @@ describe('POST /v1/offers/:offerId/respond', () => {
     expect(bad.status).toBe(400);
     const work = await read('handymanWork', { as: 'handyman' });
     expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
+  });
+});
+
+describe('the 8am brief, the handymen, and the founder’s week', () => {
+  it('opens the brief after 8am, in the same order as the queue, and says what the night and the day hold', async () => {
+    const queue = await read('deskExceptions', { as: 'operator' });
+    const brief = await read('deskBrief', { as: 'operator' });
+    expect(brief.available).toBe(true);
+    expect(brief.day).toBe('2026-10-06');
+    expect(brief.opensAt).toBeUndefined();
+    expect(brief.items.map((item) => item.id)).toEqual(queue.items.map((item) => item.id));
+    expect(brief.needsYou).toBe(queue.items.filter((item) => item.assignee === 'desk').length);
+    // Two fixture jobs were raised between 20:00 yesterday and 08:00 today, and both had left enquiry.
+    expect(brief.overnight).toEqual({ enquiries: 2, scoped: 2, waiting: 0 });
+    expect(brief.today).toEqual({ jobs: 0, everyOneHasAHandyman: true });
+    expect(brief.lines[0]).toBe('Morning Test Operator. Tuesday 6 October.');
+    expect(brief.lines).toContain(
+      'Overnight: 2 new enquiries. 2 were answered and scoped, 0 are waiting for you.',
+    );
+    expect(brief.lines).toContain('No jobs are on today.');
+    expect(brief.lines.join(' ')).not.toMatch(/£/);
+
+    const other = await read('deskBrief', { as: 'operator', in: seeded.second });
+    expect(other.items.map((item) => item.id)).not.toEqual(brief.items.map((item) => item.id));
+  });
+
+  it('leaves a cancelled overnight job out of the enquiries, so the night adds up', async () => {
+    const jobId = fixtures.first.jobs.window;
+    const move = (from: JobStage, to: JobStage) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: to })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('test'),
+          subjectId: jobId,
+          jobId,
+          payload: { from, to },
+          idempotencyKey: `test:overnight-cancelled:${to}`,
+        });
+      });
+    await move('scoping', 'cancelled');
+    try {
+      const brief = await read('deskBrief', { as: 'operator' });
+      expect(brief.overnight).toEqual({ enquiries: 1, scoped: 1, waiting: 0 });
+      expect(brief.lines).toContain(
+        'Overnight: 1 new enquiry. 1 was answered and scoped, 0 are waiting for you.',
+      );
+    } finally {
+      await move('cancelled', 'scoping');
+    }
+  });
+
+  it('counts a job as on today only on the days its booking takes, not the days between them', async () => {
+    const briefAt = async (now: string) => {
+      const response = await createApp({
+        auth: {
+          ...auth,
+          provider: createStubAuthProvider({
+            operator: {
+              ...identity(PEOPLE.operator),
+              expiresAt: new Date(new Date(now).getTime() + 3_600_000),
+            },
+          }),
+          now: () => new Date(now),
+        },
+      }).request(`${ORIGIN}${pathOf('deskBrief')}`, {
+        headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId },
+      });
+      expect(response.status).toBe(200);
+      return API_ROUTES.deskBrief.response.parse(await response.json()).today.jobs;
+    };
+    const saturday = '2026-10-10T09:00:00Z';
+    const monday = '2026-10-12T09:00:00Z';
+    const before = { saturday: await briefAt(saturday), monday: await briefAt(monday) };
+
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['plumbing'],
+    });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const bookingId = randomUUID();
+      const contractorPartyId = seeded.first.parties.contractor;
+      await scope.tx.insert(schema.bookings).values({
+        id: bookingId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        status: 'confirmed',
+        slot: 'full_day',
+        days: ['2026-10-09', '2026-10-12'],
+        firstDay: '2026-10-09',
+        lastDay: '2026-10-12',
+        minutes: 480,
+        heldBy: 'system:test',
+        heldAt: NOW,
+        holdExpiresAt: new Date(NOW.getTime() + 60 * 60_000),
+        confirmedAt: NOW,
+      });
+      await appendEvent(scope, {
+        type: 'booking.confirmed',
+        actor: 'system:test',
+        subjectId: bookingId,
+        payload: { contractorPartyId, day: '2026-10-09', slot: 'full_day', days: 2 },
+        idempotencyKey: `booking.confirmed:${bookingId}`,
+        occurredAt: NOW,
+        jobId,
+        partyId: contractorPartyId,
+      });
+    });
+
+    expect(await briefAt(saturday)).toBe(before.saturday);
+    expect(await briefAt(monday)).toBe(before.monday + 1);
+  });
+
+  it('carries what a lane adds to the queue, so the brief and the desk agree', async () => {
+    const { items: own } = await read('deskExceptions', { as: 'operator' });
+    const lane: ExceptionSource = async (_scope, now) => [
+      {
+        id: 'held:complaint-brief',
+        kind: 'held',
+        job: own[0]!.job,
+        customerName: 'Test Customer',
+        since: new Date(now.getTime() - 30 * 60_000).toISOString(),
+        urgency: 30,
+        assignee: 'desk',
+        reason: 'complaint',
+      },
+    ];
+    const queue = await read('deskExceptions', { as: 'operator', sources: [lane] });
+    const brief = await read('deskBrief', { as: 'operator', sources: [lane] });
+    expect(brief.items.map((item) => item.id)).toEqual(queue.items.map((item) => item.id));
+    expect(brief.items.map((item) => item.id)).toContain('held:complaint-brief');
+    expect(brief.needsYou).toBe(queue.items.filter((item) => item.assignee === 'desk').length);
+  });
+
+  it('has not opened before 8am London, and the lines are empty', async () => {
+    const response = await createApp({
+      auth: { ...auth, now: () => new Date('2026-10-06T06:30:00Z') },
+    }).request(`${ORIGIN}${pathOf('deskBrief')}`, {
+      headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId },
+    });
+    expect(response.status).toBe(200);
+    const brief = API_ROUTES.deskBrief.response.parse(await response.json());
+    expect(brief.available).toBe(false);
+    expect(brief.lines).toEqual([]);
+    expect(brief.opensAt).toBe('2026-10-06T07:00:00.000Z');
+    expect(brief.day).toBe('2026-10-06');
+  });
+
+  it('lists the handymen who can be offered work, onboarded first, with nothing on file that is not', async () => {
+    const { people } = await read('deskHandymen', { as: 'operator' });
+    const ids = people.map((person) => person.partyId);
+    expect(ids).toContain(seeded.first.parties.contractor);
+    expect(ids).toContain(fixtures.first.otherHandyman);
+    expect(ids).not.toContain(seeded.second.parties.contractor);
+    expect(ids).not.toContain(fixtures.second.otherHandyman);
+    expect(people.find((person) => person.partyId === seeded.first.parties.contractor)).toMatchObject({
+      name: 'Test Handyman',
+      stage: 'onboarded',
+      identityOnFile: false,
+      insuranceOnFile: false,
+      insuranceExpiresOn: null,
+    });
+    expect(people.find((person) => person.partyId === fixtures.first.otherHandyman)).toMatchObject({
+      name: 'Test Handyman Two',
+      stage: 'applied',
+      identityOnFile: false,
+      insuranceOnFile: false,
+      insuranceExpiresOn: null,
+    });
+    const onboardedAt = people.findIndex((person) => person.stage === 'onboarded');
+    const appliedAt = people.findIndex((person) => person.partyId === fixtures.first.otherHandyman);
+    expect(onboardedAt).toBeGreaterThanOrEqual(0);
+    expect(onboardedAt).toBeLessThan(appliedAt);
+  });
+
+  it('counts the last closed week and month for the owner, and does not invent a review', async () => {
+    const view = await read('founderView', { as: 'owner' });
+    expect(view.week.from).toBe('2026-09-28');
+    expect(view.week.to).toBe('2026-10-04');
+    expect(view.previousWeek.from).toBe('2026-09-21');
+    expect(view.previousWeek.to).toBe('2026-09-27');
+    expect(view.previousWeek.enquiries.count).toBe(0);
+    // The worktop was created in that week. Its stage events are dated when the fixture ran, after
+    // the week closed, so the closed week still has it as an enquiry and not as booked.
+    expect(view.week.enquiries).toMatchObject({
+      count: 1,
+      jobs: [{ title: 'Fit a new kitchen worktop' }],
+    });
+    expect(view.week.funnel.map((row) => row.count)).toEqual([1, 0, 0, 0, 0]);
+    expect(view.week.largestDrop).toMatchObject({ from: 'Enquiries', to: 'Scoped', count: 1 });
+    expect(view.week.quoteToBooking.rate).toBeNull();
+    expect(view.week.funnel.map((row) => row.label)).toEqual([
+      'Enquiries',
+      'Scoped',
+      'Quoted',
+      'Accepted',
+      'Booked',
+    ]);
+    expect(view.month.from).toBe('2026-09-01');
+    expect(view.month.to).toBe('2026-09-30');
+    expect(view.previousMonth.from).toBe('2026-08-01');
+    expect(view.previousMonth.to).toBe('2026-08-31');
+    expect(view.month.reviews).toEqual({ available: false, count: null, jobs: [], people: [] });
+    expect(view.month.rework).toEqual({ available: false, count: null, jobs: [], people: [] });
+    // The open refunds are the founder's ones on the desk's queue, left open by the tests above.
+    const { items } = await read('deskExceptions', { as: 'owner' });
+    const founders = items.filter((item) => item.kind === 'refund' && item.assignee === 'founder');
+    expect(founders.length).toBeGreaterThan(0);
+    expect(view.founderRefunds.map((refund) => refund.id).sort()).toEqual(
+      founders.map((item) => item.id).sort(),
+    );
   });
 });

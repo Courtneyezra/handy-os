@@ -10,8 +10,8 @@ people who run the business see all of it and step in only on exceptions.
 This repository replaces `handyservices-app`. It is being built in phases; **this is phase 0, the
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
-versions, the customer's quote page with book-and-pay through the fake payment provider, and the first
-two dashboards. The handyman approves or edits a quote, and the desk decides one that left the steps.
+versions, the customer's quote page with book-and-pay through the fake payment provider, Ben's desk
+with the 8am brief, and the founder's week. The handyman approves or edits a quote, and the desk decides one that left the steps.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
 message. No live payment is built yet.
 
@@ -38,7 +38,7 @@ allow.
 | `packages/orchestration` | Matching and the offer chain: the next handyman, then the operator. Task graph and re-planning are phase 4                                       | matching, offers and job progress built                                                                                                                                                     |
 | `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                          | read routes, job commands, the quote page, quote approval, the handyman's thread write, the call command, Ben's resolve and reassign, Clerk, channel, payment and voice webhooks; no server |
 | `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                              | queue consumer, handyman notices, checkout clocks, and the desk's queue with its gate adapter; no entry point                                                                               |
-| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                               | quote approval, the customer's quote page, and two dashboards; Ben resolves and reassigns from his queue, and closes a held message                                                         |
+| `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                               | quote approval, the customer's quote page, Ben's desk with the 8am brief, and the founder view; Ben resolves and reassigns from his queue, and closes a held message                        |
 
 The dependency rule:
 
