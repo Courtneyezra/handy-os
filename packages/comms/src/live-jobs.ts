@@ -17,13 +17,14 @@
  *   (`turn.held_for_job`), listed once per live job. He puts it on a job that is still live, or
  *   closes the card and the turn stays on no job. Nothing is sent and no model is asked.
  *
- * A turn that already names a finished job stays there. It is not moved onto a newer live job, and
- * it does not open an enquiry.
+ * A turn that names a job which ended before it was read is never left unread there. It is moved:
+ * onto her one live job, for that handyman, or, with none or more than one, to the desk, which
+ * reads it as a new enquiry.
  */
 import { type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
-import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 const { assignments, documents, events, jobs, turns } = schema;
 
@@ -104,9 +105,10 @@ export async function liveJobsOf(
 }
 
 /**
- * Attribute a turn to a job, once, with the documents it brought that name no job. A turn that
- * already names a job is left there, and a job that has ended takes no turn. The event is the same
- * key on a retry, so the row change is not recorded twice.
+ * Attribute a turn to a job, once, with the documents it brought that name no job or the job it is
+ * moved off. A turn on a job that has not ended is left there, one on a job that has ended is moved,
+ * and a job that has ended takes no turn. The event is the same key on a retry, so the row change is
+ * not recorded twice.
  */
 export async function attributeTurnToJob(
   scope: BusinessScope,
@@ -116,7 +118,7 @@ export async function attributeTurnToJob(
     .select({ jobId: turns.jobId, media: turns.media })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
-  if (!row || row.jobId || !(await unendedJob(scope, input.jobId))) return;
+  if (!row || (await unendedJob(scope, row.jobId)) || !(await unendedJob(scope, input.jobId))) return;
   const documentIds = (Array.isArray(row.media) ? (row.media as unknown[]) : []).map(String);
   const moved = documentIds.length
     ? await scope.tx
@@ -126,7 +128,7 @@ export async function attributeTurnToJob(
           and(
             eq(documents.businessId, scope.businessId),
             inArray(documents.id, documentIds),
-            isNull(documents.jobId),
+            row.jobId ? or(isNull(documents.jobId), eq(documents.jobId, row.jobId)) : isNull(documents.jobId),
           ),
         )
         .returning({ id: documents.id })
@@ -137,7 +139,7 @@ export async function attributeTurnToJob(
       actor: input.by,
       subjectId: document.id,
       payload: { jobId: input.jobId },
-      idempotencyKey: `document.job_attributed:${document.id}`,
+      idempotencyKey: `document.job_attributed:${document.id}:${input.jobId}`,
       jobId: input.jobId,
     });
   await scope.tx
@@ -149,7 +151,7 @@ export async function attributeTurnToJob(
     actor: input.by,
     subjectId: input.turnId,
     payload: { jobId: input.jobId },
-    idempotencyKey: `turn.job_attributed:${input.turnId}`,
+    idempotencyKey: `turn.job_attributed:${input.turnId}:${input.jobId}`,
     jobId: input.jobId,
   });
 }
