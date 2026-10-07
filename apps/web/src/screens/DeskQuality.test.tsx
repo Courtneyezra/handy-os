@@ -14,6 +14,7 @@ const receipt: ExceptionItem = {
   since: minutesAgo(30),
   urgency: 10,
   assignee: 'desk',
+  material: null,
 };
 
 describe('quality', () => {
