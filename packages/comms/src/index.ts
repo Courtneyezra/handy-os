@@ -55,7 +55,9 @@ export {
   openFileOfUnendedJob,
   unendedJob,
   readHeldTurn,
+  repeatJobIdOf,
   routeHeldTurn,
+  turnWords,
   whichJobHolds,
   type RouteHeldTurnResult,
 } from './live-jobs';

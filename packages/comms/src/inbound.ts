@@ -55,7 +55,7 @@ import {
 } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { ensureConversation, noteEmailThread } from './conversations';
-import { liveJobsOf, unendedJob } from './live-jobs';
+import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
@@ -189,7 +189,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
   const live = await liveJobsOf(scope, turn.from.partyId);
   // A completed-job repeat button starts new work at the desk, even if another visit is live.
-  const repeatRequest = /^Book again: [0-9a-f-]{36}\b/i.test(turn.body);
+  const repeatRequest = repeatJobIdOf(turn) !== null;
   const jobId = !repeatRequest && live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,

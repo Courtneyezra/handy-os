@@ -6,6 +6,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { registerSenderIdentity, retireSenderIdentity } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
@@ -19,7 +20,7 @@ import {
   systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -40,6 +41,7 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
+import { eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -792,6 +794,52 @@ describe('the payment provider’s webhook', () => {
     const guessed = pdfToken.slice(0, 22) + 'A'.repeat(22);
     expect((await get(invoicePdfPath(guessed))).status).toBe(404);
     expect((await get(invoicePdfPath('not-a-token'))).status).toBe(404);
+  });
+
+  it('offers Book again only once the job is done, and through the web form when there is no WhatsApp', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(2));
+    now = minutesOn(3);
+    await webhook(reference);
+    // His last tap says complete, but the job is not done: its handyman cannot be asked for again yet.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.update(schema.jobs).set({ progressStep: 'complete' }).where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { step: 'complete' },
+        idempotencyKey: `test:progress:${jobId}:complete`,
+        jobId,
+      });
+    });
+    const finishing = await page(token);
+    expect(finishing.visit).toBe('done');
+    expect(finishing.bookAgainPath).toBeUndefined();
+
+    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    await completeJob(
+      t.db,
+      seeded.first,
+      { jobId, by: TEST },
+      { provider: payments, pdf: { documents, publicBaseUrl: API }, deliver: async () => {}, at: now },
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      retireSenderIdentity(scope, { channel: 'whatsapp', by: TEST }),
+    );
+    try {
+      expect((await page(token)).bookAgainPath).toBe(`/enquire/${seeded.first.businessId}?again=${jobId}`);
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        registerSenderIdentity(scope, {
+          channel: 'whatsapp',
+          address: seeded.first.businessPhone,
+          label: 'WhatsApp',
+          by: TEST,
+        }),
+      );
+    }
   });
 
   it('changes nothing when the provider delivers the same payment again', async () => {

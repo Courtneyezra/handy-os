@@ -14,6 +14,8 @@ import { EnquiryFailure, type EnquiryClient } from './api';
 
 export interface EnquiryPageProps {
   client: EnquiryClient;
+  /** What the description starts with. */
+  message?: string;
 }
 
 const FIELD = {
@@ -24,13 +26,13 @@ const FIELD = {
   message: 'enquiry-message',
 } as const;
 
-export function EnquiryPage({ client }: EnquiryPageProps) {
+export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPageProps) {
   const submissionId = useRef(globalThis.crypto.randomUUID());
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [postcode, setPostcode] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initialMessage);
   const [problems, setProblems] = useState<string[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [sent, setSent] = useState<FormEnquiryRequest | null>(null);

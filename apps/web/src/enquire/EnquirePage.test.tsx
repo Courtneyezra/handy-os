@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EnquiryFailure, type EnquiryClient } from './api';
-import { enquiryBusinessIdOf } from './EnquireApp';
+import { EnquireApp, enquiryBusinessIdOf } from './EnquireApp';
 import { EnquiryPage } from './EnquirePage';
 
 const BUSINESS = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
@@ -35,6 +35,19 @@ describe('the address', () => {
     expect(enquiryBusinessIdOf('/enquire/not-a-business')).toBeNull();
     expect(enquiryBusinessIdOf('/enquire/')).toBeNull();
     expect(enquiryBusinessIdOf('/quote/abc')).toBeNull();
+  });
+});
+
+describe('Book again without WhatsApp', () => {
+  it('starts the description with the completed job, and ignores anything that is not a job id', () => {
+    const job = '0b6f8f3e-2c1d-4e5f-9a0b-1c2d3e4f5a6b';
+    const { unmount } = render(<EnquireApp businessId={BUSINESS} search={`?again=${job}`} />);
+    expect(screen.getByLabelText('What needs doing')).toHaveValue(
+      `Book again: ${job}. I would like to ask for the same handyman for new work.`,
+    );
+    unmount();
+    render(<EnquireApp businessId={BUSINESS} search="?again=not-a-job" />);
+    expect(screen.getByLabelText('What needs doing')).toHaveValue('');
   });
 });
 

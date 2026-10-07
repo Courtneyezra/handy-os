@@ -41,6 +41,7 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  bookAgainMessage,
   exceptionKey,
   invoicePdfPath,
   isUuid,
@@ -450,9 +451,12 @@ async function pageOf(
       extraWork: await extraWorkOnPage(scope, standing.jobId),
       visit: visit.visit,
       photos: visit.photos,
-      ...(visit.visit === 'done' && standing.business.whatsapp
+      // Only a job that is done or closed can be booked again with its property and its handyman.
+      ...(standing.stage === 'done' || standing.stage === 'closed'
         ? {
-            bookAgainPath: `https://wa.me/${standing.business.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Book again: ${standing.jobId}. I would like to ask for the same handyman for new work.`)}`,
+            bookAgainPath: standing.business.whatsapp
+              ? `https://wa.me/${standing.business.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(bookAgainMessage(standing.jobId))}`
+              : `/enquire/${scope.businessId}?again=${standing.jobId}`,
           }
         : {}),
     };

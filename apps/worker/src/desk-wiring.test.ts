@@ -21,7 +21,7 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { bookAgainMessage, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
 import { loadPrincipal } from '@handy-os/identity';
@@ -886,4 +886,163 @@ it('scopes a repeat at the Handy desk after proving the sender, without inheriti
   expect(repeat).toMatchObject({ property_id: business.propertyId, scope: { repeatJobId: business.jobId } });
   expect(await t.admin('select id from quotes where job_id = $1', [held.jobId])).toEqual([]);
   expect(wiresTo(business.customerPhone).at(-1)).toMatchObject({ from: business.businessPhone });
+});
+
+describe('a "Book again" from a customer whose other work is going', () => {
+  /** A job of the customer's, closed: the completed work a "Book again" names. */
+  async function closedJobOf(customerPartyId: string): Promise<string> {
+    const jobId = await addTestJob(t.db, business, { customerPartyId, skills: ['tap'] });
+    await withBusiness(t.db, business, async (scope) => {
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(eq(schema.jobs.id, jobId));
+      await scope.tx.update(schema.jobs).set({ stage: 'closed' }).where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: DESK_INTAKE,
+        subjectId: jobId,
+        payload: { from: job!.stage, to: 'closed' },
+        idempotencyKey: `test:repeat:closed:${jobId}`,
+        jobId,
+      });
+    });
+    return jobId;
+  }
+
+  /** The job booked with the seeded handyman: a live visit of his. */
+  async function bookWithHandyman(jobId: string): Promise<void> {
+    await withBusiness(t.db, business, async (scope) => {
+      const operator = await loadPrincipal(scope, business.parties.operator);
+      await assignByOperator(
+        scope,
+        { jobId, contractorPartyId: business.parties.contractor, by: operator! },
+        now(),
+      );
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(eq(schema.jobs.id, jobId));
+      await scope.tx.update(schema.jobs).set({ stage: 'scheduled' }).where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: DESK_INTAKE,
+        subjectId: jobId,
+        payload: { from: job!.stage, to: 'scheduled' },
+        idempotencyKey: `test:repeat:scheduled:${jobId}`,
+        jobId,
+      });
+    });
+  }
+
+  /** The customer's first enquiry, answered, then its desk file closed. Returns its job. */
+  async function enquiredAndClosed(partyId: string): Promise<string> {
+    const opened = await storedFor(partyId);
+    expect(setStage(opened.file, 'done', 'the enquiry was booked').ok).toBe(true);
+    await withBusiness(t.db, business, (scope) => saveCaseFile(scope, opened, { by: DESK_INTAKE }));
+    return opened.jobId!;
+  }
+
+  it('is held for Ben, not routed to the handyman, while the live job’s desk file is open', async () => {
+    const phone = mobile();
+    const client = tapModels(["Thanks. What's the postcode for the job?"]);
+    const first = await writesIn(phone, 'My kitchen tap is leaking');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const { jobId: liveJobId } = await storedFor(first.partyId);
+    await bookWithHandyman(liveJobId!);
+    const source = await closedJobOf(first.partyId);
+
+    later(60_000);
+    const repeat = await writesIn(
+      phone,
+      `Book again: ${source}. I would like the same handyman for new work.`,
+    );
+    later(QUIET_MS);
+    const { outcome } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === repeat.turnId,
+      ),
+    );
+    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [repeat.turnId] });
+    expect(outcome.outcome === 'held_for_job' && outcome.jobIds).toContain(liveJobId);
+    expect(await t.admin('select job_id from turns where id = $1', [repeat.turnId])).toEqual([
+      { job_id: null },
+    ]);
+    const { file, jobId } = await storedFor(first.partyId);
+    expect(jobId).toBe(liveJobId);
+    expect(file.turns.some((turn) => turn.id === repeat.turnId)).toBe(false);
+  });
+
+  it('reads an email whose subject is the request as a repeat, not as the live job’s', async () => {
+    const address = `repeat-${randomUUID().slice(0, 8)}@example.invalid`;
+    const client = tapModels(['Thanks. What would you like done this time?']);
+    const email = async (subject: string, text: string) => {
+      const emailId = `em_${randomUUID()}`;
+      providers.email.inbox.set(emailId, {
+        id: emailId,
+        from: `Test Repeat <${address}>`,
+        to: [business.businessEmail],
+        subject,
+        text,
+        html: null,
+        headers: {},
+        messageId: `<${emailId}@mail.example.invalid>`,
+        attachments: [],
+      });
+      const arrived = await receiveEmail(t.db, business, { emailId }, { email: providers.email, now });
+      if (arrived.outcome !== 'recorded') throw new Error(`the email was ${arrived.outcome}`);
+      return arrived;
+    };
+    const first = await email('Leaking tap', 'Hello, my kitchen tap is leaking.');
+    await workDeskQueue(t.db, business, worker(client));
+    const liveJobId = await enquiredAndClosed(first.partyId);
+    await bookWithHandyman(liveJobId);
+    const source = await closedJobOf(first.partyId);
+
+    later(60_000);
+    const repeat = await email(`Book again: ${source}`, 'I would like the same handyman for new work.');
+    expect(await t.admin('select job_id from turns where id = $1', [repeat.turnId])).toEqual([
+      { job_id: null },
+    ]);
+    const { outcome } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === repeat.turnId,
+      ),
+    );
+    expect(outcome.outcome).toBe('handled');
+    const { jobId } = await storedFor(first.partyId);
+    expect(jobId).not.toBe(liveJobId);
+    const [opened] = await t.admin('select property_id, scope from jobs where id = $1', [jobId]);
+    const [previous] = await t.admin('select property_id from jobs where id = $1', [source]);
+    expect(opened).toMatchObject({ property_id: previous!.property_id, scope: { repeatJobId: source } });
+  });
+
+  it('opens the repeat from the web form when the address given is the customer’s own', async () => {
+    const phone = mobile();
+    const client = tapModels(['Thanks. What would you like done this time?']);
+    const first = await writesIn(phone, 'My kitchen tap is leaking');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    await enquiredAndClosed(first.partyId);
+    const source = await closedJobOf(first.partyId);
+
+    later(60_000);
+    const form = await receiveForm(
+      t.db,
+      business,
+      { submissionId: randomUUID(), phone, message: bookAgainMessage(source), postcode: 'NG1 1AA' },
+      { now },
+    );
+    if (form.outcome !== 'recorded') throw new Error(`the form was ${form.outcome}`);
+    const { outcome } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === form.turnId,
+      ),
+    );
+    expect(outcome.outcome).toBe('handled');
+    const { jobId } = await storedFor(first.partyId);
+    const [opened] = await t.admin('select scope from jobs where id = $1', [jobId]);
+    expect(opened).toMatchObject({ scope: { repeatJobId: source } });
+  });
 });

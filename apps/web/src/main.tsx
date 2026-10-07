@@ -43,7 +43,7 @@ if (quoteToken) {
 } else if (enquiryBusinessId) {
   root.render(
     <StrictMode>
-      <EnquireApp businessId={enquiryBusinessId} api={api} />
+      <EnquireApp businessId={enquiryBusinessId} search={window.location.search} api={api} />
     </StrictMode>,
   );
 } else {
