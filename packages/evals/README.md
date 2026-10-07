@@ -128,7 +128,10 @@ Two journeys remain pending and must be listed as gaps in the PR description:
 The call journey also verifies that both legs use the business number and the transcript turn
 carries the job ID. The inbound journey drives the assignee and business fallback callbacks before
 checking the missed-call SMS. Payment journeys use the production checkout route and its signed
-fake webhook; they add no checkout writer. The payment door reads `quote` and `booked` from the
-customer's quote page and refuses a checkpoint it cannot observe, such as `forBen` or `recordedOnJob`.
+fake webhook; they add no checkout writer. The payment door sends the approved quote's link through the
+outbound gate, reports `quote: sent` only once that link reached the customer, reads `accepted` and
+`booked` from the customer's quote page, and refuses a checkpoint it cannot observe, such as `forBen`
+or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
+change waits on `date-change`.
 The offer-chain journey lets the first offer time out on the door's clock before the next handyman
 declines, so both the timed path and the refusal are played.

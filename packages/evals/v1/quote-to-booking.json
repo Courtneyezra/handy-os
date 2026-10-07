@@ -1,6 +1,6 @@
 {
   "id": "quote-to-booking",
-  "title": "The customer pays the deposit and books a day, then asks to move it",
+  "title": "The customer gets her quote link, pays the deposit and books a day",
   "kind": "regression",
   "persona": {
     "name": "Megan Holt",
@@ -13,7 +13,16 @@
       "title": "She picks a day and pays",
       "beats": [
         {
-          "do": "handyman_approve"
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "quote-sent",
+              "title": "The approved quote's link reaches her",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
         },
         {
           "do": "book",

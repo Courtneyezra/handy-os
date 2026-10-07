@@ -45,7 +45,7 @@ import {
   recordTaskPhoto,
   reportProgress,
 } from '@handy-os/orchestration';
-import { approveOrEditQuote } from '@handy-os/quoting';
+import { approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
 import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -118,6 +118,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
     let invoiceId: string | null = null;
     let balanceReference: string | null = null;
     const photoIds: string[] = [];
+    let linkSeen = false;
     const path = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
       QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
     const post = (address: string, body: unknown) =>
@@ -196,6 +197,14 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               NOW,
             );
             expect(approved.status).toBe('approved');
+            const delivered = await deliverApprovedQuote(t.db, business, {
+              providers,
+              now: NOW,
+              quoteId: approved.quoteId,
+              versionId: approved.versionId,
+              jobId: approved.jobId,
+            });
+            expect(delivered).toBe(true);
             break;
           }
           case 'book': {
@@ -383,18 +392,27 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           ...messages.map((message) => message.body),
           ...email.map((message) => message.text),
         ];
+        const hasQuoteLink = received.some((body) => /\/q\//.test(body));
+        linkSeen ||= hasQuoteLink;
         return {
           received,
           channel: email.length ? 'email' : (messages.at(-1)?.channel ?? null),
           template: null,
           elapsedMs: 0,
-          quote: view.state === 'accepted' ? 'accepted' : view.state === 'open' ? 'sent' : 'none',
+          quote:
+            view.state === 'accepted'
+              ? 'accepted'
+              : view.state !== 'open'
+                ? 'none'
+                : linkSeen
+                  ? 'sent'
+                  : 'draft',
           booked: (view.booking?.days.length ?? 0) > 0,
           forBen: false,
           notices: [],
           quoteLines: [],
           quoteAmounts: [],
-          hasQuoteLink: received.some((body) => /\/q\//.test(body)),
+          hasQuoteLink,
           recordedOnJob: false,
         } satisfies BeatObservation;
       },
