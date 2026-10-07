@@ -4,6 +4,7 @@
  * same actions, sits under that.
  */
 import type { OutsideGuardrailsException } from '@handy-os/contracts';
+import { allowedMinutes } from '@handy-os/domain';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -11,12 +12,17 @@ import { minutesLabel } from '../lib/format';
 import { Empty, Failed, Loading } from '../ui/states';
 import { ExceptionCard } from './DeskExceptions';
 
-/** How far he may move the estimate himself, in the direction he asked. */
-function hisLimit(item: OutsideGuardrailsException): number {
-  const room = item.stepMinutes * item.maxSteps;
-  return item.proposedMinutes >= item.estimatedMinutes
-    ? item.estimatedMinutes + room
-    : Math.max(0, item.estimatedMinutes - room);
+/** The allowed time nearest what he asks, on the side of the estimate he asked for. */
+function hisLimit(item: OutsideGuardrailsException): number | null {
+  const allowed = allowedMinutes(item.estimatedMinutes, item.stepMinutes, item.maxSteps);
+  const up = item.proposedMinutes > item.estimatedMinutes;
+  const side = allowed.filter((minutes) =>
+    up ? minutes > item.estimatedMinutes : minutes < item.estimatedMinutes,
+  );
+  if (side.length === 0) return allowed.includes(item.estimatedMinutes) ? item.estimatedMinutes : null;
+  return side.reduce((best, minutes) =>
+    Math.abs(minutes - item.proposedMinutes) < Math.abs(best - item.proposedMinutes) ? minutes : best,
+  );
 }
 
 export function DeskException({ exceptionId }: { exceptionId: string }) {
@@ -30,6 +36,7 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
   const item = queue.data.items.find((row) => row.id === exceptionId);
   if (!item) return <Empty title="That is not on the list" />;
   const times = item.kind === 'outside_guardrails' && item.reason === 'time_outside_steps' ? item : null;
+  const limit = times ? hisLimit(times) : null;
 
   return (
     <div className="hs-stack hs-span">
@@ -42,10 +49,12 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
             <div className="hs-tiny hs-mut">Estimate</div>
             <b>{minutesLabel(times.estimatedMinutes)}</b>
           </div>
-          <div>
-            <div className="hs-tiny hs-mut">His limit</div>
-            <b>{minutesLabel(hisLimit(times))}</b>
-          </div>
+          {limit !== null && (
+            <div>
+              <div className="hs-tiny hs-mut">His limit</div>
+              <b>{minutesLabel(limit)}</b>
+            </div>
+          )}
           <div className="hs-ask">
             <div className="hs-tiny">He asks</div>
             <b>{minutesLabel(times.proposedMinutes)}</b>

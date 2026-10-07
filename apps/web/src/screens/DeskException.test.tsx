@@ -40,6 +40,24 @@ describe('one exception', () => {
     expect(screen.getByRole('link', { name: 'Back to what needs you' })).toHaveAttribute('href', '/desk');
   });
 
+  it.each([
+    { estimatedMinutes: 30, proposedMinutes: 5, stepMinutes: 15, maxSteps: 2, limit: '15 min' },
+    { estimatedMinutes: 45, proposedMinutes: 50, stepMinutes: 15, maxSteps: 2, limit: '1h' },
+  ])(
+    'shows as his limit the allowed time nearest $proposedMinutes min against an estimate of $estimatedMinutes min',
+    async ({ limit, ...times }) => {
+      const item: ExceptionItem = { ...outside, ...times };
+      renderApp({
+        answers: { ...ME, ...answer('deskExceptions', { items: [item] }) },
+        at: `/desk/item/${encodeURIComponent(item.id)}`,
+      });
+      const region = await screen.findByRole('region', { name: 'The times' });
+      expect(within(region).getByText('His limit').parentElement).toHaveTextContent(
+        new RegExp(`^His limit${limit}$`),
+      );
+    },
+  );
+
   it('does not invent an estimate when there was none', async () => {
     const bare: ExceptionItem = {
       ...outside,

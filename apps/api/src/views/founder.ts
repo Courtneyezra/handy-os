@@ -9,6 +9,8 @@
 import {
   CHANNELS,
   JOB_STAGES,
+  ROLES,
+  roleGrants,
   type Channel,
   type FounderMonth,
   type FounderView,
@@ -397,7 +399,16 @@ async function monthStats(scope: BusinessScope, window: DateWindow): Promise<Fou
       parties,
       and(eq(parties.businessId, roleAssignments.businessId), eq(parties.id, roleAssignments.partyId)),
     )
-    .where(and(eq(roleAssignments.businessId, scope.businessId), eq(roleAssignments.role, 'contractor')));
+    .where(
+      and(
+        eq(roleAssignments.businessId, scope.businessId),
+        inArray(
+          roleAssignments.role,
+          ROLES.filter((role) => roleGrants(role, 'offers.respond')),
+        ),
+        isNull(parties.mergedIntoPartyId),
+      ),
+    );
   const peopleOf = (rows: typeof roles) =>
     [...new Map(rows.map((row) => [row.partyId, { partyId: row.partyId, name: row.name }])).values()].sort(
       (a, b) => a.name.localeCompare(b.name),
