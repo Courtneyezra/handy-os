@@ -561,7 +561,7 @@ export async function completeJob(
   const asking = await withBusiness(db, context, (scope) => balanceToRequest(scope, input.jobId));
   const payment = asking
     ? await deps.provider.requestPayment({
-        idempotencyKey: `balance:${asking.invoiceId}`,
+        idempotencyKey: `balance:${asking.invoiceId}:${asking.amountPence}`,
         businessId: context.businessId,
         amountPence: asking.amountPence,
         currency: 'GBP',

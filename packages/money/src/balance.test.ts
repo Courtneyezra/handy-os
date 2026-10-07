@@ -113,6 +113,42 @@ async function readyJob(
 }
 
 describe('presenting the balance', () => {
+  it('asks again for a changed balance when it moved while the provider was being asked', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const inner = createFakePaymentProvider();
+    const amounts = new Map<string, number>();
+    const asked: number[] = [];
+    let moveBalance = true;
+    const provider: PaymentProvider = {
+      ...inner,
+      requestPayment: async (request) => {
+        const before = amounts.get(request.idempotencyKey);
+        if (before !== undefined && before !== request.amountPence)
+          throw new Error('idempotency key reused with different parameters');
+        amounts.set(request.idempotencyKey, request.amountPence);
+        asked.push(request.amountPence);
+        if (moveBalance) {
+          moveBalance = false;
+          await first((scope) => pay(scope, prepared.invoice.invoiceId, 1000, at));
+        }
+        return inner.requestPayment(request);
+      },
+    };
+    const complete = () =>
+      completeJob(
+        t.db,
+        seeded.first,
+        { jobId: prepared.jobId, by: TEST },
+        { provider, pdf, deliver: recording().deliver, at },
+      );
+    await expect(complete()).rejects.toBeInstanceOf(MoneyRuleError);
+    const presented = await complete();
+    expect(asked).toEqual([6000, 5000]);
+    expect(presented).toMatchObject({ presented: true, balancePence: 5000 });
+    expect((await complete()).providerReference).toBe(presented.providerReference);
+    expect(asked).toEqual([6000, 5000]);
+  });
+
   it('invoices the outstanding amount, with the VAT inside it, and queues the cadence', async () => {
     const prepared = await first((scope) => readyJob(scope));
     expect(prepared.invoice).toMatchObject({
