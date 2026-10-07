@@ -16,10 +16,8 @@ Read with:
 The people, addresses, phone numbers and prices on the prototype board are invented. The photos are the
 free-licence fixtures in `packages/evals/journeys/media/`. Keep using invented people.
 
-The web app today has two read-only views and two actions on a held message, Ben putting it on a
-live job or marking it done once he has answered her (`apps/web/README.md`): the handyman's list at `/work` and job sheet at `/jobs/:jobId`, and Ben's queue at `/desk` with every open
-job at `/desk/jobs`. This document is the target those views grow into. The customer's quote page, the
-founder's views, and every other action are still to design.
+What the web app has built today is in `apps/web/README.md`. This document is the target those views
+grow into.
 
 ## 1. Product summary and V1 scope
 
