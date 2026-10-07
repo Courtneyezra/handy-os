@@ -46,7 +46,7 @@ import {
   reportProgress,
 } from '@handy-os/orchestration';
 import { approveOrEditQuote } from '@handy-os/quoting';
-import { setTypedDay } from '@handy-os/scheduling';
+import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -174,7 +174,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           case 'book': {
             const offered = await page();
             expect(offered.dates.some((day) => day.day === '2026-10-07')).toBe(false);
-            const choice = offered.dates[0];
+            const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
+            const choice = offered.dates.find((day) => day.day >= earliest);
             expect(choice).toBeDefined();
             const response = await post(path('checkout'), {
               day: choice!.day,
@@ -297,8 +298,19 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             invoiceId = presented.invoiceId;
             balanceReference = presented.providerReference;
             expect(presented.payUrl).not.toBeNull();
-            if (journey.id === 'invoice-under-stop')
+            if (journey.id === 'invoice-under-stop') {
+              for (const step of [7, 14, 21] as const) {
+                const reminder = await runInvoiceReminder(
+                  t.db,
+                  business,
+                  { invoiceId, step, now: new Date(NOW.getTime() + step * 86_400_000) },
+                  { deliver },
+                );
+                expect(reminder).toEqual({ sent: 1, skipped: null });
+              }
               expect(providers.messaging.sent.slice(smsAt)).toEqual([]);
+              expect(providers.email.sent.slice(emailAt)).toHaveLength(4);
+            }
             break;
           }
           case 'pay_balance': {
