@@ -31,6 +31,7 @@ const PHRASE: Record<ExceptionKind, [string, string]> = {
   receipt_to_check: ['1 receipt to check', 'receipts to check'],
   message_unsent: ['1 message that was not sent', 'messages that were not sent'],
   call_to_reconcile: ['1 call to reconcile', 'calls to reconcile'],
+  below_paid: ['1 job priced below what was paid', 'jobs priced below what was paid'],
   held: ['1 thing held for a person', 'things held for a person'],
 };
 
