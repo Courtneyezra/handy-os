@@ -132,12 +132,9 @@ export async function escalateCallRecording(
           .from(turns)
           .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, call.turnId)))
       : [];
-    if (call)
-      await raiseCallToReconcile(scope, {
-        callId: call.id,
-        jobId: bridge?.jobId ?? null,
-        conversationId: bridge?.conversationId ?? turn?.conversationId ?? null,
-        by: actor,
-      });
+    const jobId = bridge?.jobId ?? null;
+    const conversationId = bridge?.conversationId ?? turn?.conversationId ?? null;
+    if (call && (jobId || conversationId))
+      await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
   });
 }
