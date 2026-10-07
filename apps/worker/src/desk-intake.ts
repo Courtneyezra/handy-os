@@ -11,11 +11,11 @@
  *   wait     a text or a photo on WhatsApp or SMS is answered only once the person has been quiet
  *            for the quiet window, and everything they sent inside it is answered as one turn
  *            (rulings 2, 27, 91). The burst is kept on the conversation with who holds it.
- *   route    when she has exactly one live job (accepted, scheduled, in progress, verifying) and a
- *            handyman holds it, the desk does not answer. Her message is on his thread. That reply
- *            is not held for the quiet window, whether or not a desk file is open. Two live jobs
- *            are not guessed: once she is quiet, the message is held for Ben, who puts it on a job,
- *            and the desk does not read it. A finished job, and a new enquiry, are the desk's.
+ *   route    where the message belongs is decided once, in @handy-os/comms live-jobs: a finished
+ *            job closes its desk file; a turn already on a finished job stays there; one live job
+ *            (accepted, scheduled, in progress, verifying) is routed to its handyman and is not
+ *            held for the quiet window; two live jobs are held for Ben with no file. A finished
+ *            job's later message, and a new enquiry, are the desk's.
  *   answer   the desk routes, scopes, composes, guards and sends through the gate.
  *   record   the conversation is saved as the desk left it, with the run that handled the turn.
  *
@@ -42,6 +42,7 @@ import {
   linkConversationJob,
   liveJobsOf,
   openFileOfUnendedJob,
+  unendedJob,
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
@@ -291,11 +292,21 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
 
   // Everything the person has sent that the desk has not read goes together, once they are quiet.
   // A reply that will be routed to the handyman on her one live job is not held for that window.
+  // A turn already on another job, or held for Ben, stays where it was put: a later enquiry must
+  // not take it, even when its queue row is still pending.
   const quiet = live.length !== 1 && (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
-  const burst = (unread.some((t) => t.id === row.id) ? unread : [...unread, row])
-    .filter((t) => !done(standing?.file.turns.find((x) => x.id === t.id)))
-    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+  const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
+    (t) => !done(standing?.file.turns.find((x) => x.id === t.id)),
+  );
+  const burst: TurnRow[] = [];
+  for (const turn of candidates) {
+    if (turn.jobId && turn.jobId !== standing?.jobId) continue;
+    if (!turn.jobId && (await heldForJob(scope, turn.id))) continue;
+    burst.push(turn);
+  }
+  burst.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+  if (!burst.some((turn) => turn.id === row.id)) return skipped('already_handled');
   if (quiet) {
     const due = burst[burst.length - 1]!.occurredAt.getTime() + quietMs;
     if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
@@ -329,7 +340,8 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   (file.waits ??= []).push(wait);
 
   if (standing) {
-    // Her answers stay on the job the conversation is about, unless she has more than one live job.
+    // The file's own job, while it has not ended: the enquiry, or the one live job this file is.
+    // More than one live job is not a guess, so those turns stay unnamed.
     if (standing.jobId && live.length <= 1)
       for (const turn of burst)
         await attributeTurnToJob(scope, { turnId: turn.id, jobId: standing.jobId, by: DESK_INTAKE });
@@ -353,10 +365,13 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
 }
 
 /**
- * Her message, before any desk file is touched. With more than one live job it names none of them,
- * so once she is quiet it is held for Ben with no job, and no desk file is opened or changed. With
- * exactly one live job and no open desk file it is routed: a new file would open a new enquiry, and
- * the message is already on the channel record, attributed to that job.
+ * Where her message belongs, before a desk file is opened for it. The rules are in
+ * `@handy-os/comms` live-jobs. A finished job's file is closed first. A turn already on a finished
+ * job stays there: the desk is not asked and no enquiry is opened. A turn on a live job is routed
+ * to that handyman, unless her open file is that same job, in which case the caller lands it there
+ * and then routes it. With more than one live job a turn that names none is held for Ben once she
+ * is quiet, and no file is opened. With exactly one, it is routed the same way. Anything else is
+ * the desk's, which opens a file only when she has none whose job is still going.
  */
 async function routeOrHold(
   scope: BusinessScope,
@@ -378,38 +393,44 @@ async function routeOrHold(
   if (!from) return null;
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return null;
   const live = await liveJobsOf(scope, from.partyId);
+  // Close a file whose job has ended before choosing, including when the message is then held.
+  const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
+  if (row.jobId) {
+    // Already on a job. A finished one is settled; a live one is that handyman's; any other
+    // unended job is the conversation the desk already has open.
+    if (!(await unendedJob(scope, row.jobId))) return { outcome: 'skipped', reason: 'already_handled' };
+    const named = live.find((job) => job.jobId === row.jobId);
+    if (!named) return null;
+    if (standing?.jobId === named.jobId) return null;
+    return {
+      outcome: 'routed',
+      caseFileId: null,
+      turnIds: [row.id],
+      contractorPartyId: named.contractorPartyId,
+    };
+  }
   if (live.length > 1) {
-    if (row.jobId) {
-      const named = live.find((j) => j.jobId === row.jobId);
-      return named
-        ? {
-            outcome: 'routed',
-            caseFileId: null,
-            turnIds: [row.id],
-            contractorPartyId: named.contractorPartyId,
-          }
-        : null;
-    }
     if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };
     const quiet = row.channel === 'whatsapp' || row.channel === 'sms';
     const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
     const burst: TurnRow[] = [];
-    for (const t of unread.some((u) => u.id === row.id) ? unread : [...unread, row])
-      if (!t.jobId && !(await heldForJob(scope, t.id))) burst.push(t);
+    for (const turn of unread.some((unreadTurn) => unreadTurn.id === row.id) ? unread : [...unread, row])
+      if (!turn.jobId && !(await heldForJob(scope, turn.id))) burst.push(turn);
     burst.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
     if (!burst.length) return { outcome: 'skipped', reason: 'already_handled' };
     const due = burst[burst.length - 1]!.occurredAt.getTime() + quietMs;
     if (quiet && due > now.getTime()) return { outcome: 'waiting', until: new Date(due) };
-    const turnIds = burst.map((t) => t.id);
-    const jobIds = live.map((j) => j.jobId);
+    const turnIds = burst.map((turn) => turn.id);
+    const jobIds = live.map((job) => job.jobId);
     await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
     return { outcome: 'held_for_job', turnIds, jobIds };
   }
   if (live.length !== 1) return null;
-  if (await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now })) return null;
   const only = live[0]!;
-  if (row.jobId && row.jobId !== only.jobId) return null;
-  if (!row.jobId) await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
+  // Her open file is this job: the caller lands the turn on it, then routes. A file for a
+  // different job stays open and does not take the message.
+  if (standing?.jobId === only.jobId) return null;
+  await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
   return {
     outcome: 'routed',
     caseFileId: null,

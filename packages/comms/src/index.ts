@@ -53,6 +53,7 @@ export {
   holdForWhichJob,
   liveJobsOf,
   openFileOfUnendedJob,
+  unendedJob,
   readHeldTurn,
   routeHeldTurn,
   whichJobHolds,

@@ -1,11 +1,24 @@
 /**
- * Which job a customer's message is about.
+ * Which job a customer's message is about, and when her desk file opens and closes.
  *
- * A job is live while a handyman holds it and its stage is one of {@link LIVE_JOB_STAGES}. With one
- * live job her message is about that job. With more than one it is not guessed, even when the same
- * handyman holds both: the message is held for Ben with no job (`turn.held_for_job`), listed once per
- * live job, and his route action puts it on the job he picks. No desk file is opened for it, nothing
- * is sent to her and no model is asked.
+ * One desk file is open per customer. It opens with a new enquiry, and it closes when that job is
+ * done, closed, or cancelled ({@link openFileOfUnendedJob}). Her next message then opens another
+ * file and another enquiry. The close is applied here, the next time a message of hers is taken in:
+ * the job's stage changes in the lane that owns it, and this is the one place that reads that stage
+ * and writes the file.
+ *
+ * A turn is put on a job in three ways, and never on one that has ended:
+ *
+ * - The enquiry's own turns name the job the file was opened for. That job is not live yet.
+ * - A live job (a handyman holds it, stage in {@link LIVE_JOB_STAGES}) takes a turn only when she
+ *   has exactly one, or the turn already names that one. It is his. An open file for a different
+ *   job is left as it is.
+ * - More than one live job, and a turn that names none, is held for Ben with no file and no job
+ *   (`turn.held_for_job`), listed once per live job. He puts it on a job that is still live, or
+ *   closes the card and the turn stays on no job. Nothing is sent and no model is asked.
+ *
+ * A turn that already names a finished job stays there. It is not moved onto a newer live job, and
+ * it does not open an enquiry.
  */
 import { type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';

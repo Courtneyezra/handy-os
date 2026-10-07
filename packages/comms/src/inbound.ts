@@ -185,7 +185,7 @@ interface NewInboundTurn {
 async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   const conversation = await ensureConversation(scope, turn.from.partyId, INTAKE);
   // One live job: the turn and its photos are about that job. More than one: neither is guessed.
-  // None yet: the desk attributes it when it opens the enquiry.
+  // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
   const live = await liveJobsOf(scope, turn.from.partyId);
   const jobId = live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, skipped } = await recordMedia(scope, {
