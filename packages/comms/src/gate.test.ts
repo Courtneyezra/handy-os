@@ -471,6 +471,40 @@ describe('the opt-out ledger at the gate', () => {
       }),
     );
 
+  it.each(['marketing', 'all'] as const)(
+    'opening invoice collection respects %s opt-outs at the gate',
+    async (scope) => {
+      const customer = await whatsappCustomer();
+      await optOut(customer, scope);
+      expectRefused(
+        await send(
+          reply(customer.partyId, {
+            sender: 'system.opening_invoice',
+            approver: systemActor('opening_invoice'),
+          }),
+        ),
+        'opted_out',
+      );
+      expect(wires(customer.phone)).toEqual([]);
+    },
+  );
+
+  it('a STOP recorded after an opening invoice send also bars its delayed SMS fallback', async () => {
+    const customer = await whatsappCustomer();
+    const sent = await send(
+      reply(customer.partyId, { sender: 'system.opening_invoice', approver: systemActor('opening_invoice') }),
+    );
+    if (sent.outcome !== 'sent') throw new Error('expected initial send');
+    await optOut(customer, 'marketing');
+    await deliveryReported(
+      t.db,
+      seeded.first,
+      { deliveryId: sent.deliveryId!, status: 'failed', code: 63024 },
+      { providers, now: () => NOW },
+    );
+    expect(wires(customer.phone)).toEqual(['whatsapp']);
+  });
+
   it('a plain STOP bars marketing and lets a reply to their own enquiry through', async () => {
     const customer = await whatsappCustomer();
     await optOut(customer, 'marketing');

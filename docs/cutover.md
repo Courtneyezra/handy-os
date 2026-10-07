@@ -107,13 +107,70 @@ books before switching channel webhooks or reopening payments.
   source invoice number stays in the source books; the report joins old ids to the migration outcome.
 - Every opening invoice is presented at the cutover instant, due on the source due date or else the
   cutover day. It has no payment link, so it is in Ben's balance exceptions from cutover as
-  `no_payment_link`. No payment link is requested and no customer reminder is queued: Ben chases
-  opening invoices from his queue. Issuing payment links for them is follow-up work.
+  `no_payment_link`. The importer sends nothing. After reviewing the import, run the payment-link
+  step below or use **Opening invoices → Review unpaid invoices → Send payment link** on Ben's
+  desk for one invoice.
 
 The founder must approve the final freeze/switchover and authorise production access, and obtain the
 accountant's opening balance/VAT reconciliation. The appointed operator reviews already sent prices,
 resolves mapping exceptions, reissues links and arranges contractor availability confirmation. This
 lane installs no provider keys and changes no infrastructure.
+
+## Opening invoice payment links
+
+After the import and before handing collection to the desk, call the authenticated operator endpoint
+`POST /v1/desk/opening-invoices/payment-links` with `{"dryRun":true}`. Use the same business header
+and bearer authentication as other desk routes. The response lists invoice and job ids, outstanding
+pence, planned channels and an outcome; it contains no customer contact details. Preview requests
+neither a provider payment nor a message, and writes nothing. An operator with `approvals.decide`
+may run it; Stripe and outbound providers must be configured.
+
+Review that list, then repeat with `{"dryRun":false}` for the one-off cutover pass. For a single
+invoice, include `"invoiceId":"<destination invoice uuid>"` in either request. Ben's desk uses these
+same preview and single-invoice actions. Customers with **any live opt-out**, including plain STOP,
+are listed as `opted_out`; no payment request or customer notice is made for them. Handle collection
+with the operator. This stricter cutover suppression also applies to their later reminders; ordinary
+job-completion invoices retain their existing delivery rules.
+
+The step recognises opening invoices by their importer event, uses the money package's existing
+balance payment request and stable provider key, and stores the provider reference and
+`balancePayUrl`. It does not change the ledger, job stage, original due date or invoice amount, and
+requires no completion photos. The old invoice remains the tax document. It updates the balance
+presentation instant to link creation, records its typed event in that transaction and queues the
+normal days 7, 14, 21 and 30 from that instant. Day 30 sends nothing. An overdue source due date
+therefore stays overdue in reminder wording. `no_payment_link` clears immediately. If no contact
+channel is available, notice planning raises `undelivered` immediately, including on later reminders;
+failed delivery can also raise it through the normal outbound path. An unpaid linked opening invoice
+whose reminders are suppressed by a live opt-out is on the operator's list from day 7 as
+`do_not_contact`.
+
+A partial pass is safe to retry. Existing links are never requested again and reminder dedupe keys
+prevent a second cadence. Retrying an already linked invoice retries initial delivery with the same
+outbound keys without duplicating a delivered notice. A send interrupted after its pending turn commits
+can stay pending: retrying collection does not recover that send. Preview lists existing links as
+`already_linked`. Both preview and collection reports flag `pendingNotice` for any opening invoice
+with a pending initial notice, reminder or fallback. Ben should check the collection report and the
+gate's pending turns after the run. Paid or void invoices are `nothing_due`. The outbound adapter checks
+opt-outs again before each channel and fallback; reminders recheck current opt-outs and payments.
+Tests use fake providers and embedded databases, with at most two workers; no live payment or
+customer message is needed to validate this step.
+
+### Switch-over dry-run checklist
+
+The evidence so far uses fake providers only. These six live scenarios remain unverified and must
+be checked during the authorised switch-over dry run:
+
+- [ ] Preview an imported unpaid invoice, create its payment link, retry without duplication, and
+      confirm customer payment clears the opening receivable without recording another sale.
+- [ ] Confirm reminders follow days 7, 14 and 21 from link creation while preserving the original
+      invoice due date.
+- [ ] Record STOP and confirm opening collection, reminders and delayed fallback stay suppressed.
+- [ ] Confirm an invoice without contact channels remains visible to Ben as `undelivered` after
+      collection and reminders.
+- [ ] Confirm pending initial, reminder and fallback notices are flagged in both preview and
+      collection reports without redelivery. Such notices can stay pending; Ben must check the
+      collection report and the gate's pending turns after the run.
+- [ ] Confirm Ben sees the opening-invoice controls and unauthorised users cannot invoke collection.
 
 ## Source classification and test provenance
 

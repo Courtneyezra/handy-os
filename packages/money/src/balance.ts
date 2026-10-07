@@ -21,6 +21,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
   invoicePdfPath,
+  systemActor,
   type Actor,
   type InvoiceReminderStep,
   type InvoiceTemplateField,
@@ -38,7 +39,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
-import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
 import {
@@ -79,7 +80,7 @@ const DAY_MS = 86_400_000;
 const PDF = 'application/pdf';
 
 /** The senders a balance notice leaves under. */
-export type BalanceNoticeSender = 'system.invoice' | 'system.invoice_reminder';
+export type BalanceNoticeSender = 'system.invoice' | 'system.invoice_reminder' | 'system.opening_invoice';
 
 /** The three reminders a customer is sent. Day 30 is not one of them. */
 export const CUSTOMER_REMINDER_STEPS = [7, 14, 21] as const satisfies readonly InvoiceReminderStep[];
@@ -265,7 +266,7 @@ async function invoiceClaims(scope: BusinessScope): Promise<InvoicePdfClaims> {
 }
 
 const invoiceBody = (view: BalanceInvoiceView, label: string, invoiceUrl: string): string => {
-  const link = `\n\nYour invoice: ${invoiceUrl}`;
+  const link = invoiceUrl ? `\n\nYour invoice: ${invoiceUrl}` : '';
   if (view.balancePence === 0) {
     return `Your invoice ${label} for ${formatPounds(view.totalGrossPence)} is paid. Thank you.${link}`;
   }
@@ -289,12 +290,21 @@ const reminderBody = (
   return `${reminderLead(today, view.dueOn, step)}. Invoice ${label}: ${formatPounds(view.balancePence)} is still outstanding, due by ${due}.${pay}`;
 };
 
-function noticesFor(
+async function noticesFor(
+  scope: BusinessScope,
   view: BalanceInvoiceView,
   send:
     { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep; today: string },
   plan: Awaited<ReturnType<typeof deliveryFor>>,
-): BalanceNotice[] {
+  audit: { by: Actor; at: Date },
+): Promise<BalanceNotice[]> {
+  const channels = plannedChannels(plan);
+  if (
+    channels.length === 0 &&
+    view.balancePence > 0 &&
+    !(send.kind === 'reminder' && plan.suppression === 'do_not_contact')
+  )
+    await noteBalanceUndelivered(scope, { invoiceId: view.invoiceId, ...audit });
   const label = invoiceNumberLabel(view.number);
   const body =
     send.kind === 'invoice'
@@ -306,7 +316,7 @@ function noticesFor(
     due_on: view.dueOn ? formatDate(view.dueOn) : '',
     pay_url: view.payUrl ?? '',
   };
-  return plannedChannels(plan).map((channel) => ({
+  return channels.map((channel) => ({
     kind: send.kind,
     ...(send.kind === 'reminder' ? { step: send.step } : {}),
     invoiceId: view.invoiceId,
@@ -542,7 +552,7 @@ async function presentBalance(
     presented: presenting,
     pdf,
     invoiceUrl,
-    notices: noticesFor(view, { kind: 'invoice', invoiceUrl }, plan),
+    notices: await noticesFor(scope, view, { kind: 'invoice', invoiceUrl }, plan, { by: input.by, at }),
   };
 }
 
@@ -559,16 +569,7 @@ export async function completeJob(
 ): Promise<PresentedBalance> {
   const at = deps.at ?? new Date();
   const asking = await withBusiness(db, context, (scope) => balanceToRequest(scope, input.jobId));
-  const payment = asking
-    ? await deps.provider.requestPayment({
-        idempotencyKey: `balance:${asking.invoiceId}:${asking.amountPence}`,
-        businessId: context.businessId,
-        amountPence: asking.amountPence,
-        currency: 'GBP',
-        invoiceId: asking.invoiceId,
-        jobId: asking.jobId,
-      })
-    : null;
+  const payment = asking ? await requestBalancePayment(deps.provider, context, asking) : null;
   const presented = await withBusiness(db, context, (scope) =>
     presentBalance(
       scope,
@@ -580,6 +581,186 @@ export async function completeJob(
   );
   await deps.deliver(presented.notices);
   return presented;
+}
+
+/** The shared provider request for a job's outstanding invoice balance. */
+async function requestBalancePayment(
+  provider: PaymentProvider,
+  context: BusinessContext,
+  asking: { invoiceId: string; jobId: string; amountPence: number },
+): Promise<ProviderPayment> {
+  return provider.requestPayment({
+    idempotencyKey: `balance:${asking.invoiceId}:${asking.amountPence}`,
+    businessId: context.businessId,
+    amountPence: asking.amountPence,
+    currency: 'GBP',
+    invoiceId: asking.invoiceId,
+    jobId: asking.jobId,
+  });
+}
+
+async function isOpeningInvoice(scope: BusinessScope, invoiceId: string): Promise<boolean> {
+  const [event] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, invoiceId),
+        eq(schema.events.type, 'invoice.issued'),
+        like(schema.events.idempotencyKey, 'cutover:invoices:%'),
+      ),
+    )
+    .limit(1);
+  return Boolean(event);
+}
+
+export interface OpeningBalanceResult {
+  invoiceId: string;
+  jobId: string;
+  balancePence: number;
+  outcome: 'would_send' | 'linked' | 'already_linked' | 'opted_out' | 'nothing_due';
+  channels: Array<'email' | 'whatsapp'>;
+  pendingNotice: boolean;
+}
+
+async function openingNoticePending(scope: BusinessScope, invoiceId: string): Promise<boolean> {
+  const keys = [null, ...CUSTOMER_REMINDER_STEPS].flatMap((step) =>
+    noticeSendKeys(noticeKeyPrefix(invoiceId, step)),
+  );
+  return (await sendStatuses(scope, keys)).includes('pending');
+}
+
+/** A repeatable cutover pass, or Ben's action for one opening invoice. Preview has no side effects. */
+export async function requestOpeningBalances(
+  db: Database,
+  context: BusinessContext,
+  input: { by: Actor; invoiceId?: string; dryRun: boolean },
+  deps: { provider: PaymentProvider; deliver: NoticeDelivery; at?: Date },
+): Promise<OpeningBalanceResult[]> {
+  const at = deps.at ?? new Date();
+  const ids = await withBusiness(db, context, async (scope) => {
+    const rows = await scope.tx
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.businessId, scope.businessId),
+          ...(input.invoiceId ? [eq(invoices.id, input.invoiceId)] : []),
+        ),
+      )
+      .orderBy(asc(invoices.id));
+    const found: string[] = [];
+    for (const row of rows) if (await isOpeningInvoice(scope, row.id)) found.push(row.id);
+    if (input.invoiceId && !found.length) throw new NotFoundError('opening invoice', input.invoiceId);
+    return found;
+  });
+  const results: OpeningBalanceResult[] = [];
+  for (const invoiceId of ids) {
+    const inspect = async (scope: BusinessScope) => {
+      const [invoice] = await scope.tx
+        .select()
+        .from(invoices)
+        .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoiceId)))
+        .for('update');
+      if (!invoice) throw new NotFoundError('invoice', invoiceId);
+      const view = await balanceInvoice(scope, invoiceId);
+      const optedOut = (await optOutsOfParty(scope, invoice.customerPartyId)).length > 0;
+      const plan = await deliveryFor(scope, invoice.customerPartyId, 'invoice');
+      const result: OpeningBalanceResult = {
+        invoiceId,
+        jobId: invoice.jobId,
+        balancePence: view.balancePence,
+        outcome:
+          invoice.status !== 'open' || view.balancePence === 0
+            ? 'nothing_due'
+            : optedOut
+              ? 'opted_out'
+              : invoice.balancePayUrl
+                ? 'already_linked'
+                : 'would_send',
+        channels: optedOut ? [] : plannedChannels(plan),
+        pendingNotice: await openingNoticePending(scope, invoiceId),
+      };
+      return { invoice, view, plan, result };
+    };
+    const before = await withBusiness(db, context, inspect);
+    if (input.dryRun || !['would_send', 'already_linked'].includes(before.result.outcome)) {
+      results.push(before.result);
+      continue;
+    }
+    const payment =
+      before.result.outcome === 'would_send'
+        ? await requestBalancePayment(deps.provider, context, {
+            invoiceId,
+            jobId: before.invoice.jobId,
+            amountPence: before.view.balancePence,
+          })
+        : null;
+    const committed = await withBusiness(db, context, async (scope) => {
+      const current = await inspect(scope);
+      if (!['would_send', 'already_linked'].includes(current.result.outcome))
+        return { result: current.result, notices: [] };
+      if (!current.invoice.balancePayUrl) {
+        if (!payment || current.view.balancePence !== before.view.balancePence)
+          throw new MoneyRuleError('opening balance changed while the provider was asked');
+        await scope.tx
+          .update(invoices)
+          .set({
+            balanceProvider: deps.provider.name,
+            balanceProviderReference: payment.reference,
+            balancePayUrl: payment.payUrl,
+            balancePresentedAt: at,
+          })
+          .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoiceId)));
+        await appendEvent(scope, {
+          type: 'invoice.balance_presented',
+          actor: input.by,
+          subjectId: invoiceId,
+          payload: {
+            jobId: current.invoice.jobId,
+            balancePence: current.view.balancePence,
+            dueOn: current.view.dueOn!,
+          },
+          idempotencyKey: `invoice.balance_presented:${invoiceId}`,
+          occurredAt: at,
+          jobId: current.invoice.jobId,
+          partyId: current.invoice.customerPartyId,
+        });
+        for (const step of INVOICE_REMINDER_STEPS)
+          await enqueueJob(
+            scope,
+            {
+              type: 'invoice.remind',
+              payload: { invoiceId, step },
+              dedupeKey: `invoice.remind:${invoiceId}:${step}`,
+              runAt: new Date(at.getTime() + step * DAY_MS),
+            },
+            at,
+          );
+        current.result.outcome = 'linked';
+      }
+      const view = await balanceInvoice(scope, invoiceId);
+      return {
+        result: current.result,
+        notices: (
+          await noticesFor(scope, view, { kind: 'invoice', invoiceUrl: '' }, current.plan, {
+            by: input.by,
+            at,
+          })
+        ).map((notice) => ({
+          ...notice,
+          sender: 'system.opening_invoice' as const,
+        })),
+      };
+    });
+    await deps.deliver(committed.notices);
+    committed.result.pendingNotice = await withBusiness(db, context, (scope) =>
+      openingNoticePending(scope, invoiceId),
+    );
+    results.push(committed.result);
+  }
+  return results;
 }
 
 export type BalanceSettlement =
@@ -662,8 +843,21 @@ export async function runInvoiceReminder(
       return { notices: [], skipped: 'not_open' as const };
     if (input.step === BALANCE_ESCALATION_STEP) return { notices: [], skipped: 'escalation' as const };
     if (!isCustomerStep(input.step)) return { notices: [], skipped: 'escalation' as const };
+    if (
+      (await isOpeningInvoice(scope, invoice.id)) &&
+      (await optOutsOfParty(scope, invoice.customerPartyId)).length > 0
+    )
+      return { notices: [], skipped: 'suppressed' as const };
     const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
-    const notices = noticesFor(view, { kind: 'reminder', step: input.step, today: ukDate(input.now) }, plan);
+    const notices = await noticesFor(
+      scope,
+      view,
+      { kind: 'reminder', step: input.step, today: ukDate(input.now) },
+      plan,
+      { by: systemActor('invoice_reminder'), at: input.now },
+    );
+    if (await isOpeningInvoice(scope, invoice.id))
+      for (const notice of notices) notice.sender = 'system.opening_invoice';
     return { notices, skipped: notices.length === 0 ? ('suppressed' as const) : null };
   });
   await deps.deliver(decided.notices);
@@ -818,11 +1012,13 @@ export async function balanceExceptions(scope: BusinessScope, now: Date): Promis
     const daysSincePresented = Math.floor((now.getTime() - view.presentedAt.getTime()) / DAY_MS);
     const optedOut = await optOutsOfParty(scope, invoice.customerPartyId);
     const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));
+    const remindersSuppressed =
+      stopped === 'all' || (optedOut.length > 0 && (await isOpeningInvoice(scope, invoice.id)));
     const reason: BalanceExceptionReason | null = invoice.balanceUndeliveredAt
       ? 'undelivered'
       : !invoice.balancePayUrl
         ? 'no_payment_link'
-        : stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
+        : remindersSuppressed && daysSincePresented >= FIRST_REMINDER_DAY
           ? 'do_not_contact'
           : daysSincePresented >= BALANCE_ESCALATION_STEP
             ? 'day_30'

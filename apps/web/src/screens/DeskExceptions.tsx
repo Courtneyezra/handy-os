@@ -545,6 +545,48 @@ export function ExceptionCard({
   );
 }
 
+function OpeningInvoices() {
+  const preview = usePost('openingBalances', {}, []);
+  const send = usePost('openingBalances', {}, ['deskExceptions']);
+  return (
+    <section aria-label="Opening invoices" className="hs-card hs-stack">
+      <h2>Opening invoices</h2>
+      <Button onClick={() => preview.mutate({ dryRun: true })} disabled={preview.isPending}>
+        Review unpaid invoices
+      </Button>
+      {(preview.isError || send.isError) && (
+        <p role="alert">Could not request payment links. Please try again.</p>
+      )}
+      {preview.data?.items.map((item) => (
+        <div key={item.invoiceId}>
+          <Link href={jobHref(item.jobId)}>Job</Link>: {poundsLabel(item.balancePence)} —{' '}
+          {item.outcome === 'opted_out'
+            ? 'Customer opted out; no message will be sent'
+            : item.outcome === 'would_send'
+              ? 'Needs a payment link'
+              : item.outcome === 'already_linked'
+                ? 'Payment link exists'
+                : 'Nothing due'}
+          {item.pendingNotice && <p role="status">Notice still pending; check the gate’s pending turns.</p>}
+          {item.outcome === 'would_send' && (
+            <Button
+              disabled={send.isPending}
+              onClick={() =>
+                send.mutate(
+                  { invoiceId: item.invoiceId, dryRun: false },
+                  { onSuccess: () => preview.mutate({ dryRun: true }) },
+                )
+              }
+            >
+              Send payment link
+            </Button>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function DeskExceptions() {
   const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const me = useRoute('me');
@@ -559,6 +601,7 @@ export function DeskExceptions() {
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
+      <OpeningInvoices />
       <p className="hs-ey">{longDateLabel(now)}</p>
       <PageTitle
         title="Needs you"

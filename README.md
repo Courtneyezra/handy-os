@@ -952,9 +952,10 @@ rules those journeys have to keep are already in `complaint`, `booked-job-questi
 
 ### Phase 1, milestone 4 — Cutover
 
-No new screens. From a chosen date, new enquiries use this system. Links already sent for quotes,
+From a chosen date, new enquiries use this system. Links already sent for quotes,
 invoices and the current field app keep working until that date. Open quotes, bookings and unpaid
-invoices move once.
+invoices move once. The import and Ben's opening-invoice collection controls are described in
+[the cutover guide](docs/cutover.md).
 
 **Done when** Ben and the handymen have run a full week on it, and the journeys of milestones 1 to 3 stay green.
 

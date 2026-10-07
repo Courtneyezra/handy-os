@@ -12,8 +12,8 @@
  *   2. The sender is switched on, if it is one that can be switched off.
  *   3. No person is in control of the customer, unless the send is a person's own.
  *   4. The person has an address on the channel, in its one stored form.
- *   5. The opt-out ledger, over every address the person is known by: a plain STOP bars marketing,
- *      a do-not-contact bars everything (rulings 133, 196, 213).
+ *   5. The opt-out ledger, over every address the person is known by, applying purpose and sender
+ *      policy through identity's optOutCovers (rulings 133, 196, 213).
  *   6. The business has its own address to send from. Every send goes from it, a handyman's too.
  *   7. The WhatsApp window: free text goes only inside 24 hours of the person's last WhatsApp
  *      message. Outside it the send is refused, on every channel: a shut window never becomes the

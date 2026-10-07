@@ -13,9 +13,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { liftOptOut, recordOptOut } from '@handy-os/identity';
+import { createParty, liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
+import { sendMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { API_ROUTES } from '@handy-os/contracts';
 import {
+  requestOpeningBalances,
   balanceExceptions,
   balanceInvoice,
   completeJob,
@@ -104,8 +108,12 @@ async function readyJob(
   scope: BusinessScope,
   paymentOption: 'deposit_then_balance' | 'pay_in_full' = 'deposit_then_balance',
   lines = REPAIR_LINES,
+  customerPartyId = seeded.first.parties.customer,
 ) {
-  const jobId = await newJob(scope, seeded.first);
+  const jobId = await newJob(scope, {
+    ...seeded.first,
+    parties: { ...seeded.first.parties, customer: customerPartyId },
+  });
   const invoice = await issueInvoice(scope, { jobId, lines, paymentOption, by: TEST });
   await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
   await addCompletionPhoto(scope, jobId);
@@ -968,5 +976,351 @@ describe('accepted extra work on the invoice', () => {
     expect(view.totalGrossPence).toBe(20_400);
     const full = await first((scope) => balanceInvoice(scope, paidUp.invoice.invoiceId));
     expect(full.totalGrossPence).toBe(19_788);
+  });
+});
+
+describe('collecting opening invoices', () => {
+  const opening = (customerPartyId = seeded.first.parties.customer) =>
+    first(async (scope) => {
+      const prepared = await readyJob(scope, 'deposit_then_balance', REPAIR_LINES, customerPartyId);
+      await scope.tx
+        .update(schema.invoices)
+        .set({ balancePresentedAt: new Date('2026-09-01T00:00:00Z'), balanceDueOn: '2026-09-14' })
+        .where(
+          and(
+            eq(schema.invoices.businessId, scope.businessId),
+            eq(schema.invoices.id, prepared.invoice.invoiceId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'invoice.issued',
+        actor: TEST,
+        subjectId: prepared.invoice.invoiceId,
+        payload: {
+          jobId: prepared.jobId,
+          paymentOption: 'deposit_then_balance',
+          totalGrossPence: prepared.invoice.totalGrossPence,
+          vatPence: prepared.invoice.vatPence,
+          dueOnAcceptancePence: prepared.invoice.dueOnAcceptancePence,
+          cisInScope: false,
+        },
+        idempotencyKey: `cutover:invoices:${prepared.invoice.invoiceId}`,
+      });
+      return prepared;
+    });
+
+  it.each([null, 7, 14, 21] as const)(
+    'reports a pending notice for step %s in preview and collection',
+    async (step) => {
+      await first(async (scope) => {
+        for (const consent of await optOutsOfParty(scope, seeded.first.parties.customer))
+          await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
+      });
+      const prepared = await opening();
+      const invoiceId = prepared.invoice.invoiceId;
+      const provider = createFakePaymentProvider();
+      const providers = createFakeProviders();
+      let signalEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        signalEntered = resolve;
+      });
+      let resumeDelivery!: () => void;
+      const resume = new Promise<void>((resolve) => {
+        resumeDelivery = resolve;
+      });
+      let calls = 0;
+      providers.email.sendEmail = async () => {
+        calls += 1;
+        signalEntered();
+        await resume;
+        return { id: `pending-test:${invoiceId}` };
+      };
+      const gate = { providers, now: () => at };
+      let sending: ReturnType<typeof sendMessage> | undefined;
+      let message: Parameters<typeof sendMessage>[2] | undefined;
+      const pauseDelivery = async (notices: BalanceNotice[]) => {
+        const notice = notices.find((item) => item.channel === 'email')!;
+        message = {
+          sender: notice.sender,
+          approver: 'system:opening_invoice',
+          channel: notice.channel,
+          toPartyId: notice.toPartyId,
+          jobId: notice.jobId,
+          body: notice.body,
+          subject: notice.subject,
+          idempotencyKey: notice.idempotencyKey,
+        };
+        sending = sendMessage(t.db, seeded.first, message, gate);
+        await Promise.race([
+          entered,
+          sending.then(() => {
+            throw new Error('send did not reach the fake provider');
+          }),
+        ]);
+      };
+      const input = { invoiceId, by: TEST, dryRun: false };
+      try {
+        const linked = await requestOpeningBalances(t.db, seeded.first, input, {
+          provider,
+          at,
+          deliver: step === null ? pauseDelivery : recording().deliver,
+        });
+        expect(linked[0]?.pendingNotice).toBe(step === null);
+        if (step !== null)
+          await runInvoiceReminder(
+            t.db,
+            seeded.first,
+            { invoiceId, step, now: at },
+            { deliver: pauseDelivery },
+          );
+        expect(await sendMessage(t.db, seeded.first, message!, gate)).toMatchObject({
+          outcome: 'pending',
+          duplicate: true,
+        });
+        for (const dryRun of [true, false]) {
+          const items = await requestOpeningBalances(
+            t.db,
+            seeded.first,
+            { ...input, dryRun },
+            {
+              provider,
+              at,
+              deliver: recording().deliver,
+            },
+          );
+          expect(API_ROUTES.openingBalances.response.parse({ items }).items).toMatchObject([
+            { invoiceId, outcome: 'already_linked', pendingNotice: true },
+          ]);
+        }
+        expect(calls).toBe(1);
+      } finally {
+        resumeDelivery();
+        await sending;
+      }
+      expect(
+        await requestOpeningBalances(
+          t.db,
+          seeded.first,
+          { ...input, dryRun: true },
+          {
+            provider,
+            at,
+            deliver: recording().deliver,
+          },
+        ),
+      ).toMatchObject([{ invoiceId, pendingNotice: false }]);
+    },
+  );
+
+  it.each(['initial', 'reminder'] as const)(
+    'keeps an uncontactable opening balance visible on %s collection',
+    async (path) => {
+      const customerPartyId = await first((scope) => createParty(scope, { createdFrom: 'import', by: TEST }));
+      const prepared = await opening(customerPartyId);
+      const invoiceId = prepared.invoice.invoiceId;
+      const sent = recording();
+      if (path === 'initial') {
+        const deps = { provider: createFakePaymentProvider(), deliver: sent.deliver, at };
+        const input = { invoiceId, by: TEST, dryRun: true };
+        expect(await requestOpeningBalances(t.db, seeded.first, input, deps)).toMatchObject([
+          { outcome: 'would_send', channels: [] },
+        ]);
+        expect(
+          (await first((scope) => balanceExceptions(scope, at))).find((row) => row.invoiceId === invoiceId)
+            ?.reason,
+        ).toBe('no_payment_link');
+        expect(
+          await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps),
+        ).toMatchObject([{ outcome: 'linked', channels: [] }]);
+        await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps);
+      } else {
+        await first(async (scope) => {
+          await scope.tx
+            .update(schema.invoices)
+            .set({
+              balancePayUrl: 'https://pay.example.invalid/opening',
+              balanceProvider: 'fake',
+              balanceProviderReference: `test_opening:${invoiceId}`,
+            })
+            .where(eq(schema.invoices.id, invoiceId));
+          await appendEvent(scope, {
+            type: 'invoice.balance_presented',
+            actor: TEST,
+            subjectId: invoiceId,
+            payload: {
+              jobId: prepared.jobId,
+              balancePence: prepared.invoice.balancePence,
+              dueOn: '2026-09-14',
+            },
+            idempotencyKey: `test:invoice.balance_presented:${invoiceId}`,
+          });
+        });
+        for (const step of [7, 14, 21] as const)
+          expect(
+            await runInvoiceReminder(
+              t.db,
+              seeded.first,
+              { invoiceId, step, now: at },
+              { deliver: sent.deliver },
+            ),
+          ).toMatchObject({ sent: 0 });
+      }
+      expect(sent.notices).toHaveLength(0);
+      expect(
+        (await first((scope) => balanceExceptions(scope, at))).find((row) => row.invoiceId === invoiceId)
+          ?.reason,
+      ).toBe('undelivered');
+      const events = await first((scope) =>
+        scope.tx
+          .select()
+          .from(schema.events)
+          .where(
+            and(eq(schema.events.subjectId, invoiceId), eq(schema.events.type, 'invoice.notice_undelivered')),
+          ),
+      );
+      expect(events).toHaveLength(1);
+    },
+  );
+
+  it('previews without IO, links once, restarts cadence and settles through the normal payment path', async () => {
+    await first(async (scope) => {
+      for (const consent of await optOutsOfParty(scope, seeded.first.parties.customer))
+        await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
+    });
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider, requests } = countingProvider();
+    const sent = recording();
+    const input = { invoiceId, by: TEST, dryRun: true };
+    const deps = { provider, deliver: sent.deliver, at };
+    expect(await requestOpeningBalances(t.db, seeded.first, input, deps)).toMatchObject([
+      { outcome: 'would_send', channels: ['email', 'whatsapp'] },
+    ]);
+    expect(requests()).toBe(0);
+    expect(sent.notices).toHaveLength(0);
+    expect(
+      (await first((scope) => balanceExceptions(scope, at))).find((r) => r.invoiceId === invoiceId)?.reason,
+    ).toBe('no_payment_link');
+    await expect(requestOpeningBalances(t.db, seeded.second, input, deps)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps)).toMatchObject(
+      [{ outcome: 'linked' }],
+    );
+    expect(await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps)).toMatchObject(
+      [{ outcome: 'already_linked' }],
+    );
+    expect(requests()).toBe(1);
+    expect(sent.notices[0]?.body).toContain('Pay here:');
+    const view = await first((scope) => balanceInvoice(scope, invoiceId));
+    expect(view.dueOn).toBe('2026-09-14');
+    expect(view.presentedAt).toEqual(at);
+    expect(
+      (await first((scope) => balanceExceptions(scope, at))).some((r) => r.invoiceId === invoiceId),
+    ).toBe(false);
+    const queued = await first((scope) =>
+      scope.tx
+        .select()
+        .from(queueSchema.queueJobs)
+        .where(eq(queueSchema.queueJobs.businessId, seeded.first.businessId)),
+    );
+    const reminders = queued.filter((r) => (r.payload as { invoiceId?: string }).invoiceId === invoiceId);
+    expect(reminders).toHaveLength(4);
+    expect(reminders.map((r) => r.runAt.getTime()).sort()).toEqual(
+      [7, 14, 21, 30].map((step) => at.getTime() + step * DAY),
+    );
+    const [stored] = await first((scope) =>
+      scope.tx.select().from(schema.invoices).where(eq(schema.invoices.id, invoiceId)),
+    );
+    // countingProvider wraps the seam, so settle using a provider-shaped successful answer.
+    await first((scope) =>
+      settleBalancePayment(scope, {
+        invoiceId,
+        by: TEST,
+        provider: provider.name,
+        payment: {
+          reference: stored!.balanceProviderReference!,
+          status: 'succeeded',
+          amountPence: view.balancePence,
+          payUrl: view.payUrl!,
+          succeededAt: at,
+          expiresAt: null,
+        },
+      }),
+    );
+    expect((await first((scope) => balanceInvoice(scope, invoiceId))).balancePence).toBe(0);
+  });
+
+  it('escalates a linked opening invoice from day 7 after STOP and resumes after lifting it', async () => {
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider } = countingProvider();
+    const sent = recording();
+    await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { invoiceId, by: TEST, dryRun: false },
+      { provider, deliver: sent.deliver, at },
+    );
+    const consent = await first((scope) =>
+      recordOptOut(scope, {
+        partyId: seeded.first.parties.customer,
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        scope: 'marketing',
+        by: TEST,
+      }),
+    );
+    const exceptionsAt = (days: number) =>
+      first((scope) => balanceExceptions(scope, new Date(at.getTime() + days * DAY)));
+    expect((await exceptionsAt(6)).find((row) => row.invoiceId === invoiceId)).toBeUndefined();
+    expect((await exceptionsAt(7)).find((row) => row.invoiceId === invoiceId)).toMatchObject({
+      reason: 'do_not_contact',
+      daysSincePresented: 7,
+    });
+    const reminder = () =>
+      runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId, step: 7, now: new Date(at.getTime() + 7 * DAY) },
+        { deliver: sent.deliver },
+      );
+    expect(await reminder()).toMatchObject({ sent: 0, skipped: 'suppressed' });
+    await first((scope) => liftOptOut(scope, { consentId: consent.consentId, by: TEST }));
+    expect((await exceptionsAt(7)).find((row) => row.invoiceId === invoiceId)).toBeUndefined();
+    expect(await reminder()).toMatchObject({ sent: 2, skipped: null });
+    expect(sent.notices.at(-1)?.sender).toBe('system.opening_invoice');
+  });
+
+  it('skips every live opt-out, including STOP, and suppresses later reminders', async () => {
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider, requests } = countingProvider();
+    const sent = recording();
+    const consent = await first((scope) =>
+      recordOptOut(scope, {
+        partyId: seeded.first.parties.customer,
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        scope: 'marketing',
+        by: TEST,
+      }),
+    );
+    const result = await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { invoiceId, by: TEST, dryRun: false },
+      { provider, deliver: sent.deliver, at },
+    );
+    expect(result).toMatchObject([{ outcome: 'opted_out', channels: [] }]);
+    expect(requests()).toBe(0);
+    expect(sent.notices).toHaveLength(0);
+    expect(
+      await runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId, step: 7, now: at },
+        { deliver: sent.deliver },
+      ),
+    ).toMatchObject({ sent: 0, skipped: 'suppressed' });
+    await first((scope) => liftOptOut(scope, { consentId: consent.consentId, by: TEST }));
   });
 });

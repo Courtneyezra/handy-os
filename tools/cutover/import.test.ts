@@ -8,7 +8,15 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { withBusiness } from '@handy-os/db';
-import { accountBalance, balanceExceptions, recordCustomerPayment, refundCustomer } from '@handy-os/money';
+import {
+  accountBalance,
+  balanceExceptions,
+  recordCustomerPayment,
+  refundCustomer,
+  requestOpeningBalances,
+  createFakePaymentProvider,
+  settleBalancePayment,
+} from '@handy-os/money';
 import { systemActor } from '@handy-os/contracts';
 import { importSnapshot, type ImportOptions } from './import';
 import { readSource, type SourceTable, type Snapshot } from './source';
@@ -541,6 +549,40 @@ describe('synthetic old-schema cutover', () => {
     expect(exceptions).toContainEqual(
       expect.objectContaining({ invoiceId: invoice!.id, reason: 'no_payment_link', balancePence: 3000 }),
     );
+  });
+  it('collects a real imported opening invoice with the normal provider reference and no new sale', async () => {
+    const [invoice] = await target.admin<{ id: string; job_id: string }>(
+      'select id, job_id from invoices where total_gross_pence = 3000',
+    );
+    const provider = createFakePaymentProvider();
+    const notices: unknown[] = [];
+    const at = new Date('2026-10-08T10:00:00Z');
+    const input = { invoiceId: invoice!.id, dryRun: false, by: systemActor('cutover-test') };
+    const result = await requestOpeningBalances(target.db, options, input, {
+      provider,
+      at,
+      deliver: async (sent) => {
+        notices.push(...sent);
+      },
+    });
+    expect(result).toMatchObject([{ outcome: 'linked', balancePence: 3000 }]);
+    expect(notices).toHaveLength(1);
+    const [linked] = await target.admin<{ balance_provider_reference: string; balance_pay_url: string }>(
+      'select balance_provider_reference, balance_pay_url from invoices where id = $1',
+      [invoice!.id],
+    );
+    expect(linked!.balance_pay_url).toContain('https://pay.example.invalid/');
+    provider.settlePayment(linked!.balance_provider_reference, at);
+    await withBusiness(target.db, options, async (scope) => {
+      await settleBalancePayment(scope, {
+        invoiceId: invoice!.id,
+        by: input.by,
+        provider: provider.name,
+        payment: await provider.getPayment(linked!.balance_provider_reference),
+      });
+      expect(await accountBalance(scope, 'accounts_receivable', { jobId: invoice!.job_id })).toBe(0);
+      expect(await accountBalance(scope, 'sales', { jobId: invoice!.job_id })).toBe(0);
+    });
   });
   it('refunds a collected opening balance, and no more than was collected', async () => {
     const [invoice] = await target.admin<{ job_id: string }>(

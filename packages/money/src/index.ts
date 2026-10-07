@@ -39,5 +39,6 @@ export * from './statements';
 export * from './threshold-watch';
 export * from './vat';
 export * from './stripe';
+export * from './balance-notice';
 
 export { addLateDateChangeFee, invoiceFeePence } from './invoices';
