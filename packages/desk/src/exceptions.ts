@@ -505,7 +505,13 @@ export const raisePaidWithoutDate = (scope: BusinessScope, input: { jobId: strin
 /** A receipt is checked once. One Ben has already resolved is not raised again by a later version. */
 export async function raiseReceiptToCheck(
   scope: BusinessScope,
-  input: { jobId: string; documentId: string; by: Actor; at?: Date },
+  input: {
+    jobId: string;
+    documentId: string;
+    material?: ExceptionContext<'receipt_to_check'>['material'];
+    by: Actor;
+    at?: Date;
+  },
 ): Promise<OpenException<'receipt_to_check'> | null> {
   const key = exceptionKey.receiptToCheck(input.documentId);
   const [checked] = await scope.tx
@@ -524,7 +530,7 @@ export async function raiseReceiptToCheck(
     jobId: input.jobId,
     kind: 'receipt_to_check',
     reason: 'receipt',
-    context: { documentId: input.documentId },
+    context: { documentId: input.documentId, ...(input.material ? { material: input.material } : {}) },
     key,
     by: input.by,
     at: input.at,

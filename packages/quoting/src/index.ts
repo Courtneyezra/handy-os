@@ -158,6 +158,7 @@ export {
 export {
   findEngineDraft,
   listHeldQuoteVersions,
+  loadCurrentQuoteVersions,
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,

@@ -116,7 +116,17 @@ export const EXCEPTION_CONTEXT = {
     paymentKey: z.string().min(1).max(200),
   }),
   paid_without_date: z.strictObject({}),
-  receipt_to_check: z.strictObject({ documentId: id }),
+  receipt_to_check: z.strictObject({
+    documentId: id,
+    /** Set for a receipt he added on the day: what it was, and what he says he paid. Ben checks it. */
+    material: z
+      .strictObject({
+        name: z.string().trim().min(1).max(80),
+        quantity: z.number().int().min(1).max(1_000),
+        receiptUnitPence: z.number().int().min(1).max(100_000_000),
+      })
+      .optional(),
+  }),
   message_unsent: z.strictObject({ refusal: reasonWord }),
   call_to_reconcile: z.strictObject({ callId: id }),
   held: z.strictObject({}),

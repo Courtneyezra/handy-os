@@ -1,16 +1,16 @@
 /**
  * The booked day: on my way, arrived, then finish. Each task needs a before and an after photo.
- * A material he bought goes on the quote with what he paid and a receipt photo. Extra work is
- * described, never priced: the engine prices it, or Ben does.
+ * A material he bought goes to Ben with what he paid and a receipt photo. Extra work is described,
+ * never priced: the engine prices it, or Ben does.
  */
 import { JOB_CATEGORIES, type JobCategory, type JobSheet as Sheet } from '@handy-os/contracts';
 import { Button, ProgressSteps } from '@handy-os/ui';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
-import { usePost, useRoute } from '../api/hooks';
+import { usePost } from '../api/hooks';
 import { wordsOf } from '../lib/format';
 import { readImageBase64 } from '../lib/photo';
-import { materialRequest, ReceiptForm } from './ReceiptForm';
+import { ReceiptForm } from './ReceiptForm';
 
 const EXTRA_STEP = 30;
 const EXTRA_MAX = 240;
@@ -27,54 +27,17 @@ function sentence(name: string, step: 'on_my_way' | 'arrived' | 'complete' | nul
   return `${name} is on the way.`;
 }
 
-/** A receipt goes onto the quote: that line's materials in full, with the new one. */
+/** A receipt he bought on the day goes to Ben to check. It does not change the quote. */
 function DayReceipt({ jobId }: { jobId: string }) {
-  const quote = useRoute('handymanQuote', { jobId });
-  const decide = usePost('handymanQuoteDecision', { jobId }, ['handymanQuote', 'jobSheet']);
-  const [lineKey, setLineKey] = useState<string | null>(null);
-
-  if (quote.isPending) return null;
-  if (quote.isError || quote.data.lines.length === 0) return <p>A receipt cannot be added here just now.</p>;
-  const view = quote.data;
-  const line = view.lines.find((item) => item.lineKey === lineKey) ?? view.lines[0]!;
-
+  const file = usePost('jobReceipt', { jobId }, []);
   return (
     <div className="hs-stack">
-      {view.lines.length > 1 && (
-        <label className="hs-stack">
-          For
-          <select
-            value={line.lineKey}
-            onChange={(event) => setLineKey(event.target.value)}
-            className="hs-field"
-          >
-            {view.lines.map((item) => (
-              <option key={item.lineKey} value={item.lineKey}>
-                {item.description}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       <ReceiptForm
-        onAdd={async (receipt) => {
-          await decide.mutateAsync({
-            versionId: view.versionId,
-            lines: [
-              {
-                lineKey: line.lineKey,
-                materials: [
-                  ...line.materials.map(materialRequest),
-                  materialRequest({ skuCode: null, ...receipt }),
-                ],
-              },
-            ],
-          });
+        onAdd={async ({ name, quantity, receiptUnitPence, photo }) => {
+          await file.mutateAsync({ name, quantity, receiptUnitPence, ...photo });
         }}
       />
-      {decide.data && !decide.isPending && (
-        <p role="status">Receipt added to the quote. It is paid back once Ben checks it.</p>
-      )}
+      {file.data && !file.isPending && <p role="status">Receipt sent. Ben will check it.</p>}
     </div>
   );
 }

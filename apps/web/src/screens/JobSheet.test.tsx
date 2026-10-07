@@ -326,7 +326,9 @@ describe('the job sheet', () => {
       minutes: 30,
     });
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: /paid|pounds|price/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /paid|pounds|price/i })).toHaveAccessibleName(
+      'What you paid, in pounds',
+    );
   });
 
   it('sends on my way, and keeps the button when she has not been told', async () => {
@@ -353,27 +355,7 @@ describe('the job sheet', () => {
     expect(await within(day).findByRole('status')).toHaveTextContent('Test Handyman is on the way.');
   });
 
-  it('puts a receipt on the quote on the day, with the line’s other materials, and keeps the form when it fails', async () => {
-    const quote = handymanQuote(JOB_ID, {
-      status: 'offered',
-      editable: false,
-      lines: [
-        {
-          ...handymanQuote(JOB_ID).lines[0]!,
-          materials: [
-            { skuCode: 'MAT-TAP-CART-35', name: 'Tap cartridge', quantity: 1, receipt: false },
-            {
-              skuCode: null,
-              name: 'Shop tape',
-              quantity: 2,
-              receipt: true,
-              receiptDocumentId: '00000000-0000-4000-8000-000000000890',
-              receiptUnitPence: 450,
-            },
-          ],
-        },
-      ],
-    });
+  it('sends a receipt from the day to Ben, not to the quote, and keeps the form when it fails', async () => {
     const answers: Record<string, unknown> = {
       ...answer('me', meAs('contractor')),
       ...answer(
@@ -381,11 +363,10 @@ describe('the job sheet', () => {
         sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) }),
         { jobId: JOB_ID },
       ),
-      ...answer('handymanQuote', quote, { jobId: JOB_ID }),
     };
     const { calls } = renderApp({ at, answers });
     const day = await screen.findByRole('region', { name: 'On the day' });
-    await userEvent.type(await within(day).findByRole('textbox', { name: 'Material name' }), 'Wall plugs');
+    await userEvent.type(within(day).getByRole('textbox', { name: 'Material name' }), 'Wall plugs');
     await userEvent.clear(within(day).getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(within(day).getByRole('textbox', { name: 'Quantity' }), '3');
     await userEvent.type(within(day).getByRole('textbox', { name: 'What you paid, in pounds' }), '1.20');
@@ -398,38 +379,22 @@ describe('the job sheet', () => {
 
     Object.assign(
       answers,
-      answer('handymanQuoteDecision', { status: 'approved', payPence: 7860, sent: false }, { jobId: JOB_ID }),
+      answer('jobReceipt', { documentId: '00000000-0000-4000-8000-000000000891' }, { jobId: JOB_ID }),
     );
     await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
-    expect(await within(day).findByText(/Receipt added to the quote/)).toBeInTheDocument();
-    const posts = calls.filter((call) => call.method === 'POST' && call.path.endsWith('/quote'));
-    expect(posts).toHaveLength(2);
+    expect(await within(day).findByText('Receipt sent. Ben will check it.')).toBeInTheDocument();
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts.map((call) => call.path)).toEqual([
+      `/v1/jobs/${JOB_ID}/receipts`,
+      `/v1/jobs/${JOB_ID}/receipts`,
+    ]);
     expect(posts[1]?.body).toEqual({
-      versionId: quote.versionId,
-      lines: [
-        {
-          lineKey: 'line_1',
-          materials: [
-            { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
-            {
-              name: 'Shop tape',
-              quantity: 2,
-              receiptUnitPence: 450,
-              receiptDocumentId: '00000000-0000-4000-8000-000000000890',
-            },
-            {
-              name: 'Wall plugs',
-              quantity: 3,
-              receiptUnitPence: 120,
-              photo: {
-                sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-                contentType: 'image/png',
-                byteLength: 3,
-              },
-            },
-          ],
-        },
-      ],
+      name: 'Wall plugs',
+      quantity: 3,
+      receiptUnitPence: 120,
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      contentType: 'image/png',
+      byteLength: 3,
     });
     expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('');
   });

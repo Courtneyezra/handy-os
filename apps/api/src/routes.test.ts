@@ -200,9 +200,11 @@ describe('every route under /v1', () => {
       ['handymanQuote', 'customer'],
       ['offerRespond', 'operator'],
       ['offerRespond', 'customer'],
+      ['jobReceipt', 'operator'],
+      ['jobReceipt', 'customer'],
     ];
     for (const [key, as] of refused) {
-      const post = key === 'offerRespond';
+      const post = key === 'offerRespond' || key === 'jobReceipt';
       const response = await ask(pathOf(key, seeded.first.jobId), {
         as,
         ...(post ? { method: 'POST' as const, body: {} } : {}),

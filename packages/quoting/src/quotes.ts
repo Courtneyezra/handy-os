@@ -167,6 +167,24 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
   };
 }
 
+/** The version that stands on each of these jobs, by job: the engine's draft, or the approved one. */
+export async function loadCurrentQuoteVersions(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, QuoteVersionView>> {
+  const out = new Map<string, QuoteVersionView>();
+  if (!jobIds.length) return out;
+  const rows = await versionWithJob(scope).where(
+    and(
+      eq(quoteVersions.businessId, scope.businessId),
+      inArray(quotes.jobId, [...jobIds]),
+      inArray(quoteVersions.status, ['draft', 'approved']),
+    ),
+  );
+  for (const view of await viewsOf(scope, rows)) if (!out.has(view.jobId)) out.set(view.jobId, view);
+  return out;
+}
+
 /** The operator's exceptions from quoting: every version outside the envelope that is waiting for a decision, oldest first. */
 export async function listHeldQuoteVersions(scope: BusinessScope): Promise<QuoteVersionView[]> {
   const rows = await versionWithJob(scope)

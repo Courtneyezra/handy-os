@@ -28,6 +28,7 @@ import {
 import {
   API_ROUTES,
   HandymanMessageRequest,
+  JobReceiptRequest,
   OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
@@ -69,7 +70,7 @@ import {
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
-import { ReceiptPhotoError, attachReceipts } from './receipts';
+import { ReceiptPhotoError, attachReceipts, recordDayReceipt } from './receipts';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
@@ -569,6 +570,23 @@ export function createApp({
   command('jobProgress', (principal, jobId, request) => postProgress(commands, principal, jobId, request));
   command('jobPhoto', (principal, jobId, request) => postPhoto(commands, principal, jobId, request));
 
+  const receipt = API_ROUTES.jobReceipt;
+  app.post(receipt.path, async (c) => {
+    const principal = c.get('principal');
+    if (!receipt.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { jobId } = c.req.param();
+    const body = JobReceiptRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'rejected');
+    try {
+      const documentId = await recordDayReceipt(auth.db, principal, jobId ?? '', body.data);
+      if (!documentId) return refuse(404, 'not_found');
+      return c.json(receipt.response.parse({ documentId }));
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
   command('jobExtraWorkAccept', (principal, jobId, request) =>

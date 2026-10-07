@@ -299,6 +299,14 @@ export type PaidWithoutDateException = z.infer<typeof PaidWithoutDateException>;
 export const ReceiptToCheckException = z.object({
   ...exception,
   kind: z.literal('receipt_to_check'),
+  /** A receipt he added on the day, with what he says he paid. Null for a receipt on the quote. */
+  material: z
+    .object({
+      name: z.string(),
+      quantity: z.number().int().positive(),
+      receiptUnitPence: z.number().int().positive(),
+    })
+    .nullable(),
 });
 export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
 
@@ -742,6 +750,23 @@ export const OfferRespondResult = z.object({
 });
 export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
 
+/**
+ * A receipt he added on the day: the material, how many, what he paid, and the photo's hash. It is
+ * for Ben to check. It does not change the quote, and it is not added to his pay.
+ */
+export const JobReceiptRequest = z.object({
+  name: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(1).max(1_000),
+  receiptUnitPence: z.number().int().min(1).max(100_000_000),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  contentType: z.string(),
+  byteLength: z.number().int().positive(),
+});
+export type JobReceiptRequest = z.infer<typeof JobReceiptRequest>;
+
+export const JobReceiptResult = z.object({ documentId: id });
+export type JobReceiptResult = z.infer<typeof JobReceiptResult>;
+
 /** What he sends. A preset wins when both are set: its signed words, not the text beside it. */
 export const HandymanMessageRequest = z.object({
   text: z.string().optional(),
@@ -1110,6 +1135,14 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: PhotoResponse,
+  },
+  /** A receipt for a material he bought on the day, for Ben to check. The quote is not touched. */
+  jobReceipt: {
+    path: '/v1/jobs/:jobId/receipts',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails', 'jobs.report_progress'],
+    body: JobReceiptRequest,
+    response: JobReceiptResult,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',
