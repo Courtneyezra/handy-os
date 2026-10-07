@@ -311,7 +311,12 @@ async function refundThroughProvider(
       at: now,
       note,
     });
-    if (!closed) throw new DeskActionError(404, 'not_found');
+    if (closed) return;
+    const [settled] = await scope.tx
+      .select({ resolution: schema.exceptions.resolution })
+      .from(schema.exceptions)
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, open.id)));
+    if (settled?.resolution !== 'refunded') throw new DeskActionError(404, 'not_found');
   });
   return { id: open.key, outcome: 'resolved' };
 }

@@ -205,21 +205,6 @@ export function createStripePaymentProvider(options: {
       } catch {
         return null;
       }
-      if (event.type === 'payment_intent.payment_failed') {
-        const intent = event.data.object;
-        if (intent.currency !== 'gbp' || !intent.metadata.businessId || !intent.metadata.checkoutId)
-          return 'ignored';
-        return {
-          id: event.id,
-          type: 'payment.failed',
-          reference: intent.id,
-          amountPence: amount(intent.amount),
-          businessId: intent.metadata.businessId,
-          checkoutId: intent.metadata.checkoutId,
-          ...(intent.metadata.invoiceId ? { invoiceId: intent.metadata.invoiceId } : {}),
-          occurredAt: new Date(event.created * 1000),
-        };
-      }
       if (
         event.type === 'refund.created' ||
         event.type === 'refund.updated' ||

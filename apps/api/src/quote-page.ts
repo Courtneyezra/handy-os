@@ -121,7 +121,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
@@ -760,11 +760,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
     let confirmationFor: string | null = null;
+    const refund = event.type === 'payment.refunded' ? event.refundRequest : undefined;
+    const confirmed =
+      refund?.ledgerKey && refund.businessId === businessId ? await payments.refundPayment(refund) : null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
       if (event.type === 'payment.refunded') {
-        const refund = event.refundRequest;
-        if (!refund?.ledgerKey || refund.businessId !== businessId) return 'ignored';
-        const confirmed = await payments.refundPayment(refund);
+        if (!refund?.ledgerKey || !confirmed) return 'ignored';
         if (confirmed.status !== 'succeeded') return 'refund_pending';
         const result = await refundCustomer(scope, {
           jobId: refund.jobId,
@@ -795,10 +796,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           and(
             eq(invoices.businessId, businessId),
             eq(invoices.balanceProvider, payments.name),
-            or(
-              eq(invoices.balanceProviderReference, event.reference),
-              ...(event.invoiceId ? [eq(invoices.id, event.invoiceId)] : []),
-            ),
+            eq(invoices.balanceProviderReference, event.reference),
           ),
         );
       if (balance && event.type === 'payment.failed') return 'failed';
@@ -826,20 +824,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         return checkout ? 'expired' : 'nothing_to_do';
       }
       if (event.type === 'payment.failed') {
-        if (event.checkoutId) {
-          const [checkout] = await scope.tx
-            .select()
-            .from(schema.checkouts)
-            .where(
-              and(
-                eq(schema.checkouts.businessId, businessId),
-                eq(schema.checkouts.id, event.checkoutId),
-                eq(schema.checkouts.provider, payments.name),
-              ),
-            );
-          if (!checkout?.providerReference) return 'nothing_to_do';
-          payment.providerReference = checkout.providerReference;
-        }
         const failed = await failCheckout(scope, payment, now);
         if (failed)
           await releaseHold(

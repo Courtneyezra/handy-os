@@ -93,8 +93,6 @@ export interface PaymentEvent {
   type: 'payment.succeeded' | 'payment.failed' | 'payment.expired' | 'payment.refunded';
   businessId?: string;
   refundRequest?: RefundRequest;
-  checkoutId?: string;
-  invoiceId?: string;
   /** The provider's reference for the payment. */
   reference: string;
   amountPence: number;

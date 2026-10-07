@@ -235,7 +235,7 @@ describe('Stripe provider (no network)', () => {
     expect(read('pending')).toBe('ignored');
     expect(read('failed')).toBe('ignored');
   });
-  it('maps card declines through the app checkout metadata', () => {
+  it('ignores a single declined card attempt: the Checkout session stays open for another card', () => {
     const { provider, sdk } = setup();
     const secret = 'invented-offline-secret';
     const rawBody = JSON.stringify({
@@ -256,10 +256,7 @@ describe('Stripe provider (no network)', () => {
       secret,
       timestamp: now.getTime() / 1000,
     });
-    expect(provider.readWebhook({ rawBody, signature, secret, now })).toMatchObject({
-      type: 'payment.failed',
-      checkoutId: request.checkoutId,
-    });
+    expect(provider.readWebhook({ rawBody, signature, secret, now })).toBe('ignored');
   });
   it('keeps a partially failed refund pending and retries only the failed portion', async () => {
     const { provider, sdk, retrieve } = setup();
