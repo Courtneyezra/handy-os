@@ -174,3 +174,4 @@ export {
   type SvixSigned,
   type TwilioSigned,
 } from './webhook-signatures';
+export * from './recording-copy';

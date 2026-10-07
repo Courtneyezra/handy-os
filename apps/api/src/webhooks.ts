@@ -404,7 +404,10 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     const result = await recordCallRecording(deps.db, context, { providerCallId, recordingId });
     // A recording for a call we have no record of: said plainly, so it shows in the provider's log.
     if (result.outcome === 'refused') return json(409, { error: result.reason });
-    await noteBridgeRecording(deps.db, context, providerCallId, bridgeDeps(businessId));
+    const bridge = bridgeDeps(businessId);
+    delete bridge.transcriber;
+    // Attach now; the durable queue transcribes after the recording copy succeeds.
+    await noteBridgeRecording(deps.db, context, providerCallId, bridge);
     return empty();
   }
 

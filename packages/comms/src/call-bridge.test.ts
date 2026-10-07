@@ -3,7 +3,7 @@
  * Each open bridge is finished before the next one starts: a handyman has one.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type BridgeStatus } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -17,7 +17,6 @@ import { liftOptOut, recordOptOut, type Principal } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import {
   beginInboundCall,
-  noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
@@ -36,7 +35,8 @@ import {
   DEFAULT_RECORDING_NOTICE,
 } from './call-settings';
 import { setConversationControl } from './conversations';
-import { recordCallRecording } from './inbound';
+import { recordCallRecording, readCallRecording } from './inbound';
+import { storeCallRecording, type RecordingCopyStore } from './recording-copy';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
   createFakeTranscriber,
@@ -209,18 +209,18 @@ describe('a handyman calling the customer', () => {
     ).toContain('<Hangup/>');
 
     const done = await row(call.bridgeId);
-    expect(done).toMatchObject({ status: 'completed', recording: 'transcribed' });
+    expect(done).toMatchObject({ status: 'completed', recording: 'untranscribed' });
     const [turn] = await t.admin<{ body: string; channel: string; direction: string }>(
       `select body, channel, direction from turns where delivery_id = $1`,
       [`bridge:${call.bridgeId}`],
     );
-    expect(turn).toEqual({ body: '[Handyman]: On my way.', channel: 'call', direction: 'inbound' });
+    expect(turn).toEqual({ body: '', channel: 'call', direction: 'inbound' });
     const [attached] = await t.admin<{ payload: { turnId: string; documentId?: string } }>(
       `select payload from events where type = 'call.transcript_attached' and subject_id = $1`,
       [done.call_id],
     );
-    expect(attached?.payload.documentId).toEqual(expect.any(String));
-    expect(transcriber.calls.at(-1)?.speakers).toEqual(['Handyman', 'Customer']);
+    expect(attached?.payload.documentId).toBeUndefined();
+    expect(transcriber.calls).toHaveLength(0);
   });
 
   it('rebuilds the dial when the answer is delivered again, and does not apply a later do-not-contact', async () => {
@@ -627,6 +627,35 @@ describe('a handyman calling the customer', () => {
       { answeredBy: 'human', callSid: sid },
       deps(),
     );
+    const attached = await recordCallRecording(t.db, seeded.first, {
+      providerCallId: sid,
+      recordingId: 'RElate0001',
+    });
+    if (attached.outcome !== 'recording_attached') throw new Error('recording not attached');
+    const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const store: RecordingCopyStore = {
+      durability: 'stored',
+      put: async (key, bytes, contentType) => {
+        objects.set(key, { bytes, contentType });
+      },
+      get: async (key) => objects.get(key) ?? null,
+    };
+    const copyDeps = {
+      store,
+      provider: { read: async () => ({ bytes: new Uint8Array([1, 2]), contentType: 'audio/wav' }) },
+      bridge: deps({
+        transcriber: {
+          transcribe: async ({ recordingDocumentId }) => {
+            const audio = await readCallRecording(t.db, seeded.first, recordingDocumentId!, store);
+            expect(audio?.bytes).toEqual(new Uint8Array([1, 2]));
+            return '[Handyman]: The tap is done.';
+          },
+        },
+      }),
+    };
+    await expect(storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps)).rejects.toThrow(
+      'has not completed',
+    );
     await onCustomerDialEnded(
       t.db,
       seeded.first,
@@ -646,17 +675,81 @@ describe('a handyman calling the customer', () => {
       `bridge:${call.bridgeId}`,
     ]);
     expect(empty?.body).toBe('');
-    await recordCallRecording(t.db, seeded.first, {
-      providerCallId: sid,
-      recordingId: 'RElate0001',
-    });
-    transcriber.text = '[Handyman]: The tap is done.';
-    await noteBridgeRecording(t.db, seeded.first, sid, deps());
+    const transcribe = vi.spyOn(copyDeps.bridge.transcriber!, 'transcribe');
+    transcribe.mockRejectedValueOnce(new Error('Deepgram unavailable'));
+    await expect(storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps)).rejects.toThrow(
+      'Deepgram unavailable',
+    );
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
     const [filled] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
       `bridge:${call.bridgeId}`,
     ]);
     expect(filled?.body).toBe('[Handyman]: The tap is done.');
     expect((await row(call.bridgeId)).recording).toBe('transcribed');
+    const [closed] = await t.admin<{ open: number; reconciled: number }>(
+      `select count(*) filter (where e.resolved_at is null)::int as open,
+              count(*) filter (where e.resolution = 'reconciled')::int as reconciled
+       from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile'`,
+      [call.bridgeId],
+    );
+    expect(closed).toEqual({ open: 0, reconciled: 1 });
+    transcriber.text = '[Handyman]: On my way.';
+  });
+
+  it('leaves a stored recording with no words untranscribed, for the desk, once', async () => {
+    transcriber.text = null;
+    const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
+    const sid = await parentSid(call.bridgeId);
+    await onAssigneeAnswered(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { answeredBy: 'human', callSid: sid },
+      deps(),
+    );
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { dialStatus: 'completed', dialCallSid: 'CAsilentcust', durationSeconds: 8 },
+      deps(),
+    );
+    const attached = await recordCallRecording(t.db, seeded.first, {
+      providerCallId: sid,
+      recordingId: 'REsilent0001',
+    });
+    if (attached.outcome !== 'recording_attached') throw new Error('recording not attached');
+    const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const store: RecordingCopyStore = {
+      durability: 'stored',
+      put: async (key, bytes, contentType) => {
+        objects.set(key, { bytes, contentType });
+      },
+      get: async (key) => objects.get(key) ?? null,
+    };
+    const transcribe = vi.fn(async () => '  ');
+    const copyDeps = {
+      store,
+      provider: { read: async () => ({ bytes: new Uint8Array([3]), contentType: 'audio/wav' }) },
+      bridge: deps({ transcriber: { transcribe } }),
+    };
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
+    await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect((await row(call.bridgeId)).recording).toBe('untranscribed');
+    expect(await t.admin('select durability from documents where id = $1', [attached.documentId])).toEqual([
+      { durability: 'stored' },
+    ]);
+    const [review] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [call.bridgeId],
+    );
+    expect(review?.n).toBe(1);
     transcriber.text = '[Handyman]: On my way.';
   });
 });
@@ -862,7 +955,7 @@ describe('an inbound call to the business number', () => {
     }
   });
 
-  it('connects the assignee on a press of 1, holds him as on a call, and the transcript lands', async () => {
+  it('connects the assignee on a press of 1 and awaits the recording after completion', async () => {
     const callSid = sid();
     await beginInboundCall(
       t.db,
@@ -900,7 +993,7 @@ describe('an inbound call to the business number', () => {
       `select payload from events where type = 'bridge.transcribed' and subject_id = $1`,
       [open!.id],
     );
-    expect(event?.payload.documentId).toEqual(expect.any(String));
+    expect(event?.payload.documentId).toBeUndefined();
   });
 
   it('a call before there is a job still reaches Ben, on its conversation, when it cannot be read', async () => {

@@ -46,7 +46,7 @@ Migrations run once, as their own container, through the existing migration runn
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. Contractor payouts remain unavailable. See the Stripe card payments section below.
 
-`DEEPGRAM_API_KEY` is required at boot, but call transcription is not live yet. A call's recording stays with Twilio, and nothing copies it into object storage. When a recorded call ends, the reader finds the recording not stored, marks the call `call.recording_not_stored`, logs it, and keeps the call untranscribed. Transcription goes live with the recording-storage follow-up.
+`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception before the queue marks the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
 
 `OPENROUTER_API_KEY` is required at boot and is not used while `COMMS_MODEL_GATEWAY` is unset. Leave that variable unset. Turning it on is a later cutover. Until then, a desk model call uses the existing client, which reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on first use. `ANTHROPIC_API_KEY` is required by the same boot check, so the default route and gateway standby have credentials before the desk starts.
 
@@ -94,7 +94,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-bu
 
 `--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
 
-Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for both job files and invoice documents. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
+Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for job files, invoice documents and call recordings. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
 
 ## Stripe card payments
 

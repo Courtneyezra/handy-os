@@ -13,7 +13,8 @@
  *     through events with idempotency keys, and hand notices on with one).
  *   - A handler that throws is tried again later, backing off, up to the job's `max_attempts`; then
  *     the job is `dead` and `onDead` is told, because work that silently stops is the failure to
- *     avoid.
+ *     avoid. A job type with a dead handler must complete it before the terminal status is saved.
+ *     If it fails, the lease remains retryable and the rest of the claimed batch still runs.
  *
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
@@ -39,6 +40,8 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
 /** Runs one kind of queued work. It may be run more than once for the same job. */
 export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Date) => Promise<unknown>;
 export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
+/** Runs before marking a job dead. Must be idempotent: failure or a lost commit can run it again. */
+export type DeadHandlers = { [T in QueueJobType]?: (work: QueueWork<T>) => Promise<unknown> };
 
 export interface DeadJob {
   id: string;
@@ -51,6 +54,7 @@ export interface DeadJob {
 export interface WorkerOptions {
   db: Database;
   handlers: QueueHandlers;
+  deadHandlers?: DeadHandlers;
   /** The time, for claiming and for handlers. Tests set it; the process uses the wall clock. */
   clock?: () => Date;
   /** How long a claim holds before another worker may take the job, in milliseconds. */
@@ -93,6 +97,7 @@ const errorText = (error: unknown): string =>
   (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
 
 type Row = typeof queueJobs.$inferSelect;
+type DeadHandler = (work: QueueWork) => Promise<unknown>;
 
 export function createWorker(options: WorkerOptions): Worker {
   assertRoutingConfigured();
@@ -144,9 +149,20 @@ export function createWorker(options: WorkerOptions): Worker {
     now: Date,
     summary: RunSummary,
     final = false,
+    work?: QueueWork,
   ): Promise<void> {
     const lastError = errorText(error);
     if (final || row.attempts >= row.maxAttempts) {
+      const dead = work && (options.deadHandlers?.[work.type] as DeadHandler | undefined);
+      if (dead) {
+        try {
+          await dead(work);
+        } catch (failure) {
+          summary.retried++;
+          options.onError?.(failure);
+          return;
+        }
+      }
       await db
         .update(queueJobs)
         .set({ status: 'dead', finishedAt: now, lockedUntil: null, lastError })
@@ -172,26 +188,24 @@ export function createWorker(options: WorkerOptions): Worker {
     // Work the vocabulary does not know, or whose payload is not its type's, can never succeed.
     if (!isQueueJobType(row.type))
       return fail(row, new Error(`${row.type} is not in the queue vocabulary`), now, summary, true);
-    // Claimed more often than it may be tried: every worker that took it died holding it.
-    if (row.attempts > row.maxAttempts)
-      return fail(row, new Error('no worker survived an attempt at this job'), now, summary, true);
     const payload = QUEUE_REGISTRY[row.type].payload.safeParse(row.payload);
     if (!payload.success)
       return fail(row, new Error(`the payload is not a ${row.type} payload`), now, summary, true);
+    const work: QueueWork = {
+      id: row.id,
+      businessId: row.businessId,
+      type: row.type,
+      payload: payload.data,
+      attempt: row.attempts,
+    };
+    // Claimed more often than it may be tried: every worker that took it died holding it.
+    if (row.attempts > row.maxAttempts)
+      return fail(row, new Error('no worker survived an attempt at this job'), now, summary, true, work);
     try {
       const handler = handlers[row.type] as QueueHandler<QueueJobType>;
-      await handler(
-        {
-          id: row.id,
-          businessId: row.businessId,
-          type: row.type,
-          payload: payload.data,
-          attempt: row.attempts,
-        },
-        now,
-      );
+      await handler(work, now);
     } catch (error) {
-      return fail(row, error, now, summary);
+      return fail(row, error, now, summary, false, work);
     }
     await finish(row.id, now);
     summary.done++;

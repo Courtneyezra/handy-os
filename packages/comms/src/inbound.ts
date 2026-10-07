@@ -34,6 +34,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   DuplicateEventError,
   schema,
   withBusiness,
@@ -729,6 +730,12 @@ export async function recordCallRecording(
       payload: { documentId },
       idempotencyKey: `call.recording_attached:${call.id}:${report.recordingId}`,
       channel: 'call',
+    });
+    await enqueueJob(scope, {
+      type: 'call.recording.store',
+      payload: { documentId },
+      dedupeKey: `call.recording.store:${report.recordingId}`,
+      maxAttempts: 8,
     });
     return { outcome: 'recording_attached', callId: call.id, documentId };
   });

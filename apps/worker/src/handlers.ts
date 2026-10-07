@@ -2,7 +2,14 @@
  * What the worker runs for each kind of queued work: the whole vocabulary, so a job type with no
  * handler does not compile.
  */
-import { notifyHandyman, type BridgeDeps, type GateDeps, type Providers } from '@handy-os/comms';
+import {
+  escalateCallRecording,
+  storeCallRecording,
+  notifyHandyman,
+  type BridgeDeps,
+  type GateDeps,
+  type Providers,
+} from '@handy-os/comms';
 import { withBusiness, type Database } from '@handy-os/db';
 import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
 import {
@@ -13,10 +20,11 @@ import {
 } from '@handy-os/orchestration';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
-import type { QueueHandlers } from './queue';
+import type { DeadHandlers, QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
   db: Database;
+  recordings?: Parameters<typeof storeCallRecording>[3];
   /** What tells people. The outbound gate's adapter, when there is one; a fake in tests. */
   notifier: MatchingNotifier;
   /**
@@ -42,9 +50,14 @@ export function queueHandlers({
   comms,
   offerChain,
   bridge,
+  recordings,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
+    'call.recording.store': async (work) => {
+      if (!recordings) throw new Error('recording storage is not configured');
+      await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
+    },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
@@ -97,5 +110,13 @@ export function queueHandlers({
         },
       );
     },
+  };
+}
+
+/** What the worker does once a job of these types is given up on. */
+export function deadQueueHandlers({ db }: Pick<HandlerDependencies, 'db'>): DeadHandlers {
+  return {
+    'call.recording.store': (work) =>
+      escalateCallRecording(db, { businessId: work.businessId }, work.payload.documentId),
   };
 }

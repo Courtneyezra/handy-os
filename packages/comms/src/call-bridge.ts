@@ -26,7 +26,13 @@
  * a phone number.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor, type BridgeRecording, type BridgeStatus, type CallStatus } from '@handy-os/contracts';
+import {
+  exceptionKey,
+  systemActor,
+  type BridgeRecording,
+  type BridgeStatus,
+  type CallStatus,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -44,7 +50,7 @@ import {
   partyArrivedFrom,
   type Principal,
 } from '@handy-os/identity';
-import { raiseException, raiseCallToReconcile } from '@handy-os/desk';
+import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
@@ -1115,6 +1121,13 @@ async function rememberTranscript(
       by: BRIDGE,
       at: now,
     });
+  if (recording === 'transcribed' && row.recording === 'untranscribed' && row.callId)
+    await resolveException(scope, {
+      key: exceptionKey.callToReconcile(row.callId),
+      resolution: 'reconciled',
+      by: BRIDGE,
+      at: now,
+    });
 }
 
 async function pointCallAtTurn(
@@ -1165,19 +1178,6 @@ async function pointCallAtTurn(
   }
 }
 
-async function transcribe(row: Bridge, deps: BridgeDeps): Promise<string | null> {
-  if (!row.recording || !deps.transcriber) return null;
-  try {
-    return await deps.transcriber.transcribe({
-      bridgeId: row.id,
-      recordingDocumentId: row.recordingDocumentId,
-      speakers: speakersFor(row.direction),
-    });
-  } catch {
-    return null;
-  }
-}
-
 async function finishConnected(
   db: Database,
   context: BusinessContext,
@@ -1187,13 +1187,6 @@ async function finishConnected(
   deps: BridgeDeps,
 ): Promise<void> {
   const now = clock(deps);
-  const pending = await withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
-    if (!row || !from.includes(row.status)) return null;
-    return row;
-  });
-  if (!pending) return;
-  const text = await transcribe(pending, deps);
   await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
     if (!row || !from.includes(row.status)) return;
@@ -1206,7 +1199,7 @@ async function finishConnected(
       duration !== null ? { durationSeconds: duration } : {},
       now,
     );
-    await rememberTranscript(scope, finished, text, now);
+    await rememberTranscript(scope, finished, null, now);
   });
 }
 
@@ -1736,8 +1729,9 @@ export async function onBridgeAccepted(
 }
 
 /**
- * A recording was stored against the provider leg. Copy it onto the bridge, and when the call has
- * already ended with an empty turn, fill that turn with the transcript.
+ * Attach the provider leg's recording document to the bridge. With a transcriber, require bridge
+ * completion before filling an empty turn; throw while waiting or on provider failure so the
+ * recording worker retries. The callback attaches without a transcriber, before storage completes.
  */
 export async function noteBridgeRecording(
   db: Database,
@@ -1789,7 +1783,11 @@ export async function noteBridgeRecording(
         callId: row.callId ?? call.id,
       };
     }
-    if (row.status !== 'completed' || !row.recording || row.recording === 'transcribed') return null;
+    if (!row.recording || row.recording === 'transcribed') return null;
+    if (row.status !== 'completed') {
+      if (deps.transcriber) throw new Error('recording bridge has not completed');
+      return null;
+    }
     const body = row.turnId
       ? (
           await scope.tx
@@ -1808,10 +1806,10 @@ export async function noteBridgeRecording(
     recordingDocumentId: plan.recordingDocumentId,
     speakers: speakersFor(plan.direction),
   });
-  if (!text?.trim()) return;
+  const said = text?.trim() ? text : null;
   await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, plan.id);
-    if (!row) return;
-    await rememberTranscript(scope, { ...row, recordingDocumentId: plan.recordingDocumentId }, text, now);
+    if (!row || row.recording === 'transcribed' || (!said && row.recording === 'untranscribed')) return;
+    await rememberTranscript(scope, { ...row, recordingDocumentId: plan.recordingDocumentId }, said, now);
   });
 }
