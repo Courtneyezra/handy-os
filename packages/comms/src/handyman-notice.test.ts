@@ -122,7 +122,7 @@ describe('notifyHandyman', () => {
       `select job_id, contractor_party_id, first_day::text, slot from bookings where business_id = $1 and status = 'confirmed' limit 1`,
       [seeded.first.businessId],
     );
-    expect(booking).toBeTruthy();
+    expect(booking).toMatchObject({ first_day: '2026-10-07', slot: 'am' });
     const notice = {
       jobId: booking!.job_id,
       contractorPartyId: booking!.contractor_party_id,
@@ -131,7 +131,9 @@ describe('notifyHandyman', () => {
     };
     const result = await notifyHandyman(t.db, seeded.first, notice, { providers });
     expect(result.outcome).toBe('sent');
-    expect(providers.messaging.sent.at(-1)?.body).toContain(`${booking!.first_day} (${booking!.slot})`);
+    const body = providers.messaging.sent.at(-1)?.body;
+    expect(body).toContain('Your job is now booked for Wednesday 7 October, morning.');
+    expect(body).not.toContain('2026-10-07');
     const sent = providers.messaging.sent.length;
     await notifyHandyman(t.db, seeded.first, notice, { providers });
     expect(providers.messaging.sent).toHaveLength(sent);

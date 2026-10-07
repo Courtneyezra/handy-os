@@ -30,6 +30,25 @@ const LEADS = {
   date_change: 'Your customer has changed the date.',
 } as const;
 
+const DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
+
+/** A booked day as he reads it: "Wednesday 14 October". The day is a date, not a moment, so no zone moves it. */
+const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
+
+/** A booking as words: "Wednesday 14 October, full day", or its first and last day when it takes several. */
+function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): string {
+  const [first, last] = [days[0]!, days.at(-1)!];
+  return days.length > 1
+    ? `${dayWords(first)} to ${dayWords(last)}, ${SLOT_WORDS[slot]}`
+    : `${dayWords(first)}, ${SLOT_WORDS[slot]}`;
+}
+
 export type HandymanNoticeKind = keyof typeof LEADS;
 
 export interface HandymanNotice {
@@ -97,7 +116,7 @@ export async function notifyHandyman(
     let lead: string = LEADS[notice.kind];
     if (notice.kind === 'date_change') {
       const [booking] = await scope.tx
-        .select({ day: schema.bookings.firstDay, slot: schema.bookings.slot })
+        .select({ days: schema.bookings.days, slot: schema.bookings.slot })
         .from(schema.bookings)
         .where(
           and(
@@ -108,7 +127,7 @@ export async function notifyHandyman(
           ),
         );
       if (!booking) return { skip: 'no_job' as const };
-      lead = `Your job is now booked for ${booking.day} (${booking.slot}).`;
+      lead = `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
     }
     const body = `${lead} ${facts.title} in ${facts.area}. ${link}`;
     if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };
