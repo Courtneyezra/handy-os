@@ -123,7 +123,7 @@ describe('health and channel mounting', () => {
       method: 'POST',
       body: '{}',
     });
-    expect([paid.status, await paid.json()]).toEqual([503, { error: 'payments_not_configured' }]);
+    expect([paid.status, await paid.json()]).toEqual([403, { error: 'invalid_signature' }]);
     expect(called).toBe(false);
   });
 });

@@ -43,7 +43,6 @@ change.
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `object-store.ts`                                 | The S3-compatible file store for job files and invoice PDFs, its in-memory fake, and signed upload and read links                           |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
-| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, its in-memory fake, and the one production holds until Stripe is built  |
 | `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                  |
 | `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, verified webhooks and job-scoped refunds                         |
 | `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |

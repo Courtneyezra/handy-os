@@ -1,6 +1,6 @@
 /**
  * The production worker: the same boot check as the API, the queue, and one business's desk.
- * The payment provider refuses to move money. The model gateway stays off unless the environment
+ * Stripe collects cards and refunds; contractor payouts remain unavailable. The model gateway stays off unless the environment
  * sets `COMMS_MODEL_GATEWAY=1`, which this process does not.
  */
 import {
@@ -12,7 +12,7 @@ import {
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
-import { createUnavailablePaymentProvider } from '@handy-os/money';
+import { createStripePaymentProvider, createUnavailablePaymentProvider } from '@handy-os/money';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { queueHandlers } from './handlers';
@@ -31,6 +31,14 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
     }),
     email: createResendProvider({ apiKey: config.resendApiKey, ...fetched }),
   };
+  const payments =
+    config.stripeSecretKey && config.stripeWebhookSecret
+      ? createStripePaymentProvider({
+          secretKey: config.stripeSecretKey,
+          businessId: config.businessId,
+          returnUrl: config.webBaseUrl,
+        })
+      : createUnavailablePaymentProvider();
   const bridge: BridgeDeps = {
     publicBaseUrl: config.publicBaseUrl,
     voice: createTwilioVoiceProvider(twilio),
@@ -43,7 +51,7 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
       db,
       notifier: createHandymanNotifier(db, providers),
       providers,
-      payments: createUnavailablePaymentProvider(),
+      payments,
       comms: { providers },
       bridge,
     }),

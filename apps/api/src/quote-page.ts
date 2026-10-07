@@ -804,9 +804,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (balance && event.type === 'payment.failed') return 'failed';
       if (balance && event.type === 'payment.expired') return 'expired';
       if (balance)
-        return (
-          await settleBalancePayment(scope, deps.payments, { invoiceId: balance.id, by: PROVIDER_ACTOR })
-        ).outcome;
+        return (await settleBalancePayment(scope, payments, { invoiceId: balance.id, by: PROVIDER_ACTOR }))
+          .outcome;
       if (event.type === 'payment.expired') {
         const [checkout] = await scope.tx
           .select()
