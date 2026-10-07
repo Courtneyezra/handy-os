@@ -1,7 +1,7 @@
 # Object storage
 
-Job photos, receipt photos, signatures and invoice PDFs use the S3-compatible adapter in
-`packages/money`. No new document kinds are introduced. The API grants uploads only to the job's
+Job photos, receipt photos, signatures, invoice PDFs and call recordings use the S3-compatible
+adapter in `packages/money`; the worker's recording copy is in `docs/deploy.md`. No new document kinds are introduced. The API grants uploads only to the job's
 current lead, within their business; the desk and the assignee receive short-lived read links through
 the existing job record and receipt cards. A handyman only offered the job sees its photos, never a
 receipt or a signature.
