@@ -567,6 +567,7 @@ function OpeningInvoices() {
               : item.outcome === 'already_linked'
                 ? 'Payment link exists'
                 : 'Nothing due'}
+          {item.pendingNotice && <p role="status">Notice still pending; check the gate’s pending turns.</p>}
           {item.outcome === 'would_send' && (
             <Button
               disabled={send.isPending}

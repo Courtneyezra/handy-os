@@ -621,6 +621,14 @@ export interface OpeningBalanceResult {
   balancePence: number;
   outcome: 'would_send' | 'linked' | 'already_linked' | 'opted_out' | 'nothing_due';
   channels: Array<'email' | 'whatsapp'>;
+  pendingNotice: boolean;
+}
+
+async function openingNoticePending(scope: BusinessScope, invoiceId: string): Promise<boolean> {
+  const keys = [null, ...CUSTOMER_REMINDER_STEPS].flatMap((step) =>
+    noticeSendKeys(noticeKeyPrefix(invoiceId, step)),
+  );
+  return (await sendStatuses(scope, keys)).includes('pending');
 }
 
 /** A repeatable cutover pass, or Ben's action for one opening invoice. Preview has no side effects. */
@@ -672,6 +680,7 @@ export async function requestOpeningBalances(
                 ? 'already_linked'
                 : 'would_send',
         channels: optedOut ? [] : plannedChannels(plan),
+        pendingNotice: await openingNoticePending(scope, invoiceId),
       };
       return { invoice, view, plan, result };
     };
@@ -745,8 +754,10 @@ export async function requestOpeningBalances(
         })),
       };
     });
-    // Retrying also retries the initial delivery through the gate's stable notice keys.
     await deps.deliver(committed.notices);
+    committed.result.pendingNotice = await withBusiness(db, context, (scope) =>
+      openingNoticePending(scope, invoiceId),
+    );
     results.push(committed.result);
   }
   return results;

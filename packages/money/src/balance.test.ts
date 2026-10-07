@@ -15,6 +15,9 @@ import {
 } from '@handy-os/db/testing';
 import { createParty, liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
+import { sendMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { API_ROUTES } from '@handy-os/contracts';
 import {
   requestOpeningBalances,
   balanceExceptions,
@@ -1005,6 +1008,103 @@ describe('collecting opening invoices', () => {
       });
       return prepared;
     });
+
+  it.each([null, 7, 14, 21] as const)(
+    'reports a pending notice for step %s in preview and collection',
+    async (step) => {
+      await first(async (scope) => {
+        for (const consent of await optOutsOfParty(scope, seeded.first.parties.customer))
+          await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
+      });
+      const prepared = await opening();
+      const invoiceId = prepared.invoice.invoiceId;
+      const provider = createFakePaymentProvider();
+      const providers = createFakeProviders();
+      const entered = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      let calls = 0;
+      providers.email.sendEmail = async () => {
+        calls += 1;
+        entered.resolve();
+        await resume.promise;
+        return { id: `pending-test:${invoiceId}` };
+      };
+      const gate = { providers, now: () => at };
+      let sending: ReturnType<typeof sendMessage> | undefined;
+      let message: Parameters<typeof sendMessage>[2] | undefined;
+      const pauseDelivery = async (notices: BalanceNotice[]) => {
+        const notice = notices.find((item) => item.channel === 'email')!;
+        message = {
+          sender: notice.sender,
+          approver: 'system:opening_invoice',
+          channel: notice.channel,
+          toPartyId: notice.toPartyId,
+          jobId: notice.jobId,
+          body: notice.body,
+          subject: notice.subject,
+          idempotencyKey: notice.idempotencyKey,
+        };
+        sending = sendMessage(t.db, seeded.first, message, gate);
+        await Promise.race([
+          entered.promise,
+          sending.then(() => {
+            throw new Error('send did not reach the fake provider');
+          }),
+        ]);
+      };
+      const input = { invoiceId, by: TEST, dryRun: false };
+      try {
+        const linked = await requestOpeningBalances(t.db, seeded.first, input, {
+          provider,
+          at,
+          deliver: step === null ? pauseDelivery : recording().deliver,
+        });
+        expect(linked[0]?.pendingNotice).toBe(step === null);
+        if (step !== null)
+          await runInvoiceReminder(
+            t.db,
+            seeded.first,
+            { invoiceId, step, now: at },
+            { deliver: pauseDelivery },
+          );
+        expect(await sendMessage(t.db, seeded.first, message!, gate)).toMatchObject({
+          outcome: 'pending',
+          duplicate: true,
+        });
+        for (const dryRun of [true, false]) {
+          const items = await requestOpeningBalances(
+            t.db,
+            seeded.first,
+            { ...input, dryRun },
+            {
+              provider,
+              at,
+              deliver: recording().deliver,
+            },
+          );
+          expect(API_ROUTES.openingBalances.response.parse({ items }).items).toMatchObject([
+            { invoiceId, outcome: 'already_linked', pendingNotice: true },
+          ]);
+        }
+        expect(calls).toBe(1);
+      } finally {
+        resume.resolve();
+        await sending;
+      }
+      expect(
+        await requestOpeningBalances(
+          t.db,
+          seeded.first,
+          { ...input, dryRun: true },
+          {
+            provider,
+            at,
+            deliver: recording().deliver,
+          },
+        ),
+      ).toMatchObject([{ invoiceId, pendingNotice: false }]);
+    },
+  );
 
   it.each(['initial', 'reminder'] as const)(
     'keeps an uncontactable opening balance visible on %s collection',

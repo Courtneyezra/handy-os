@@ -1320,6 +1320,7 @@ export const API_ROUTES = {
           balancePence: pence,
           outcome: z.enum(['would_send', 'linked', 'already_linked', 'opted_out', 'nothing_due']),
           channels: z.array(z.enum(['email', 'whatsapp'])),
+          pendingNotice: z.boolean(),
         }),
       ),
     }),
