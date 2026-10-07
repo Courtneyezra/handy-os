@@ -175,6 +175,24 @@ describe("the assigned handyman's message", () => {
     expect(desk.outcome).toBe('sent');
   });
 
+  it('sends an ordinary arrival and still stops a claim about the business', async () => {
+    for (const text of [
+      'Morning, I will bring the worktop at 9.',
+      "I'll be there at 9am.",
+      'The shelf is up. Just finishing the edges.',
+      'Is the side gate unlocked?',
+      'All the best.',
+    ]) {
+      const result = await send({ jobId: business().jobId, text });
+      expect(result, text).toMatchObject({ outcome: 'sent', body: text });
+    }
+    const claim = await send({
+      jobId: business().jobId,
+      text: 'We are fully insured and I guarantee the work.',
+    });
+    expect(claim.outcome).toBe('blocked');
+  });
+
   it('does not move the conversation, and the other job does not show the message', async () => {
     const side = business();
     const [before] = await t.admin<{ job_id: string | null }>(
@@ -351,10 +369,6 @@ describe("the assigned handyman's message", () => {
       [
         'You can do a bank transfer if easier',
         'We can\'t send "bank transfer" because the customer pays Handy, not you directly.',
-      ],
-      [
-        'Morning, I will bring the worktop at 9.',
-        'We can\'t send "I will bring the worktop at 9" because it reads as a timing promise - say "I\'ll aim to be there around 9" or leave the time out.',
       ],
       [
         'We always bring our own dust sheets.',
