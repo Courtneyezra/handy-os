@@ -6,7 +6,11 @@ current lead, within their business; the desk and the assignee receive short-liv
 the existing job record and receipt cards. A handyman only offered the job sees its photos, never a
 receipt or a signature.
 
-Set all four variables together on the API host and any worker writing invoice PDFs:
+The production API and worker, including the worker that stores call recordings, read the
+`OBJECT_STORAGE_*` variables (`ENDPOINT`, `BUCKET`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`)
+through the production config; [deploy.md](deploy.md) owns their deployment settings. Outside the
+production entry points, `objectStoreFromEnv` and `documentStoreFromEnv` read the same settings
+under these names, the first four required together:
 
 | Variable                       | Value                                                                      |
 | ------------------------------ | -------------------------------------------------------------------------- |

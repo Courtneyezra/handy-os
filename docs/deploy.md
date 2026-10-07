@@ -94,7 +94,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-bu
 
 `--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
 
-Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for both job files and invoice documents. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
+Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for job files, invoice documents and call recordings. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
 
 ## Stripe card payments
 
