@@ -4,7 +4,8 @@
  * A week is the last Monday-to-Sunday that has closed, in London. A job counts as having reached a
  * stage only when an event had said so before that week ended, so the week does not change once it
  * has closed. A figure this record cannot count is marked unavailable rather than guessed. Reviews
- * and rework are not on record. Refunds above £250 are the open ones.
+ * and rework are not on record. The refunds are the open ones with the founder: past £250 on the
+ * job, or moved there by Ben.
  */
 import {
   CHANNELS,
@@ -443,7 +444,7 @@ function amountPence(context: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-/** The last closed week and month, each against the one before, and the open refunds above £250. */
+/** The last closed week and month, each against the one before, and the open refunds with the founder. */
 export async function founderView(scope: BusinessScope, now: Date): Promise<FounderView> {
   const week = lastClosedWeek(now);
   const month = lastClosedMonth(now);
