@@ -318,6 +318,24 @@ describe('the exceptions queue', () => {
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
     expect(card).toHaveTextContent('A receipt for Wall plugs × 3 is waiting to be looked at.');
     expect(card).toHaveTextContent('The handyman says he paid £1.20 each, £3.60 in all.');
+    expect(within(card!).queryByRole('img', { name: 'Receipt photo' })).toBeNull();
+  });
+
+  it('shows the receipt photo when the queue has an address for it', async () => {
+    const receipt: ExceptionItem = {
+      id: 'receipt_to_check:doc-3',
+      kind: 'receipt_to_check',
+      job: job(9, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 10,
+      assignee: 'desk',
+      material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 },
+      photoUrl: 'https://files.example.invalid/receipt.jpg',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [receipt] }) } });
+    const img = await screen.findByRole('img', { name: 'Receipt photo' });
+    expect(img).toHaveAttribute('src', 'https://files.example.invalid/receipt.jpg');
   });
 
   it('opens the job from its card, with the whole record one step away', async () => {

@@ -34,6 +34,10 @@ export interface ApiClient {
     params: Readonly<Record<string, string>>,
     body: unknown,
   ): Promise<ApiResponse<K>>;
+  /**
+   * PUT bytes to a signed upload URL. The URL is the credential: no session header is sent.
+   */
+  put(url: string, body: Blob, headers: Readonly<Record<string, string>>): Promise<void>;
 }
 
 export interface ApiClientOptions {
@@ -93,5 +97,14 @@ export function createApiClient({
   return {
     get: (key, params) => call(key, params),
     post: (key, params, body) => call(key, params, { method: 'POST', body: JSON.stringify(body) }),
+    async put(url, body, headers) {
+      let response: Response;
+      try {
+        response = await request(url, { method: 'PUT', body, headers: { ...headers } });
+      } catch {
+        throw new ApiFailure(0, 'unreachable');
+      }
+      if (!response.ok) throw new ApiFailure(response.status, 'not_uploaded');
+    },
   };
 }

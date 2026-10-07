@@ -25,13 +25,11 @@ export {
   JobCommandError,
   raiseExtraWorkBelowPaid,
   proposeExtraWork,
-  recordTaskPhoto,
   reportProgress,
   type CompleteInput,
   type ExtraWorkNotices,
   type ExtraWorkOffer,
   type ExtraWorkResult,
-  type PhotoResult,
   type ProgressResult,
 } from './job-progress';
 export {
@@ -75,7 +73,25 @@ export {
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
 export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readDayPlanSettings } from './settings';
-export { memoryObjectStore, type ObjectStore, type StoredObject } from './storage';
+export {
+  confirmJobFile,
+  prepareJobFile,
+  requireJobFileLead,
+  type JobFileKind,
+  type PreparedJobFile,
+  type StoredJobFile,
+} from './job-files';
+export {
+  documentStorageKey,
+  documentUploaded,
+  isMemoryObjectStore,
+  memoryObjectStore,
+  objectStoreFromEnv,
+  signDocumentRead,
+  type MemoryObjectStore,
+  type ObjectStore,
+  type SignedUpload,
+} from './storage';
 export {
   assertRoutingConfigured,
   assertSelfHosted,

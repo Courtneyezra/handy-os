@@ -1,32 +1,53 @@
 /**
- * Where a job's photos and the customer's signature are kept. The real store is a later change:
- * this is the interface, and the memory fake. No provider keys.
+ * The job's files live in the one object store (@handy-os/money). Re-exported here so a job command
+ * does not grow a second store. The memory store is what tests and a local run use.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import type { ObjectStore } from '@handy-os/money';
 
-export interface StoredObject {
+export {
+  isMemoryObjectStore,
+  memoryObjectStore,
+  objectStoreFromEnv,
+  type MemoryObjectStore,
+  type ObjectStore,
+  type SignedUpload,
+} from '@handy-os/money';
+
+/** The key a document row points at. The business and the job are in it, so two businesses cannot collide. */
+export function documentStorageKey(input: {
+  businessId: string;
+  jobId: string;
+  kind: string;
+  taskId: string | null;
+  sha256: string;
+}): string {
+  return `${input.businessId}/${input.jobId}/${input.kind}/${input.taskId ?? 'job'}/${input.sha256}`;
+}
+
+interface DocumentObject {
   storageKey: string;
-  contentHash: string;
+  contentHash: string | null;
+  durability: string;
 }
 
-export interface ObjectStore {
-  put(input: { businessId: string; bytes: Uint8Array; contentType: string }): Promise<StoredObject>;
-  /** A URL the sheet can hand out, or null when this store does not know the key. */
-  readUrl(storageKey: string): string | null;
+/**
+ * The document's bytes are in the store and are the file that was named. A durable store's row is
+ * `stored` only once its upload was confirmed against the hash, so the row answers without a
+ * download. The memory store never flips a row, so its bytes are read back and hashed.
+ */
+export async function documentUploaded(store: ObjectStore, document: DocumentObject): Promise<boolean> {
+  if (store.durability === 'stored') return document.durability === 'stored';
+  if (!document.contentHash) return false;
+  const object = await store.get(document.storageKey);
+  return !!object && createHash('sha256').update(object.bytes).digest('hex') === document.contentHash;
 }
 
-/** An in-memory store. Keys are `memory/<business>/<id>`. A process restart forgets them. */
-export function memoryObjectStore(): ObjectStore {
-  const held = new Set<string>();
-  return {
-    async put({ businessId, bytes }) {
-      const contentHash = createHash('sha256').update(bytes).digest('hex');
-      const storageKey = `memory/${businessId}/${randomUUID()}`;
-      held.add(storageKey);
-      return { storageKey, contentHash };
-    },
-    readUrl(storageKey) {
-      return held.has(storageKey) ? `memory://${storageKey}` : null;
-    },
-  };
+/** A read link for the document, or null while its upload to the durable store is still pending. */
+export async function signDocumentRead(
+  store: ObjectStore,
+  document: Pick<DocumentObject, 'storageKey' | 'durability'>,
+): Promise<string | null> {
+  if (store.durability === 'stored' && document.durability !== 'stored') return null;
+  return store.signRead(document.storageKey);
 }

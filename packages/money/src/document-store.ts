@@ -2,7 +2,9 @@
  * Where a document's bytes are kept, under the `storageKey` its `documents` row points at. The row is
  * written in the same transaction the bytes are put in, so a row never points at nothing.
  *
- * The only implementation is the in-memory fake below. A durable store is hosting, which is not built.
+ * The in-memory fake below is what tests and an unconfigured host use. The durable store is
+ * `object-store.ts`: the same S3 bucket, selected by `documentStoreFromEnv` when the file-store
+ * variables are set. A row claims that store's durability.
  *
  * The balance invoice's PDF is kept under a key with a token in it. The token is the customer's whole
  * credential for the link: it carries the business it belongs to, so a request can be put in that

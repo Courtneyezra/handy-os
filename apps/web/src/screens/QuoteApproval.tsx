@@ -8,12 +8,12 @@ import { formatPence } from '@handy-os/domain';
 import { Button, Card, TimeStepper } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
-import { usePost, useRoute } from '../api/hooks';
+import { useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
-import { materialRequest, ReceiptForm, type NewReceipt } from './ReceiptForm';
+import { materialRequest, ReceiptForm } from './ReceiptForm';
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
@@ -26,7 +26,6 @@ interface DraftMaterial {
   receipt: boolean;
   receiptDocumentId?: string;
   receiptUnitPence?: number;
-  photo?: NewReceipt['photo'];
 }
 
 interface DraftLine {
@@ -42,7 +41,7 @@ interface DraftLine {
 
 const materialKey = (material: DraftMaterial): string =>
   material.receipt
-    ? `receipt:${material.receiptDocumentId ?? material.photo?.sha256 ?? material.name}:${material.quantity}`
+    ? `receipt:${material.receiptDocumentId ?? material.name}:${material.quantity}`
     : `sku:${material.skuCode}:${material.quantity}`;
 
 function toDraft(line: HandymanQuoteLine): DraftLine {
@@ -120,12 +119,14 @@ function LineEditor({
   locked,
   onChange,
   onAskBen,
+  onUpload,
 }: {
   line: DraftLine;
   catalogue: HandymanQuoteView['catalogue'];
   locked: boolean;
   onChange: (line: DraftLine) => void;
   onAskBen: (line: DraftLine) => void;
+  onUpload: (file: File) => Promise<{ documentId: string }>;
 }) {
   const [query, setQuery] = useState('');
   const step = line.stepMinutes;
@@ -245,20 +246,24 @@ function LineEditor({
             </ul>
           )}
           <ReceiptForm
-            onAdd={(receipt) =>
+            onAdd={async (receipt) => {
+              const stored = await onUpload(receipt.file);
               onChange({
                 ...line,
                 materials: [
                   ...line.materials,
                   {
-                    key: `receipt:${receipt.photo.sha256}:${receipt.quantity}`,
+                    key: `receipt:${stored.documentId}:${receipt.quantity}`,
                     skuCode: null,
+                    name: receipt.name,
+                    quantity: receipt.quantity,
                     receipt: true,
-                    ...receipt,
+                    receiptUnitPence: receipt.receiptUnitPence,
+                    receiptDocumentId: stored.documentId,
                   },
                 ],
-              })
-            }
+              });
+            }}
           />
         </div>
       )}
@@ -269,6 +274,7 @@ function LineEditor({
 export function QuoteApproval({ jobId }: { jobId: string }) {
   const quote = useRoute('handymanQuote', { jobId });
   const decide = usePost('handymanQuoteDecision', { jobId }, ['handymanQuote', 'handymanWork']);
+  const upload = useJobFileUpload(jobId);
   const [forVersion, setForVersion] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<DraftLine[]>([]);
 
@@ -339,6 +345,7 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
               setDrafts(asked);
               decide.mutate(decisionBody(view, asked));
             }}
+            onUpload={(file) => upload(file, 'receipt')}
           />
         ))
       ) : (

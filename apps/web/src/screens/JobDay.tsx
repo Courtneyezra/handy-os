@@ -7,9 +7,8 @@ import { JOB_CATEGORIES, type JobCategory, type JobSheet as Sheet } from '@handy
 import { Button, ProgressSteps } from '@handy-os/ui';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
-import { refusalOf, usePost } from '../api/hooks';
+import { refusalOf, useJobFileUpload, usePost } from '../api/hooks';
 import { wordsOf } from '../lib/format';
-import { readImageBase64 } from '../lib/photo';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 
 const EXTRA_STEP = 30;
@@ -29,16 +28,20 @@ function sentence(name: string, step: 'on_my_way' | 'arrived' | 'complete' | nul
 
 /** A receipt he bought on the day goes to Ben to check. It does not change the quote. */
 function DayReceipt({ jobId }: { jobId: string }) {
+  const upload = useJobFileUpload(jobId);
   const file = usePost('jobReceipt', { jobId }, []);
   return (
     <div className="hs-stack">
       <ReceiptForm
-        onAdd={async ({ name, quantity, receiptUnitPence, photo }) => {
-          await file.mutateAsync({ name, quantity, receiptUnitPence, ...photo }).catch((error: unknown) => {
-            if (refusalOf(error) === 'already_checked')
-              throw new ReceiptRefusal('Ben has already checked this receipt.');
-            throw error;
-          });
+        onAdd={async ({ name, quantity, receiptUnitPence, file: photo }) => {
+          const stored = await upload(photo, 'receipt');
+          await file
+            .mutateAsync({ name, quantity, receiptUnitPence, documentId: stored.documentId })
+            .catch((error: unknown) => {
+              if (refusalOf(error) === 'already_checked')
+                throw new ReceiptRefusal('Ben has already checked this receipt.');
+              throw error;
+            });
         }}
       />
       {file.isSuccess && <p role="status">Receipt sent. Ben will check it.</p>}
@@ -48,7 +51,7 @@ function DayReceipt({ jobId }: { jobId: string }) {
 
 export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const progress = usePost('jobProgress', { jobId }, ['jobSheet']);
-  const photo = usePost('jobPhoto', { jobId }, ['jobSheet']);
+  const upload = useJobFileUpload(jobId);
   const complete = usePost('jobComplete', { jobId }, ['jobSheet', 'handymanWork']);
   const extra = usePost('jobExtraWork', { jobId }, ['jobSheet']);
   const message = usePost('handymanMessage', { jobId }, ['handymanThread']);
@@ -56,6 +59,9 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const [confirmed, setConfirmed] = useState(false);
   const [note, setNote] = useState('');
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [signature, setSignature] = useState<File | null>(null);
+  const [signatureError, setSignatureError] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
   const [lateError, setLateError] = useState(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<JobCategory>('general_fixing');
@@ -65,7 +71,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const current = step == null ? 0 : step === 'on_my_way' ? 1 : 2;
   const name = sheet.lead?.name || 'Your handyman';
   const covered = (taskId: string, kind: 'before' | 'after') =>
-    sheet.photos.some((item) => item.taskId === taskId && item.kind === kind);
+    sheet.photos.some((item) => item.taskId === taskId && item.kind === kind && item.url !== null);
   const photosReady = sheet.tasks.every(
     (task) => covered(task.taskId, 'before') && covered(task.taskId, 'after'),
   );
@@ -77,14 +83,13 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
       return;
     }
     setPhotoError(null);
-    void readImageBase64(file)
-      .then((bytesBase64) =>
-        photo.mutateAsync({ taskId, phase, contentType: file.type.toLowerCase(), bytesBase64 }),
-      )
-      .catch((reason: unknown) => {
-        if (reason instanceof ApiFailure) return;
-        setPhotoError('That photo could not be read. Take another.');
-      });
+    void upload(file, phase, taskId).catch((reason: unknown) => {
+      setPhotoError(
+        reason instanceof ApiFailure
+          ? 'That photo could not be filed. Take another.'
+          : 'That photo could not be read. Take another.',
+      );
+    });
   };
 
   const tellHerLate = () => {
@@ -101,13 +106,32 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   };
 
   const finish = () => {
-    if (!canFinish || complete.isPending) return;
+    if (!canFinish || complete.isPending || finishing) return;
     const leftover = note.trim();
-    complete.mutate({
-      verdict: 'happy',
-      nothingToReport: leftover.length === 0,
-      ...(leftover ? { extras: leftover } : {}),
-    });
+    setSignatureError(null);
+    setFinishing(true);
+    void (async () => {
+      let signatureDocumentId: string | undefined;
+      if (signature) {
+        try {
+          const stored = await upload(signature, 'signature');
+          signatureDocumentId = stored.documentId;
+        } catch {
+          setSignatureError('That signature could not be filed. Take another.');
+          setFinishing(false);
+          return;
+        }
+      }
+      complete.mutate(
+        {
+          verdict: 'happy',
+          nothingToReport: leftover.length === 0,
+          ...(leftover ? { extras: leftover } : {}),
+          ...(signatureDocumentId ? { signatureDocumentId } : {}),
+        },
+        { onSettled: () => setFinishing(false) },
+      );
+    })();
   };
 
   return (
@@ -175,7 +199,6 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
               </label>
             </div>
           ))}
-          {photo.isError && <p role="alert">That photo could not be filed. Take another.</p>}
           {photoError && <p role="alert">{photoError}</p>}
           <label>
             <input
@@ -186,10 +209,23 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
             She confirmed the work
           </label>
           <label className="hs-stack">
+            Customer signature
+            <input
+              type="file"
+              accept="image/*"
+              className="hs-field"
+              onChange={(event) => {
+                setSignature(event.target.files?.[0] ?? null);
+                setSignatureError(null);
+              }}
+            />
+          </label>
+          {signatureError && <p role="alert">{signatureError}</p>}
+          <label className="hs-stack">
             Anything left over
             <textarea value={note} onChange={(event) => setNote(event.target.value)} className="hs-field" />
           </label>
-          <Button disabled={!canFinish} onClick={finish} busy={complete.isPending}>
+          <Button disabled={!canFinish} onClick={finish} busy={complete.isPending || finishing}>
             Finish job
           </Button>
           {complete.isError && <p role="alert">The job was not finished. Check the photos and try again.</p>}

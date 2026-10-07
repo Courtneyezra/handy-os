@@ -1,11 +1,10 @@
 /**
  * A material that is not on the price list: what it is, how many, what he paid, and a photo of the
- * receipt. The photo's hash goes with it, not the bytes. What he paid is paid back once Ben checks
- * the receipt; it is never shown back as a price.
+ * receipt. The photo is uploaded by the screen that adds it. What he paid is paid back once Ben
+ * checks the receipt; it is never shown back as a price.
  */
 import { Button } from '@handy-os/ui';
 import { useState } from 'react';
-import { sha256Hex } from '../lib/photo';
 
 /** A refusal whose words are for him, shown as they are. */
 export class ReceiptRefusal extends Error {}
@@ -14,26 +13,17 @@ export interface NewReceipt {
   name: string;
   quantity: number;
   receiptUnitPence: number;
-  photo: { sha256: string; contentType: string; byteLength: number };
+  file: File;
 }
 
-/** One material as the quote edit takes it: a price-list code, a filed receipt, or a new receipt. */
+/** One material as the quote edit takes it: a price-list code, or a receipt already stored on the job. */
 export function materialRequest(material: {
   skuCode: string | null;
   name: string;
   quantity: number;
   receiptDocumentId?: string;
   receiptUnitPence?: number;
-  photo?: NewReceipt['photo'];
 }): Record<string, unknown> {
-  if (material.photo && material.receiptUnitPence) {
-    return {
-      name: material.name,
-      quantity: material.quantity,
-      receiptUnitPence: material.receiptUnitPence,
-      photo: material.photo,
-    };
-  }
   if (material.receiptDocumentId && material.receiptUnitPence) {
     return {
       name: material.name,
@@ -76,19 +66,12 @@ export function ReceiptForm({ onAdd }: { onAdd: (receipt: NewReceipt) => Promise
     setError(null);
     setBusy(true);
     try {
-      let sha256: string;
-      try {
-        sha256 = await sha256Hex(file);
-      } catch {
-        setError('That photo could not be read. Take another.');
-        return;
-      }
       try {
         await onAdd({
           name: name.trim(),
           quantity: qty,
           receiptUnitPence,
-          photo: { sha256, contentType: file.type.toLowerCase(), byteLength: file.size },
+          file,
         });
       } catch (reason) {
         setError(

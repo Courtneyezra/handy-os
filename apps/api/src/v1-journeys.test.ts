@@ -1,4 +1,5 @@
 /** V1 customer journeys through the real quote routes and job services, with fake providers only. */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { sendMessage } from '@handy-os/comms';
@@ -40,9 +41,10 @@ import {
 } from '@handy-os/money';
 import {
   completeJob,
+  confirmJobFile,
   memoryObjectStore,
+  prepareJobFile,
   proposeExtraWork,
-  recordTaskPhoto,
   reportProgress,
 } from '@handy-os/orchestration';
 import { approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
@@ -246,10 +248,26 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               const bytes = readFileSync(`${JOURNEY_MEDIA_DIR}/dripping-tap.jpg`);
               for (const taskId of tasks.length ? tasks.map((task) => task.id) : [null]) {
                 for (const phase of ['before', 'after'] as const) {
-                  const photo = await recordTaskPhoto(
+                  const prepared = await prepareJobFile(
                     t.db,
                     business,
-                    { ...input, taskId, phase, contentType: 'image/jpeg', bytes },
+                    {
+                      ...input,
+                      kind: phase,
+                      taskId,
+                      contentType: 'image/jpeg',
+                      byteLength: bytes.byteLength,
+                      sha256: createHash('sha256').update(bytes).digest('hex'),
+                    },
+                    store,
+                  );
+                  if ('durability' in prepared) throw new Error('the photo was already filed');
+                  const token = prepared.url.slice('/object-uploads/'.length);
+                  expect(await store.receive(token, bytes, 'image/jpeg')).toBe(true);
+                  const photo = await confirmJobFile(
+                    t.db,
+                    business,
+                    { ...input, documentId: prepared.documentId },
                     store,
                   );
                   photoIds.push(photo.documentId);

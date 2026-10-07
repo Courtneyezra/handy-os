@@ -2,7 +2,7 @@
  * The routes of the contract, over two seeded businesses with the dashboard fixtures in each and a
  * stand-in login provider. No keys and no network.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   API_ROUTES,
@@ -36,6 +36,8 @@ import {
   accountBalance,
   createFakePaymentProvider,
   issueInvoice,
+  memoryObjectStore,
+  type MemoryObjectStore,
   type PaymentProvider,
   pricedLine,
   recordCustomerPayment,
@@ -60,6 +62,8 @@ import { areaOf, readScope } from './views/jobs';
 
 const NOW = new Date('2026-10-06T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
+/** One durable memory store for every app this file builds, so an upload grant survives the next request. */
+const files: MemoryObjectStore = memoryObjectStore({ durability: 'stored' });
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -124,6 +128,7 @@ interface Asking {
   method?: 'GET' | 'POST';
   body?: unknown;
   deliver?: { providers: ReturnType<typeof createFakeProviders>; now?: () => Date };
+  documentId?: string;
 }
 
 const ask = (
@@ -132,6 +137,7 @@ const ask = (
 ) =>
   createApp({
     auth,
+    photos: files,
     ...(sources ? { exceptionSources: sources } : {}),
     ...(drafts ? { draftQuotes: drafts } : {}),
     ...(deliver ? { delivery: deliver } : {}),
@@ -164,10 +170,17 @@ async function command<K extends ApiRouteKey>(
   const path = API_ROUTES[key].path
     .replace(':jobId', asking.jobId ?? '')
     .replace(':versionId', asking.versionId ?? '')
-    .replace(':offerId', asking.offerId ?? '');
+    .replace(':offerId', asking.offerId ?? '')
+    .replace(':documentId', asking.documentId ?? '');
   const response = await ask(path, { ...asking, method: 'POST', body });
   expect(response.status, `${key} as ${asking.as}`).toBe(200);
   return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
+}
+
+/** The upload arm of a `jobFileUpload` answer: a file not yet stored is always given a URL. */
+function granted(result: ApiResponse<'jobFileUpload'>) {
+  if (!('uploadUrl' in result)) throw new Error('expected an upload URL');
+  return result;
 }
 
 const titles = (cards: readonly JobCard[]) => cards.map((card) => card.title);
@@ -208,9 +221,14 @@ describe('every route under /v1', () => {
       ['founderView', 'handyman'],
       ['founderView', 'operator'],
       ['founderView', 'customer'],
+      ['jobFileUpload', 'operator'],
+      ['jobFileUpload', 'customer'],
+      ['jobFileStored', 'operator'],
+      ['jobFileStored', 'customer'],
     ];
     for (const [key, as] of refused) {
-      const post = key === 'offerRespond' || key === 'jobReceipt';
+      const post =
+        key === 'offerRespond' || key === 'jobReceipt' || key === 'jobFileUpload' || key === 'jobFileStored';
       const response = await ask(pathOf(key, seeded.first.jobId), {
         as,
         ...(post ? { method: 'POST' as const, body: {} } : {}),
@@ -1417,6 +1435,86 @@ describe('Clerk’s webhook', () => {
   });
 });
 
+/** PUT the bytes the signed URL asked for. The URL is the credential. */
+async function putObject(
+  url: string,
+  bytes: Uint8Array,
+  contentType: string,
+  store: MemoryObjectStore = files,
+) {
+  const response = await createApp({ auth, photos: store }).request(url, {
+    method: 'PUT',
+    headers: { 'content-type': contentType },
+    body: bytes,
+  });
+  expect(response.status).toBe(204);
+}
+
+/** The phone's upload on the shared durable store: ask for a URL, PUT the bytes, then confirm. */
+async function storeJobFile(
+  jobId: string,
+  kind: 'before' | 'after' | 'receipt' | 'signature',
+  bytes: Uint8Array,
+  options: { contentType?: string; taskId?: string; as?: Person } = {},
+) {
+  const contentType = options.contentType ?? 'image/jpeg';
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const asking = { as: options.as ?? 'handyman', jobId };
+  const prepared = await command(
+    'jobFileUpload',
+    {
+      kind,
+      contentType,
+      byteLength: bytes.byteLength,
+      sha256,
+      ...(options.taskId ? { taskId: options.taskId } : {}),
+    },
+    asking,
+  );
+  if (!('uploadUrl' in prepared)) return { ...prepared, sha256 };
+  await putObject(prepared.uploadUrl, bytes, contentType);
+  const stored = await command('jobFileStored', {}, { ...asking, documentId: prepared.documentId });
+  return { ...stored, sha256 };
+}
+
+/** A confirmed place, so a before or after photo is allowed on a draft that is not booked yet. */
+async function bookDraft(jobId: string) {
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const id = randomUUID();
+    const day = '2026-10-08';
+    const holdExpiresAt = new Date(NOW.getTime() + 20 * 60_000);
+    await scope.tx.insert(schema.bookings).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: seeded.first.parties.contractor,
+      status: 'confirmed',
+      slot: 'am',
+      days: [day],
+      firstDay: day,
+      lastDay: day,
+      minutes: 60,
+      heldBy: systemActor('test'),
+      heldAt: NOW,
+      holdExpiresAt,
+      confirmedAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'booking.confirmed',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: {
+        contractorPartyId: seeded.first.parties.contractor,
+        day,
+        slot: 'am',
+        days: 1,
+      },
+      idempotencyKey: `test:booking.confirmed:${id}`,
+      jobId,
+    });
+  });
+}
+
 /** A job of this business, with the engine's draft on it, so the seeded tap stays a draft. */
 async function freshDraft(business: SeededBusiness = seeded.first) {
   const by = systemActor('test');
@@ -1619,14 +1717,15 @@ describe('the handyman’s quote', () => {
 
   it('files a receipt photo once, holds a time past the steps, and sends the link and flags the receipt once Ben approves', async () => {
     const { jobId, quoteId, versionId } = await freshDraft();
-    const sha = 'ab'.repeat(32);
+    const bytes = Uint8Array.from([1, 2, 3, 4]);
+    const stored = await storeJobFile(jobId, 'receipt', bytes);
     const materials = () => [
       { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
       {
         name: 'Shop tape',
         quantity: 2,
         receiptUnitPence: 450,
-        photo: { sha256: sha, contentType: 'image/jpeg', byteLength: 4 },
+        receiptDocumentId: stored.documentId,
       },
     ];
     const first = await command(
@@ -1651,13 +1750,13 @@ describe('the handyman’s quote', () => {
           jobId: schema.documents.jobId,
         })
         .from(schema.documents)
-        .where(eq(schema.documents.storageKey, `receipt/${sha}`)),
+        .where(eq(schema.documents.id, stored.documentId)),
     );
     expect(photos).toEqual([
       {
-        id: expect.any(String),
+        id: stored.documentId,
         kind: 'receipt',
-        durability: 'local_only',
+        durability: 'stored',
         retentionClass: 'job_record',
         jobId,
       },
@@ -1692,7 +1791,14 @@ describe('the handyman’s quote', () => {
     const after = await read('deskExceptions', { as: 'operator' });
     const flagged = after.items.filter((item) => item.job?.jobId === jobId);
     expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);
-    expect(flagged[0]).toMatchObject({ kind: 'receipt_to_check' });
+    const card = flagged[0];
+    expect(card?.kind).toBe('receipt_to_check');
+    if (card?.kind !== 'receipt_to_check') throw new Error('the receipt was not flagged');
+    expect(card.photoUrl).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
+    const photo = await createApp({ auth, photos: files }).request(card.photoUrl!);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get('content-type')).toBe('image/jpeg');
+    expect(new Uint8Array(await photo.arrayBuffer())).toEqual(bytes);
     expect(JSON.stringify(flagged)).not.toMatch(PRICE_LEAK);
   });
 });
@@ -1700,6 +1806,7 @@ describe('the handyman’s quote', () => {
 describe('the pay on an offer', () => {
   it('is the quote check’s pay, with a receipt paid back and nothing promised for materials', async () => {
     const { jobId, versionId } = await freshDraft();
+    const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([5, 6, 7, 8]));
     const before = await read('handymanQuote', { as: 'handyman', jobId });
     await command(
       'handymanQuoteDecision',
@@ -1714,7 +1821,7 @@ describe('the pay on an offer', () => {
                 name: 'Shop tape',
                 quantity: 2,
                 receiptUnitPence: 450,
-                photo: { sha256: 'ef'.repeat(32), contentType: 'image/jpeg', byteLength: 4 },
+                receiptDocumentId: stored.documentId,
               },
             ],
           },
@@ -1752,13 +1859,11 @@ describe('the pay on an offer', () => {
 });
 
 describe('a receipt he sends again from the day', () => {
-  const receipt = (sha256: string, receiptUnitPence: number) => ({
+  const receipt = (documentId: string, receiptUnitPence: number) => ({
     name: 'Wall plugs',
     quantity: 3,
     receiptUnitPence,
-    sha256,
-    contentType: 'image/jpeg',
-    byteLength: 4,
+    documentId,
   });
   const contextChanges = (key: string) =>
     t
@@ -1771,11 +1876,11 @@ describe('a receipt he sends again from the day', () => {
 
   it('gives the open check the new cost, once for the same figures', async () => {
     const { jobId } = await freshDraft();
-    const sha = 'b1'.repeat(32);
-    const first = await command('jobReceipt', receipt(sha, 120), { as: 'handyman', jobId });
-    const again = await command('jobReceipt', receipt(sha, 150), { as: 'handyman', jobId });
+    const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([11, 12, 13]));
+    const first = await command('jobReceipt', receipt(stored.documentId, 120), { as: 'handyman', jobId });
+    const again = await command('jobReceipt', receipt(stored.documentId, 150), { as: 'handyman', jobId });
     expect(again.documentId).toBe(first.documentId);
-    await command('jobReceipt', receipt(sha, 150), { as: 'handyman', jobId });
+    await command('jobReceipt', receipt(stored.documentId, 150), { as: 'handyman', jobId });
     const key = `receipt_to_check:${first.documentId}`;
     expect(await contextChanges(key)).toBe(1);
     const queue = await read('deskExceptions', { as: 'operator' });
@@ -1786,8 +1891,11 @@ describe('a receipt he sends again from the day', () => {
 
   it('is refused once Ben has checked it, and the check stays closed', async () => {
     const { jobId } = await freshDraft();
-    const sha = 'b2'.repeat(32);
-    const { documentId } = await command('jobReceipt', receipt(sha, 120), { as: 'handyman', jobId });
+    const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([14, 15, 16]));
+    const { documentId } = await command('jobReceipt', receipt(stored.documentId, 120), {
+      as: 'handyman',
+      jobId,
+    });
     const key = `receipt_to_check:${documentId}`;
     const checked = await ask(
       API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(key)),
@@ -1801,7 +1909,7 @@ describe('a receipt he sends again from the day', () => {
     const refused = await ask(pathOf('jobReceipt', jobId), {
       as: 'handyman',
       method: 'POST',
-      body: receipt(sha, 150),
+      body: receipt(stored.documentId, 150),
     });
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'already_checked' }]);
     const rows = await t.admin<{ open: boolean; context: unknown }>(
@@ -1815,6 +1923,250 @@ describe('a receipt he sends again from the day', () => {
       },
     ]);
     expect(await contextChanges(key)).toBe(0);
+  });
+});
+
+describe('a job file in the object store', () => {
+  const jpeg = Uint8Array.from([1, 2, 3, 4]);
+  const sha = () => createHash('sha256').update(jpeg).digest('hex');
+  const uploadBody = (kind: string, extra: Record<string, unknown> = {}) => ({
+    kind,
+    contentType: 'image/jpeg',
+    byteLength: jpeg.byteLength,
+    sha256: sha(),
+    ...extra,
+  });
+  const storedEvents = (documentId: string) =>
+    t
+      .admin<{ n: number }>(
+        `select count(*)::int as n from events where type = 'document.stored' and subject_id = $1`,
+        [documentId],
+      )
+      .then((rows) => rows[0]!.n);
+
+  it('refuses to confirm before the bytes are there, then stores the same file once', async () => {
+    const { jobId } = await freshDraft();
+    const prepared = granted(
+      await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId }),
+    );
+    const early = await ask(
+      API_ROUTES.jobFileStored.path.replace(':jobId', jobId).replace(':documentId', prepared.documentId),
+      { as: 'handyman', method: 'POST', body: {} },
+    );
+    expect([early.status, await early.json()]).toEqual([409, { error: 'not_uploaded' }]);
+
+    const again = await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId });
+    expect(again.documentId).toBe(prepared.documentId);
+    await putObject(prepared.uploadUrl, jpeg, 'image/jpeg');
+    const once = await command(
+      'jobFileStored',
+      {},
+      { as: 'handyman', jobId, documentId: prepared.documentId },
+    );
+    const twice = await command(
+      'jobFileStored',
+      {},
+      { as: 'handyman', jobId, documentId: prepared.documentId },
+    );
+    expect(once).toMatchObject({ documentId: prepared.documentId, durability: 'stored' });
+    expect(twice.documentId).toBe(once.documentId);
+    expect(once.url).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
+    expect(await storedEvents(prepared.documentId)).toBe(1);
+    const retried = await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId });
+    expect(retried).toMatchObject({ documentId: prepared.documentId, durability: 'stored' });
+    expect(retried).not.toHaveProperty('uploadUrl');
+    expect((retried as { url: string }).url).toMatch(
+      /^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//,
+    );
+    expect(await storedEvents(prepared.documentId)).toBe(1);
+  });
+
+  it('tells a handyman who does not lead the job that there is no such job, before reading the body', async () => {
+    const { jobId } = await freshDraft();
+    const response = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'other',
+      method: 'POST',
+      body: { nonsense: true },
+    });
+    expect([response.status, await response.json()]).toEqual([404, { error: 'not_found' }]);
+  });
+
+  it('refuses a receipt that is not an image, that is too large, or that names a task', async () => {
+    const { jobId } = await freshDraft();
+    const plain = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { kind: 'receipt', contentType: 'text/plain', byteLength: 4, sha256: 'ab'.repeat(32) },
+    });
+    expect([plain.status, await plain.json()]).toEqual([400, { error: 'invalid' }]);
+    const huge = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { kind: 'receipt', contentType: 'image/jpeg', byteLength: 15_000_001, sha256: 'ab'.repeat(32) },
+    });
+    expect([huge.status, await huge.json()]).toEqual([413, { error: 'too_large' }]);
+    const tasked = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: uploadBody('receipt', { taskId: randomUUID() }),
+    });
+    expect([tasked.status, await tasked.json()]).toEqual([400, { error: 'invalid' }]);
+  });
+
+  it('refuses a before photo until the job is booked, and a task that is not on the job', async () => {
+    const { jobId } = await freshDraft();
+    const early = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: uploadBody('before'),
+    });
+    expect([early.status, await early.json()]).toEqual([409, { error: 'not_booked' }]);
+    await bookDraft(jobId);
+    const stranger = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: uploadBody('before', { taskId: randomUUID() }),
+    });
+    expect([stranger.status, await stranger.json()]).toEqual([400, { error: 'invalid' }]);
+    const filed = await storeJobFile(jobId, 'before', jpeg);
+    expect(filed.durability).toBe('stored');
+  });
+
+  it('puts the receipt on the job record for the handyman and for Ben, at a signed address', async () => {
+    const { jobId } = await freshDraft();
+    const stored = await storeJobFile(jobId, 'receipt', jpeg);
+    for (const as of ['handyman', 'operator'] as const) {
+      const sheet = await read('jobSheet', { as, jobId });
+      const receipt = sheet.photos.find((photo) => photo.kind === 'receipt');
+      expect(receipt).toMatchObject({ documentId: stored.documentId, kind: 'receipt' });
+      expect(receipt?.url).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
+    }
+    const sheet = await read('jobSheet', { as: 'handyman', jobId });
+    const url = sheet.photos.find((photo) => photo.documentId === stored.documentId)?.url;
+    const got = await createApp({ auth, photos: files }).request(url!);
+    expect(got.status).toBe(200);
+    expect(got.headers.get('content-type')).toBe('image/jpeg');
+    expect(got.headers.get('access-control-allow-origin')).toBe('*');
+    expect(got.headers.get('cache-control')).toBe('private, no-store');
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(jpeg);
+  });
+
+  it('keeps the receipt off the job record of a handyman who has only been offered the job', async () => {
+    const { jobId } = await freshDraft();
+    const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([21, 22, 23]));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      const contractorPartyId = fixtures.first.otherHandyman;
+      await scope.tx.insert(schema.offers).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        rank: 1,
+        offeredAt: NOW,
+        expiresAt: new Date(NOW.getTime() + 30 * 60_000),
+      });
+      await appendEvent(scope, {
+        type: 'offer.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId, rank: 1 },
+        idempotencyKey: `test:offer.made:${id}`,
+        jobId,
+      });
+    });
+    const sheet = await read('jobSheet', { as: 'other', jobId });
+    expect(sheet.viewer).toBe('offered');
+    expect(sheet.photos.map((photo) => photo.documentId)).not.toContain(stored.documentId);
+    expect(sheet.photos.every((photo) => photo.kind !== 'receipt' && photo.kind !== 'signature')).toBe(true);
+  });
+
+  it('serves each read token its own bytes, and refuses a token it never issued', async () => {
+    const { jobId } = await freshDraft();
+    const first = await storeJobFile(jobId, 'receipt', jpeg);
+    const second = await storeJobFile(jobId, 'receipt', Uint8Array.from([9, 8, 7]));
+    const app = createApp({ auth, photos: files });
+    const left = await app.request(first.url!);
+    const right = await app.request(second.url!);
+    expect(new Uint8Array(await left.arrayBuffer())).toEqual(jpeg);
+    expect(new Uint8Array(await right.arrayBuffer())).toEqual(Uint8Array.from([9, 8, 7]));
+    const missing = await app.request(`${ORIGIN}/object-reads/not-a-token`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+  });
+
+  it('answers a preflight on the upload path so the browser can PUT', async () => {
+    const response = await createApp({ auth, photos: files }).request(`${ORIGIN}/object-uploads/token`, {
+      method: 'OPTIONS',
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(response.headers.get('access-control-allow-methods')).toBe('PUT, GET, OPTIONS');
+    expect(response.headers.get('access-control-allow-headers')).toBe('content-type');
+  });
+
+  it('leaves the row local_only when the store itself is not durable', async () => {
+    const local = memoryObjectStore();
+    const { jobId } = await freshDraft();
+    const headers = {
+      authorization: 'Bearer handyman',
+      [BUSINESS_HEADER]: seeded.first.businessId,
+      'content-type': 'application/json',
+    };
+    const app = () => createApp({ auth, photos: local });
+    const granted = await app().request(`${ORIGIN}${pathOf('jobFileUpload', jobId)}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(uploadBody('receipt')),
+    });
+    expect(granted.status).toBe(200);
+    const upload = API_ROUTES.jobFileUpload.response.parse(await granted.json());
+    if (!('uploadUrl' in upload)) throw new Error('expected an upload URL');
+    await putObject(upload.uploadUrl, jpeg, 'image/jpeg', local);
+    const confirmed = await app().request(
+      `${ORIGIN}${API_ROUTES.jobFileStored.path
+        .replace(':jobId', jobId)
+        .replace(':documentId', upload.documentId)}`,
+      { method: 'POST', headers, body: '{}' },
+    );
+    expect(confirmed.status).toBe(200);
+    const stored = API_ROUTES.jobFileStored.response.parse(await confirmed.json());
+    expect(stored).toMatchObject({ documentId: upload.documentId, durability: 'local_only' });
+    expect(stored.url).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
+    const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ durability: schema.documents.durability })
+        .from(schema.documents)
+        .where(eq(schema.documents.id, upload.documentId)),
+    );
+    expect(row).toEqual({ durability: 'local_only' });
+    expect(await storedEvents(upload.documentId)).toBe(0);
+  });
+
+  it('refuses a quote that names a receipt whose bytes have not arrived', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const prepared = await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId });
+    const refused = await ask(pathOf('handymanQuoteDecision', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: {
+        versionId,
+        lines: [
+          {
+            lineKey: 'line_1',
+            materials: [
+              {
+                name: 'Tape',
+                quantity: 1,
+                receiptUnitPence: 100,
+                receiptDocumentId: prepared.documentId,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'not_uploaded' }]);
   });
 });
 

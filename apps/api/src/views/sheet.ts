@@ -10,8 +10,9 @@
 import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import type { ObjectStore } from '@handy-os/orchestration';
+import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -19,6 +20,12 @@ const { assignments, bookings, documents, events, jobs, offers, parties, tasks }
 
 /** The door is on the sheet only while the booked job is still open. */
 const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying']);
+
+/**
+ * Pictures on the sheet. Counts elsewhere stay on PHOTO_KINDS; a receipt and a signature are files
+ * too, for the desk and the job's handyman. A handyman only offered the job sees the photos.
+ */
+const SHEET_KINDS = [...PHOTO_KINDS, 'receipt', 'signature'] as const;
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -80,6 +87,7 @@ export async function jobSheet(
   jobId: string,
   now: Date,
   store: ObjectStore | null = null,
+  requestUrl: string | null = null,
 ): Promise<JobSheet | null> {
   const viewer = await viewerOf(scope, principal, jobId, now);
   if (!viewer) return null;
@@ -104,13 +112,14 @@ export async function jobSheet(
       kind: documents.kind,
       taskId: documents.taskId,
       storageKey: documents.storageKey,
+      durability: documents.durability,
     })
     .from(documents)
     .where(
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        inArray(documents.kind, PHOTO_KINDS),
+        inArray(documents.kind, viewer === 'offered' ? PHOTO_KINDS : SHEET_KINDS),
       ),
     )
     .orderBy(recordedOrder(documents, 'documents'));
@@ -157,12 +166,18 @@ export async function jobSheet(
     scope: { summary: record.scopeSummary, version: record.scopeVersion },
     tasks: work,
     materials: record.materials,
-    photos: pictures.map((picture) => ({
-      documentId: picture.documentId,
-      kind: picture.kind,
-      url: store?.readUrl(picture.storageKey) ?? null,
-      ...(picture.taskId ? { taskId: picture.taskId } : {}),
-    })),
+    photos: await Promise.all(
+      pictures.map(async (picture) => {
+        const signed = store ? await signDocumentRead(store, picture) : null;
+        const url = signed && requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed;
+        return {
+          documentId: picture.documentId,
+          kind: picture.kind,
+          url,
+          ...(picture.taskId ? { taskId: picture.taskId } : {}),
+        };
+      }),
+    ),
     ...(progress ? { progress } : {}),
     visit: showDoor
       ? {

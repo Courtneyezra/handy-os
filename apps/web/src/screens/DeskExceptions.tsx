@@ -148,14 +148,19 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       };
     case 'receipt_to_check':
       return {
-        happened: item.material ? (
-          <p>
-            A receipt for {item.material.name} × {item.material.quantity} is waiting to be looked at. The
-            handyman says he paid {poundsLabel(item.material.receiptUnitPence)} each,{' '}
-            {poundsLabel(item.material.receiptUnitPence * item.material.quantity)} in all.
-          </p>
-        ) : (
-          <p>A receipt is waiting to be looked at.</p>
+        happened: (
+          <>
+            {item.photoUrl ? <img src={item.photoUrl} alt="Receipt photo" /> : null}
+            {item.material ? (
+              <p>
+                A receipt for {item.material.name} × {item.material.quantity} is waiting to be looked at. The
+                handyman says he paid {poundsLabel(item.material.receiptUnitPence)} each,{' '}
+                {poundsLabel(item.material.receiptUnitPence * item.material.quantity)} in all.
+              </p>
+            ) : (
+              <p>A receipt is waiting to be looked at.</p>
+            )}
+          </>
         ),
         stopped: 'It does not hold the job up.',
         options: ['Mark it checked'],
