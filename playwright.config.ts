@@ -6,7 +6,7 @@ export default defineConfig({
   workers: 2,
   timeout: 180_000,
   expect: { timeout: 15_000 },
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: { baseURL: 'http://127.0.0.1:4173', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
@@ -17,7 +17,7 @@ export default defineConfig({
         ...devices['iPhone 15'],
         defaultBrowserType: 'chromium',
         browserName: 'chromium',
-        launchOptions: { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] },
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined },
       },
     },
   ],

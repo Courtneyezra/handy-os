@@ -13,6 +13,7 @@ import {
   settleBalancePayment,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  memoryObjectStore,
 } from '@handy-os/money';
 
 const now = () => new Date('2026-10-07T10:00:00Z');
@@ -67,6 +68,7 @@ const app = createApp({
   notices: { providers, now },
   delivery: { providers, now },
   payments,
+  photos: memoryObjectStore(),
   quotePage: {
     payments,
     documents,

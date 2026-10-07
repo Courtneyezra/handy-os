@@ -4,7 +4,7 @@ interface Fixture {
   businessId: string;
   quote: { token: string; jobId: string };
   draft: { jobId: string };
-  dashboard: { jobs: { doors: string } };
+  dashboard: { jobs: { worktop: string } };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -14,7 +14,7 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
-// One ordered journey owns its database writes; independent views can run on the second worker.
+// Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
 test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({
   page,
   request,
@@ -115,7 +115,7 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await fence.getByRole('button', { name: 'Assign', exact: true }).tap();
   await expect(fence).toHaveCount(0);
   await shot(page, info, 'ben-assigned');
-  await page.goto(`/jobs/${fixture.dashboard.jobs.doors}`);
+  await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
   await page.getByRole('button', { name: 'Open a complaint' }).tap();
   await expect(page.getByText('The complaint is on your queue.')).toBeVisible();
   await page.goto('/desk');
