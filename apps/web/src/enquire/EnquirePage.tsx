@@ -1,6 +1,7 @@
 /**
  * The web form: a homeowner describes the work, and the reply comes back on WhatsApp, otherwise
- * by text. The page decides nothing. Posting asks the existing form route to record the enquiry.
+ * by text, or by email when only an email was given. The page decides nothing. Posting asks the
+ * existing form route to record the enquiry.
  *
  * A missing postcode or an empty description is said in plain words, and what she typed stays.
  * The success view does not read her number back.

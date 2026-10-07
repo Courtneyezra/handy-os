@@ -20,8 +20,8 @@ suggested day, and the customer has the quote page, the tracker and the web form
   same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
   work is accepted or declined, then the finished work and the balance. A trust line is shown only
   when the business has set one. The web form (`/enquire/:businessId`) starts an enquiry: the postcode
-  and the work, with the reply coming on WhatsApp, otherwise by text, and the success view does not
-  read her number back. The founder's views are a later change. `docs/personas.md` says who each
+  and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
+  email, and the success view does not read her number back. The founder's views are a later change. `docs/personas.md` says who each
   screen is for.
 
 ## How it is put together
