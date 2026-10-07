@@ -162,7 +162,11 @@ export async function confirmDateChange(
   if (held.changeOfBookingId !== current.id || held.jobId !== input.jobId)
     throw new BookingNotConfirmedError(held.id);
   // Retry of a completed move neither charges nor moves again.
-  if (held.status === 'released') return { moved: false, feePence: 0, bookingId: current.id };
+  if (held.status === 'released') {
+    if (current.days.join() === held.days.join() && current.slot === held.slot)
+      return { moved: false, feePence: 0, bookingId: current.id };
+    throw new SlotUnavailableError(held.firstDay, held.slot);
+  }
   const feePence = lateDateChangeFee(current.firstDay, current.slot, now);
   if (input.acceptedFeePence !== feePence) throw new Error('date_change_fee_changed');
   if (

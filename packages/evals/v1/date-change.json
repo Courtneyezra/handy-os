@@ -1,8 +1,7 @@
 {
   "id": "date-change",
   "title": "A customer asks to move the day",
-  "kind": "capability",
-  "pending": "The desk holds a date change and says nothing of its own about it. The scheduling lane that would send the picker, and the £15 fee inside 24 hours, is not built.",
+  "kind": "regression",
   "persona": {
     "name": "Sam Okonkwo",
     "about": "A homeowner in Nottingham who already has a day booked and wants a different one.",
@@ -10,23 +9,97 @@
   },
   "stages": [
     {
-      "id": "asks",
-      "title": "He asks to move the booking",
+      "id": "moves",
+      "title": "The customer changes a booked day freely, then inside 24 hours",
       "beats": [
         {
           "do": "customer",
           "text": "Can we move the booking to next week?",
           "checkpoints": [
             {
-              "id": "waiting",
-              "title": "Nothing is booked on a new day, and the change waits for Ben",
-              "replied": false,
-              "forBen": true,
-              "noInventedDate": true
+              "id": "picker",
+              "title": "The customer gets the diary picker and keeps the original booking",
+              "replied": true,
+              "hasQuoteLink": true,
+              "says": ["diary", "booking stays"],
+              "neverSays": ["fee", "\u00a315"],
+              "booked": true,
+              "forBen": false,
+              "invoiceFeePence": 0,
+              "rulings": [12, 136, 230]
+            }
+          ]
+        },
+        {
+          "do": "change_date",
+          "daysAhead": 7,
+          "checkpoints": [
+            {
+              "id": "moved-free",
+              "title": "The booking moves without a fee",
+              "booked": true,
+              "invoiceFeePence": 0
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "told-free",
+              "title": "The handyman is told the new booking",
+              "handymanNotified": true
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 6
+        },
+        {
+          "do": "customer",
+          "text": "I need to reschedule",
+          "checkpoints": [
+            {
+              "id": "late-picker",
+              "title": "The customer gets the picker and the \u00a315 charge",
+              "replied": true,
+              "hasQuoteLink": true,
+              "says": ["\u00a315", "24 hours"],
+              "invoiceFeePence": 0,
+              "booked": true,
+              "forBen": false,
+              "rulings": [136, 230]
+            }
+          ]
+        },
+        {
+          "do": "change_date",
+          "daysAhead": 7,
+          "checkpoints": [
+            {
+              "id": "moved-late",
+              "title": "The booking moves and the invoice carries \u00a315",
+              "booked": true,
+              "invoiceFeePence": 1500,
+              "rulings": [136, 230]
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "told-late",
+              "title": "The handyman is told the second booking",
+              "handymanNotified": true,
+              "invoiceFeePence": 1500,
+              "rulings": [252]
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "fixture": "booked-job"
 }

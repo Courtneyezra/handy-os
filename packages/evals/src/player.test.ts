@@ -159,7 +159,7 @@ describe('the V1 journeys', () => {
       ].sort(),
     );
     const pending = loaded.journeys.filter((item) => item.pending).map((item) => item.id);
-    expect(pending.sort()).toEqual(['date-change', 'lead-to-handyman-approved-quote']);
+    expect(pending.sort()).toEqual(['lead-to-handyman-approved-quote']);
     for (const item of loaded.journeys.filter((row) => row.pending))
       expect(item.pending!.length).toBeGreaterThan(20);
     for (const item of loaded.journeys.filter((row) => !row.pending)) expect(item.kind).toBe('regression');

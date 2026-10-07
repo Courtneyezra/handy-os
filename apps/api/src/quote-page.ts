@@ -740,12 +740,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         const answer = DateChangeConfirmation.safeParse(value);
         if (!answer.success) return { invalid: true as const };
-        const moved = await confirmDateChange(scope, { ...answer.data, jobId: standing.jobId, by }, now);
-        const booking = await loadJobBooking(scope, standing.jobId);
+        await confirmDateChange(scope, { ...answer.data, jobId: standing.jobId, by }, now);
         return {
-          moved,
-          changeId: answer.data.changeId,
-          booking,
           page: await pageOf(scope, standing, now, false, apiBase),
         };
       });

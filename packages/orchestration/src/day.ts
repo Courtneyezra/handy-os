@@ -404,6 +404,7 @@ async function loadOpenWork(
           eq(bookings.businessId, scope.businessId),
           eq(bookings.contractorPartyId, partyId),
           inArray(bookings.jobId, ids),
+          isNull(bookings.changeOfBookingId),
           or(
             eq(bookings.status, 'confirmed'),
             and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),

@@ -39,6 +39,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                             |
 | `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                        |
 | `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                         |
+| `change_date`          | The customer holds and confirms a replacement date from the assigned diary                                                                                                                                                              |
 | `book`                 | The customer uses the quote link: picks a date and pays                                                                                                                                                                                 |
 | `handyman_respond`     | The handyman accepts or declines the open offer                                                                                                                                                                                         |
 | `handyman_approve`     | The handyman approves the draft, or edits a line's minutes                                                                                                                                                                              |
@@ -51,7 +52,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                               |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                    |
 
-A V1 file may name a `fixture` (`offer-chain`, `draft-quote`, `assigned-message`, `quote-page`, `rebooking`) for the
+A V1 file may name a `fixture` (`offer-chain`, `draft-quote`, `assigned-message`, `quote-page`, `rebooking`, `booked-job`) for the
 state the door builds before the first beat, and `pending` for why it is not played. `recordedOnJob` holds when
 the beat's words were kept on the job.
 
@@ -110,21 +111,18 @@ loosens a later run. A run the cap or the lock refused or stopped exits 3.
 
 ## V1 coverage and remaining gaps
 
-Fourteen of the sixteen phase 1 journeys run with scripted model responses, fake channel, voice,
+Fifteen of the sixteen phase 1 journeys run with scripted model responses, fake channel, voice,
 payment and object providers, and an embedded database. The signed catalogue remains unchanged.
 The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
 messages, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
 Ben's sign-off on the property, and an invoice delivered after STOP.
 
-Two journeys remain pending and must be listed as gaps in the PR description:
+One journey remains pending and must be listed as gaps in the PR description:
 
 - `lead-to-handyman-approved-quote`: a scoped draft does not automatically start the offer chain.
   The individual scoping, matching and approval services exist, but connecting the new lead to
   matching and the notification/acceptance loop needs orchestration beyond this harness.
-- `date-change`: the desk's scheduling lane and customer rescheduling command are absent.
-  The customer cannot yet receive a picker and move an existing booking, including the fee
-  inside 24 hours. The harness does not invent that workflow.
 
 The call journey also verifies that both legs use the business number and the transcript turn
 carries the job ID. The inbound journey drives the assignee and business fallback callbacks before
@@ -133,6 +131,6 @@ fake webhook; they add no checkout writer. The payment door sends the approved q
 outbound gate, reports `quote: sent` only once that link reached the customer, reads `accepted` and
 `booked` from the customer's quote page, and refuses a checkpoint it cannot observe, such as `forBen`
 or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
-change waits on `date-change`.
+change is covered by `date-change`, including the free move, the £15 invoice fee inside 24 hours (rulings 136, 230), and the assigned handyman notice (252).
 The offer-chain journey lets the first offer time out on the door's clock before the next handyman
 declines, so both the timed path and the refusal are played.

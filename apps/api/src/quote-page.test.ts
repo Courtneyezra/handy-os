@@ -1854,6 +1854,21 @@ describe('customer date change — rulings 136, 230, 252', () => {
     expect(errors).toEqual([]);
   });
 
+  it('rejects confirmation of a superseded hold without moving or charging', async () => {
+    const fixture = await booked();
+    const before = await page(fixture.token);
+    const first = await post(path('holdDateChange', fixture.token), { day: THU, slot: 'am' });
+    const held = (await first.json()) as { changeId: string };
+    const second = await post(path('holdDateChange', fixture.token), { day: THU, slot: 'pm' });
+    expect(second.status).toBe(200);
+    const stale = await post(path('confirmDateChange', fixture.token), {
+      changeId: held.changeId,
+      acceptedFeePence: 1500,
+    });
+    expect(stale.status).toBe(409);
+    expect((await page(fixture.token)).booking).toEqual(before.booking);
+  });
+
   it('an expired proposed hold leaves the old date and invoice intact', async () => {
     const fixture = await booked();
     const before = await page(fixture.token);

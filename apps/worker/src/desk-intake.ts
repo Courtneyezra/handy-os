@@ -58,6 +58,7 @@ import {
   coveredByReply,
   createCaseFile,
   customerTurnOf,
+  dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
   open,
@@ -78,7 +79,7 @@ import {
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
-const { documents, eventOutbox, events, parties, partyIdentifiers, turns } = schema;
+const { documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
 
 /** The system, putting a recorded turn in front of the desk. The reply itself is the desk's own. */
 export const DESK_INTAKE: Actor = systemActor('desk_intake');
@@ -296,6 +297,11 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   const done = (t: Turn | undefined) => !!t && (!!t.handledBy || coveredByReply(standing!.file, t));
   if (done(standing?.file.turns.find((t) => t.id === row.id))) return skipped('already_handled');
 
+  const dateTarget = dateChangeMatch(row.body)
+    ? (live.find((job) => job.jobId === row.jobId) ?? (live.length === 1 ? live[0] : undefined))
+    : undefined;
+  const dateJobId = dateTarget && (await scheduled(scope, dateTarget.jobId)) ? dateTarget.jobId : null;
+
   // Everything the person has sent that the desk has not read goes together, once they are quiet.
   // A reply that will be routed to the handyman on her one live job is not held for that window.
   // A turn already on another job that has not ended, or held for Ben, stays where it was put: a
@@ -310,7 +316,13 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   );
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
-    if (turn.jobId && turn.jobId !== standing?.jobId && (await unendedJob(scope, turn.jobId))) continue;
+    if (
+      turn.jobId &&
+      turn.jobId !== standing?.jobId &&
+      turn.jobId !== dateJobId &&
+      (await unendedJob(scope, turn.jobId))
+    )
+      continue;
     if (!turn.jobId && turn.id !== row.id && live.length > 1) continue;
     if (!turn.jobId && (await heldForJob(scope, turn.id))) continue;
     if (standing && turn.id !== row.id && repeatJobIdOf(turn)) continue;
@@ -362,11 +374,15 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
   const repeatJobId = repeatJobIdOf(first);
-  const { jobId } = await openEnquiryJob(scope, {
-    customerPartyId: from.partyId,
-    by: DESK_INTAKE,
-    ...(repeatJobId ? { repeatJobId } : {}),
-  });
+  const jobId =
+    dateJobId ??
+    (
+      await openEnquiryJob(scope, {
+        customerPartyId: from.partyId,
+        by: DESK_INTAKE,
+        ...(repeatJobId ? { repeatJobId } : {}),
+      })
+    ).jobId;
   await linkConversationJob(scope, { conversationId: row.conversationId, jobId, by: DESK_INTAKE });
   for (const turn of burst) {
     await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE });
@@ -381,6 +397,14 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   return { go: true, held, turnIds: wait.turnIds, holder, routeTo: null };
 }
 
+async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return job?.stage === 'scheduled';
+}
+
 /** The handyman a burst on an open file goes to: the file's job is live and every turn of the burst is on it. */
 async function routeOf(
   scope: BusinessScope,
@@ -391,9 +415,10 @@ async function routeOf(
   const job = live.find((j) => j.jobId === standing.jobId);
   if (!job || !turnIds.length) return null;
   const rows = await scope.tx
-    .select({ jobId: turns.jobId })
+    .select({ jobId: turns.jobId, body: turns.body })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, turnIds)));
+  if (rows.some((r) => dateChangeMatch(r.body)) && (await scheduled(scope, job.jobId))) return null;
   return rows.length === turnIds.length && rows.every((r) => r.jobId === job.jobId)
     ? job.contractorPartyId
     : null;
@@ -447,6 +472,7 @@ async function routeOrHold(
     // the desk already has open.
     const named = live.find((job) => job.jobId === row.jobId);
     if (!named) return null;
+    if (dateChangeMatch(row.body) && (await scheduled(scope, named.jobId))) return null;
     if (live.length === 1 && standing?.jobId === named.jobId) return null;
     return {
       outcome: 'routed',
@@ -478,6 +504,7 @@ async function routeOrHold(
   // different job stays open and does not take the message.
   if (standing?.jobId === only.jobId) return null;
   await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
+  if (dateChangeMatch(row.body) && (await scheduled(scope, only.jobId))) return null;
   return {
     outcome: 'routed',
     caseFileId: null,
