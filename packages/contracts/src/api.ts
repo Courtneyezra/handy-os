@@ -619,6 +619,13 @@ export const QuotePageLine = z.object({
 });
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
 
+/**
+ * The words "Book again" writes to the desk: the handyman she asks for, the completed job's reference,
+ * and a prompt, so this one message can carry the new work.
+ */
+export const bookAgainMessage = (jobId: string, handymanFirstName: string | null) =>
+  `Book again with ${handymanFirstName ?? 'the same handyman'} (job ${jobId}) - what I need doing: `;
+
 export const QuotePageView = z.object({
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
@@ -719,8 +726,14 @@ export const QuotePageView = z.object({
         .optional(),
     })
     .optional(),
-  /** Where "book another job" goes: the web enquiry form for this business. Set once the job is paid. */
+  /**
+   * Where "book again" goes: a WhatsApp message to the Handy desk naming the job, or the web form
+   * carrying it when the business has no WhatsApp number. A form proves nothing of who sent it, so
+   * there the job is only a note for the desk. Set only once the job is done or closed.
+   */
   bookAgainPath: z.string().min(1).optional(),
+  /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
+  repeatHandymanUnavailable: z.boolean().optional(),
   /**
    * Extra work the handyman found on site, waiting for the customer to accept or decline before he
    * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the

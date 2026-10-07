@@ -376,13 +376,14 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id }),
   },
   /**
-   * Her message named none of her live jobs, so it is held for Ben with no job. The subject is its
-   * first turn; `turnIds` is every turn held with it, `jobIds` the live jobs it was held between.
+   * Her message named none of her live jobs, or asked to book again while her desk file is open on
+   * a job still going, so it is held for Ben with no job. The subject is its first turn; `turnIds`
+   * is every turn held with it, `jobIds` the jobs still going it was held between.
    */
   'turn.held_for_job': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobIds: z.array(id).min(2), turnIds: z.array(id).min(1) }),
+    payload: z.strictObject({ jobIds: z.array(id).min(1), turnIds: z.array(id).min(1) }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },

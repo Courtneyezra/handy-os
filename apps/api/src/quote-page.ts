@@ -41,8 +41,10 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  bookAgainMessage,
   exceptionKey,
   invoicePdfPath,
+  isUuid,
   JOB_STAGES,
   partyActor,
   QUOTE_PAGE_ROUTES,
@@ -172,6 +174,7 @@ interface Standing {
   customerPartyId: string;
   customerName: string;
   jobTitle: string;
+  repeatHandymanUnavailable: boolean;
   business: { name: string; vatNumber: string | null; whatsapp: string | null };
   /** The job's lead: the handyman whose diary the date comes from. */
   handyman: { partyId: string; name: string } | null;
@@ -187,6 +190,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
   const [job] = await tx
     .select({
       stage: jobs.stage,
+      scope: jobs.scope,
       customerPartyId: jobs.customerPartyId,
       customerName: parties.displayName,
       jobTitle: objectives.title,
@@ -232,11 +236,27 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
         isNull(assignments.releasedAt),
       ),
     );
+  const sourceId = (job.scope as { repeatJobId?: unknown } | null)?.repeatJobId;
+  const [preferred] =
+    typeof sourceId === 'string' && isUuid(sourceId)
+      ? await tx
+          .select({ partyId: assignments.contractorPartyId })
+          .from(assignments)
+          .where(
+            and(
+              eq(assignments.businessId, businessId),
+              eq(assignments.jobId, sourceId),
+              eq(assignments.role, 'lead'),
+              isNull(assignments.releasedAt),
+            ),
+          )
+      : [];
   const current = (await loadQuoteForJob(scope, link.jobId))?.current ?? null;
   return {
     token,
     jobId: link.jobId,
     ...job,
+    repeatHandymanUnavailable: Boolean(preferred && lead && preferred.partyId !== lead.partyId),
     business: {
       name: business.name,
       vatNumber: business.vatRegistered ? business.vatNumber : null,
@@ -388,6 +408,7 @@ async function pageOf(
   const trust = await trustOnPage(scope, now);
   const base = {
     business: standing.business,
+    repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
     customerFirstName: firstNameOf(standing.customerName),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
     jobTitle: standing.jobTitle,
@@ -430,7 +451,14 @@ async function pageOf(
       extraWork: await extraWorkOnPage(scope, standing.jobId),
       visit: visit.visit,
       photos: visit.photos,
-      bookAgainPath: `/enquire/${scope.businessId}`,
+      // Only a job that is done or closed can be booked again with its property and its handyman.
+      ...(standing.stage === 'done' || standing.stage === 'closed'
+        ? {
+            bookAgainPath: standing.business.whatsapp
+              ? `https://wa.me/${standing.business.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(bookAgainMessage(standing.jobId, standing.handyman ? firstNameOf(standing.handyman.name) : null))}`
+              : `/enquire/${scope.businessId}?again=${standing.jobId}`,
+          }
+        : {}),
     };
   }
 

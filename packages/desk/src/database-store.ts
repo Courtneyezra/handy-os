@@ -181,13 +181,29 @@ export async function saveCaseFile(
  */
 export async function openEnquiryJob(
   scope: BusinessScope,
-  enquiry: { customerPartyId: string; by: Actor },
+  enquiry: { customerPartyId: string; by: Actor; repeatJobId?: string },
 ): Promise<{ jobId: string; objectiveId: string }> {
+  // A reference is only a hint. The channel identity must own the completed job in this business.
+  const [previous] =
+    enquiry.repeatJobId && isUuid(enquiry.repeatJobId)
+      ? await scope.tx
+          .select({ id: jobs.id, propertyId: jobs.propertyId })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.businessId, scope.businessId),
+              eq(jobs.id, enquiry.repeatJobId),
+              eq(jobs.customerPartyId, enquiry.customerPartyId),
+              inArray(jobs.stage, ['done', 'closed']),
+            ),
+          )
+      : [];
   const [objective] = await scope.tx
     .insert(objectives)
     .values({
       businessId: scope.businessId,
       title: 'New enquiry',
+      propertyId: previous?.propertyId ?? null,
       requestedByPartyId: enquiry.customerPartyId,
     })
     .returning({ id: objectives.id });
@@ -202,7 +218,13 @@ export async function openEnquiryJob(
   });
   const [job] = await scope.tx
     .insert(jobs)
-    .values({ businessId: scope.businessId, objectiveId, customerPartyId: enquiry.customerPartyId })
+    .values({
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: enquiry.customerPartyId,
+      propertyId: previous?.propertyId ?? null,
+      scope: previous ? { repeatJobId: previous.id } : {},
+    })
     .returning({ id: jobs.id });
   const jobId = job!.id;
   await appendEvent(scope, {

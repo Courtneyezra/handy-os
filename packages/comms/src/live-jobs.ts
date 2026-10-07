@@ -21,7 +21,7 @@
  * onto her one live job, for that handyman, or, with none or more than one, to the desk, which
  * reads it as a new enquiry.
  */
-import { type Actor, type JobStage } from '@handy-os/contracts';
+import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
@@ -38,6 +38,33 @@ export const LIVE_JOB_STAGES = [
 
 /** Stages a job has ended in. A turn is never put on such a job, and its desk file is closed. */
 export const ENDED_JOB_STAGES = ['done', 'closed', 'cancelled'] as const satisfies readonly JobStage[];
+
+/** The words of a turn as the desk reads them. A new email's subject is part of what they wrote. */
+export function turnWords(turn: { channel: Channel; subject?: string | null; body: string }): string {
+  const subject = turn.channel === 'email' ? (turn.subject ?? '').trim() : '';
+  return subject && !/^(re|fwd?)\s*:/i.test(subject) ? `${subject}\n\n${turn.body}`.trim() : turn.body;
+}
+
+/**
+ * The channels whose sender's address proves who wrote a "Book again". A web form's typed address
+ * proves nothing (ruling 126): one that starts with the words is an ordinary enquiry, the reference a
+ * note for the desk to confirm. Only the "Book again" turn itself is read this way: what follows it is
+ * routed as any other message.
+ */
+const REPEAT_CHANNELS: readonly Channel[] = ['whatsapp', 'sms', 'email'];
+
+/**
+ * The completed job a "Book again" message names (`bookAgainMessage`, @handy-os/contracts), or null.
+ * The id is only a hint: the enquiry it opens checks the sender owns that job (`openEnquiryJob`).
+ */
+export function repeatJobIdOf(turn: {
+  channel: Channel;
+  subject?: string | null;
+  body: string;
+}): string | null {
+  if (!REPEAT_CHANNELS.includes(turn.channel)) return null;
+  return /^Book again with [^\n]*?\(job ([0-9a-f-]{36})\)/i.exec(turnWords(turn))?.[1] ?? null;
+}
 
 /** The job, while it has not ended; null when there is none or it is done, closed or cancelled. */
 export async function unendedJob(scope: BusinessScope, jobId: string | null): Promise<string | null> {

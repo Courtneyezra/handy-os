@@ -183,6 +183,12 @@ function Hero({ view }: { view: QuotePageView }) {
       <p className="hs-ey">Your quote{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</p>
       <h1 className="hs-big">{headline}</h1>
       {view.quote?.message && <p>{view.quote.message}</p>}
+      {view.repeatHandymanUnavailable && (
+        <p>
+          Your previous handyman could not take this job. We’ve found another vetted handyman. Check their
+          name and the fresh quote below, then book if you’re happy.
+        </p>
+      )}
     </header>
   );
 }
@@ -661,6 +667,7 @@ function Tracker({
           This date has passed and the job has not started. Message us and we will sort a new one.
         </p>
       )}
+      <DeskContact business={view.business} />
       <Card tone="note">
         <b>Two quick things for the day</b>
         <div className="hs-tiny hs-mut">
@@ -784,9 +791,15 @@ function JobDone({
       )}
       {view.bookAgainPath && (
         <a href={view.bookAgainPath} className="hs-btn hs-btn-line hs-grow">
-          Book another job
+          Book again · ask for the same handyman
         </a>
       )}
+      <p>
+        Tell Handy about the new work. We’ll check the details and send a fresh quote. Message us from the
+        number or email we already have and we’ll ask your previous handyman first; if they cannot take it,
+        we’ll offer another vetted handyman for you to choose.
+      </p>
+      <DeskContact business={view.business} />
       <ProtectionSummary businessName={view.business.name} />
     </section>
   );
@@ -985,5 +998,23 @@ function Footer({ business }: { business: QuotePageView['business'] }) {
           : 'Not registered for VAT: there is none to add.'}
       </p>
     </footer>
+  );
+}
+
+/** One desk and number throughout the job, including changes and problems. */
+function DeskContact({ business }: { business: QuotePageView['business'] }) {
+  return (
+    <Card tone="note" className="hs-stack">
+      <b>Handy is here to help</b>
+      <p>
+        Need to change something, report a problem, or tell us your handyman cannot come? Contact the Handy
+        desk on the same number. We’ll help arrange a replacement if one is available and agree it with you.
+      </p>
+      {business.whatsapp && (
+        <a href={whatsappLink(business.whatsapp)} className="hs-btn hs-btn-line">
+          Message the Handy desk · {business.whatsapp}
+        </a>
+      )}
+    </Card>
   );
 }

@@ -8,6 +8,9 @@ export function CallButton({ jobId, label = 'Call' }: { jobId: string; label?: s
   const call = usePost('placeCall', { jobId }, []);
   return (
     <div className="hs-stack">
+      <p className="hs-tiny hs-mut">
+        Call the customer through the Handy number. Your personal number is hidden.
+      </p>
       <Button variant="ghost" onClick={() => call.mutate({})} busy={call.isPending}>
         {label}
       </Button>

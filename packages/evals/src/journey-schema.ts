@@ -158,7 +158,13 @@ export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'photo', 'complete'] as c
 export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 
 /** Where a V1 journey may begin, when that is not a customer's first message. */
-export const JOURNEY_FIXTURES = ['offer-chain', 'draft-quote', 'assigned-message', 'quote-page'] as const;
+export const JOURNEY_FIXTURES = [
+  'offer-chain',
+  'draft-quote',
+  'assigned-message',
+  'quote-page',
+  'rebooking',
+] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
 /** Where a later customer turn may arrive besides WhatsApp: the door's other channels. */

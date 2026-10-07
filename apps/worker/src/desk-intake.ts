@@ -44,6 +44,8 @@ import {
   linkConversationJob,
   liveJobsOf,
   openFileOfUnendedJob,
+  repeatJobIdOf,
+  turnWords,
   unendedJob,
 } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, systemActor, type Actor, type Channel } from '@handy-os/contracts';
@@ -107,7 +109,10 @@ export type IntakeOutcome =
    * the turn was kept on, or null when there was none and the channel record is the thread.
    */
   | { outcome: 'routed'; caseFileId: string | null; turnIds: string[]; contractorPartyId: string }
-  /** She has more than one live job and the message names none: it is held for Ben, and the desk did not read it. */
+  /**
+   * She has more than one live job and the message names none, or asks to book again while her desk
+   * file is open on a job still going: it is held for Ben, and the desk did not read it.
+   */
   | { outcome: 'held_for_job'; turnIds: string[]; jobIds: string[] }
   | { outcome: 'skipped'; reason: IntakeSkip }
   /** Not yet: the person may still be typing, or another pass holds the conversation. */
@@ -296,7 +301,9 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   // A turn already on another job that has not ended, or held for Ben, stays where it was put: a
   // later enquiry must not take it, even when its queue row is still pending. With more than one
   // live job, her other turns that name no job are held for Ben by their own queue rows.
-  const quiet = live.length !== 1 && (row.channel === 'whatsapp' || row.channel === 'sms');
+  const quiet =
+    (live.length !== 1 || repeatJobIdOf(row) !== null) &&
+    (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
   const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
     (t) => !done(standing?.file.turns.find((x) => x.id === t.id)),
@@ -306,6 +313,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     if (turn.jobId && turn.jobId !== standing?.jobId && (await unendedJob(scope, turn.jobId))) continue;
     if (!turn.jobId && turn.id !== row.id && live.length > 1) continue;
     if (!turn.jobId && (await heldForJob(scope, turn.id))) continue;
+    if (standing && turn.id !== row.id && repeatJobIdOf(turn)) continue;
     burst.push(turn);
   }
   burst.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
@@ -353,7 +361,12 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     return { go: true, held, turnIds: wait.turnIds, holder, routeTo };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
-  const { jobId } = await openEnquiryJob(scope, { customerPartyId: from.partyId, by: DESK_INTAKE });
+  const repeatJobId = repeatJobIdOf(first);
+  const { jobId } = await openEnquiryJob(scope, {
+    customerPartyId: from.partyId,
+    by: DESK_INTAKE,
+    ...(repeatJobId ? { repeatJobId } : {}),
+  });
   await linkConversationJob(scope, { conversationId: row.conversationId, jobId, by: DESK_INTAKE });
   for (const turn of burst) {
     await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE });
@@ -393,7 +406,9 @@ async function routeOf(
  * which case the caller lands it there and then routes it. A turn on a job that has since finished
  * is read as if it named none, except that with more than one live job it is the desk's, not held.
  * With more than one live job a turn that names none is held for Ben once she is quiet, and no file
- * is opened. With exactly one, it is put on that job and routed the same way. Anything else is the
+ * is opened. With exactly one, it is put on that job and routed the same way. A "Book again" is
+ * never a live job's: with her desk file open on a job still going it is held for Ben, and otherwise
+ * it is the desk's. What she sends after it is routed as any other message. Anything else is the
  * desk's, which opens a file only when she has none whose job is still going.
  */
 async function routeOrHold(
@@ -418,6 +433,15 @@ async function routeOrHold(
   const live = await liveJobsOf(scope, from.partyId);
   // Close a file whose job has ended before choosing, including when the message is then held.
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
+  // Repeat work belongs to the desk rather than an unrelated live visit: it opens its own enquiry,
+  // where ownership is checked. While her desk file is open on a job still going, it is held for Ben.
+  if (repeatJobIdOf(row)) {
+    if (!standing?.jobId) return null;
+    if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };
+    const jobIds = [...new Set([...live.map((job) => job.jobId), standing.jobId])];
+    await holdForWhichJob(scope, { turnIds: [row.id], jobIds, by: DESK_INTAKE });
+    return { outcome: 'held_for_job', turnIds: [row.id], jobIds };
+  }
   if (row.jobId && (await unendedJob(scope, row.jobId))) {
     // Already on a job that is going: a live one is that handyman's; any other is the conversation
     // the desk already has open.
@@ -529,12 +553,6 @@ async function mediaOf(scope: BusinessScope, rows: TurnRow[]): Promise<Map<strin
   );
 }
 
-/** The words of a recorded turn as the desk reads them. A new email's subject is part of what they wrote. */
-function wordsOf(row: TurnRow): string {
-  const subject = row.channel === 'email' ? (row.subject ?? '').trim() : '';
-  return subject && !/^(re|fwd?)\s*:/i.test(subject) ? `${subject}\n\n${row.body}`.trim() : row.body;
-}
-
 const kindOf = (row: TurnRow, media: TurnMedia[]): Turn['kind'] =>
   row.channel === 'form' ? 'form' : row.channel === 'call' ? 'system' : media.length ? 'media' : 'text';
 
@@ -550,7 +568,7 @@ function land(file: CaseFile, partyId: string, row: TurnRow, media: TurnMedia[])
     direction: 'inbound',
     partyId,
     kind: kindOf(row, media),
-    body: wordsOf(row),
+    body: turnWords(row),
     media,
     runId: null,
     approver: null,
@@ -601,7 +619,7 @@ async function openFor(
         at: first.occurredAt.toISOString(),
         channel: first.channel,
         kind: kindOf(first, media),
-        body: wordsOf(first),
+        body: turnWords(first),
         media,
         ...(first.deliveryId ? { deliveryId: `${first.channel}:${first.deliveryId}` } : {}),
       },

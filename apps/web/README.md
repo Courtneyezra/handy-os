@@ -20,8 +20,8 @@ tracker and the web form:
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API. A message
-  held because she has more than one live job and it names none (`which_job`) shows her words and the
-  jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
+  held because she has more than one live job and it names none, or asks to book again while her desk
+  file is open on work still going (`which_job`), shows her words and the jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
   her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. A callback the customer booked
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
@@ -120,3 +120,17 @@ a fixed session, a fixed clock, and an API that is a table of answers, each chec
 contract so a test cannot render a shape the API would never send. The quote page is tested on its own
 (`src/quote/`) and the web form (`src/enquire/`): the same rule, and no session, because the link, or the
 business in the form's address, is the credential.
+
+Once a job is done or closed, it offers “Book again · ask for the same handyman” through the business
+WhatsApp number, or through the web form when the business has none, with the handyman's first name and
+the completed job reference in the customer's editable message. On WhatsApp, SMS or email the desk checks that the
+sender owns that job before retaining property context and preferring the handyman; a web form proves
+nothing of who sent it, so it opens an ordinary enquiry with the reference as a note for the desk. The
+pre-filled message reads "Book again with <first name> (job <reference>) - what I need doing: ", so
+that one message carries the new work. Only it opens the repeat; every later message is routed as any
+other. While the customer's desk file is open on other work still going, the request is held for Ben
+instead. The previous handyman is preferred only among eligible matches; a replacement is explained
+on the fresh quote before the customer chooses to book. Tracker and completion pages direct changes,
+problems and requests for a replacement to the same Handy desk. Capacity is checked normally.
+
+V1 evidence: `completed-job-rebooking`, the repeat offer-chain tests and the quote page tests.
