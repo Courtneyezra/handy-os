@@ -9,39 +9,18 @@ import {
   createResendProvider,
   createTwilioProvider,
   createTwilioVoiceProvider,
-  type CallTranscriptRequest,
+  readCallRecording,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
-import { schema, withBusiness, type Database } from '@handy-os/db';
+import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
-import type { DocumentStore } from '@handy-os/money';
 import { createS3DocumentStore, createS3ObjectStore, type S3Config } from '@handy-os/orchestration';
-import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
 
 function storageConfig(config: ProductionConfig, fetchImpl: typeof fetch | undefined): S3Config {
   return { ...config.objectStorage, ...(fetchImpl ? { fetch: fetchImpl } : {}) };
-}
-
-async function readRecording(
-  db: Database,
-  documents: DocumentStore,
-  businessId: string,
-  call: CallTranscriptRequest,
-): Promise<{ bytes: Uint8Array; contentType: string } | null> {
-  const documentId = call.recordingDocumentId;
-  if (!documentId) return null;
-  const row = await withBusiness(db, { businessId }, async (scope) => {
-    const [doc] = await scope.tx
-      .select({ storageKey: schema.documents.storageKey })
-      .from(schema.documents)
-      .where(and(eq(schema.documents.businessId, businessId), eq(schema.documents.id, documentId)));
-    return doc ?? null;
-  });
-  if (!row) return null;
-  return documents.get(row.storageKey);
 }
 
 export interface ProductionAppOptions {
@@ -74,7 +53,24 @@ export function createProductionApp(
   const transcriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    readAudio: (call) => readRecording(db, documents, config.businessId, call),
+    readAudio: async ({ recordingDocumentId }) =>
+      recordingDocumentId
+        ? readCallRecording(
+            db,
+            { businessId: config.businessId },
+            recordingDocumentId,
+            documents,
+            (about, reason) =>
+              reportFailure(
+                {
+                  about: 'call recording not stored',
+                  documentId: about.documentId,
+                  callId: about.callId ?? 'none',
+                },
+                reason,
+              ),
+          )
+        : null,
   });
   const auth = createAuthFromEnv(db, {
     NODE_ENV: 'production',

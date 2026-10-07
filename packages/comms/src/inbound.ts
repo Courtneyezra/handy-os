@@ -34,6 +34,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  DuplicateEventError,
   schema,
   withBusiness,
   type BusinessContext,
@@ -729,4 +730,68 @@ export async function recordCallRecording(
     });
     return { outcome: 'recording_attached', callId: call.id, documentId };
   });
+}
+
+/** The durable store a stored call recording is read from. */
+export interface RecordingStore {
+  get(key: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
+}
+
+/** Why a call's recording could not be read: it is not stored yet, or the store would not give it. */
+export type RecordingNotStored = (
+  about: { documentId: string; callId: string | null },
+  reason: unknown,
+) => void;
+
+/**
+ * The audio of a call's recording, read from the durable store. Null for a document this business
+ * does not have. A recording the store does not hold yet, or will not give, is also null: the call
+ * is marked `call.recording_not_stored` once, and `onNotStored` is told.
+ */
+export async function readCallRecording(
+  db: Database,
+  context: BusinessContext,
+  documentId: string,
+  store: RecordingStore,
+  onNotStored?: RecordingNotStored,
+): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  const found = await withBusiness(db, context, async (scope) => {
+    const [doc] = await scope.tx
+      .select({ storageKey: documents.storageKey, durability: documents.durability })
+      .from(documents)
+      .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
+    return doc ?? null;
+  });
+  if (!found) return null;
+  let reason: unknown = 'recording not stored yet';
+  if (found.durability === 'stored') {
+    try {
+      const audio = await store.get(found.storageKey);
+      if (audio && audio.bytes.byteLength > 0) return audio;
+    } catch (error) {
+      reason = error;
+    }
+  }
+  const callId = await withBusiness(db, context, async (scope) => {
+    const [call] = await scope.tx
+      .select({ id: calls.id })
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
+    if (!call) return null;
+    try {
+      await appendEvent(scope, {
+        type: 'call.recording_not_stored',
+        actor: INTAKE,
+        subjectId: call.id,
+        payload: { documentId },
+        idempotencyKey: `call.recording_not_stored:${call.id}:${documentId}`,
+        channel: 'call',
+      });
+    } catch (error) {
+      if (!(error instanceof DuplicateEventError)) throw error;
+    }
+    return call.id;
+  });
+  onNotStored?.({ documentId, callId }, reason);
+  return null;
 }
