@@ -533,6 +533,36 @@ describe('the exceptions queue', () => {
     expect(screen.getByRole('button', { name: 'Send to the founder' })).toBeInTheDocument();
   });
 
+  it('holds a complaint whose refund may already have gone to that amount, with no other way to close it', async () => {
+    const item: ExceptionItem = {
+      id: 'complaint:complaint-3',
+      kind: 'complaint',
+      reason: 'complaint',
+      job: job(6, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(15),
+      urgency: 90,
+      assignee: 'desk',
+      refundedPence: 0,
+      refundFailed: 'refund_pending',
+      pendingPence: 10_000,
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    expect(await screen.findByText(/A refund of £100.00 may already have gone back/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Refund, in pounds')).toHaveValue('100.00');
+    expect(screen.queryByRole('button', { name: 'Close it' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({ body: { resolution: 'refunded', amountPence: 10_000 } }),
+    );
+  });
+
   it('refunds or declines a refund that is Ben’s to decide', async () => {
     const item: ExceptionItem = {
       id: 'refund:refund-2',

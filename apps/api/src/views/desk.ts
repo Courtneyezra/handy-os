@@ -184,6 +184,7 @@ function toItem(
         reason: row.reason,
         refundedPence: row.jobId ? (refunded.get(row.jobId) ?? 0) : 0,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
+        ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
       };
     case 'refund':
       return {
@@ -191,6 +192,7 @@ function toItem(
         kind: 'refund',
         amountPence: row.context.amountPence,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
+        ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
       };
     case 'unallocated_payment':
       return { ...shared, kind: 'unallocated_payment', amountPence: row.context.amountPence };

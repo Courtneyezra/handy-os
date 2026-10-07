@@ -94,7 +94,9 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         happened: (
           <>
             <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>
-            {item.refundFailed && <RefundFailed reason={item.refundFailed} />}
+            {item.refundFailed && (
+              <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+            )}
           </>
         ),
         stopped: `It came to the desk ${timeLabel(item.since, now)}.`,
@@ -110,7 +112,9 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         happened: (
           <>
             <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>
-            {item.refundFailed && <RefundFailed reason={item.refundFailed} />}
+            {item.refundFailed && (
+              <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+            )}
           </>
         ),
         stopped:
@@ -168,10 +172,12 @@ function contextOf(item: ExceptionItem, now: Date): Context {
 }
 
 /** Why the last refund tried on a card did not go back to the customer. */
-function RefundFailed({ reason }: { reason: string }) {
+function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {
   return (
-    <p className="text-red-300">
-      The last refund did not go through ({wordsOf(reason).toLowerCase()}). Nothing was refunded.
+    <p className="hs-alert">
+      {pendingPence === undefined
+        ? `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`
+        : `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`}
     </p>
   );
 }
@@ -240,7 +246,18 @@ interface Action {
 
 const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
 
+/** While a refund may still go back, the card closes only as refunded, for that same amount. */
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
+  const choices = choicesFor(item, canManage);
+  if ((item.kind !== 'complaint' && item.kind !== 'refund') || item.pendingPence === undefined)
+    return choices;
+  return choices.filter(
+    (next) =>
+      next.key !== 'resolveException' || ('resolution' in next.body && next.body.resolution === 'refunded'),
+  );
+}
+
+function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   // A held message carries its own actions on the card (`HeldMessage`).
   if (item.kind === 'held' && item.turnId) return [];
   if (item.assignee === 'founder') {
@@ -315,7 +332,8 @@ export function ExceptionCard({
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
   const [refundPounds, setRefundPounds] = useState('');
-  const refundPence = item.kind === 'complaint' ? poundsToPence(refundPounds) : null;
+  const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
+  const refundPence = item.kind === 'complaint' ? (pendingPence ?? poundsToPence(refundPounds)) : null;
   const canRefundComplaint =
     item.kind === 'complaint' && item.job !== null && (item.assignee !== 'founder' || canManage);
   const given = { note: note.trim(), handyman };
@@ -395,7 +413,8 @@ export function ExceptionCard({
               <label className="hs-stack">
                 Refund, in pounds
                 <input
-                  value={refundPounds}
+                  value={pendingPence === undefined ? refundPounds : (pendingPence / 100).toFixed(2)}
+                  readOnly={pendingPence !== undefined}
                   inputMode="decimal"
                   onChange={(event) => setRefundPounds(event.target.value)}
                   className="hs-field"

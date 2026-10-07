@@ -868,11 +868,20 @@ describe('POST /v1/desk/exceptions', () => {
       post('resolveException', key, { resolution: 'refunded', amountPence }, { as: 'operator', refunds });
     expect((await refund(10_000, lost)).status).toBe(502);
     expect((await refund(5_000, confirming)).status).toBe(400);
+    expect((await refund(30_000, confirming)).status).toBe(400);
+    expect((await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' })).status).toBe(
+      400,
+    );
     expect(asked).toEqual([10_000]);
+    expect(
+      (await read('deskExceptions', { as: 'operator' })).items.filter(
+        (item) => item.kind === 'refund' && item.job?.jobId === jobId,
+      ),
+    ).toEqual([]);
     expect(await taken(jobId)).toBe(before);
     expect(
       (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key),
-    ).toMatchObject({ refundFailed: 'refund_pending' });
+    ).toMatchObject({ refundFailed: 'refund_pending', pendingPence: 10_000 });
     expect((await refund(10_000, confirming)).status).toBe(200);
     expect(asked).toEqual([10_000, 10_000]);
     expect(await taken(jobId)).toBe(before - 9_000);

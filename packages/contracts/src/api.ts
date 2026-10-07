@@ -260,6 +260,8 @@ export const ComplaintException = z.object({
   refundedPence: z.number().int().nonnegative(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
+  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  pendingPence: z.number().int().nonnegative().optional(),
 });
 export type ComplaintException = z.infer<typeof ComplaintException>;
 
@@ -269,6 +271,8 @@ export const RefundException = z.object({
   amountPence: z.number().int().nonnegative(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
+  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  pendingPence: z.number().int().nonnegative().optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 

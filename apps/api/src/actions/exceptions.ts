@@ -162,6 +162,12 @@ export async function resolveDeskException(
     return { id: exceptionId, outcome: 'resolved' };
   }
   const by = partyActor(principal.partyId);
+  if (
+    (open.kind === 'complaint' || open.kind === 'refund') &&
+    open.context.pendingPence !== undefined &&
+    resolution !== 'refunded'
+  )
+    throw new DeskActionError(400, 'bad_request');
   if ((open.kind === 'complaint' || open.kind === 'refund') && resolution === 'refunded') {
     const amount = open.kind === 'refund' ? open.context.amountPence : amountPence;
     if (!open.jobId || amount === undefined) throw new DeskActionError(400, 'bad_request');
@@ -206,8 +212,14 @@ async function refundThroughProvider(
     db,
     principal,
     async (scope) => {
+      const pending = open.context.pendingPence;
+      if (pending !== undefined && pending !== amountPence) throw new DeskActionError(400, 'bad_request');
       const refunded = await refundedOnJob(scope, jobId);
-      if (!can(principal, 'business.manage') && refundAssignee(amountPence, refunded) === 'founder') {
+      if (
+        pending === undefined &&
+        !can(principal, 'business.manage') &&
+        refundAssignee(amountPence, refunded) === 'founder'
+      ) {
         if (open.kind === 'refund') {
           await reassignException(scope, { key: open.key, to: 'founder', by, at: now });
           return { outcome: 'reassigned' as const };
@@ -231,8 +243,6 @@ async function refundThroughProvider(
         return { outcome: 'resolved' as const };
       }
       if (!payments) throw new DeskActionError(503, 'payments_not_configured');
-      const pending = open.context.pendingPence;
-      if (pending !== undefined && pending !== amountPence) throw new DeskActionError(400, 'bad_request');
       await assertRefundable(scope, jobId, amountPence);
       return { attempt: await refundAttemptKey(scope, open.id) };
     },
