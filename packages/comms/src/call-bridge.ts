@@ -43,6 +43,7 @@ import {
   partyArrivedFrom,
   type Principal,
 } from '@handy-os/identity';
+import { raiseCallToReconcile } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
@@ -318,7 +319,64 @@ async function advance(
     ...(row.jobId ? { jobId: row.jobId } : {}),
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
-  return { ...row, ...next };
+  const moved = { ...row, ...next };
+  if (to === 'failed' && (moved.jobId || moved.conversationId)) {
+    const callId = await ensureFailedCall(scope, moved, now);
+    if (callId) {
+      await raiseCallToReconcile(scope, {
+        jobId: moved.jobId,
+        conversationId: moved.conversationId,
+        callId,
+        by: BRIDGE,
+        at: now,
+      });
+      return { ...moved, callId };
+    }
+  }
+  return moved;
+}
+
+/**
+ * The call a failed bridge is reconciled against. A dial that never reached the provider has no call
+ * row yet: one is recorded as failed, so the card has a call to point at.
+ */
+async function ensureFailedCall(scope: BusinessScope, row: Bridge, now: Date): Promise<string | null> {
+  if (row.callId) return row.callId;
+  const providerCallId = row.parentCallSid ?? `bridge:${row.id}`;
+  const [known] = await scope.tx
+    .select({ id: calls.id })
+    .from(calls)
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, providerCallId)))
+    .limit(1);
+  const callId = known?.id ?? randomUUID();
+  if (!known) {
+    await scope.tx.insert(calls).values({
+      id: callId,
+      businessId: scope.businessId,
+      providerCallId,
+      direction: row.direction,
+      status: 'failed',
+      partyId: row.customerPartyId,
+      conversationId: row.conversationId,
+      occurredAt: row.occurredAt,
+      endedAt: now,
+    });
+    await appendEvent(scope, {
+      type: 'call.recorded',
+      actor: BRIDGE,
+      subjectId: callId,
+      payload: { direction: row.direction, status: 'failed' },
+      idempotencyKey: `call.recorded:${providerCallId}`,
+      occurredAt: now,
+      channel: 'call',
+      ...(row.jobId ? { jobId: row.jobId } : {}),
+      ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
+    });
+  } else {
+    await closeCall(scope, { callId }, 'failed', now);
+  }
+  await note(scope, row, { callId }, `bridge.noted:${row.id}:failed-call`, now);
+  return callId;
 }
 
 /** What the provider leg became when the bridge ended without a conversation. */
@@ -892,6 +950,19 @@ async function rememberTranscript(
     ...(row.jobId ? { jobId: row.jobId } : {}),
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
+  if (
+    recording === 'untranscribed' &&
+    row.recording !== 'untranscribed' &&
+    (row.jobId || conversationId) &&
+    row.callId
+  )
+    await raiseCallToReconcile(scope, {
+      jobId: row.jobId,
+      conversationId,
+      callId: row.callId,
+      by: BRIDGE,
+      at: now,
+    });
 }
 
 async function pointCallAtTurn(
@@ -1351,6 +1422,14 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
     ...(open.jobId ? { jobId: open.jobId } : {}),
     ...(open.customerPartyId ? { partyId: open.customerPartyId } : {}),
   });
+  if (open.status === 'failed' && (open.jobId || open.conversationId))
+    await raiseCallToReconcile(scope, {
+      jobId: open.jobId,
+      conversationId: open.conversationId,
+      callId: recordedCallId,
+      by: BRIDGE,
+      at: open.now,
+    });
   return bridgeId;
 }
 

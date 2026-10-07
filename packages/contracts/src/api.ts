@@ -216,7 +216,8 @@ const reasonWord = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const exception = {
   /** Stable for as long as the exception stands: its kind and the row it is about. */
   id: z.string().min(1),
-  job: JobCard,
+  /** Null when there is no job yet: a failed message or call on an enquiry. */
+  job: JobCard.nullable(),
   customerName: z.string(),
   since: at,
   urgency: z.number().int().min(0).max(100),
@@ -255,6 +256,12 @@ export const ComplaintException = z.object({
   ...exception,
   kind: z.literal('complaint'),
   reason: reasonWord,
+  /** What the job has had back already: a refund that takes it past £250 is the founder's. */
+  refundedPence: z.number().int().nonnegative(),
+  /** Why the provider did not confirm the last refund tried on it. */
+  refundFailed: reasonWord.optional(),
+  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  pendingPence: z.number().int().nonnegative().optional(),
 });
 export type ComplaintException = z.infer<typeof ComplaintException>;
 
@@ -262,6 +269,10 @@ export const RefundException = z.object({
   ...exception,
   kind: z.literal('refund'),
   amountPence: z.number().int().nonnegative(),
+  /** Why the provider did not confirm the last refund tried on it. */
+  refundFailed: reasonWord.optional(),
+  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  pendingPence: z.number().int().nonnegative().optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 
@@ -287,7 +298,7 @@ export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
 export const MessageUnsentException = z.object({
   ...exception,
   kind: z.literal('message_unsent'),
-  /** Why the gate refused it: a word, never the message. */
+  /** Why it did not arrive: a word, never the message. */
   reason: reasonWord,
 });
 export type MessageUnsentException = z.infer<typeof MessageUnsentException>;
@@ -922,6 +933,8 @@ export const API_ROUTES = {
       resolution: z.enum(EXCEPTION_RESOLUTIONS),
       /** How it was settled. Required to close a `held` card. */
       note: z.string().trim().min(1).max(500).optional(),
+      /** What to refund when a complaint is closed as a refund. */
+      amountPence: z.number().int().positive().optional(),
     }),
     response: ExceptionActionResult,
   },
@@ -1021,6 +1034,25 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['quotes.accept', 'approvals.decide'],
     response: ExtraDeclinedResponse,
+  },
+  /** Ben opens a complaint on a job. A second ask while it is open returns the same card. */
+  raiseJobComplaint: {
+    path: '/v1/jobs/:jobId/complaints',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
+  },
+  /**
+   * Ben asks for a refund. When it would take the job's refunds past £250, the card is the founder's.
+   * Nothing is posted until it is resolved.
+   */
+  raiseJobRefund: {
+    path: '/v1/jobs/:jobId/refunds',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ amountPence: z.number().int().positive() }),
+    response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
   },
 } as const satisfies Record<string, ApiRoute>;
 

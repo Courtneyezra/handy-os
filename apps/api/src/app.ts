@@ -38,6 +38,7 @@ import {
 } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import type { PaymentProvider } from '@handy-os/money';
 import { assertRoutingConfigured, memoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -52,6 +53,8 @@ import {
 import { Hono } from 'hono';
 import {
   DeskActionError,
+  raiseJobComplaint,
+  raiseJobRefund,
   reassignDeskException,
   resolveDeskException,
   type ReassignBody,
@@ -114,6 +117,8 @@ export interface AppOptions {
    * sent: a caller with no providers sends nothing.
    */
   delivery?: { providers: Providers; now?: () => Date };
+  /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
+  payments?: PaymentProvider;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -202,6 +207,7 @@ export function createApp({
   notices = null,
   photos = memoryObjectStore(),
   delivery,
+  payments,
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -375,9 +381,10 @@ export function createApp({
   };
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note } = body as {
+    const { resolution, note, amountPence } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
       note?: string;
+      amountPence?: number;
     };
     return resolveDeskException(
       auth.db,
@@ -388,8 +395,42 @@ export function createApp({
       note,
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
       delivery ?? null,
+      amountPence,
+      payments ?? null,
     );
   });
+  const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {
+    const route: ApiRoute = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (route.anyOf.length && !route.anyOf.some((capability) => can(principal, capability)))
+        return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId') ?? '';
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      const raw: unknown = await c.req.json().catch(() => null);
+      const parsed = route.body?.safeParse(raw);
+      if (!parsed?.success) return refuse(400, 'bad_request');
+      const now = auth.now?.() ?? new Date();
+      try {
+        const answer =
+          key === 'raiseJobComplaint'
+            ? await raiseJobComplaint(auth.db, principal, jobId, now)
+            : await raiseJobRefund(
+                auth.db,
+                principal,
+                jobId,
+                (parsed.data as { amountPence: number }).amountPence,
+                now,
+              );
+        return c.json(route.response.parse(answer));
+      } catch (error) {
+        if (error instanceof DeskActionError) return refuse(error.status, error.code);
+        throw error;
+      }
+    });
+  };
+  raiseOnJob('raiseJobComplaint');
+  raiseOnJob('raiseJobRefund');
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
   );

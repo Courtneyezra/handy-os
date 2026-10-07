@@ -436,6 +436,13 @@ describe('a handyman calling the customer', () => {
       [seeded.first.businessId],
     );
     expect(broken).toEqual({ status: 'failed', error: 'dial_failed' });
+    const [card] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.business_id = $1 and b.error = 'dial_failed' and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [seeded.first.businessId],
+    );
+    expect(card?.n).toBe(1);
 
     const runId = `run-${randomUUID()}`;
     const first = placed(
@@ -628,6 +635,13 @@ describe('a handyman calling the customer', () => {
       deps(),
     );
     expect(await row(call.bridgeId)).toMatchObject({ status: 'completed', recording: 'untranscribed' });
+    const [review] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [call.bridgeId],
+    );
+    expect(review?.n).toBe(1);
     const [empty] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
       `bridge:${call.bridgeId}`,
     ]);
@@ -847,6 +861,46 @@ describe('an inbound call to the business number', () => {
     expect(event?.payload.documentId).toEqual(expect.any(String));
   });
 
+  it('a call before there is a job still reaches Ben, on its conversation, when it cannot be read', async () => {
+    const office = '+441632960011';
+    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    transcriber.text = null;
+    try {
+      const callSid = sid();
+      const ringing = await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: '+447700900871', to: business().businessPhone },
+        deps(),
+      );
+      expect(ringing).toContain(office);
+      const [open] = await t.admin<{ id: string; job_id: string | null; conversation_id: string }>(
+        `select id, job_id, conversation_id from bridge_calls where parent_call_sid = $1`,
+        [callSid],
+      );
+      expect(open?.job_id).toBeNull();
+      await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
+      await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'business',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 30 },
+        deps(),
+      );
+      expect((await row(open!.id)).recording).toBe('untranscribed');
+      const cards = await t.admin<{ job_id: string | null }>(
+        `select job_id from exceptions
+         where business_id = $1 and conversation_id = $2 and kind = 'call_to_reconcile' and resolved_at is null`,
+        [business().businessId, open!.conversation_id],
+      );
+      expect(cards).toEqual([{ job_id: null }]);
+    } finally {
+      transcriber.text = '[Handyman]: On my way.';
+      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+    }
+  });
+
   it('rings the office handset after the assignee, and never the number the customer called', async () => {
     await setSetting(business(), 'call.business_fallback_e164', business().businessPhone, 'value');
     try {
@@ -959,6 +1013,13 @@ describe('an inbound call to the business number', () => {
         [callSid],
       );
       expect(failed).toEqual({ status: 'failed', error: 'switched_off' });
+      const [cards] = await t.admin<{ n: number }>(
+        `select count(*)::int as n from exceptions e
+         join calls c on c.business_id = e.business_id and c.id = (e.context->>'callId')::uuid
+         where c.provider_call_id = $1`,
+        [callSid],
+      );
+      expect(cards?.n).toBe(0);
     } finally {
       await setSetting(business(), 'call.bridge_enabled', true, 'switch');
     }

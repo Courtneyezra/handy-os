@@ -18,17 +18,18 @@ import {
   type ExceptionItem,
   type ExceptionsView,
   type HeldTurnView,
+  type JobCard,
   type OfferTrail,
   type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { listOpenExceptions, type OpenException } from '@handy-os/desk';
+import { listOpenExceptions, refundedOnJob, type OpenException } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { loadJobs, OPEN_STAGES, type JobRecord } from './jobs';
+import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, jobs, parties, roleAssignments } = schema;
+const { assignments, conversations, jobs, parties, roleAssignments } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -64,14 +65,44 @@ async function loadHandymen(scope: BusinessScope): Promise<Handyman[]> {
   return rows.sort((a, b) => a.name.localeCompare(b.name) || a.partyId.localeCompare(b.partyId));
 }
 
+/** The customer's name on each conversation a card with no job yet is about. */
+async function conversationCustomers(
+  scope: BusinessScope,
+  conversationIds: string[],
+): Promise<Map<string, string>> {
+  if (!conversationIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ id: conversations.id, name: parties.displayName })
+    .from(conversations)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, conversations.businessId), eq(parties.id, conversations.partyId)),
+    )
+    .where(
+      and(
+        eq(conversations.businessId, scope.businessId),
+        inArray(conversations.id, [...new Set(conversationIds)]),
+      ),
+    );
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
 export const storedExceptions: ExceptionSource = async (scope) => {
   const open = await listOpenExceptions(scope);
-  const jobIds = open.map((row) => row.jobId);
+  const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
+  const customers = await conversationCustomers(
+    scope,
+    open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
+  );
+  const refunded = new Map<string, number>();
+  for (const row of open)
+    if (row.kind === 'complaint' && row.jobId && !refunded.has(row.jobId))
+      refunded.set(row.jobId, await refundedOnJob(scope, row.jobId));
   const trails = await loadOfferTrails(
     scope,
-    open.filter((row) => row.kind === 'unassigned').map((row) => row.jobId),
+    open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
   );
   const handymanIds = open.flatMap((row) =>
     row.kind === 'outside_guardrails' ? [row.context.handymanPartyId] : [],
@@ -86,22 +117,42 @@ export const storedExceptions: ExceptionSource = async (scope) => {
     for (const row of rows) names.set(row.id, row.name);
   }
   return open.flatMap((row) => {
+    if (!row.jobId) {
+      const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
+      return customerName === undefined
+        ? []
+        : [toItem(row, null, customerName, [], names, handymen, refunded)];
+    }
     const record = records.get(row.jobId);
-    return record ? [toItem(row, record, trails.get(row.jobId) ?? [], names, handymen)] : [];
+    return record
+      ? [
+          toItem(
+            row,
+            record.card,
+            record.customerName,
+            trails.get(row.jobId) ?? [],
+            names,
+            handymen,
+            refunded,
+          ),
+        ]
+      : [];
   });
 };
 
 function toItem(
   row: OpenException,
-  record: JobRecord,
+  job: JobCard | null,
+  customerName: string,
   offers: OfferTrail[],
   names: ReadonlyMap<string, string>,
   handymen: Handyman[],
+  refunded: ReadonlyMap<string, number>,
 ): ExceptionItem {
   const shared = {
     id: row.key,
-    job: record.card,
-    customerName: record.customerName,
+    job,
+    customerName,
     since: row.raisedAt.toISOString(),
     urgency: row.urgency,
     assignee: row.assignee,
@@ -127,9 +178,22 @@ function toItem(
         maxSteps: row.context.maxSteps,
       };
     case 'complaint':
-      return { ...shared, kind: 'complaint', reason: row.reason };
+      return {
+        ...shared,
+        kind: 'complaint',
+        reason: row.reason,
+        refundedPence: row.jobId ? (refunded.get(row.jobId) ?? 0) : 0,
+        ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
+        ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
+      };
     case 'refund':
-      return { ...shared, kind: 'refund', amountPence: row.context.amountPence };
+      return {
+        ...shared,
+        kind: 'refund',
+        amountPence: row.context.amountPence,
+        ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
+        ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
+      };
     case 'unallocated_payment':
       return { ...shared, kind: 'unallocated_payment', amountPence: row.context.amountPence };
     case 'paid_without_date':
@@ -222,7 +286,13 @@ export async function exceptionsQueue(
   const items: ExceptionItem[] = [...(await storedExceptions(scope, now))];
   for (const source of [messagesForWhichJob, ...extras]) items.push(...(await source(scope, now)));
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
-  return { items, runningFine: await runningFine(scope, new Set(items.map((item) => item.job.jobId))) };
+  return {
+    items,
+    runningFine: await runningFine(
+      scope,
+      new Set(items.flatMap((item) => (item.job ? [item.job.jobId] : []))),
+    ),
+  };
 }
 
 /** How many jobs the desk's list carries at most. It is a list to look through, not a report. */

@@ -2,8 +2,8 @@
  * Ben's exceptions: the one queue of what needs a person, and nothing else.
  *
  * A lane raises one through `raiseException` (@handy-os/desk). The queue ranks by how much is at
- * stake, then by how long it has waited. A refund above `BEN_REFUND_LIMIT_PENCE` (£250) is the
- * founder's: Ben sees it and does not decide it.
+ * stake, then by how long it has waited. A refund that would take a job's refunds past
+ * `BEN_REFUND_LIMIT_PENCE` (£250) is the founder's: Ben sees it and does not decide it.
  *
  * A payload and a context carry ids and state, never a person's words or a price the handyman must
  * not see. The customer's price stays on the quote; this record says that something needs a person.
@@ -20,7 +20,7 @@ import { z } from 'zod';
  *   unallocated_payment  money arrived and is not on a job yet (the checkout lane raises it)
  *   paid_without_date    a job was paid and has no date (the checkout lane raises it)
  *   receipt_to_check     a receipt is waiting to be looked at; it does not hold the job up
- *   message_unsent       a handyman's message could not be sent
+ *   message_unsent       a message to the customer could not be delivered
  *   call_to_reconcile    a call is waiting to be reconciled
  *   held                 something else the desk held for a person
  */
@@ -100,8 +100,16 @@ export const EXCEPTION_CONTEXT = {
     stepMinutes: z.number().int().positive(),
     maxSteps: z.number().int().nonnegative(),
   }),
-  complaint: z.strictObject({}),
-  refund: z.strictObject({ amountPence: pence }),
+  /**
+   * `refundFailed`: why the provider did not confirm the last refund tried on it. `pendingPence`: the
+   * amount of a refund the provider may still confirm; a retry asks after that one, for that amount.
+   */
+  complaint: z.strictObject({ refundFailed: reasonWord.optional(), pendingPence: pence.optional() }),
+  refund: z.strictObject({
+    amountPence: pence,
+    refundFailed: reasonWord.optional(),
+    pendingPence: pence.optional(),
+  }),
   unallocated_payment: z.strictObject({
     amountPence: pence,
     /** An id for the payment, not a sentence about it. */
@@ -117,12 +125,15 @@ export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
   (typeof EXCEPTION_CONTEXT)[K]
 >;
 
-/** Ben decides a refund up to this. Above it, the exception is the founder's. £250. */
+/** Ben decides refunds on a job up to this, all of them together. Beyond it, the founder does. £250. */
 export const BEN_REFUND_LIMIT_PENCE = 25_000;
 
-/** Who decides a refund of this size. Above £250, the founder; Ben sees it labelled and does not decide. */
-export function refundAssignee(amountPence: number): ExceptionAssignee {
-  return amountPence > BEN_REFUND_LIMIT_PENCE ? 'founder' : 'desk';
+/**
+ * Who decides a refund of this size, on a job that has had `refundedPence` back already. Past £250
+ * on the job, the founder; Ben sees it labelled and does not decide.
+ */
+export function refundAssignee(amountPence: number, refundedPence = 0): ExceptionAssignee {
+  return refundedPence + amountPence > BEN_REFUND_LIMIT_PENCE ? 'founder' : 'desk';
 }
 
 /**

@@ -6,13 +6,18 @@
  * through the API. A message held because it named none of her live jobs (`which_job`) is shown on
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
-import type { ExceptionItem, ExceptionKind, ExceptionResolution } from '@handy-os/contracts';
+import {
+  refundAssignee,
+  type ExceptionItem,
+  type ExceptionKind,
+  type ExceptionResolution,
+} from '@handy-os/contracts';
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from '../lib/format';
+import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { jobHref } from './HandymanWork';
@@ -86,18 +91,37 @@ function contextOf(item: ExceptionItem, now: Date): Context {
     }
     case 'complaint':
       return {
-        happened: <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>,
+        happened: (
+          <>
+            <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>
+            {item.refundFailed && (
+              <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+            )}
+          </>
+        ),
         stopped: `It came to the desk ${timeLabel(item.since, now)}.`,
-        options: ['Look at the job and close it'],
+        options: item.job
+          ? [
+              'Look at the job and close it',
+              'Refund up to £250 on the job, or send a larger one to the founder',
+            ]
+          : ['Answer the customer and close it'],
       };
     case 'refund':
       return {
-        happened: <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>,
+        happened: (
+          <>
+            <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>
+            {item.refundFailed && (
+              <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+            )}
+          </>
+        ),
         stopped:
           item.assignee === 'founder'
-            ? 'Above £250 it is the founder’s. You can see it, and you do not decide it.'
-            : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 it is yours.`,
-        options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it'],
+            ? 'Past £250 on the job it is the founder’s. You can see it, and you do not decide it.'
+            : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 on the job it is yours.`,
+        options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it', 'Decline it'],
       };
     case 'unallocated_payment':
       return {
@@ -119,7 +143,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       };
     case 'message_unsent':
       return {
-        happened: <p>A handyman’s message could not be sent ({wordsOf(item.reason).toLowerCase()}).</p>,
+        happened: <p>A message to the customer could not be sent ({wordsOf(item.reason).toLowerCase()}).</p>,
         stopped: 'The customer has not had it.',
         options: ['Send it another way'],
       };
@@ -145,6 +169,17 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Open the job and decide'],
       };
   }
+}
+
+/** Why the last refund tried on a card did not go back to the customer. */
+function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {
+  return (
+    <p className="hs-alert">
+      {pendingPence === undefined
+        ? `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`
+        : `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`}
+    </p>
+  );
 }
 
 /** The held message, the jobs it was held between, the action that puts it on a live one, and Done. */
@@ -211,7 +246,18 @@ interface Action {
 
 const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
 
+/** While a refund may still go back, the card closes only as refunded, for that same amount. */
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
+  const choices = choicesFor(item, canManage);
+  if ((item.kind !== 'complaint' && item.kind !== 'refund') || item.pendingPence === undefined)
+    return choices;
+  return choices.filter(
+    (next) =>
+      next.key !== 'resolveException' || ('resolution' in next.body && next.body.resolution === 'refunded'),
+  );
+}
+
+function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   // A held message carries its own actions on the card (`HeldMessage`).
   if (item.kind === 'held' && item.turnId) return [];
   if (item.assignee === 'founder') {
@@ -224,6 +270,10 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' },
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
     ];
+  if (item.kind === 'complaint')
+    return [{ label: 'Close it', key: 'resolveException', body: { resolution: 'cleared' } }];
+  if (item.kind === 'refund')
+    return [done(item), { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' } }];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
     return guardrailChoices(item);
@@ -255,7 +305,11 @@ function done(item: ExceptionItem): Action {
             : item.kind === 'outside_guardrails'
               ? 'approved'
               : 'cleared';
-  return { label: 'Done', key: 'resolveException', body: { resolution } };
+  return {
+    label: item.kind === 'refund' ? 'Refund it' : 'Done',
+    key: 'resolveException',
+    body: { resolution },
+  };
 }
 
 export function ExceptionCard({
@@ -277,6 +331,11 @@ export function ExceptionCard({
   const [nobodyNew, setNobodyNew] = useState(false);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
+  const [refundPounds, setRefundPounds] = useState('');
+  const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
+  const refundPence = item.kind === 'complaint' ? (pendingPence ?? poundsToPence(refundPounds)) : null;
+  const canRefundComplaint =
+    item.kind === 'complaint' && item.job !== null && (item.assignee !== 'founder' || canManage);
   const given = { note: note.trim(), handyman };
   const bodyOf = (next: Action) =>
     next.needs === 'note'
@@ -294,7 +353,7 @@ export function ExceptionCard({
         label={label}
         title={
           <h2 className="hs-big">
-            <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link>
+            {item.job ? <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link> : 'No job yet'}
           </h2>
         }
         detail={
@@ -304,7 +363,7 @@ export function ExceptionCard({
           </>
         }
       >
-        <JobFacts job={item.job} />
+        {item.job && <JobFacts job={item.job} />}
         <div className="hs-stack" style={{ marginTop: 12 }}>
           <div>
             <Eyebrow>What happened</Eyebrow>
@@ -350,13 +409,28 @@ export function ExceptionCard({
                 </select>
               </label>
             )}
-            {actions.length > 0 && (
+            {canRefundComplaint && (
+              <label className="hs-stack">
+                Refund, in pounds
+                <input
+                  value={pendingPence === undefined ? refundPounds : (pendingPence / 100).toFixed(2)}
+                  readOnly={pendingPence !== undefined}
+                  inputMode="decimal"
+                  onChange={(event) => setRefundPounds(event.target.value)}
+                  className="hs-field"
+                />
+              </label>
+            )}
+            {(actions.length > 0 || (canRefundComplaint && refundPence !== null)) && (
               <div className="hs-row">
                 {actions.map((next) => (
                   <Button
                     key={next.label}
                     variant={
-                      next.label === 'Done' || next.label === 'Assign' || next.label.startsWith('Approve')
+                      next.label === 'Done' ||
+                      next.label === 'Refund it' ||
+                      next.label === 'Assign' ||
+                      next.label.startsWith('Approve')
                         ? 'dark'
                         : 'ghost'
                     }
@@ -374,6 +448,30 @@ export function ExceptionCard({
                     {next.label}
                   </Button>
                 ))}
+                {canRefundComplaint && refundPence !== null && (
+                  <Button
+                    variant="dark"
+                    block={false}
+                    disabled={action.isPending}
+                    onClick={() => {
+                      setFailed(false);
+                      void action
+                        .mutateAsync({
+                          key: 'resolveException',
+                          exceptionId: item.id,
+                          body: { resolution: 'refunded', amountPence: refundPence },
+                        })
+                        .catch(() => setFailed(true));
+                    }}
+                  >
+                    {pendingPence === undefined &&
+                    refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
+                      'founder' &&
+                    !canManage
+                      ? 'Send to the founder'
+                      : 'Refund'}
+                  </Button>
+                )}
               </div>
             )}
             {failed && (

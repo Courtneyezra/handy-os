@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor, type JobStage } from '@handy-os/contracts';
+import { exceptionKey, systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
 import { sql } from 'drizzle-orm';
 import {
@@ -16,7 +16,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { setStage } from './case-file';
+import { holdItem, setStage } from './case-file';
+import { listOpenExceptions, resolveException } from './exceptions';
 import {
   CaseFileConflictError,
   createCaseFile,
@@ -209,5 +210,117 @@ describe('the durable store', () => {
     const own = await inBusiness((scope) => loadCaseFile(scope, seeded.second.caseFileId), seeded.second);
     expect(own!.file.stage).toBe('done');
     expect(await inBusiness((scope) => loadCaseFile(scope, seeded.second.caseFileId))).toBeNull();
+  });
+
+  it('raises a complaint and a priced refund, and does not open a card Ben has already closed', async () => {
+    const stored = await kept(seeded.first.parties.operator);
+    const hold = (exception: 'complaint' | 'refund' | 'date_unconfirmed', asked: string, reason: string) => {
+      const held = holdItem(stored.file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked,
+        reason,
+        missing: { kind: 'rule', name: exception },
+        exception,
+      });
+      if (!held.ok) throw new Error(held.reason);
+      return held.value.id;
+    };
+    const complaintId = hold('complaint', 'The tap is still dripping', 'The customer complained');
+    const refundId = hold('refund', 'Please refund £40.50 of the deposit', 'A refund was asked for');
+    const vagueId = hold('refund', 'Can I have my money back', 'No figure was named');
+    const founderId = hold('refund', 'Refund £300 please', 'Above what Ben may refund');
+    hold('date_unconfirmed', 'Tuesday might work', 'The date is not confirmed');
+
+    const saved = await inBusiness((scope) => saveCaseFile(scope, stored, { by: TEST }));
+    const open = await inBusiness(listOpenExceptions);
+    const keys = open.map((row) => row.key);
+    expect(keys).toContain(exceptionKey.complaint(complaintId));
+    expect(keys).toContain(exceptionKey.refund(refundId));
+    expect(keys).toContain(exceptionKey.complaint(vagueId));
+    expect(keys).not.toContain(exceptionKey.refund(vagueId));
+    expect(open.find((row) => row.key === exceptionKey.refund(refundId))).toMatchObject({
+      kind: 'refund',
+      assignee: 'desk',
+      context: { amountPence: 4050 },
+    });
+    expect(open.find((row) => row.key === exceptionKey.complaint(vagueId))).toMatchObject({
+      kind: 'complaint',
+      reason: 'refund',
+    });
+    expect(open.find((row) => row.key === exceptionKey.refund(founderId))).toMatchObject({
+      assignee: 'founder',
+      context: { amountPence: 30_000 },
+    });
+
+    await inBusiness((scope) =>
+      resolveException(scope, {
+        key: exceptionKey.complaint(complaintId),
+        resolution: 'cleared',
+        by: TEST,
+      }),
+    );
+    await inBusiness((scope) => saveCaseFile(scope, saved, { by: TEST }));
+    expect((await inBusiness(listOpenExceptions)).map((row) => row.key)).not.toContain(
+      exceptionKey.complaint(complaintId),
+    );
+  });
+
+  it('reads thousands in a refund, leaves two different figures for Ben to name, and raises one with no job yet', async () => {
+    const second = seeded.second;
+    const stored = await kept(second.parties.admin, second);
+    const hold = (file: typeof stored.file, asked: string) => {
+      const held = holdItem(file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked,
+        reason: `A refund was asked for: ${asked}`,
+        missing: { kind: 'rule', name: 'refund' },
+        exception: 'refund',
+      });
+      if (!held.ok) throw new Error(held.reason);
+      return held.value.id;
+    };
+    const thousandId = hold(stored.file, 'Refund £1,000 please');
+    const twoId = hold(stored.file, 'I paid £300 deposit, please refund £50');
+    const sameId = hold(stored.file, 'Refund £50, that is £50.00 in all');
+    await inBusiness((scope) => saveCaseFile(scope, stored, { by: TEST }), second);
+    const open = await inBusiness(listOpenExceptions, second);
+    expect(open.find((row) => row.key === exceptionKey.refund(thousandId))).toMatchObject({
+      assignee: 'founder',
+      context: { amountPence: 100_000 },
+    });
+    expect(open.find((row) => row.key === exceptionKey.refund(twoId))).toBeUndefined();
+    expect(open.find((row) => row.key === exceptionKey.complaint(twoId))).toMatchObject({
+      kind: 'complaint',
+      reason: 'refund',
+    });
+    expect(open.find((row) => row.key === exceptionKey.refund(sameId))).toMatchObject({
+      context: { amountPence: 5_000 },
+    });
+
+    const { file } = openConversation(
+      { personId: second.parties.vatContractor, text: 'You never came' },
+      { newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+    );
+    const enquiry = await inBusiness(
+      (scope) =>
+        createCaseFile(scope, {
+          file,
+          conversationId: second.conversationId,
+          partyId: second.parties.vatContractor,
+          jobId: null,
+          by: TEST,
+        }),
+      second,
+    );
+    const joblessId = hold(enquiry.file, 'Refund £40 please');
+    await inBusiness((scope) => saveCaseFile(scope, enquiry, { by: TEST }), second);
+    const jobless = (await inBusiness(listOpenExceptions, second)).find(
+      (row) => row.key === exceptionKey.complaint(joblessId),
+    );
+    expect(jobless).toMatchObject({
+      kind: 'complaint',
+      jobId: null,
+      conversationId: second.conversationId,
+    });
   });
 });

@@ -12,6 +12,16 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 });
 const DATE_KEY = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
 
+/** Whole pounds, or pounds and pence, as a positive number of pence. Anything else is not an amount. */
+export function poundsToPence(text: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!match?.[1]) return null;
+  const fraction = match[2] ?? '';
+  const pence = Number(match[1]) * 100 + (fraction ? Number(fraction.padEnd(2, '0')) : 0);
+  if (!Number.isSafeInteger(pence) || pence < 1 || pence > 100_000_000) return null;
+  return pence;
+}
+
 /** A working time: "45 min", "2h", "3h 30m". */
 export function minutesLabel(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;

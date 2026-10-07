@@ -2182,14 +2182,18 @@ export const payouts = pgTable(
 /**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
  * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
- * again afterwards. A refund above £250 has assignee `founder`: Ben sees it and does not decide it.
+ * again afterwards. A refund that takes a job past £250 has assignee `founder`: Ben sees it and does
+ * not decide it.
  */
 export const exceptions = pgTable(
   'exceptions',
   {
     id: id(),
     businessId: businessId(),
-    jobId: uuid('job_id').notNull(),
+    /** The job it is about. Null before there is one: then it is about `conversation_id`. */
+    jobId: uuid('job_id'),
+    /** The customer's conversation, for a card raised before there is a job (an enquiry's failed message or call). */
+    conversationId: uuid('conversation_id'),
     kind: text('kind', { enum: EXCEPTION_KINDS }).notNull(),
     /** A word (`offers_ran_out`), never a sentence someone wrote. */
     reason: text('reason').notNull(),
@@ -2211,6 +2215,12 @@ export const exceptions = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('exceptions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'exceptions_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    check('exceptions_about_check', sql`${t.jobId} is not null or ${t.conversationId} is not null`),
     // One open exception per public key. A resolved one leaves the key free to be raised again.
     uniqueIndex('exceptions_open_key')
       .on(t.businessId, t.publicKey)

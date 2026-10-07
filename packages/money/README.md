@@ -43,6 +43,7 @@ change.
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
 | `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
+| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
 
 ## The rules
 
@@ -135,8 +136,12 @@ but not yet done are the accountant's.
   `local_only`: a restart loses the bytes.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
-- No refunds, and no voiding or reissuing of an invoice. Money that arrives for a checkout already
-  closed is held unallocated and raised to the desk; deciding on it is a person's.
+- A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
+  the provider's `refundPayment` first. Only when the provider confirms it is it one ledger adjustment
+  (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
+  A refund the provider refuses, or has not yet confirmed, posts nothing.
+  The invoice is not voided or reissued. Money that arrives for a checkout already closed is held
+  unallocated and raised to the desk; deciding on it is still a person's, and this refund is how.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.

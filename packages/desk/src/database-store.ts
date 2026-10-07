@@ -20,6 +20,7 @@ import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile } from './case-file';
+import { raiseConversationHolds } from './exceptions';
 
 const { caseFiles, events, invoices, jobs, objectives } = schema;
 
@@ -160,6 +161,13 @@ export async function saveCaseFile(
     partyId: held.partyId,
     ...(held.jobId ? { jobId: held.jobId } : {}),
     ...(about.runId ? { runId: about.runId } : {}),
+  });
+  await raiseConversationHolds(scope, {
+    jobId: held.jobId,
+    conversationId: held.conversationId,
+    held: file.held,
+    by: about.by,
+    at: about.now,
   });
   return { ...held, revision };
 }

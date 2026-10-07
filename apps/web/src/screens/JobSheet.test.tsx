@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /** The job sheet, for each of the three people who can open one. */
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { pathOf } from '../api/client';
 import { job, meAs, minutesAgo, sheet, trail } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
@@ -51,7 +53,8 @@ describe('the job sheet', () => {
     expect(visit).toHaveTextContent('Nottingham NG3 1AA');
     expect(visit).toHaveTextContent('Getting in: Side gate is unlocked.');
     expect(visit).toHaveTextContent('Parking: On the street, outside.');
-    // The chain and the record are the desk's.
+    // The chain, the record, and Ben's complaint and refund are the desk's.
+    expect(screen.queryByRole('region', { name: 'For Ben' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Offers' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'What has happened' })).not.toBeInTheDocument();
   });
@@ -153,6 +156,31 @@ describe('the job sheet', () => {
       'Job stage changed10:00, by the desk',
     ]);
     expect(section('The visit')).toHaveTextContent('3 Example Road');
+    expect(section('For Ben')).toBeInTheDocument();
+  });
+
+  it('lets the desk open a complaint and ask for a refund', async () => {
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...answer('me', meAs('operator')),
+        ...answer('jobSheet', sheet({ viewer: 'desk', lead: null }), { jobId: JOB_ID }),
+        ...answer('raiseJobComplaint', { id: 'complaint:raised', assignee: 'desk' }, { jobId: JOB_ID }),
+        ...answer('raiseJobRefund', { id: 'refund:raised', assignee: 'founder' }, { jobId: JOB_ID }),
+      },
+    });
+    const refund = await screen.findByRole('button', { name: 'Ask for a refund' });
+    expect(refund).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Open a complaint' }));
+    await userEvent.type(screen.getByLabelText('Refund, in pounds'), '300');
+    await userEvent.click(refund);
+    expect(await screen.findByText('Above £250, so it is with the founder.')).toBeInTheDocument();
+    expect(calls.map((call) => [call.path, call.body])).toEqual([
+      ['/v1/me', undefined],
+      [pathOf('jobSheet', { jobId: JOB_ID }), undefined],
+      [pathOf('raiseJobComplaint', { jobId: JOB_ID }), {}],
+      [pathOf('raiseJobRefund', { jobId: JOB_ID }), { amountPence: 30_000 }],
+    ]);
   });
 
   it('says there is no such job when the API says it is none of his, without saying which', async () => {

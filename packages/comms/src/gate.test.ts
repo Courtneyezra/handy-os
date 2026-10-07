@@ -835,6 +835,63 @@ describe('what the provider reports afterwards', () => {
     expect(wires(switchedOff.phone)).toEqual(['whatsapp']);
   });
 
+  it('a message the provider did not take reaches Ben, and a refusal or a handyman notice does not', async () => {
+    const customer = await whatsappCustomer();
+    const jobId = seeded.first.jobId;
+    providers.messaging.failNext('whatsapp', customer.phone, 63007);
+    const failed = await send(reply(customer.partyId, { jobId }));
+    expect(failed.outcome).toBe('failed');
+    if (failed.outcome !== 'failed') return;
+    const cardFor = (turnId: string) =>
+      t.admin<{ refusal: string }>(
+        `select context->>'refusal' as refusal from exceptions where public_key = $1`,
+        [`message_unsent:${turnId}`],
+      );
+    expect(await cardFor(failed.turnId)).toEqual([{ refusal: 'sender_misconfigured' }]);
+
+    expect((await send(reply(customer.partyId, { jobId, body: '   ' }))).outcome).toBe('refused');
+    expect(await cardFor(failed.turnId)).toHaveLength(1);
+
+    // The fake keeps refusing this number, so the notice fails on the wire and still raises nothing.
+    const notice = await send(
+      reply(customer.partyId, {
+        jobId,
+        sender: 'system.handyman_notice',
+        approver: systemActor('handyman_notice'),
+      }),
+    );
+    expect(notice.outcome).toBe('failed');
+    if (notice.outcome !== 'failed') return;
+    expect(await cardFor(notice.turnId)).toEqual([]);
+
+    const next = await whatsappCustomer();
+    const sent = await send(reply(next.partyId, { jobId }));
+    if (sent.outcome !== 'sent' || !sent.deliveryId) throw new Error(`the send did not go: ${sent.outcome}`);
+    expect(await report(sent.deliveryId, 'failed', 63024)).toMatchObject({ outcome: 'fell_back' });
+    expect(await cardFor(sent.turnId)).toEqual([]);
+
+    const stayed = await send(reply(next.partyId, { jobId }));
+    if (stayed.outcome !== 'sent' || !stayed.deliveryId)
+      throw new Error(`the send did not go: ${stayed.outcome}`);
+    expect(await report(stayed.deliveryId, 'failed', 63016)).toMatchObject({ outcome: 'failed' });
+    expect(await cardFor(stayed.turnId)).toEqual([{ refusal: 'window_shut' }]);
+  });
+
+  it('a message the provider did not take on an enquiry with no job yet reaches Ben, on its conversation', async () => {
+    const customer = await whatsappCustomer();
+    providers.messaging.failNext('whatsapp', customer.phone, 63007);
+    const failed = await send(reply(customer.partyId));
+    expect(failed.outcome).toBe('failed');
+    if (failed.outcome !== 'failed') return;
+    const cards = await t.admin<{ job_id: string | null; party_id: string; refusal: string }>(
+      `select e.job_id, c.party_id, e.context->>'refusal' as refusal from exceptions e
+       join conversations c on c.business_id = e.business_id and c.id = e.conversation_id
+       where e.public_key = $1`,
+      [`message_unsent:${failed.turnId}`],
+    );
+    expect(cards).toEqual([{ job_id: null, party_id: customer.partyId, refusal: 'sender_misconfigured' }]);
+  });
+
   it('a report about a message that is not ours, or another business’s, changes nothing', async () => {
     const sent = await sentTo();
     expect(await report('SMnotours', 'failed', 63003)).toEqual({ outcome: 'unknown' });
