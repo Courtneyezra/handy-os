@@ -19,11 +19,11 @@ import {
   NotFoundError,
   OverpaymentError,
   PaymentMismatchError,
+  TotalBelowPaidError,
 } from './errors';
 import { credit, debit, postEntry } from './ledger';
 import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentTerms } from './payment-terms';
 import { pence, sumPence } from './pence';
-import type { PaymentProvider } from './provider';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { loadVatAccounting } from './settings';
 import { lineTotals, vatDueOnPayment, vatInPayment } from './vat';
@@ -328,11 +328,6 @@ export interface ExtendInvoice {
   by: Actor;
   /** The extra work being accepted. The same one twice changes the invoice once. */
   extraWorkId: string;
-  /**
-   * The provider that was asked for the balance, when one already was. Needed only then, so the
-   * pay link can follow the new outstanding amount.
-   */
-  provider?: PaymentProvider | null;
 }
 
 export interface ExtendedInvoice {
@@ -345,101 +340,11 @@ export interface ExtendedInvoice {
   extended: boolean;
 }
 
-const noBalanceRequest = {
-  balanceProvider: null,
-  balanceProviderReference: null,
-  balancePayUrl: null,
-};
-
-/**
- * Point an open balance request at the new outstanding amount. A payment the provider has already
- * taken stays recorded; only the remainder is asked for. Nothing is asked when no balance was
- * requested yet, because that request is made when the job is finished.
- */
-async function balanceRequestFor(
-  scope: BusinessScope,
-  invoice: {
-    id: string;
-    jobId: string;
-    balanceProvider: string | null;
-    balanceProviderReference: string | null;
-    balancePayUrl: string | null;
-  },
-  outstandingPence: number,
-  extraWorkId: string,
-  provider: PaymentProvider | null | undefined,
-): Promise<{
-  balanceProvider: string | null;
-  balanceProviderReference: string | null;
-  balancePayUrl: string | null;
-}> {
-  if (!invoice.balanceProviderReference) return { ...noBalanceRequest };
-  if (!provider) {
-    throw new MoneyRuleError(
-      'the balance was already requested, so the provider is needed to ask for the new amount',
-    );
-  }
-  if (invoice.balanceProvider !== provider.name) {
-    throw new MoneyRuleError(`invoice ${invoice.id} asked ${invoice.balanceProvider} for the balance`);
-  }
-  const current = await provider.getPayment(invoice.balanceProviderReference);
-  if (!current) {
-    throw new MoneyRuleError(`invoice ${invoice.id} names a balance payment the provider does not have`);
-  }
-  const keep = {
-    balanceProvider: invoice.balanceProvider,
-    balanceProviderReference: invoice.balanceProviderReference,
-    balancePayUrl: invoice.balancePayUrl,
-  };
-  const ask = async () => {
-    if (outstandingPence <= 0) return { ...noBalanceRequest };
-    const payment = await provider.requestPayment({
-      idempotencyKey: `balance:${invoice.id}:${extraWorkId}`,
-      amountPence: outstandingPence,
-      currency: 'GBP',
-      invoiceId: invoice.id,
-      jobId: invoice.jobId,
-    });
-    return {
-      balanceProvider: provider.name,
-      balanceProviderReference: payment.reference,
-      balancePayUrl: payment.payUrl,
-    };
-  };
-
-  if (current.status === 'pending') {
-    if (outstandingPence > 0 && current.amountPence === outstandingPence) return keep;
-    await provider.cancelPayment(current.reference);
-    return ask();
-  }
-  if (current.status === 'succeeded') {
-    const [recorded] = await scope.tx
-      .select({ id: payments.id })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.businessId, scope.businessId),
-          eq(payments.provider, provider.name),
-          eq(payments.providerReference, current.reference),
-        ),
-      );
-    if (!recorded) {
-      throw new MoneyRuleError(
-        `invoice ${invoice.id} has a balance the provider took that is not on the invoice yet`,
-      );
-    }
-    if (outstandingPence === 0) return keep;
-    return ask();
-  }
-  return ask();
-}
-
 /**
  * The customer accepted extra work, so the job's invoice becomes the accepted quote: every line,
  * VAT on each one. The balance is that total less what they have already paid, which is the balance
  * their page shows. A line he re-timed is in the new total, and a pay-in-full discount no longer
- * reduces what is still owed. When the provider was already asked for the balance, that request
- * follows the new outstanding amount and the pay link is the new one.
+ * reduces what is still owed. The balance is asked of the provider when the job is finished.
  *
  * His pay is still his share of the labour net of VAT, and is written when the job is signed off.
  * A job with no invoice yet is left alone: the invoice is issued when the deposit is paid.
@@ -491,25 +396,13 @@ export async function extendInvoice(
     throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
   }
   if (newTotal < paidPence) {
-    throw new MoneyRuleError(
-      'accepted work cannot take the invoice below what the customer has already paid',
-    );
+    throw new TotalBelowPaidError(invoice.id);
   }
   const outstandingPence = newTotal - paidPence;
   const vatPence = lineTotals(priced, await loadVatAccounting(scope)).vatPence;
   const cisInScope = jobWithinCis(priced);
   const dueOnAcceptancePence = Math.min(invoice.dueOnAcceptancePence, newTotal);
   const status = outstandingPence > 0 && invoice.status === 'paid' ? 'open' : invoice.status;
-  // Ask the provider before the row changes. A rolled-back attempt retries this same extra work:
-  // cancelling an already-cancelled payment is harmless, and the same request key returns the same payment.
-  const balance = await balanceRequestFor(
-    scope,
-    invoice,
-    outstandingPence,
-    input.extraWorkId,
-    input.provider,
-  );
-
   await scope.tx
     .update(invoices)
     .set({
@@ -519,7 +412,6 @@ export async function extendInvoice(
       cisInScope,
       dueOnAcceptancePence,
       status,
-      ...balance,
     })
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
   await appendEvent(scope, {
@@ -542,7 +434,7 @@ export async function extendInvoice(
     totalGrossPence: newTotal,
     vatPence,
     outstandingPence,
-    balancePayUrl: balance.balancePayUrl,
+    balancePayUrl: invoice.balancePayUrl,
     extended: true,
   };
 }

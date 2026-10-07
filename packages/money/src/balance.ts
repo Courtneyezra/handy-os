@@ -3,9 +3,8 @@
  *
  * One invoice. The balance is what that invoice still has outstanding once the work is finished:
  * a view, with the VAT itemised, not a second invoice row. Presenting it asks the payment provider
- * for that outstanding amount. Accepted extra work can raise the amount, and a request already open
- * is asked again so the pay link matches. The branded invoice is kept, and the reminder cadence is
- * queued. Sign-off, once the balance is paid, approves the handyman's payout and records the job
+ * for that outstanding amount, which includes any extra work the customer accepted. The branded
+ * invoice is kept, and the reminder cadence is queued. Sign-off, once the balance is paid, approves the handyman's payout and records the job
  * on the property.
  *
  * Named rules, each in one place:

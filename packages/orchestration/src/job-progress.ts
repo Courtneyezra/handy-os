@@ -35,7 +35,7 @@ import {
 } from '@handy-os/db';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { extendInvoice, type PaymentProvider } from '@handy-os/money';
+import { extendInvoice } from '@handy-os/money';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
@@ -865,7 +865,6 @@ export async function acceptExtraWork(
   context: BusinessContext,
   input: { jobId: string; byPartyId: string; extraWorkId?: string },
   notices?: GateDeps | null,
-  payments?: PaymentProvider | null,
 ): Promise<ExtraWorkResult> {
   const answer = async (scope: BusinessScope) => {
     await lockJob(scope, input.jobId);
@@ -965,7 +964,6 @@ export async function acceptExtraWork(
       totalPence: offered.totalPence,
       by: actor,
       extraWorkId: open.id,
-      provider: payments ?? null,
     });
     return {
       write: true as const,

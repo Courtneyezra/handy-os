@@ -33,6 +33,13 @@ export class InvoiceExistsError extends MoneyRuleError {
   }
 }
 
+/** Accepted work would bring the invoice below what the customer has already paid. */
+export class TotalBelowPaidError extends MoneyRuleError {
+  constructor(invoiceId: string) {
+    super(`accepted work cannot take invoice ${invoiceId} below what the customer has already paid`);
+  }
+}
+
 export class InvoiceNotOpenError extends MoneyRuleError {
   constructor(invoiceId: string, status: string) {
     super(`invoice ${invoiceId} is ${status}: it takes no payment`);

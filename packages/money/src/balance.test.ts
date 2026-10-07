@@ -769,7 +769,6 @@ describe('accepted extra work on the invoice', () => {
     scope: BusinessScope,
     jobId: string,
     extraWorkId: string,
-    provider?: PaymentProvider | null,
     lines: readonly QuotedLine[] = ACCEPTED,
     totalPence = 26_400,
   ) =>
@@ -779,7 +778,6 @@ describe('accepted extra work on the invoice', () => {
       totalPence,
       by: TEST,
       extraWorkId,
-      provider,
     });
 
   it('charges the £195 balance, with VAT on every line, and asks the provider for that amount', async () => {
@@ -792,7 +790,7 @@ describe('accepted extra work on the invoice', () => {
     const { provider, inner, amounts } = asking();
 
     const extended = await first((scope) => extend(scope, prepared.jobId, extraWorkId));
-    const again = await first((scope) => extend(scope, prepared.jobId, extraWorkId, provider));
+    const again = await first((scope) => extend(scope, prepared.jobId, extraWorkId));
     expect(extended).toMatchObject({
       extended: true,
       totalGrossPence: 26_400,
@@ -827,66 +825,6 @@ describe('accepted extra work on the invoice', () => {
     expect(payment).toMatchObject({ amountPence: 19_500, status: 'pending', payUrl: presented.payUrl });
   });
 
-  it('withdraws a balance already asked and asks again for the new outstanding', async () => {
-    const prepared = await first((scope) =>
-      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
-    );
-    const { provider, inner, amounts } = asking();
-    const presented = await completeJob(
-      t.db,
-      seeded.first,
-      { jobId: prepared.jobId, by: TEST },
-      { provider, pdf, deliver: recording().deliver, at },
-    );
-    expect(amounts).toEqual([13_500]);
-    const previous = presented.providerReference!;
-
-    const extraWorkId = randomUUID();
-    const extended = await first((scope) => extend(scope, prepared.jobId, extraWorkId, provider));
-    expect(extended).toMatchObject({ outstandingPence: 19_500, extended: true });
-    expect(extended?.balancePayUrl).not.toBe(presented.payUrl);
-    expect(await inner.getPayment(previous)).toMatchObject({ status: 'cancelled' });
-    expect(amounts).toEqual([13_500, 19_500]);
-
-    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
-    expect(view.balancePence).toBe(19_500);
-    expect(view.payUrl).toBe(extended?.balancePayUrl);
-
-    // The same outstanding keeps the pay link the customer already has.
-    const kept = await first((scope) => extend(scope, prepared.jobId, randomUUID(), provider));
-    expect(kept?.balancePayUrl).toBe(view.payUrl);
-    expect(amounts).toEqual([13_500, 19_500]);
-    expect(await inner.getPayment(presented.providerReference!)).toMatchObject({ status: 'cancelled' });
-  });
-
-  it('asks only for the remainder when the first balance was already taken', async () => {
-    const prepared = await first((scope) =>
-      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
-    );
-    const { provider, inner, amounts } = asking();
-    const presented = await completeJob(
-      t.db,
-      seeded.first,
-      { jobId: prepared.jobId, by: TEST },
-      { provider, pdf, deliver: recording().deliver, at },
-    );
-    inner.settlePayment(presented.providerReference!, at);
-    await first((scope) =>
-      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
-    );
-
-    const extended = await first((scope) => extend(scope, prepared.jobId, randomUUID(), provider));
-    expect(extended).toMatchObject({ totalGrossPence: 26_400, outstandingPence: 6_000, extended: true });
-    expect(extended?.balancePayUrl).not.toBe(presented.payUrl);
-    expect(await inner.getPayment(presented.providerReference!)).toMatchObject({
-      status: 'succeeded',
-      amountPence: 13_500,
-    });
-    expect(amounts).toEqual([13_500, 6_000]);
-    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
-    expect(view).toMatchObject({ status: 'open', balancePence: 6_000, payUrl: extended?.balancePayUrl });
-  });
-
   it('reopens a pay-in-full invoice and charges the balance the page shows', async () => {
     const prepared = await first((scope) => readyJob(scope, 'pay_in_full', pricedLinesOfQuote(QUOTE_204)));
     expect(prepared.invoice).toMatchObject({
@@ -896,7 +834,7 @@ describe('accepted extra work on the invoice', () => {
       balancePence: 0,
     });
     const { provider, amounts } = asking();
-    const extended = await first((scope) => extend(scope, prepared.jobId, randomUUID(), provider));
+    const extended = await first((scope) => extend(scope, prepared.jobId, randomUUID()));
     expect(extended).toMatchObject({
       extended: true,
       totalGrossPence: 26_400,
@@ -932,10 +870,10 @@ describe('accepted extra work on the invoice', () => {
       readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
     );
     await expect(
-      first((scope) => extend(scope, prepared.jobId, randomUUID(), null, ACCEPTED, 26_401)),
+      first((scope) => extend(scope, prepared.jobId, randomUUID(), ACCEPTED, 26_401)),
     ).rejects.toThrow(MoneyRuleError);
     await expect(
-      first((scope) => extend(scope, prepared.jobId, randomUUID(), null, ACCEPTED, 26_401)),
+      first((scope) => extend(scope, prepared.jobId, randomUUID(), ACCEPTED, 26_401)),
     ).rejects.toThrow(/do not add up/);
     const small: QuotedLine = {
       category: 'general_fixing',
@@ -945,35 +883,12 @@ describe('accepted extra work on the invoice', () => {
       vatRateBps: 2000,
     };
     const paidUp = await first((scope) => readyJob(scope, 'pay_in_full', pricedLinesOfQuote(QUOTE_204)));
-    await expect(
-      first((scope) => extend(scope, paidUp.jobId, randomUUID(), null, [small], 1_000)),
-    ).rejects.toThrow(/already paid/);
+    await expect(first((scope) => extend(scope, paidUp.jobId, randomUUID(), [small], 1_000))).rejects.toThrow(
+      /already paid/,
+    );
     const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
     expect(view.totalGrossPence).toBe(20_400);
     const full = await first((scope) => balanceInvoice(scope, paidUp.invoice.invoiceId));
     expect(full.totalGrossPence).toBe(19_788);
-  });
-
-  it('refuses to replace a balance request when the provider is not to hand', async () => {
-    const prepared = await first((scope) =>
-      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
-    );
-    const { provider, inner, amounts } = asking();
-    const presented = await completeJob(
-      t.db,
-      seeded.first,
-      { jobId: prepared.jobId, by: TEST },
-      { provider, pdf, deliver: recording().deliver, at },
-    );
-    await expect(first((scope) => extend(scope, prepared.jobId, randomUUID()))).rejects.toThrow(
-      /provider is needed/,
-    );
-    expect(amounts).toEqual([13_500]);
-    expect(await inner.getPayment(presented.providerReference!)).toMatchObject({
-      status: 'pending',
-      amountPence: 13_500,
-    });
-    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
-    expect(view).toMatchObject({ totalGrossPence: 20_400, payUrl: presented.payUrl });
   });
 });

@@ -23,7 +23,7 @@ import {
   reportProgress,
   type ObjectStore,
 } from '@handy-os/orchestration';
-import type { PaymentProvider } from '@handy-os/money';
+import { TotalBelowPaidError } from '@handy-os/money';
 import { QuoteEditRejectedError, StaleQuoteVersionError } from '@handy-os/quoting';
 import { ZodError } from 'zod';
 
@@ -35,11 +35,6 @@ export interface CommandDeps {
   photos: ObjectStore;
   /** The link sent for a quote link's token. Absent, extra work cannot be put to the customer. */
   quoteLinkUrl?: ((token: string) => string) | null;
-  /**
-   * The payment provider. Present when a balance was already asked, so accepted extra work can
-   * ask again for the new outstanding amount.
-   */
-  payments?: PaymentProvider | null;
 }
 
 /** A command the route can answer with, or null when the error is the server's to log. */
@@ -49,6 +44,7 @@ export function commandFailure(error: unknown): Response | null {
   if (error instanceof StaleQuoteVersionError)
     return Response.json({ error: 'out_of_order' }, { status: 409 });
   if (error instanceof ZodError) return Response.json({ error: 'invalid' }, { status: 400 });
+  if (error instanceof TotalBelowPaidError) return Response.json({ error: 'below_paid' }, { status: 409 });
   if (error instanceof JobCommandError) {
     if (error.code === 'not_found') return Response.json({ error: 'not_found' }, { status: 404 });
     if (error.code === 'not_ready')
@@ -191,7 +187,6 @@ export async function postExtraAccept(
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },
     deps.notices,
-    deps.payments,
   );
 }
 

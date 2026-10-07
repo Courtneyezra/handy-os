@@ -1376,6 +1376,75 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
     expect(errors).toEqual([]);
   });
+
+  it('refuses at 409 extra work that would take the job below what was paid in full, and changes nothing', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
+    // A small extra, and the first line re-timed down: the new total is less than the customer paid.
+    const held = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: {
+          title: 'Tighten the hinge',
+          category: 'general_fixing',
+          minutes: 5,
+          changes: [{ lineKey: 'line_2', minutes: 1 }],
+        },
+      },
+      links,
+    );
+    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'outside_guardrails');
+    const ben = {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    };
+    await resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, links);
+    const invoice = `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`;
+    const before = await one<{ total: number }>(invoice, [jobId]);
+    const shown = await page(token);
+    expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(shown.extraWork!.totalPence).toBeLessThan(shown.booking!.paidPence);
+
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      documents,
+      notices,
+    });
+    const refused = await telling(
+      new Request(`${API}${path('acceptExtraWork', token)}`, {
+        method: 'POST',
+        body: JSON.stringify({ extraWorkId: held.extraWorkId }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(await one<{ total: number }>(invoice, [jobId])).toEqual(before);
+    const after = await page(token);
+    expect(after.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(after.quote?.totalPence).toBe(shown.quote?.totalPence);
+    expect(errors).toEqual([]);
+  });
 });
 
 describe('a concern about a paid job, and the trust line', () => {
