@@ -338,7 +338,7 @@ export async function refundAttemptKey(scope: BusinessScope, exceptionId: string
  */
 export async function noteRefundFailed(
   scope: BusinessScope,
-  input: { key: string; reason: string; by: Actor; at?: Date },
+  input: { key: string; reason: string; amountPence: number; by: Actor; at?: Date },
 ): Promise<OpenException | null> {
   if (!EXCEPTION_REASON.test(input.reason))
     throw new TypeError(`a refund failure is a word, not ${JSON.stringify(input.reason)}`);
@@ -348,7 +348,12 @@ export async function noteRefundFailed(
     throw new TypeError(`a ${open.kind} card is not refunded`);
   const at = input.at ?? new Date();
   const tries = await refundFailures(scope, open.id);
-  const context = { ...(open.context as Record<string, unknown>), refundFailed: input.reason };
+  const context: Record<string, unknown> = {
+    ...(open.context as Record<string, unknown>),
+    refundFailed: input.reason,
+  };
+  if (input.reason === REFUND_PENDING) context.pendingPence = input.amountPence;
+  else delete context.pendingPence;
   await scope.tx
     .update(exceptions)
     .set({ context })

@@ -100,9 +100,16 @@ export const EXCEPTION_CONTEXT = {
     stepMinutes: z.number().int().positive(),
     maxSteps: z.number().int().nonnegative(),
   }),
-  /** `refundFailed`: why the provider did not confirm the last refund tried on it. */
-  complaint: z.strictObject({ refundFailed: reasonWord.optional() }),
-  refund: z.strictObject({ amountPence: pence, refundFailed: reasonWord.optional() }),
+  /**
+   * `refundFailed`: why the provider did not confirm the last refund tried on it. `pendingPence`: the
+   * amount of a refund the provider may still confirm; a retry asks after that one, for that amount.
+   */
+  complaint: z.strictObject({ refundFailed: reasonWord.optional(), pendingPence: pence.optional() }),
+  refund: z.strictObject({
+    amountPence: pence,
+    refundFailed: reasonWord.optional(),
+    pendingPence: pence.optional(),
+  }),
   unallocated_payment: z.strictObject({
     amountPence: pence,
     /** An id for the payment, not a sentence about it. */

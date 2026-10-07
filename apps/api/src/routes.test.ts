@@ -840,6 +840,44 @@ describe('POST /v1/desk/exceptions', () => {
     );
   });
 
+  it('refuses a retry of a pending complaint refund for another amount, and posts what the provider confirmed', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.complaint(subjectId);
+    const jobId = fixtures.first.jobs.window;
+    await receive(jobId, 20_000, `refund-${subjectId}`);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseComplaint(scope, { jobId, subjectId, by: systemActor('test') }),
+    );
+    const before = await taken(jobId);
+    const asked: number[] = [];
+    const lost: PaymentProvider = {
+      ...payments,
+      refundPayment: (request) => {
+        asked.push(request.amountPence);
+        return Promise.reject(new Error('the provider did not answer'));
+      },
+    };
+    const confirming: PaymentProvider = {
+      ...payments,
+      refundPayment: async (request) => {
+        asked.push(request.amountPence);
+        return { ...(await payments.refundPayment(request)), amountPence: 9_000 };
+      },
+    };
+    const refund = (amountPence: number, refunds: PaymentProvider) =>
+      post('resolveException', key, { resolution: 'refunded', amountPence }, { as: 'operator', refunds });
+    expect((await refund(10_000, lost)).status).toBe(502);
+    expect((await refund(5_000, confirming)).status).toBe(400);
+    expect(asked).toEqual([10_000]);
+    expect(await taken(jobId)).toBe(before);
+    expect(
+      (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key),
+    ).toMatchObject({ refundFailed: 'refund_pending' });
+    expect((await refund(10_000, confirming)).status).toBe(200);
+    expect(asked).toEqual([10_000, 10_000]);
+    expect(await taken(jobId)).toBe(before - 9_000);
+  });
+
   it('keeps the card open as pending when the provider’s answer never comes, and a retry asks after the same refund', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.refund(subjectId);

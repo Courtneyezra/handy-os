@@ -231,6 +231,8 @@ async function refundThroughProvider(
         return { outcome: 'resolved' as const };
       }
       if (!payments) throw new DeskActionError(503, 'payments_not_configured');
+      const pending = open.context.pendingPence;
+      if (pending !== undefined && pending !== amountPence) throw new DeskActionError(400, 'bad_request');
       await assertRefundable(scope, jobId, amountPence);
       return { attempt: await refundAttemptKey(scope, open.id) };
     },
@@ -248,12 +250,18 @@ async function refundThroughProvider(
           ? refund.failure
           : 'refund_failed';
     await withBusiness(db, principal, (scope) =>
-      noteRefundFailed(scope, { key: open.key, reason, by, at: now }),
+      noteRefundFailed(scope, { key: open.key, reason, amountPence, by, at: now }),
     );
     throw new DeskActionError(502, 'refund_failed');
   }
   await withBusiness(db, principal, async (scope) => {
-    await refundCustomer(scope, { jobId, amountPence, by, at: now, idempotencyKey: open.id });
+    await refundCustomer(scope, {
+      jobId,
+      amountPence: refund.amountPence,
+      by,
+      at: now,
+      idempotencyKey: open.id,
+    });
     const closed = await resolveException(scope, {
       key: open.key,
       resolution: 'refunded',
