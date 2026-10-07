@@ -184,7 +184,9 @@ outstanding: presented, not issued again.
   review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
   `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set. Quote
   and booking pages show policy proof only when `insurance.policy` contains the insurer, policy dates
-  and approved limit wording; it has no default.
+  and approved limit wording, and only while its dates cover today; it has no default. Every invoice
+  carries the put-right promise (no charge within 12 months of the job) and that legal rights still
+  apply.
 - The amount asked of the provider is the invoice's outstanding balance. Accepted extra work adds
   its lines to this invoice, with VAT on every line, and the balance becomes the new outstanding.
   Accepted work that would take the invoice below what the customer has already paid is refused
