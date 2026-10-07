@@ -118,11 +118,10 @@ messages, form intake and both call directions. The API tests cover the existing
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
 Ben's sign-off on the property, and an invoice delivered after STOP.
 
-One journey remains pending and must be listed as a gap in the PR description:
-
-- `lead-to-handyman-approved-quote`: a scoped draft does not automatically start the offer chain.
-  The individual scoping, matching and approval services exist, but connecting the new lead to
-  matching and the notification/acceptance loop needs orchestration beyond this harness.
+All V1 journeys are now played by the worker or API stub doors. The lead-to-quote journey
+starts with an inbound enquiry, scopes its job and postcode, runs the queue's automatic offer chain,
+and checks delivery after the handyman approves. Matching uses the latest quote's categories when
+the new lead has no task rows yet; once work tasks exist, their required skills remain authoritative.
 
 The call journey also verifies that both legs use the business number and the transcript turn
 carries the job ID. The inbound journey drives the assignee and business fallback callbacks before

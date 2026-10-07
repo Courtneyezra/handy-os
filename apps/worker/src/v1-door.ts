@@ -133,6 +133,7 @@ const fresh = (): Play => ({
 
 const scriptRouter = (text: string) => {
   if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
+  if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return routerReading({ turnKind: 'answer' });
   if (/move the booking|reschedule/i.test(text))
     return routerReading({
       intent: 'changing_booked_date',
@@ -159,6 +160,7 @@ const scriptRouter = (text: string) => {
 
 const scriptComposer = (text: string): string => {
   if (/It is the kitchen mixer|Now please/.test(text)) return 'Thanks for that.';
+  if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return 'Thanks, that gives us the job location.';
   if (/fence/i.test(text))
     return 'Yes, we do fence repairs. Is it a single panel, and is the post still sound?';
   if (/Thursday morning is fine/i.test(text)) return 'Thank you.';
@@ -184,16 +186,49 @@ export function createV1Door(
   let play = fresh();
   const client = new FakeModelClient({
     router: () => scriptRouter(currentText),
-    specialist: () =>
-      scopingReading({
+    specialist: (call) => {
+      if (call.system.includes('submit_build:'))
+        return {
+          tool: 'submit_build',
+          input: {
+            lines: [
+              {
+                lineIndex: 0,
+                time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] },
+                materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+              },
+            ],
+          },
+        };
+      if (call.user.startsWith('Customer:'))
+        return {
+          lines: [
+            {
+              title: 'Fix the dripping kitchen tap',
+              category: 'plumbing_minor',
+              qty: 1,
+              detail: null,
+              assumptions: ['isolation valve works'],
+              notIncluded: [],
+            },
+          ],
+          missing: [],
+        };
+      return scopingReading({
         facts: [
           {
             key: 'job_type',
-            value: /fence/i.test(currentText) ? 'fence panel' : 'the job they described',
+            value: /fence/i.test(currentText) ? 'fence panel' : 'dripping kitchen tap',
           },
+          ...(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(currentText)
+            ? [{ key: 'location', value: currentText.match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i)![0] }]
+            : []),
         ],
-        answeredSubjects: ['job'],
-      }),
+        answeredSubjects: /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(currentText)
+          ? ['job', 'postcode']
+          : ['job'],
+      });
+    },
     composer: () => composerWrites(scriptComposer(currentText)),
   });
   const worker: Worker = createWorker({
@@ -239,7 +274,11 @@ export function createV1Door(
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
-      if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) return;
+      if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) {
+        const held = await withBusiness(db, business, (scope) => openCaseFileOf(scope, arrived.partyId));
+        if (held?.jobId) play.jobId = held.jobId;
+        return;
+      }
       clock.ms += 10_000;
     }
     throw new Error('the desk was still waiting after three passes');
@@ -321,6 +360,14 @@ export function createV1Door(
     });
     play.jobId = jobId;
     await withBusiness(db, business, (scope) => startOfferChain(scope, { jobId, by: DESK }, at));
+  };
+
+  const prepareLeadOffer = async (): Promise<void> => {
+    await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
+    clock.ms = Date.now();
+    const at = now();
+    await addTestHandyman(db, business, { skills: ['plumbing'], base: milesNorth(1), now: at });
+    await addTestHandyman(db, business, { skills: ['plumbing'], base: milesNorth(3), now: at });
   };
 
   const prepareDraft = async (existingJobId?: string): Promise<void> => {
@@ -606,6 +653,12 @@ export function createV1Door(
       }
       case 'handyman_approve': {
         if (!play.versionId) throw new Error('there is no quote to approve');
+        const [assignment] = await admin<{ contractor_party_id: string }>(
+          `select contractor_party_id from assignments
+           where business_id = $1 and job_id = $2 and role = 'lead'`,
+          [business.businessId, play.jobId],
+        );
+        if (!assignment) throw new Error('the job has no assigned handyman');
         const lines = (beat.lines ?? []).map((change) => {
           const re = new RegExp(change.line, 'i');
           const line = play.lines.find((item) => re.test(item.description));
@@ -617,7 +670,7 @@ export function createV1Door(
           business,
           {
             versionId: play.versionId,
-            byPartyId: business.parties.contractor,
+            byPartyId: assignment.contractor_party_id,
             ...(lines.length ? { edit: { lines } } : {}),
           },
           now(),
@@ -625,6 +678,17 @@ export function createV1Door(
         play.quoteId = decision.quoteId;
         play.jobId = decision.jobId;
         if (decision.status === 'held') play.heldVersionId = decision.versionId;
+        if (decision.status === 'approved') {
+          const delivered = await deliverApprovedQuote(db, business, {
+            providers,
+            now: now(),
+            quoteId: decision.quoteId,
+            versionId: decision.versionId,
+            jobId: decision.jobId,
+          });
+          if (!delivered) throw new Error('the approved quote was not delivered');
+          play.linkSent = true;
+        }
         return;
       }
       case 'ben_decide': {
@@ -750,6 +814,25 @@ export function createV1Door(
       case 'run': {
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        if (journey.id === 'lead-to-handyman-approved-quote' && play.jobId) {
+          const [quote] = await admin<{ id: string }>(
+            `select id from quotes where business_id = $1 and job_id = $2`,
+            [business.businessId, play.jobId],
+          );
+          if (quote) {
+            const [version] = await admin<{ id: string }>(
+              `select id from quote_versions where business_id = $1 and quote_id = $2 order by version_no desc limit 1`,
+              [business.businessId, quote.id],
+            );
+            if (version) {
+              play.quoteId = quote.id;
+              play.versionId = version.id;
+              const view = await withBusiness(db, business, (scope) => loadQuoteVersion(scope, version.id));
+              play.lines =
+                view?.lines.map((line) => ({ lineKey: line.lineKey, description: line.description })) ?? [];
+            }
+          }
+        }
         return;
       }
       default:
@@ -884,6 +967,7 @@ export function createV1Door(
       else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
+      if (journey.id === 'lead-to-handyman-approved-quote') await prepareLeadOffer();
       if (journey.id === 'web-form-lead')
         await withBusiness(db, business, async (scope) => {
           const id = randomUUID();

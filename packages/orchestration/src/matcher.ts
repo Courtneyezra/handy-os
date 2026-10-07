@@ -22,11 +22,11 @@
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
 
-const { contractorProfiles, jobs, properties, tasks } = schema;
+const { contractorProfiles, jobs, properties, quoteLines, quoteVersions, quotes, tasks } = schema;
 
 /** How far ahead his diary is read: the thirty days the date picker shows. */
 export const MATCH_HORIZON_DAYS = 30;
@@ -69,7 +69,7 @@ export interface JobNeeds {
   location: LatLng | null;
 }
 
-/** Read what a job needs from its tasks (a cancelled task asks nothing) and its property. */
+/** Read what a job needs from its tasks (a cancelled task asks nothing), then its draft quote. */
 export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<JobNeeds> {
   if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
   const [job] = await scope.tx
@@ -88,9 +88,33 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     .where(
       and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')),
     );
+  let categories: string[] = [];
+  if (work.length === 0) {
+    const [quote] = await scope.tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+    if (quote) {
+      const [version] = await scope.tx
+        .select({ id: quoteVersions.id })
+        .from(quoteVersions)
+        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
+        .orderBy(desc(quoteVersions.versionNo))
+        .limit(1);
+      if (version)
+        categories = (
+          await scope.tx
+            .select({ category: quoteLines.category })
+            .from(quoteLines)
+            .where(
+              and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)),
+            )
+        ).map((line) => line.category.replace(/_minor$/, ''));
+    }
+  }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
   return {
-    skills: distinct(work.flatMap((t) => t.requiredSkills)),
+    skills: distinct(work.length ? work.flatMap((t) => t.requiredSkills) : categories),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
     minutes: work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0),
     location:
