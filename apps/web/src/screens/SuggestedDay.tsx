@@ -3,7 +3,7 @@
  * against the aim. It shows; it does not book. The customer price is not on this screen.
  */
 import { formatPence } from '@handy-os/domain';
-import { Card, Chip } from '@handy-os/ui';
+import { Timeline } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -44,31 +44,23 @@ export function SuggestedDay() {
         </Empty>
       ) : (
         <Section title="Timeline" count={view.jobCount} about={minutesLabel(view.workMinutes)}>
-          <ol className="hs-stack">
-            {stops.map((stop) => (
-              <li key={stop.jobId} className="hs-stack">
-                {stop.driveMinutesBefore > 0 && (
-                  <p className="hs-tiny hs-mut">{stop.driveMinutesBefore} min drive</p>
-                )}
-                <Card>
-                  <div className="hs-stack">
-                    <div className="hs-row">
-                      <Chip tone={stop.state === 'offer' ? 'a' : 'g'}>
-                        {stop.state === 'offer' ? 'Offer' : 'Accepted'}
-                      </Chip>
-                      <span className="hs-tiny hs-mut">{timeLabel(stop.startAt, now)}</span>
-                    </div>
-                    <h3 className="hs-big">{stop.title}</h3>
-                    {stop.area && <p className="hs-tiny hs-mut">{stop.area}</p>}
-                    <div className="hs-row">
-                      <span>{minutesLabel(stop.durationMinutes)}</span>
-                      <span>Your pay {formatPence(stop.payPence)}</span>
-                    </div>
-                  </div>
-                </Card>
-              </li>
-            ))}
-          </ol>
+          {stops[0]!.driveMinutesBefore > 0 && (
+            <p className="hs-tiny hs-mut">{stops[0]!.driveMinutesBefore} min drive</p>
+          )}
+          <Timeline
+            items={stops.map((stop) => ({
+              time: timeLabel(stop.startAt, now),
+              title: stop.title,
+              pay: `Your pay ${formatPence(stop.payPence)}`,
+              meta: [minutesLabel(stop.durationMinutes), stop.area].filter(Boolean).join(' · '),
+              chip: stop.state === 'offer' ? { tone: 'a', text: 'Offer' } : { tone: 'g', text: 'Accepted' },
+              open: stop.state === 'offer',
+            }))}
+            legs={stops.map((_, index) => {
+              const next = stops[index + 1];
+              return next && next.driveMinutesBefore > 0 ? `${next.driveMinutesBefore} min drive` : '';
+            })}
+          />
           {!view.withinDriveLimit && <p>A drive on this day is over the {view.maxDriveMinutes} min limit.</p>}
         </Section>
       )}

@@ -192,7 +192,11 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
           Done, I have answered her
         </Button>
       </div>
-      {(route.isError || done.isError) && <p>That did not go through. Try again.</p>}
+      {(route.isError || done.isError) && (
+        <p role="alert" className="hs-alert">
+          That did not go through. Try again.
+        </p>
+      )}
     </>
   );
 }
@@ -372,8 +376,16 @@ export function ExceptionCard({
                 ))}
               </div>
             )}
-            {failed && <p>It did not save.</p>}
-            {nobodyNew && <p>There was nobody new to offer it to. It is still yours.</p>}
+            {failed && (
+              <p role="alert" className="hs-alert">
+                It did not save.
+              </p>
+            )}
+            {nobodyNew && (
+              <p role="alert" className="hs-alert">
+                There was nobody new to offer it to. It is still yours.
+              </p>
+            )}
           </div>
         </div>
       </QueueCard>

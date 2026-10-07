@@ -33,12 +33,15 @@ export function OfferChain({ offers, now }: { offers: OfferTrail[]; now: Date })
   return (
     <ol className="hs-stack">
       {offers.map((offer) => (
-        <li key={offer.offerId}>
-          {`${offer.rank}. ${offer.contractorName}${
-            offer.response
+        <li key={offer.offerId} className="hs-row hs-sp">
+          <span>
+            {offer.rank}. {offer.contractorName}
+          </span>
+          <span className="hs-tiny hs-mut">
+            {offer.response
               ? `${OFFER_RESPONSE_LABELS[offer.response]}, ${timeLabel(offer.respondedAt ?? offer.expiresAt, now)}`
-              : `offered ${timeLabel(offer.offeredAt, now)}, not answered yet`
-          }`}
+              : `offered ${timeLabel(offer.offeredAt, now)}, not answered yet`}
+          </span>
         </li>
       ))}
     </ol>
@@ -129,8 +132,9 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
             {tasks.length > 0 && (
               <ul>
                 {tasks.map((task) => (
-                  <li key={task.taskId}>
-                    {`${task.title}${task.estimatedMinutes !== null ? minutesLabel(task.estimatedMinutes) : ''}`}
+                  <li key={task.taskId} className="hs-row hs-sp">
+                    <span>{task.title}</span>
+                    {task.estimatedMinutes !== null && <span>{minutesLabel(task.estimatedMinutes)}</span>}
                   </li>
                 ))}
               </ul>
@@ -144,12 +148,11 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
           <Card>
             <ul>
               {materials.map((material, index) => (
-                <li key={index}>
-                  {`${material.name}${
-                    material.quantity !== null
-                      ? `${material.quantity}${material.unit ? ` ${material.unit}` : ''}`
-                      : ''
-                  }`}
+                <li key={index} className="hs-row hs-sp">
+                  <span>{material.name}</span>
+                  {material.quantity !== null && (
+                    <span>{`${material.quantity}${material.unit ? ` ${material.unit}` : ''}`}</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -206,13 +209,11 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
             <Card>
               <ol className="hs-stack">
                 {timeline.map((event, index) => (
-                  <li key={index}>
-                    {[
-                      <span key="what">{wordsOf(event.type)}</span>,
-                      <span key="when" className="hs-tiny hs-mut">
-                        {timeLabel(event.at, now)}, by {ACTOR_LABELS[event.actor]}
-                      </span>,
-                    ]}
+                  <li key={index} className="hs-row hs-sp">
+                    <span>{wordsOf(event.type)}</span>
+                    <span className="hs-tiny hs-mut">
+                      {timeLabel(event.at, now)}, by {ACTOR_LABELS[event.actor]}
+                    </span>
                   </li>
                 ))}
               </ol>

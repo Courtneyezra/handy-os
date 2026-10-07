@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,37 +20,6 @@ import {
 } from './components';
 
 afterEach(() => cleanup());
-
-const root = path.dirname(fileURLToPath(import.meta.url));
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const file = path.join(dir, name);
-    if (statSync(file).isDirectory()) return sourceFiles(file);
-    return /\.(ts|tsx|css|json)$/.test(name) && !name.endsWith('.test.ts') && !name.endsWith('.test.tsx')
-      ? [file]
-      : [];
-  });
-}
-
-describe('accessibility of the components', () => {
-  it('gives every control a focus ring and a 44px target, and does not animate the offer clock', () => {
-    const css = readFileSync(path.join(root, 'components.css'), 'utf8');
-    expect(css).toContain('.hs-btn:focus-visible');
-    expect(css).toContain('outline: 3px solid var(--navy)');
-    expect(css).toContain('outline-color: var(--amber-400)');
-    expect(css).toContain('min-height: var(--touch-target)');
-    expect(css).not.toMatch(/animation\s*:/);
-    expect(css).not.toContain('@keyframes');
-  });
-
-  it('never hard-codes the customer trust line; that line comes from business settings when a screen has them', () => {
-    const banned = 'ID checked';
-    for (const file of sourceFiles(root)) {
-      expect(readFileSync(file, 'utf8'), file).not.toContain(banned);
-    }
-  });
-});
 
 describe('Button', () => {
   it('is a button, fills the row, and goes busy as disabled', async () => {

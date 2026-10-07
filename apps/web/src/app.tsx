@@ -143,7 +143,9 @@ function Screens({ me }: { me: MeView }) {
         </Gate>
       </Route>
       <Route path="/gallery">
-        <Gallery />
+        <Gate me={me} route="deskExceptions">
+          <Gallery />
+        </Gate>
       </Route>
       <Route>
         <NotHere />

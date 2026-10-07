@@ -3,7 +3,7 @@
  * on it, and the engine prices the result. His pay is the only money on the screen.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
-import { Button, Card } from '@handy-os/ui';
+import { Button, Card, TimeStepper } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { usePost, useRoute } from '../api/hooks';
@@ -220,41 +220,41 @@ function LineEditor({
   catalogue,
   locked,
   onChange,
+  onAskBen,
 }: {
   line: DraftLine;
   catalogue: HandymanQuoteView['catalogue'];
   locked: boolean;
   onChange: (line: DraftLine) => void;
+  onAskBen: (line: DraftLine) => void;
 }) {
   const [skuCode, setSkuCode] = useState('');
   const step = line.stepMinutes;
+  const ai = line.aiMinutes;
   const available = catalogue.filter(
     (item) => !line.materials.some((material) => material.skuCode === item.skuCode),
   );
 
   return (
     <Card className="hs-stack">
-      <div>
-        <h2 className="hs-big">{line.description}</h2>
-        <p>{minutesLabel(line.minutes)}</p>
-        {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
-      </div>
-      {!locked && step != null && (
-        <div className="hs-row">
-          <Button
-            variant="ghost"
-            aria-label={`Less time on ${line.description}`}
-            onClick={() => onChange({ ...line, minutes: Math.max(1, line.minutes - step) })}
-          >
-            − {step} min
-          </Button>
-          <Button
-            variant="ghost"
-            aria-label={`More time on ${line.description}`}
-            onClick={() => onChange({ ...line, minutes: Math.min(MAX_MINUTES, line.minutes + step) })}
-          >
-            + {step} min
-          </Button>
+      {!locked && step != null && ai != null ? (
+        <TimeStepper
+          title={line.description}
+          aiMinutes={ai}
+          minutes={line.minutes}
+          step={step}
+          min={line.allowedLowMinutes ?? undefined}
+          max={line.allowedHighMinutes ?? undefined}
+          onChange={(minutes) => onChange({ ...line, minutes: Math.min(MAX_MINUTES, Math.max(1, minutes)) })}
+          onAskBen={() => onAskBen({ ...line, minutes: Math.min(MAX_MINUTES, line.minutes + step) })}
+        >
+          {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
+        </TimeStepper>
+      ) : (
+        <div>
+          <h2 className="hs-big">{line.description}</h2>
+          <p>{minutesLabel(line.minutes)}</p>
+          {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
         </div>
       )}
       {line.materials.length > 0 && (
@@ -382,6 +382,12 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
             onChange={(next) =>
               setDrafts((current) => current.map((item) => (item.lineKey === next.lineKey ? next : item)))
             }
+            onAskBen={(next) => {
+              if (decide.isPending) return;
+              const asked = drafts.map((item) => (item.lineKey === next.lineKey ? next : item));
+              setDrafts(asked);
+              decide.mutate(decisionBody(view, asked));
+            }}
           />
         ))
       ) : (

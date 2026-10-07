@@ -34,8 +34,7 @@ describe('the handyman’s list', () => {
     const offer = within(section('Offers')).getByRole('listitem');
     expect(offer).toHaveTextContent('Hang three internal doors');
     // The clock stands at 11:00 in Nottingham; the offer runs out twenty minutes on.
-    expect(offer).toHaveTextContent('Answer by 11:20');
-    expect(offer).toHaveTextContent('20 min left');
+    expect(offer).toHaveTextContent('Yours for 20 more minutes');
     expect(offer).toHaveTextContent('Nottingham NG2');
     expect(offer).toHaveTextContent('4h');
     expect(offer).toHaveTextContent('2 photos');

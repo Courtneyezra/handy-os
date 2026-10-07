@@ -4,11 +4,11 @@
  * sheet. A quote waiting for him opens the screen where he approves or edits it.
  */
 import type { AssignedJobCard, OfferCard } from '@handy-os/contracts';
-import { Chip } from '@handy-os/ui';
+import { OfferClock } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { plural, spanLabel, timeLabel } from '../lib/format';
+import { plural } from '../lib/format';
 import { CardLink, Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { JobFacts } from './JobFacts';
@@ -16,13 +16,14 @@ import { JobFacts } from './JobFacts';
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
 
 export function OfferRow({ offer, now, actions }: { offer: OfferCard; now: Date; actions?: ReactNode }) {
+  const expiresAt = new Date(offer.expiresAt).getTime();
   return (
     <li className="hs-stack">
       <CardLink href={jobHref(offer.job.jobId)}>
-        <div className="hs-row">
-          <Chip tone="a">Answer by {timeLabel(offer.expiresAt, now)}</Chip>
-          <span className="hs-tiny hs-mut">{spanLabel(now, new Date(offer.expiresAt))} left</span>
-        </div>
+        <OfferClock
+          seconds={(expiresAt - now.getTime()) / 1000}
+          total={(expiresAt - new Date(offer.offeredAt).getTime()) / 1000}
+        />
         <h3 className="hs-big">{offer.job.title}</h3>
         <JobFacts job={offer.job} />
         {offer.distanceMiles !== null && <p>About {plural(offer.distanceMiles, 'mile')} from you</p>}
