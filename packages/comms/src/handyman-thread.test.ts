@@ -374,6 +374,10 @@ describe("the assigned handyman's message", () => {
         'We always bring our own dust sheets.',
         'We can\'t send "We always bring" because it reads as the business making a promise or a claim.',
       ],
+      [
+        'I can come round another day instead.',
+        'We can\'t send "i can come round" because moving a visit goes through the diary - give a time today, or say you are on your way.',
+      ],
       ['', 'Type a message, or pick a quick one.'],
     ] as const) {
       const result = await send({ jobId: business().jobId, text });

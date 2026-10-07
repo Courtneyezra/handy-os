@@ -184,6 +184,12 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       'I will carry the worktop up with me.',
       "I'll be there at 9.",
       "I'll be there at 9am.",
+      "I'll be there today.",
+      "I'll be there this afternoon.",
+      "On my way, I'll be there.",
+      "Running late, I'll be there.",
+      "I'll be there in 20 minutes.",
+      'Morning, on my way',
       'Running late, with you around 9:30.',
       'Should be with you this afternoon.',
       'Be with you later today.',
@@ -191,7 +197,6 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       'The shelf is up. Just finishing the edges.',
       "I'll finish the edges this afternoon.",
       'Nearly done. About 20 minutes left.',
-      "I'll be there in two hours.",
       'Should be with you in a couple of hours.',
       'About 2 hours to go.',
       'Is the side gate unlocked, or should I use the front door?',
@@ -248,6 +253,7 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       ['See you tomorrow morning.', 'date_time_duration'],
       ['I can come round tomorrow instead.', 'date_time_duration'],
       ["I'll be there tomorrow at 9.", 'date_time_duration'],
+      ["I'll be there tomorrow at 9.", 'commitment_fault'],
       ['I can pop round tonight instead.', 'date_time_duration'],
       ["I'll be there first thing.", 'date_time_duration'],
       ["I'll be there in 24 hours.", 'date_time_duration'],
@@ -261,6 +267,14 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       ['Can you leave a spare key under the mat?', 'ask_ledger'],
       ['How do I get into the property?', 'ask_ledger'],
       ["I'll check and come back to you on the colour.", 'commitment_fault'],
+      // His arrival names the booked day, or it is a visit moved outside the diary.
+      ['I can come round another day instead.', 'commitment_fault'],
+      ["I'll be there at the weekend instead.", 'commitment_fault'],
+      ["I'll come round later in the week.", 'commitment_fault'],
+      ["I'll be there the day after.", 'commitment_fault'],
+      ["I'll be there.", 'commitment_fault'],
+      ['I can come round.', 'commitment_fault'],
+      ["I'll be there in two hours.", 'commitment_fault'],
     ];
     for (const [words, guard] of cases) {
       const out = handyman(words);

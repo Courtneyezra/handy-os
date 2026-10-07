@@ -428,21 +428,40 @@ function handymanArrivalTime(match: string): boolean {
   );
 }
 
-/**
- * Arriving, or saying this visit is nearly done. A guarantee, a warranty, an admission of fault
- * and a promise to fix or replace something are not this, and neither is "come back".
- */
-function handymanVisitSpeech(match: string): boolean {
-  return /\b(?:be (?:there|round|out)|come (?:out|round)|finish|complete|have (?:it|this|that) done|get (?:it|this|that) done)\b/i.test(
-    match,
+/** Saying this visit is nearly done. A guarantee, a fix or replace promise and "come back" are not this. */
+const RE_HANDYMAN_PROGRESS = /\b(?:finish|complete|have (?:it|this|that) done|get (?:it|this|that) done)\b/i;
+
+/** His arrival on the booked day: "I'll be there", "I can come round", "I will be out". */
+const RE_HANDYMAN_VISIT = /\bi(?:'ll| will| can) (?:be (?:there|round|out)|come (?:round|out))\b/i;
+
+/** A same-day marker: a clock time, today, this morning, on my way, running late, in a few minutes. */
+const RE_SAME_DAY =
+  /\b(?:(?:at|around|about|by) \d{1,2}(?::\d{2})?(?:\s*(?:am|pm|o'?clock))?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|today|this (?:morning|afternoon|evening)|on my way|running late|(?:in|within) (?:\d+|a|a few|a couple of|one|two|three|four|five|ten|fifteen|twenty|thirty) min(?:ute)?s?)\b/i;
+
+/** A time reference that names, or may name, another day. */
+const RE_OTHER_DAY = /\b(?:days?|weeks?|weekend|months?|tomorrow|tonight|hours?|hrs?|instead|first thing)\b/i;
+
+/** A visit sentence stays on the booked day: a same-day marker, and every time it names is one. */
+function sameDayVisit(sentence: string): boolean {
+  if (RE_OTHER_DAY.test(sentence) || !RE_SAME_DAY.test(sentence)) return false;
+  return [...allOf(RE_DATE_TIME_DURATION, sentence), ...ordinalDays(sentence)].every(
+    (match) => RE_SAME_DAY.test(match) || handymanArrivalTime(match),
   );
 }
 
-/** The first commitment hit, skipping a handyman's arrival or progress. */
-function commitmentHit(text: string, handyman: boolean): string | null {
-  for (const match of text.matchAll(new RegExp(RE_COMMITMENT_OR_FAULT.source, 'gi'))) {
-    if (handyman && handymanVisitSpeech(match[0])) continue;
-    return match[0];
+/** The first commitment hit. His progress passes, and his arrival passes on the booked day only. */
+function commitmentHit(text: string, handyman: boolean): { words: string; visit: boolean } | null {
+  if (!handyman) {
+    const m = RE_COMMITMENT_OR_FAULT.exec(text);
+    return m ? { words: m[0], visit: false } : null;
+  }
+  for (const sentence of sentencesOf(text)) {
+    const visit = RE_HANDYMAN_VISIT.exec(sentence)?.[0];
+    if (visit && !sameDayVisit(sentence)) return { words: visit, visit: true };
+    for (const match of sentence.matchAll(new RegExp(RE_COMMITMENT_OR_FAULT.source, 'gi'))) {
+      if (RE_HANDYMAN_PROGRESS.test(match[0]) || RE_HANDYMAN_VISIT.test(match[0])) continue;
+      return { words: match[0], visit: false };
+    }
   }
   return null;
 }
@@ -503,7 +522,9 @@ export function checkCommitment(input: GuardInput): GuardVerdict {
     .filter((f) => f.kind === 'details_answer')
     .reduce((t, f) => t.split(verbatimKey(f.text)).join(' '), said);
   const hit = commitmentHit(updated, input.speaker === 'handyman');
-  if (hit) return fail(`a commitment or an admission of fault appears: "${hit}"`);
+  if (hit?.visit)
+    return fail(`a visit not tied to a time today ("${hit.words}"): moving a visit goes through the diary`);
+  if (hit) return fail(`a commitment or an admission of fault appears: "${hit.words}"`);
   // Never a promise to come back (the captain's ruling, 18 Sep 2026: "remove that line entirely"):
   // nothing keeps it, so where the desk cannot answer it holds for Ben and says nothing. A fixed line
   // is Ben's own reviewed words and is read as it stands, so only the words around them are checked.
