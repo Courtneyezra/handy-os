@@ -1178,19 +1178,6 @@ async function pointCallAtTurn(
   }
 }
 
-async function transcribe(row: Bridge, deps: BridgeDeps): Promise<string | null> {
-  if (!row.recording || !deps.transcriber) return null;
-  try {
-    return await deps.transcriber.transcribe({
-      bridgeId: row.id,
-      recordingDocumentId: row.recordingDocumentId,
-      speakers: speakersFor(row.direction),
-    });
-  } catch {
-    return null;
-  }
-}
-
 async function finishConnected(
   db: Database,
   context: BusinessContext,
@@ -1200,13 +1187,6 @@ async function finishConnected(
   deps: BridgeDeps,
 ): Promise<void> {
   const now = clock(deps);
-  const pending = await withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
-    if (!row || !from.includes(row.status)) return null;
-    return row;
-  });
-  if (!pending) return;
-  const text = await transcribe(pending, deps);
   await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, bridgeId);
     if (!row || !from.includes(row.status)) return;
@@ -1219,7 +1199,7 @@ async function finishConnected(
       duration !== null ? { durationSeconds: duration } : {},
       now,
     );
-    await rememberTranscript(scope, finished, text, now);
+    await rememberTranscript(scope, finished, null, now);
   });
 }
 
@@ -1802,7 +1782,11 @@ export async function noteBridgeRecording(
         callId: row.callId ?? call.id,
       };
     }
-    if (row.status !== 'completed' || !row.recording || row.recording === 'transcribed') return null;
+    if (!row.recording || row.recording === 'transcribed') return null;
+    if (row.status !== 'completed') {
+      if (deps.transcriber) throw new Error('recording bridge has not completed');
+      return null;
+    }
     const body = row.turnId
       ? (
           await scope.tx

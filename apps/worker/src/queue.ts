@@ -152,13 +152,13 @@ export function createWorker(options: WorkerOptions): Worker {
   ): Promise<void> {
     const lastError = errorText(error);
     if (final || row.attempts >= row.maxAttempts) {
+      const dead = work && (options.deadHandlers?.[work.type] as DeadHandler | undefined);
+      if (dead) await dead(work);
       await db
         .update(queueJobs)
         .set({ status: 'dead', finishedAt: now, lockedUntil: null, lastError })
         .where(eq(queueJobs.id, row.id));
       summary.dead++;
-      const dead = work && (options.deadHandlers?.[work.type] as DeadHandler | undefined);
-      if (dead) await dead(work).catch((failure: unknown) => options.onError?.(failure));
       options.onDead?.({
         id: row.id,
         businessId: row.businessId,

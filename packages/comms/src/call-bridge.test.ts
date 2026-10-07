@@ -209,18 +209,18 @@ describe('a handyman calling the customer', () => {
     ).toContain('<Hangup/>');
 
     const done = await row(call.bridgeId);
-    expect(done).toMatchObject({ status: 'completed', recording: 'transcribed' });
+    expect(done).toMatchObject({ status: 'completed', recording: 'untranscribed' });
     const [turn] = await t.admin<{ body: string; channel: string; direction: string }>(
       `select body, channel, direction from turns where delivery_id = $1`,
       [`bridge:${call.bridgeId}`],
     );
-    expect(turn).toEqual({ body: '[Handyman]: On my way.', channel: 'call', direction: 'inbound' });
+    expect(turn).toEqual({ body: '', channel: 'call', direction: 'inbound' });
     const [attached] = await t.admin<{ payload: { turnId: string; documentId?: string } }>(
       `select payload from events where type = 'call.transcript_attached' and subject_id = $1`,
       [done.call_id],
     );
-    expect(attached?.payload.documentId).toEqual(expect.any(String));
-    expect(transcriber.calls.at(-1)?.speakers).toEqual(['Handyman', 'Customer']);
+    expect(attached?.payload.documentId).toBeUndefined();
+    expect(transcriber.calls).toHaveLength(0);
   });
 
   it('rebuilds the dial when the answer is delivered again, and does not apply a later do-not-contact', async () => {
@@ -627,25 +627,6 @@ describe('a handyman calling the customer', () => {
       { answeredBy: 'human', callSid: sid },
       deps(),
     );
-    await onCustomerDialEnded(
-      t.db,
-      seeded.first,
-      call.bridgeId,
-      { dialStatus: 'completed', dialCallSid: 'CAlatecust', durationSeconds: 8 },
-      deps(),
-    );
-    expect(await row(call.bridgeId)).toMatchObject({ status: 'completed', recording: 'untranscribed' });
-    const [review] = await t.admin<{ n: number }>(
-      `select count(*)::int as n from exceptions e
-       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
-       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
-      [call.bridgeId],
-    );
-    expect(review?.n).toBe(1);
-    const [empty] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
-      `bridge:${call.bridgeId}`,
-    ]);
-    expect(empty?.body).toBe('');
     const attached = await recordCallRecording(t.db, seeded.first, {
       providerCallId: sid,
       recordingId: 'RElate0001',
@@ -672,6 +653,33 @@ describe('a handyman calling the customer', () => {
         },
       }),
     };
+    await expect(storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps)).rejects.toThrow(
+      'has not completed',
+    );
+    await onCustomerDialEnded(
+      t.db,
+      seeded.first,
+      call.bridgeId,
+      { dialStatus: 'completed', dialCallSid: 'CAlatecust', durationSeconds: 8 },
+      deps(),
+    );
+    expect(await row(call.bridgeId)).toMatchObject({ status: 'completed', recording: 'untranscribed' });
+    const [review] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [call.bridgeId],
+    );
+    expect(review?.n).toBe(1);
+    const [empty] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
+      `bridge:${call.bridgeId}`,
+    ]);
+    expect(empty?.body).toBe('');
+    const transcribe = vi.spyOn(copyDeps.bridge.transcriber!, 'transcribe');
+    transcribe.mockRejectedValueOnce(new Error('Deepgram unavailable'));
+    await expect(storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps)).rejects.toThrow(
+      'Deepgram unavailable',
+    );
     await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
     await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
     const [filled] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
@@ -947,7 +955,7 @@ describe('an inbound call to the business number', () => {
     }
   });
 
-  it('connects the assignee on a press of 1, holds him as on a call, and the transcript lands', async () => {
+  it('connects the assignee on a press of 1 and awaits the recording after completion', async () => {
     const callSid = sid();
     await beginInboundCall(
       t.db,
@@ -985,7 +993,7 @@ describe('an inbound call to the business number', () => {
       `select payload from events where type = 'bridge.transcribed' and subject_id = $1`,
       [open!.id],
     );
-    expect(event?.payload.documentId).toEqual(expect.any(String));
+    expect(event?.payload.documentId).toBeUndefined();
   });
 
   it('a call before there is a job still reaches Ben, on its conversation, when it cannot be read', async () => {

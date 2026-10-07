@@ -365,6 +365,35 @@ describe('work that fails', () => {
     expect(given).toHaveLength(2);
   });
 
+  it.each([false, true])('retries failed dead handling after a lease expires (%s)', async (exhausted) => {
+    await drain();
+    const job = await queue('offer.notify', { maxAttempts: 1 });
+    if (exhausted) await t.admin('update queue.jobs set attempts = 1 where dedupe_key = $1', [job.dedupeKey]);
+    const { handlers } = recording({
+      'offer.notify': async () => {
+        throw new Error('failed');
+      },
+    });
+    let now = T0;
+    let attempts = 0;
+    const w = worker({
+      handlers,
+      clock: () => now,
+      leaseMs: MINUTE,
+      deadHandlers: {
+        'offer.notify': async () => {
+          if (++attempts === 1) throw new Error('desk unavailable');
+        },
+      },
+    });
+    await expect(w.runDue()).rejects.toThrow('desk unavailable');
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'pending' });
+    now = after(2 * MINUTE);
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    expect(attempts).toBe(2);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'dead' });
+  });
+
   it('waits half a minute, then doubles, to an hour at most', () => {
     expect([1, 2, 3, 8, 20].map(defaultRetryDelayMs)).toEqual([
       30_000, 60_000, 120_000, 3_600_000, 3_600_000,
