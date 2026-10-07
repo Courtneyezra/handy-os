@@ -12,7 +12,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/ui/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=2",
     "db:generate": "pnpm --filter @handy-os/db run generate",
     "db:check": "pnpm --filter @handy-os/db run check",
     "evals:list": "pnpm --filter @handy-os/evals run list",
