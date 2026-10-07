@@ -6,7 +6,7 @@
 import type { AssignedJobCard, OfferCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, OfferClock } from '@handy-os/ui';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -22,12 +22,25 @@ function secondsLeft(offer: OfferCard, now: Date): number {
   return Math.max(0, offer.workingSecondsLeft - elapsed);
 }
 
-export function OfferScreen({ offer, now, count }: { offer: OfferCard; now: Date; count: number }) {
-  const answer = useOfferAnswer();
+const CLOSED = 'This offer has closed and gone to another handyman.';
+
+export function OfferScreen({
+  offer,
+  now,
+  count,
+  setClosed,
+}: {
+  offer: OfferCard;
+  now: Date;
+  count: number;
+  setClosed: (closed: boolean) => void;
+}) {
+  const answer = useOfferAnswer(() => setClosed(true));
   const [, navigate] = useLocation();
   const expired = new Date(offer.expiresAt).getTime() <= now.getTime();
   const respond = (response: 'accepted' | 'declined') => {
     if (answer.isPending || expired) return;
+    setClosed(false);
     answer.mutate(
       { offerId: offer.offerId, response },
       {
@@ -72,12 +85,9 @@ export function OfferScreen({ offer, now, count }: { offer: OfferCard; now: Date
           </Button>
         </div>
       )}
-      {answer.isError &&
-        (offerClosed(answer.error) ? (
-          <p role="alert">This offer has closed and gone to another handyman.</p>
-        ) : (
-          <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
-        ))}
+      {answer.isError && !offerClosed(answer.error) && (
+        <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
+      )}
     </section>
   );
 }
@@ -136,6 +146,9 @@ function AssignedList({
 export function HandymanWork() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const now = useNow(1_000);
+  // Held here, not on the offer screen: the refused offer drops out of his work and takes its screen with it.
+  const [closed, setClosed] = useState(false);
+  const closedAlert = closed && <p role="alert">{CLOSED}</p>;
 
   if (work.isPending) return <Loading label="Loading your work" />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
@@ -145,7 +158,14 @@ export function HandymanWork() {
   if (current) {
     return (
       <div className="hs-stack">
-        <OfferScreen key={current.offerId} offer={current} now={now} count={open.length} />
+        {closedAlert}
+        <OfferScreen
+          key={current.offerId}
+          offer={current}
+          now={now}
+          count={open.length}
+          setClosed={setClosed}
+        />
       </div>
     );
   }
@@ -156,6 +176,7 @@ export function HandymanWork() {
   return (
     <div className="hs-stack">
       <PageTitle title="My work" about={expired ? 'That offer has moved on.' : 'No offers waiting.'} />
+      {closedAlert}
       {expired && <p role="status">This has gone to the next handyman.</p>}
       {nothing ? (
         <Empty title="Nothing waiting">

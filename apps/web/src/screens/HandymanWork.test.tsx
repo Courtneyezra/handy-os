@@ -137,6 +137,24 @@ describe('the handyman’s list', () => {
     await waitFor(() => expect(workReads()).toBeGreaterThan(readsBefore));
   });
 
+  it('still says the offer has closed when the read after the refusal no longer holds it', async () => {
+    const offer = offerCard(1, { job: job(1, { title: 'Hang three internal doors' }) });
+    const answers = {
+      ...ME,
+      ...answer('handymanWork', { offers: [offer], toApprove: [], quoted: [], booked: [] }),
+      [`POST /v1/offers/${offer.offerId}/respond`]: refusal(409, 'closed'),
+    };
+    renderApp({ answers });
+    const accept = await screen.findByRole('button', { name: 'Accept job' });
+    Object.assign(answers, answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }));
+    await userEvent.click(accept);
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^This offer has closed and gone to another handyman\.$/,
+    );
+    expect(screen.queryByRole('region', { name: 'New job offer' })).not.toBeInTheDocument();
+  });
+
   it('shows no pay figure when the quote is not drafted yet', async () => {
     renderApp({
       answers: {

@@ -66,8 +66,11 @@ export const refusalOf = (error: unknown): string | null => (error instanceof Ap
 export const offerClosed = (error: unknown): boolean =>
   error instanceof ApiFailure && error.status === 409 && error.code === 'closed';
 
-/** Accept or decline an offer, then read his work and his day again: on a closed offer too. */
-export function useOfferAnswer() {
+/**
+ * Accept or decline an offer, then read his work and his day again: on a closed offer too. A
+ * closed offer drops out of that read, so `onClosed` is told first, while the caller is still there.
+ */
+export function useOfferAnswer(onClosed?: () => void) {
   const client = useApiClient();
   const queries = useQueryClient();
   const reread = () =>
@@ -80,7 +83,11 @@ export function useOfferAnswer() {
     mutationFn: (input: { offerId: string; response: 'accepted' | 'declined' }) =>
       client.post('offerRespond', { offerId: input.offerId }, { response: input.response }),
     onSuccess: reread,
-    onError: (error) => (offerClosed(error) ? reread() : undefined),
+    onError: (error) => {
+      if (!offerClosed(error)) return undefined;
+      onClosed?.();
+      return reread();
+    },
   });
 }
 
