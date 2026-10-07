@@ -28,9 +28,15 @@ const entryKey = (key: string) => `ledger.entry_posted:${customerRefundEntryKey(
 
 async function received(scope: BusinessScope, jobId: string) {
   const sales = Math.max(0, await accountBalance(scope, 'sales', { jobId }));
+  // A cutover job's income stands in owner equity: what of its opening balance has been collected.
+  const opening = Math.max(
+    0,
+    (await accountBalance(scope, 'owner_equity', { jobId })) -
+      (await accountBalance(scope, 'accounts_receivable', { jobId })),
+  );
   const vat = Math.max(0, await accountBalance(scope, 'vat_control', { jobId }));
   const unallocated = Math.max(0, await accountBalance(scope, 'unallocated_receipts', { jobId }));
-  return { sales, vat, unallocated, available: sales + vat + unallocated };
+  return { sales, opening, vat, unallocated, available: sales + opening + vat + unallocated };
 }
 
 /**
@@ -49,8 +55,8 @@ export async function assertRefundable(scope: BusinessScope, jobId: string, amou
 }
 
 /**
- * Reverse `amountPence` of what this job has received. Sales (and the VAT due in them) go first;
- * unallocated receipts cover the rest. More than both is refused, and nothing is written.
+ * Reverse `amountPence` of what this job has received. Sales (and the VAT due in them) go first, then
+ * the collected part of a cutover opening balance; unallocated receipts cover the rest. More than both is refused, and nothing is written.
  */
 export async function refundCustomer(
   scope: BusinessScope,
@@ -66,9 +72,9 @@ export async function refundCustomer(
     .limit(1);
   if (prior) return { entryId: prior.entryId, recorded: false };
 
-  const { sales, vat } = await assertRefundable(scope, input.jobId, input.amountPence);
+  const { sales, opening, vat } = await assertRefundable(scope, input.jobId, input.amountPence);
   const amount = input.amountPence;
-  const income = sales + vat;
+  const income = sales + opening + vat;
   const fromSales = Math.min(amount, income);
   const fromUnallocated = amount - fromSales;
   const vatReversed =
@@ -84,7 +90,8 @@ export async function refundCustomer(
     taxPoint: ukDate(input.at),
     postings: [
       credit('provider_clearing', amount),
-      debit('sales', fromSales - vatReversed),
+      debit('sales', Math.min(sales, fromSales - vatReversed)),
+      debit('owner_equity', Math.max(0, fromSales - vatReversed - sales)),
       debit('vat_control', vatReversed),
       debit('unallocated_receipts', fromUnallocated),
     ],

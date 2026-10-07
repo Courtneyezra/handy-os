@@ -34,7 +34,10 @@ stands behind prices already sent by the old app. The default is dry run: it exe
 write path, including events and opening postings, then rolls back the destination transaction.
 Neither rows nor outbox messages survive. The JSON printed and saved includes every source row's id,
 its outcome, destination id where available, and every skip reason; no contact details or customer words are printed. Report paths
-must be new: the command never overwrites a report.
+must be new: the command never overwrites a report, and a failed run removes the report it opened.
+A refusal of the importer's own (a fingerprint mismatch, a missing permission, totals that do not
+reconcile) is printed; a database or connection error is not, so no credentials or row values reach
+the terminal.
 
 Review each table's `source = imported + existing + skipped` counts. For unpaid invoices,
 `sourcePence = importedPence + existingPence + skippedPence` must hold exactly, and `unquantifiedRows` must be zero. An invalid source balance is
@@ -70,8 +73,10 @@ books before switching channel webhooks or reopening payments.
   suppressions. Phones and emails use the destination's canonical identity parser. Matching contact
   addresses join an existing party; conflicting addresses require manual identity reconciliation.
   Credentials, sessions, access codes, Stripe keys, payment methods and login grants are excluded.
-- Live `comms_opt_outs` become opt-outs on both known addresses. Revoked rows are excluded; no
-  affirmative marketing consent is inferred. Suppression evidence text is not copied.
+- Live `comms_opt_outs` become opt-outs on every address that parses (the phone key, the E.164
+  address and the email key), each under the party that already holds it or a new one: a suppression
+  never waits on identity reconciliation. An address that does not parse is named in the row's reason.
+  Revoked rows are excluded; no affirmative marketing consent is inferred. Suppression evidence text is not copied.
 - `personalized_quotes` become version 1 through the one price writer. Preserve `base_price`,
   materials-with-markup and deposit in pence, without repricing. Legacy discounts are kept in the
   aggregate price. Work minutes preserve verified/scheduled/estimated duration from the legacy lines;
@@ -82,7 +87,10 @@ books before switching channel webhooks or reopening payments.
 - The active booking engine reads accepted `contractor_booking_requests`; these become confirmed
   bookings and lead assignments. Explicit `scheduled_dates` take precedence; legacy multi-day spans
   expand consecutively from the UK scheduled date. AM/PM/full-day slots are preserved, with nominal
-  capacity minutes of 240/240/480 per occupied day. Overlapping places are skipped and reported.
+  capacity minutes of 240/240/480 per occupied day. Overlapping places are skipped and reported, as
+  are bookings whose last day is before the cutover day (history stays in the old app), bookings on a
+  draft quote and bookings on a job already past scheduling. A job is moved to scheduled only from an
+  earlier stage.
   The separate V2 checkout tables, soft team plans and personal diary items are outside this mapping;
   reconcile those at cutover before approving the move.
 - Skills use category slugs (or a linked SKU's category), plus contractor base and travel radius.
@@ -94,8 +102,12 @@ books before switching channel webhooks or reopening payments.
   invoice remains the original tax document. Deposits already received are not charged again. The
   opening invoice carries no new VAT charge or CIS determination; these must be reconciled by the
   accountant against the previous books before launch. Receiving payment clears the receivable
-  rather than recording the sale a second time. The source invoice number stays in the source books;
-  the report joins old ids to the migration outcome.
+  rather than recording the sale a second time, and a refund of it reverses the opening equity. The
+  source invoice number stays in the source books; the report joins old ids to the migration outcome.
+- Every opening invoice is presented at the cutover instant, due on the source due date or else the
+  cutover day, so it enters Ben's balance exceptions on the usual cadence. No payment link is
+  requested and no customer reminder is queued: there is no live payment link yet, so Ben chases
+  opening invoices from his queue. Issuing payment links for them is follow-up work.
 
 The founder must approve the final freeze/switchover and authorise production access, and obtain the
 accountant's opening balance/VAT reconciliation. The appointed operator reviews already sent prices,

@@ -16,6 +16,8 @@ export const SOURCE_COLUMNS = {
   invoices:
     'id, quote_id, client_id, property_id, customer_address, customer_name, customer_phone, customer_email, invoice_number, total_amount, deposit_paid, balance_due, status, due_date, created_at',
 } as const;
+/** A refusal of the importer's own, worded without credentials or row values, so it can be shown. */
+export class CutoverError extends Error {}
 export type SourceTable = keyof typeof SOURCE_COLUMNS;
 export type SourceRow = Record<string, unknown> & { id: string };
 export type Snapshot = Record<SourceTable, SourceRow[]>;
@@ -32,7 +34,7 @@ export async function readSource(source: SourceConnection): Promise<Snapshot> {
     for (const table of Object.keys(SOURCE_COLUMNS) as SourceTable[]) {
       const result = await source.query(`SELECT ${SOURCE_COLUMNS[table]} FROM ${table} ORDER BY id`);
       snapshot[table] = result.rows.map((row) => {
-        if (typeof row.id !== 'string' || !row.id) throw new Error(`source ${table} has no row id`);
+        if (typeof row.id !== 'string' || !row.id) throw new CutoverError(`source ${table} has no row id`);
         return { ...row, id: row.id };
       });
     }

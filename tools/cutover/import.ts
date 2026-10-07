@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { systemActor, type JobStage } from '@handy-os/contracts';
+import { JOB_STAGES, systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   addIdentifier,
@@ -17,7 +17,7 @@ import { recordImportedQuote } from '@handy-os/quoting';
 import { importStandingDay, recordImportedBooking, setTypedDay, type SlotType } from '@handy-os/scheduling';
 import { setContractorProfile } from '@handy-os/orchestration';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { Snapshot, SourceRow, SourceTable } from './source';
+import { CutoverError, type Snapshot, type SourceRow, type SourceTable } from './source';
 
 const by = systemActor('cutover');
 const {
@@ -89,7 +89,8 @@ export async function importSnapshot(
   snapshot: Snapshot,
   options: ImportOptions,
 ): Promise<Report> {
-  if (!Number.isFinite(options.cutoverAt.getTime())) throw new Error('cutoverAt must be a valid instant');
+  if (!Number.isFinite(options.cutoverAt.getTime()))
+    throw new CutoverError('cutoverAt must be a valid instant');
   const fingerprint = createHash('sha256')
     .update(
       JSON.stringify({
@@ -101,7 +102,7 @@ export async function importSnapshot(
     )
     .digest('hex');
   if (!options.dryRun && options.expectedFingerprint !== fingerprint)
-    throw new Error('apply requires the matching dry-run fingerprint');
+    throw new CutoverError('apply requires the matching dry-run fingerprint');
   try {
     return await withBusiness(db, options, async (businessScope) => {
       const scope = { ...businessScope };
@@ -111,10 +112,10 @@ export async function importSnapshot(
         .select({ id: parties.id })
         .from(parties)
         .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, options.approverPartyId)));
-      if (!approver) throw new Error('the quote approver must exist in this business');
+      if (!approver) throw new CutoverError('the quote approver must exist in this business');
       const principal = await loadPrincipal(scope, options.approverPartyId);
       if (!principal || !can(principal, 'approvals.decide'))
-        throw new Error('the quote approver needs approvals.decide in this business');
+        throw new CutoverError('the quote approver needs approvals.decide in this business');
       const rows: RowReport[] = [];
       const counts = {} as Report['counts'];
       const unpaid = {
@@ -125,6 +126,7 @@ export async function importSnapshot(
         unquantifiedRows: 0,
       };
       const ids = new Map<string, string>();
+      const notes = new Map<string, string>();
       const key = (table: string, id: string) => `${table}:${id}`;
       const seen = async (table: string, id: string): Promise<boolean> => {
         const [event] = await scope.tx
@@ -214,7 +216,14 @@ export async function importSnapshot(
                 Object.assign(scope, { tx: previous });
               }
             }
-            result = { table, id: row.id, outcome, targetId: ids.get(key(table, row.id)) };
+            const note = notes.get(key(table, row.id));
+            result = {
+              table,
+              id: row.id,
+              outcome,
+              targetId: ids.get(key(table, row.id)),
+              ...(note ? { reason: note } : {}),
+            };
           } catch (error) {
             if (!(error instanceof Skip)) throw error;
             result = { table, id: row.id, outcome: 'skipped', reason: error.message };
@@ -451,30 +460,47 @@ export async function importSnapshot(
       await run('comms_opt_outs', async (r) => {
         if (r.revoked_at) throw new Skip('revoked suppression');
         if (r.scope !== 'all' && r.scope !== 'marketing') throw new Skip('unknown suppression scope');
+        const recordedAt =
+          r.created_at instanceof Date
+            ? r.created_at
+            : r.created_at
+              ? new Date(String(r.created_at))
+              : options.cutoverAt;
+        if (!Number.isFinite(recordedAt.getTime())) throw new Skip('invalid suppression timestamp');
         const phoneKey = string(r.phone_key);
-        const phone = phoneKey
-          ? /^\d{10}$/.test(phoneKey)
+        const keyPhone = !phoneKey
+          ? ''
+          : /^\d{10}$/.test(phoneKey)
             ? `+44${phoneKey}`
             : /^0\d{10}$/.test(phoneKey)
               ? phoneKey
-              : `+${phoneKey}`
-          : string(r.e164);
-        if (phoneKey && string(r.e164) && parsePhone(phone) !== parsePhone(string(r.e164)))
-          throw new Skip('suppression phone key conflicts with its E.164 address');
-        const addresses = address(phone, r.email_key);
+              : `+${phoneKey}`;
+        // A suppression needs no single party: each identifier that parses is suppressed on its own.
+        const addresses: Address[] = [];
+        const invalid = new Set<string>();
+        for (const [phone, email] of [
+          [keyPhone, null],
+          [r.e164, null],
+          [null, r.email_key],
+        ]) {
+          try {
+            for (const a of address(phone, email))
+              if (!addresses.some((held) => held.kind === a.kind && held.value === a.value))
+                addresses.push(a);
+          } catch (error) {
+            if (!(error instanceof Skip)) throw error;
+            invalid.add(error.message);
+          }
+        }
         if (!addresses.length) throw new Skip('suppression has no valid identifier');
-        const partyId = await party(key('comms_opt_outs', r.id), null, addresses);
         if (await seen('comms_opt_outs', r.id)) return 'existing';
-        for (const a of addresses) {
-          const identifier = await findPartyByAddress(scope, a);
-          if (!identifier) throw new Error('imported identifier missing');
-          const recordedAt =
-            r.created_at instanceof Date
-              ? r.created_at
-              : r.created_at
-                ? new Date(String(r.created_at))
-                : options.cutoverAt;
-          if (!Number.isFinite(recordedAt.getTime())) throw new Skip('invalid suppression timestamp');
+        let firstPartyId: string | null = null;
+        for (const [index, a] of addresses.entries()) {
+          const held = await findPartyByAddress(scope, a);
+          const partyId =
+            held?.partyId ?? (await party(key('comms_opt_outs', `${r.id}:${index}`), null, [a]));
+          const identifier = held ?? (await findPartyByAddress(scope, a));
+          if (!identifier) throw new CutoverError('imported identifier missing');
           await recordOptOut(scope, {
             partyId,
             identifierId: identifier.identifierId,
@@ -482,8 +508,10 @@ export async function importSnapshot(
             recordedAt,
             by,
           });
+          firstPartyId ??= partyId;
         }
-        await mark('comms_opt_outs', r, partyId);
+        await mark('comms_opt_outs', r, firstPartyId!);
+        if (invalid.size) notes.set(key('comms_opt_outs', r.id), [...invalid].join('; '));
         return 'imported';
       });
       const ensureJob = async (
@@ -633,6 +661,7 @@ export async function importSnapshot(
         ids.set(key('personalized_quotes', r.id), jobId);
         return result.created ? 'imported' : 'existing';
       });
+      const cutoverDay = ukDay(options.cutoverAt);
       await run('contractor_booking_requests', async (r) => {
         if (r.status !== 'accepted') throw new Skip('booking is not accepted');
         const contractorPartyId = ids.get(
@@ -660,9 +689,19 @@ export async function importSnapshot(
           for (let i = 0; i < n; i++)
             days.push(new Date(Date.parse(`${first}T12:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
         }
+        if (days.at(-1)! < cutoverDay)
+          throw new Skip('booking was before the cutover; history stays in the old app');
         if (!['am', 'pm', 'full_day'].includes(string(r.scheduled_slot)))
           throw new Skip('booking has no recognised slot');
         const slot = r.scheduled_slot as SlotType;
+        const [currentJob] = await scope.tx
+          .select({ stage: jobs.stage })
+          .from(jobs)
+          .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+        const stage = currentJob!.stage;
+        if (stage === 'scoping') throw new Skip('linked quote is a draft; approve it before booking');
+        if (JOB_STAGES.indexOf(stage) > JOB_STAGES.indexOf('scheduled'))
+          throw new Skip('linked job is already past scheduling');
         const result = await recordImportedBooking(
           scope,
           {
@@ -688,21 +727,19 @@ export async function importSnapshot(
             payload: { jobId, contractorPartyId, role: 'lead' },
             idempotencyKey: `cutover:assignment:${r.id}`,
           });
-          const [previousJob] = await scope.tx
-            .select({ stage: jobs.stage })
-            .from(jobs)
-            .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-          await scope.tx
-            .update(jobs)
-            .set({ stage: 'scheduled' })
-            .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-          await appendEvent(scope, {
-            type: 'job.stage_changed',
-            actor: by,
-            subjectId: jobId,
-            payload: { from: previousJob!.stage, to: 'scheduled' },
-            idempotencyKey: `cutover:booked:${r.id}`,
-          });
+          if (stage !== 'scheduled') {
+            await scope.tx
+              .update(jobs)
+              .set({ stage: 'scheduled' })
+              .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+            await appendEvent(scope, {
+              type: 'job.stage_changed',
+              actor: by,
+              subjectId: jobId,
+              payload: { from: stage, to: 'scheduled' },
+              idempotencyKey: `cutover:booked:${r.id}`,
+            });
+          }
         }
         if (result.bookingId) ids.set(key('contractor_booking_requests', r.id), result.bookingId);
         return result.created ? 'imported' : 'existing';
@@ -745,7 +782,7 @@ export async function importSnapshot(
           .from(invoices)
           .where(eq(invoices.businessId, scope.businessId));
         const invoiceId = stable(scope.businessId, `invoice:${r.id}`);
-        const dueOn = r.due_date ? ukDay(r.due_date) : null;
+        const dueOn = r.due_date ? ukDay(r.due_date) : cutoverDay;
         await scope.tx.insert(invoices).values({
           id: invoiceId,
           businessId: scope.businessId,
@@ -766,7 +803,8 @@ export async function importSnapshot(
           vatPence: 0,
           dueOnAcceptancePence: 0,
           cisInScope: false,
-          ...(dueOn ? { balanceDueOn: dueOn, balancePresentedAt: options.cutoverAt } : {}),
+          balanceDueOn: dueOn,
+          balancePresentedAt: options.cutoverAt,
         });
         await appendEvent(scope, {
           type: 'invoice.issued',
@@ -797,14 +835,14 @@ export async function importSnapshot(
           Number.isSafeInteger,
         )
       )
-        throw new Error('unpaid totals exceed safe whole-pence arithmetic');
+        throw new CutoverError('unpaid totals exceed safe whole-pence arithmetic');
       if (unpaid.sourcePence !== unpaid.importedPence + unpaid.existingPence + unpaid.skippedPence)
-        throw new Error('unpaid totals do not reconcile');
+        throw new CutoverError('unpaid totals do not reconcile');
       for (const count of Object.values(counts))
         if (count.source !== count.imported + count.existing + count.skipped)
-          throw new Error('row totals do not reconcile');
+          throw new CutoverError('row totals do not reconcile');
       if (!options.dryRun && unpaid.unquantifiedRows > 0)
-        throw new Error('cannot apply an unquantified invoice balance');
+        throw new CutoverError('cannot apply an unquantified invoice balance');
       const report = { dryRun: options.dryRun, fingerprint, rows, counts, unpaid };
       if (options.dryRun) throw new PreviewRollback(report);
       return report;

@@ -8,7 +8,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { withBusiness } from '@handy-os/db';
-import { accountBalance, recordCustomerPayment } from '@handy-os/money';
+import { accountBalance, balanceExceptions, recordCustomerPayment, refundCustomer } from '@handy-os/money';
 import { systemActor } from '@handy-os/contracts';
 import { importSnapshot, type ImportOptions } from './import';
 import { readSource, type SourceTable, type Snapshot } from './source';
@@ -378,5 +378,136 @@ describe('synthetic old-schema cutover', () => {
     expect(
       await target.admin("select count(*)::int as n from party_identifiers where value = '+447700900714'"),
     ).toEqual([{ n: 0 }]);
+  });
+  it('leaves past bookings, draft quotes and finished jobs out of the diary', async () => {
+    const changed = structuredClone(snapshot);
+    const line = [{ timeEstimateMinutes: 60 }];
+    changed.personalized_quotes.push(
+      {
+        id: 'quote-draft',
+        customer_name: 'Synthetic Customer',
+        phone: '+447700900715',
+        base_price: 5000,
+        is_draft: true,
+        pricing_line_items: line,
+      },
+      {
+        id: 'quote-done',
+        customer_name: 'Synthetic Customer',
+        phone: '+447700900715',
+        base_price: 5000,
+        completed_at: '2026-09-30T10:00:00Z',
+        pricing_line_items: line,
+      },
+    );
+    const booking = { contractor_id: 'contractor-1', customer_name: 'Synthetic', status: 'accepted' };
+    changed.contractor_booking_requests.push(
+      {
+        ...booking,
+        id: 'booking-draft',
+        quote_id: 'quote-draft',
+        scheduled_date: '2026-10-22',
+        scheduled_slot: 'pm',
+      },
+      {
+        ...booking,
+        id: 'booking-done',
+        quote_id: 'quote-done',
+        scheduled_date: '2026-10-23',
+        scheduled_slot: 'pm',
+      },
+      {
+        ...booking,
+        id: 'booking-past',
+        customer_phone: '+447700900716',
+        scheduled_date: '2026-09-15',
+        scheduled_slot: 'am',
+      },
+    );
+    const preview = await importSnapshot(target.db, changed, options);
+    const reason = (id: string) => preview.rows.find((r) => r.id === id)?.reason;
+    expect(reason('booking-draft')).toMatch('draft');
+    expect(reason('booking-done')).toMatch('past scheduling');
+    expect(reason('booking-past')).toMatch('before the cutover');
+  });
+  it('suppresses every identifier that parses, even when they belong to different parties', async () => {
+    const changed = structuredClone(snapshot);
+    changed.comms_opt_outs.push(
+      {
+        id: 'stop-split',
+        phone_key: '7700900711',
+        email_key: 'contractor@cutover.invalid',
+        scope: 'marketing',
+      },
+      { id: 'stop-bad-email', e164: '+447700900717', email_key: 'not-an-email', scope: 'all' },
+    );
+    const preview = await importSnapshot(target.db, changed, options);
+    expect(preview.rows.find((r) => r.id === 'stop-split')?.outcome).toBe('imported');
+    expect(preview.rows.find((r) => r.id === 'stop-bad-email')).toMatchObject({
+      outcome: 'imported',
+      reason: 'invalid email identifier',
+    });
+    await importSnapshot(target.db, changed, {
+      ...options,
+      dryRun: false,
+      expectedFingerprint: preview.fingerprint,
+    });
+    expect(
+      await target.admin(
+        `select i.value, c.scope from consents c
+         join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+         where i.value in ('+447700900711', 'contractor@cutover.invalid', '+447700900717')
+         and c.kind = 'opt_out' order by i.value, c.scope`,
+      ),
+    ).toEqual([
+      { value: '+447700900711', scope: 'all' },
+      { value: '+447700900711', scope: 'marketing' },
+      { value: '+447700900717', scope: 'all' },
+      { value: 'contractor@cutover.invalid', scope: 'marketing' },
+    ]);
+  });
+  it('puts an unpaid invoice with no due date in front of Ben', async () => {
+    const changed = structuredClone(snapshot);
+    changed.invoices.push({
+      id: 'invoice-undated',
+      invoice_number: 'SYNTHETIC-3',
+      customer_name: 'Synthetic undated customer',
+      customer_phone: '+447700900718',
+      total_amount: 3000,
+      deposit_paid: 0,
+      balance_due: 3000,
+      status: 'overdue',
+    });
+    const preview = await importSnapshot(target.db, changed, options);
+    await importSnapshot(target.db, changed, {
+      ...options,
+      dryRun: false,
+      expectedFingerprint: preview.fingerprint,
+    });
+    const [invoice] = await target.admin<{ id: string; balance_due_on: string }>(
+      'select id, balance_due_on::text from invoices where total_gross_pence = 3000',
+    );
+    expect(invoice!.balance_due_on).toBe('2026-10-07');
+    const later = new Date(options.cutoverAt.getTime() + 30 * 86_400_000);
+    const exceptions = await withBusiness(target.db, options, (scope) => balanceExceptions(scope, later));
+    expect(exceptions.map((e) => e.invoiceId)).toContain(invoice!.id);
+  });
+  it('refunds a collected opening balance, and no more than was collected', async () => {
+    const [invoice] = await target.admin<{ job_id: string }>(
+      'select job_id from invoices where total_gross_pence = 8000',
+    );
+    const refund = (amountPence: number, idempotencyKey: string) =>
+      withBusiness(target.db, options, (scope) =>
+        refundCustomer(scope, {
+          jobId: invoice!.job_id,
+          amountPence,
+          by: systemActor('cutover-test'),
+          at: options.cutoverAt,
+          idempotencyKey,
+        }),
+      );
+    await expect(refund(8001, 'synthetic-refund-too-much')).rejects.toThrow('more than');
+    await expect(refund(8000, 'synthetic-refund')).resolves.toMatchObject({ recorded: true });
+    await expect(refund(1, 'synthetic-refund-again')).rejects.toThrow('more than');
   });
 });
