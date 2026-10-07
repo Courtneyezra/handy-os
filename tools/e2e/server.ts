@@ -112,9 +112,11 @@ const server = serve({
     if (match) {
       const reference = match[1]!;
       if (request.method === 'GET')
-        return new Response('<form method="post"><button>Pay with fake provider</button></form>', {
-          headers: { 'content-type': 'text/html' },
-        });
+        // Without a viewport, iPhone WebKit lays the page out at desktop width and a tap misses the button.
+        return new Response(
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><form method="post"><button>Pay with fake provider</button></form>',
+          { headers: { 'content-type': 'text/html' } },
+        );
       fake.settlePayment(reference, now());
       if (balance?.providerReference === reference) {
         await withBusiness(database.db, business, (scope) =>
