@@ -1,7 +1,6 @@
-import { loadProductionConfig } from '@handy-os/contracts';
+import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
 import { ensureBusiness, openDatabase } from '@handy-os/db/production';
 import { ensureProductionSenders } from './production-senders';
-import { publicMessage } from './public-error';
 
 async function main(): Promise<void> {
   const config = loadProductionConfig(process.env);
@@ -19,7 +18,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(publicMessage(error));
-  process.exit(1);
-});
+main().catch(reportAndExit);

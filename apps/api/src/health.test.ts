@@ -89,6 +89,11 @@ describe('health and channel mounting', () => {
     expect((await app.request('http://localhost/ready')).status).toBe(200);
     const form = await app.request(`http://localhost/v1/forms/${BUSINESS}/enquiry`, { method: 'POST' });
     expect(form.status).not.toBe(401);
+    const paid = await app.request(`http://localhost/webhooks/payments/${BUSINESS}`, {
+      method: 'POST',
+      body: '{}',
+    });
+    expect([paid.status, await paid.json()]).toEqual([503, { error: 'payments_not_configured' }]);
     expect(called).toBe(false);
   });
 });

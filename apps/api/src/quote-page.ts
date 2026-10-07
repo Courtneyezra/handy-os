@@ -127,8 +127,12 @@ const { assignments, businesses, documents, invoices, jobs, objectives, parties,
 
 export interface QuotePageDeps {
   db: Database;
-  /** The payment provider. The fake, until a live one is built. */
-  payments: PaymentProvider;
+  /**
+   * The payment provider, or null while none is configured: the page then offers no date to book and
+   * pay, a checkout is refused before any date is held, and the provider's webhook is answered that
+   * payments are not configured.
+   */
+  payments: PaymentProvider | null;
   /** Where the balance invoice's PDF is kept. The fake, until a durable store is built. */
   documents: DocumentStore;
   /** The business's signing secret for the provider's webhook, or null when it has none. Never in the database. */
@@ -375,6 +379,7 @@ async function pageOf(
   now: Date,
   opening: boolean,
   apiBase: string,
+  payable: boolean,
 ): Promise<QuotePageView> {
   const trust = await trustOnPage(scope);
   const base = {
@@ -455,21 +460,22 @@ async function pageOf(
 
   // The customer's own hold is theirs to pick again: it is read past, so their date stays on offer.
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
-  const dates = standing.handyman
-    ? openDays(
-        await capacityOverDays(
-          scope,
-          {
-            contractorPartyId: standing.handyman.partyId,
-            from: addDays(ukDay(now), 1),
-            days: QUOTE_DATES_AHEAD,
-            ...(held ? { ignoreBookingId: held.id } : {}),
-          },
-          now,
-        ),
-        quote.estimatedMinutes,
-      )
-    : [];
+  const dates =
+    payable && standing.handyman
+      ? openDays(
+          await capacityOverDays(
+            scope,
+            {
+              contractorPartyId: standing.handyman.partyId,
+              from: addDays(ukDay(now), 1),
+              days: QUOTE_DATES_AHEAD,
+              ...(held ? { ignoreBookingId: held.id } : {}),
+            },
+            now,
+          ),
+          quote.estimatedMinutes,
+        )
+      : [];
   return { ...base, state: 'open', quote, priceLockedUntil, dates };
 }
 
@@ -626,6 +632,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   const apiBase = deps.publicBaseUrl.replace(/\/+$/, '');
   const webBase = deps.webBaseUrl.replace(/\/+$/, '');
   const clock = () => deps.now?.() ?? new Date();
+  const { payments } = deps;
+  const payable = payments !== null;
+  const PAYMENTS_NOT_CONFIGURED = { error: 'payments_not_configured' };
   // The web app may be on another origin: it, and nothing else, may read these answers from a browser.
   const cors = {
     'access-control-allow-origin': new URL(webBase).origin,
@@ -644,12 +653,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     const page = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
-      return standing ? pageOf(scope, standing, now, opening, apiBase) : null;
+      return standing ? pageOf(scope, standing, now, opening, apiBase, payable) : null;
     });
     return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
   }
 
   async function checkout(token: string, request: Request): Promise<Response> {
+    if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
       return json(415, { error: 'unsupported_media_type' }, cors);
     const body = await rawBody(request, MAX_CHECKOUT_BYTES);
@@ -666,7 +676,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let started;
     try {
       started = await inBusinessOf(token, (scope) =>
-        startCheckout(scope, token, parsed.data, deps.payments.minSessionMinutes, now),
+        startCheckout(scope, token, parsed.data, payments.minSessionMinutes, now),
       );
     } catch (error) {
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
@@ -680,7 +690,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
-      const asked = await deps.payments.requestPayment({
+      const asked = await payments.requestPayment({
         idempotencyKey: row.id,
         amountPence: row.amountPence,
         currency: 'GBP',
@@ -693,7 +703,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           scope,
           {
             checkoutId: row.id,
-            provider: deps.payments.name,
+            provider: payments.name,
             providerReference: asked.reference,
             payUrl: asked.payUrl,
             by,
@@ -716,11 +726,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   async function paymentWebhook(businessId: string, request: Request): Promise<Response> {
     const body = await rawBody(request, MAX_WEBHOOK_BYTES);
     if (body === null) return json(413, { error: 'too_large' });
+    if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED);
     const secret = await deps.paymentWebhookSecretFor(businessId);
     // An unset secret is a refusal, never a pass.
     if (!secret) return json(503, { error: 'webhook_not_configured' });
     const now = clock();
-    const event = deps.payments.readWebhook({
+    const event = payments.readWebhook({
       rawBody: body,
       signature: request.headers.get(PAYMENT_SIGNATURE_HEADER),
       secret,
@@ -729,7 +740,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (event === null) return json(403, { error: 'invalid_signature' });
     if (event === 'ignored') return json(200, { ok: true, outcome: 'ignored' });
 
-    const payment = { provider: deps.payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
+    const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
     let confirmationFor: string | null = null;
@@ -808,8 +819,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
     if (!open || !businessId) return json(404, NOT_FOUND, cors);
     const { checkout: row, standing } = open;
-    if (row?.providerReference && row.provider === deps.payments.name) {
-      const withdrawn = await deps.payments.cancelPayment(row.providerReference);
+    if (payments && row?.providerReference && row.provider === payments.name) {
+      const withdrawn = await payments.cancelPayment(row.providerReference);
       if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
         const now = clock();
         const by = partyActor(standing.customerPartyId);
@@ -829,7 +840,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const lapsed = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
       if (!standing) return null;
-      const page = await pageOf(scope, standing, now, false, apiBase);
+      const page = await pageOf(scope, standing, now, false, apiBase, payable);
       return {
         versionId: page.canRefresh ? standing.version?.id : undefined,
         customer: standing.customerPartyId,

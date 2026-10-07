@@ -4,13 +4,12 @@
  * sets `COMMS_MODEL_GATEWAY=1`, which this process does not.
  */
 import { createResendProvider, createTwilioProvider } from '@handy-os/comms';
-import { loadProductionConfig, type ProductionConfig } from '@handy-os/contracts';
+import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import { openDatabase } from '@handy-os/db/production';
 import { createUnavailablePaymentProvider } from '@handy-os/money';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { queueHandlers } from './handlers';
-import { publicMessage } from './public-error';
 import { createWorker } from './queue';
 import { workDeskQueue } from './desk-worker';
 
@@ -45,7 +44,18 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       payments,
       comms: { providers },
     }),
-    onError: (error) => console.error(publicMessage(error)),
+    onError: (error) => reportFailure({ about: 'queue' }, error),
+    onDead: (job) =>
+      reportFailure(
+        {
+          about: 'job dead',
+          jobId: job.id,
+          businessId: job.businessId,
+          type: job.type,
+          attempts: job.attempts,
+        },
+        job.error,
+      ),
   });
   worker.start();
   started = true;
@@ -53,8 +63,16 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const desk = setInterval(() => {
     if (deskBusy) return;
     deskBusy = true;
-    void workDeskQueue(handle.db, { businessId: config.businessId }, { providers })
-      .catch((error: unknown) => console.error(publicMessage(error)))
+    void workDeskQueue(
+      handle.db,
+      { businessId: config.businessId },
+      {
+        providers,
+        onError: (error, { turnId, attempts, gaveUp }) =>
+          reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
+      },
+    )
+      .catch((error: unknown) => reportFailure({ about: 'desk queue' }, error))
       .finally(() => {
         deskBusy = false;
       });
@@ -70,9 +88,4 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
-}
-
-export function reportAndExit(error: unknown): never {
-  console.error(publicMessage(error));
-  process.exit(1);
 }
