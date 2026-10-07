@@ -4,7 +4,7 @@ import { pence } from './pence';
 
 /**
  * The payment provider seam. The business is the merchant: it takes the customer's whole payment and
- * later sends the handyman his payout. Stripe is the intended provider, behind this interface.
+ * later sends the handyman his payout. Stripe (`stripe.ts`) is the live provider, behind this interface.
  *
  * The fake below and the Stripe adapter implement this seam. An adapter moves no money in the
  * books either: what it reports is recorded through `recordCustomerPayment`, `refundCustomer` and
@@ -209,9 +209,9 @@ let sequence = 0;
 const LIVE_PAYMENT_REFUSAL = 'the live payment provider is not built; refusing to move money';
 
 /**
- * The payment provider the production process holds. Stripe's keys are checked at boot, and this
- * still refuses every movement of money: taking a payment, refunding one, and paying a handyman.
- * A webhook is not a payment event.
+ * The payment provider the production worker holds when Stripe is not configured. It refuses every
+ * movement of money: taking a payment, refunding one, and paying a handyman. A webhook is not a
+ * payment event.
  */
 export function createUnavailablePaymentProvider(): PaymentProvider {
   const refuse = (): Promise<never> => Promise.reject(new Error(LIVE_PAYMENT_REFUSAL));
