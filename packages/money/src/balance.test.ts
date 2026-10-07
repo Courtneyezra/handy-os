@@ -13,7 +13,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
+import { createParty, liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import {
   requestOpeningBalances,
@@ -105,8 +105,12 @@ async function readyJob(
   scope: BusinessScope,
   paymentOption: 'deposit_then_balance' | 'pay_in_full' = 'deposit_then_balance',
   lines = REPAIR_LINES,
+  customerPartyId = seeded.first.parties.customer,
 ) {
-  const jobId = await newJob(scope, seeded.first);
+  const jobId = await newJob(scope, {
+    ...seeded.first,
+    parties: { ...seeded.first.parties, customer: customerPartyId },
+  });
   const invoice = await issueInvoice(scope, { jobId, lines, paymentOption, by: TEST });
   await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
   await addCompletionPhoto(scope, jobId);
@@ -973,9 +977,9 @@ describe('accepted extra work on the invoice', () => {
 });
 
 describe('collecting opening invoices', () => {
-  const opening = () =>
+  const opening = (customerPartyId = seeded.first.parties.customer) =>
     first(async (scope) => {
-      const prepared = await readyJob(scope);
+      const prepared = await readyJob(scope, 'deposit_then_balance', REPAIR_LINES, customerPartyId);
       await scope.tx
         .update(schema.invoices)
         .set({ balancePresentedAt: new Date('2026-09-01T00:00:00Z'), balanceDueOn: '2026-09-14' })
@@ -1001,6 +1005,78 @@ describe('collecting opening invoices', () => {
       });
       return prepared;
     });
+
+  it.each(['initial', 'reminder'] as const)(
+    'keeps an uncontactable opening balance visible on %s collection',
+    async (path) => {
+      const customerPartyId = await first((scope) =>
+        createParty(scope, { createdFrom: 'import', by: TEST }),
+      );
+      const prepared = await opening(customerPartyId);
+      const invoiceId = prepared.invoice.invoiceId;
+      const sent = recording();
+      if (path === 'initial') {
+        const deps = { provider: createFakePaymentProvider(), deliver: sent.deliver, at };
+        const input = { invoiceId, by: TEST, dryRun: true };
+        expect(await requestOpeningBalances(t.db, seeded.first, input, deps)).toMatchObject([
+          { outcome: 'would_send', channels: [] },
+        ]);
+        expect(
+          (await first((scope) => balanceExceptions(scope, at))).find((row) => row.invoiceId === invoiceId)
+            ?.reason,
+        ).toBe('no_payment_link');
+        expect(
+          await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps),
+        ).toMatchObject([{ outcome: 'linked', channels: [] }]);
+        await requestOpeningBalances(t.db, seeded.first, { ...input, dryRun: false }, deps);
+      } else {
+        await first(async (scope) => {
+          await scope.tx
+            .update(schema.invoices)
+            .set({
+              balancePayUrl: 'https://pay.example.invalid/opening',
+              balanceProvider: 'fake',
+              balanceProviderReference: `test_opening:${invoiceId}`,
+            })
+            .where(eq(schema.invoices.id, invoiceId));
+          await appendEvent(scope, {
+            type: 'invoice.balance_presented',
+            actor: TEST,
+            subjectId: invoiceId,
+            payload: {
+              jobId: prepared.jobId,
+              balancePence: prepared.invoice.balancePence,
+              dueOn: '2026-09-14',
+            },
+            idempotencyKey: `test:invoice.balance_presented:${invoiceId}`,
+          });
+        });
+        for (const step of [7, 14, 21] as const)
+          expect(
+            await runInvoiceReminder(
+              t.db,
+              seeded.first,
+              { invoiceId, step, now: at },
+              { deliver: sent.deliver },
+            ),
+          ).toMatchObject({ sent: 0 });
+      }
+      expect(sent.notices).toHaveLength(0);
+      expect(
+        (await first((scope) => balanceExceptions(scope, at))).find((row) => row.invoiceId === invoiceId)
+          ?.reason,
+      ).toBe('undelivered');
+      const events = await first((scope) =>
+        scope.tx
+          .select()
+          .from(schema.events)
+          .where(
+            and(eq(schema.events.subjectId, invoiceId), eq(schema.events.type, 'invoice.notice_undelivered')),
+          ),
+      );
+      expect(events).toHaveLength(1);
+    },
+  );
 
   it('previews without IO, links once, restarts cadence and settles through the normal payment path', async () => {
     await first(async (scope) => {

@@ -21,6 +21,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
   invoicePdfPath,
+  systemActor,
   type Actor,
   type InvoiceReminderStep,
   type InvoiceTemplateField,
@@ -289,12 +290,21 @@ const reminderBody = (
   return `${reminderLead(today, view.dueOn, step)}. Invoice ${label}: ${formatPounds(view.balancePence)} is still outstanding, due by ${due}.${pay}`;
 };
 
-function noticesFor(
+async function noticesFor(
+  scope: BusinessScope,
   view: BalanceInvoiceView,
   send:
     { kind: 'invoice'; invoiceUrl: string } | { kind: 'reminder'; step: CustomerReminderStep; today: string },
   plan: Awaited<ReturnType<typeof deliveryFor>>,
-): BalanceNotice[] {
+  audit: { by: Actor; at: Date },
+): Promise<BalanceNotice[]> {
+  const channels = plannedChannels(plan);
+  if (
+    channels.length === 0 &&
+    view.balancePence > 0 &&
+    !(send.kind === 'reminder' && plan.suppression === 'do_not_contact')
+  )
+    await noteBalanceUndelivered(scope, { invoiceId: view.invoiceId, ...audit });
   const label = invoiceNumberLabel(view.number);
   const body =
     send.kind === 'invoice'
@@ -306,7 +316,7 @@ function noticesFor(
     due_on: view.dueOn ? formatDate(view.dueOn) : '',
     pay_url: view.payUrl ?? '',
   };
-  return plannedChannels(plan).map((channel) => ({
+  return channels.map((channel) => ({
     kind: send.kind,
     ...(send.kind === 'reminder' ? { step: send.step } : {}),
     invoiceId: view.invoiceId,
@@ -542,7 +552,7 @@ async function presentBalance(
     presented: presenting,
     pdf,
     invoiceUrl,
-    notices: noticesFor(view, { kind: 'invoice', invoiceUrl }, plan),
+    notices: await noticesFor(scope, view, { kind: 'invoice', invoiceUrl }, plan, { by: input.by, at }),
   };
 }
 
@@ -724,7 +734,12 @@ export async function requestOpeningBalances(
       const view = await balanceInvoice(scope, invoiceId);
       return {
         result: current.result,
-        notices: noticesFor(view, { kind: 'invoice', invoiceUrl: '' }, current.plan).map((notice) => ({
+        notices: (
+          await noticesFor(scope, view, { kind: 'invoice', invoiceUrl: '' }, current.plan, {
+            by: input.by,
+            at,
+          })
+        ).map((notice) => ({
           ...notice,
           sender: 'system.opening_invoice' as const,
         })),
@@ -823,7 +838,13 @@ export async function runInvoiceReminder(
     )
       return { notices: [], skipped: 'suppressed' as const };
     const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
-    const notices = noticesFor(view, { kind: 'reminder', step: input.step, today: ukDate(input.now) }, plan);
+    const notices = await noticesFor(
+      scope,
+      view,
+      { kind: 'reminder', step: input.step, today: ukDate(input.now) },
+      plan,
+      { by: systemActor('invoice_reminder'), at: input.now },
+    );
     if (await isOpeningInvoice(scope, invoice.id))
       for (const notice of notices) notice.sender = 'system.opening_invoice';
     return { notices, skipped: notices.length === 0 ? ('suppressed' as const) : null };
