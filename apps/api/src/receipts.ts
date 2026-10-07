@@ -26,6 +26,14 @@ export class ReceiptPhotoError extends Error {
   }
 }
 
+/** Ben has already checked this receipt: sending it again changes nothing. */
+export class ReceiptCheckedError extends Error {
+  constructor() {
+    super('Ben has already checked this receipt.');
+    this.name = 'ReceiptCheckedError';
+  }
+}
+
 interface Photo {
   sha256: string;
   contentType: string;
@@ -117,7 +125,7 @@ export async function recordDayReceipt(
       );
     if (!lead) return null;
     const documentId = await fileReceipt(scope, jobId, principal.partyId, photo);
-    await raiseReceiptToCheck(scope, {
+    const raised = await raiseReceiptToCheck(scope, {
       jobId,
       documentId,
       material: {
@@ -127,6 +135,7 @@ export async function recordDayReceipt(
       },
       by: partyActor(principal.partyId),
     });
+    if (!raised) throw new ReceiptCheckedError();
     return documentId;
   });
 }

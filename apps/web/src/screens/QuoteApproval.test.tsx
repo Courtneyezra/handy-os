@@ -94,7 +94,7 @@ describe('checking a quote', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Material name' }), 'Shop tape');
     await userEvent.clear(screen.getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Quantity' }), '2');
-    await userEvent.type(screen.getByRole('textbox', { name: 'What you paid, in pounds' }), '4.50');
+    await userEvent.type(screen.getByRole('textbox', { name: 'What you paid for each, in pounds' }), '4.50');
     const file = new File([Uint8Array.from([1, 2, 3, 4])], 'receipt.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Receipt photo'), file);
     await userEvent.click(screen.getByRole('button', { name: 'Add the receipt' }));

@@ -327,7 +327,7 @@ describe('the job sheet', () => {
     });
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /paid|pounds|price/i })).toHaveAccessibleName(
-      'What you paid, in pounds',
+      'What you paid for each, in pounds',
     );
   });
 
@@ -369,13 +369,26 @@ describe('the job sheet', () => {
     await userEvent.type(within(day).getByRole('textbox', { name: 'Material name' }), 'Wall plugs');
     await userEvent.clear(within(day).getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(within(day).getByRole('textbox', { name: 'Quantity' }), '3');
-    await userEvent.type(within(day).getByRole('textbox', { name: 'What you paid, in pounds' }), '1.20');
+    await userEvent.type(
+      within(day).getByRole('textbox', { name: 'What you paid for each, in pounds' }),
+      '1.20',
+    );
     const file = new File([Uint8Array.from([1, 2, 3])], 'receipt.png', { type: 'image/png' });
     await userEvent.upload(within(day).getByLabelText('Receipt photo'), file);
     await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
     expect(await within(day).findByRole('alert')).toHaveTextContent('That receipt was not added. Try again.');
     expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('Wall plugs');
-    expect(within(day).getByRole('textbox', { name: 'What you paid, in pounds' })).toHaveValue('1.20');
+    expect(within(day).getByRole('textbox', { name: 'What you paid for each, in pounds' })).toHaveValue(
+      '1.20',
+    );
+
+    answers[`POST /v1/jobs/${JOB_ID}/receipts`] = refusal(409, 'already_checked');
+    await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
+    expect(await within(day).findByText('Ben has already checked this receipt.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(within(day).queryByText('Receipt sent. Ben will check it.')).not.toBeInTheDocument();
 
     Object.assign(
       answers,
@@ -387,8 +400,9 @@ describe('the job sheet', () => {
     expect(posts.map((call) => call.path)).toEqual([
       `/v1/jobs/${JOB_ID}/receipts`,
       `/v1/jobs/${JOB_ID}/receipts`,
+      `/v1/jobs/${JOB_ID}/receipts`,
     ]);
-    expect(posts[1]?.body).toEqual({
+    expect(posts[2]?.body).toEqual({
       name: 'Wall plugs',
       quantity: 3,
       receiptUnitPence: 120,

@@ -502,7 +502,10 @@ export const raisePaidWithoutDate = (scope: BusinessScope, input: { jobId: strin
     at: input.at,
   });
 
-/** A receipt is checked once. One Ben has already resolved is not raised again by a later version. */
+/**
+ * A receipt is checked once. One Ben has already resolved is not raised again by a later version.
+ * Sent again with new figures while it is open, the open one takes them.
+ */
 export async function raiseReceiptToCheck(
   scope: BusinessScope,
   input: {
@@ -526,15 +529,52 @@ export async function raiseReceiptToCheck(
     )
     .limit(1);
   if (checked) return null;
-  return raiseException(scope, {
+  const context = {
+    documentId: input.documentId,
+    ...(input.material ? { material: input.material } : {}),
+  };
+  const raised = await raiseException(scope, {
     jobId: input.jobId,
     kind: 'receipt_to_check',
     reason: 'receipt',
-    context: { documentId: input.documentId, ...(input.material ? { material: input.material } : {}) },
+    context,
     key,
     by: input.by,
     at: input.at,
   });
+  const before = raised.context.material;
+  const after = input.material;
+  if (
+    !after ||
+    (before?.name === after.name &&
+      before.quantity === after.quantity &&
+      before.receiptUnitPence === after.receiptUnitPence)
+  )
+    return raised;
+  const [changes] = await scope.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, raised.id),
+        eq(events.type, 'exception.context_changed'),
+      ),
+    );
+  await scope.tx
+    .update(exceptions)
+    .set({ context })
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, raised.id)));
+  await appendEvent(scope, {
+    type: 'exception.context_changed',
+    actor: input.by,
+    subjectId: raised.id,
+    payload: {},
+    idempotencyKey: `exception.context_changed:${raised.id}:${changes?.n ?? 0}`,
+    occurredAt: input.at ?? new Date(),
+    jobId: input.jobId,
+  });
+  return { ...raised, context };
 }
 
 export const raiseMessageUnsent = (

@@ -7,6 +7,9 @@ import { Button } from '@handy-os/ui';
 import { useState } from 'react';
 import { sha256Hex } from '../lib/photo';
 
+/** A refusal whose words are for him, shown as they are. */
+export class ReceiptRefusal extends Error {}
+
 export interface NewReceipt {
   name: string;
   quantity: number;
@@ -87,8 +90,10 @@ export function ReceiptForm({ onAdd }: { onAdd: (receipt: NewReceipt) => Promise
           receiptUnitPence,
           photo: { sha256, contentType: file.type.toLowerCase(), byteLength: file.size },
         });
-      } catch {
-        setError('That receipt was not added. Try again.');
+      } catch (reason) {
+        setError(
+          reason instanceof ReceiptRefusal ? reason.message : 'That receipt was not added. Try again.',
+        );
         return;
       }
       setName('');
@@ -127,7 +132,7 @@ export function ReceiptForm({ onAdd }: { onAdd: (receipt: NewReceipt) => Promise
         />
       </label>
       <label className="hs-stack">
-        What you paid, in pounds
+        What you paid for each, in pounds
         <input
           value={paid}
           onChange={(event) => setPaid(event.target.value)}

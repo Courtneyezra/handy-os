@@ -7,10 +7,10 @@ import { JOB_CATEGORIES, type JobCategory, type JobSheet as Sheet } from '@handy
 import { Button, ProgressSteps } from '@handy-os/ui';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
-import { usePost } from '../api/hooks';
+import { refusalOf, usePost } from '../api/hooks';
 import { wordsOf } from '../lib/format';
 import { readImageBase64 } from '../lib/photo';
-import { ReceiptForm } from './ReceiptForm';
+import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 
 const EXTRA_STEP = 30;
 const EXTRA_MAX = 240;
@@ -34,10 +34,14 @@ function DayReceipt({ jobId }: { jobId: string }) {
     <div className="hs-stack">
       <ReceiptForm
         onAdd={async ({ name, quantity, receiptUnitPence, photo }) => {
-          await file.mutateAsync({ name, quantity, receiptUnitPence, ...photo });
+          await file.mutateAsync({ name, quantity, receiptUnitPence, ...photo }).catch((error: unknown) => {
+            if (refusalOf(error) === 'already_checked')
+              throw new ReceiptRefusal('Ben has already checked this receipt.');
+            throw error;
+          });
         }}
       />
-      {file.data && !file.isPending && <p role="status">Receipt sent. Ben will check it.</p>}
+      {file.isSuccess && <p role="status">Receipt sent. Ben will check it.</p>}
     </div>
   );
 }

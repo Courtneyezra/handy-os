@@ -317,7 +317,7 @@ describe('the exceptions queue', () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [receipt] }) } });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
     expect(card).toHaveTextContent('A receipt for Wall plugs × 3 is waiting to be looked at.');
-    expect(card).toHaveTextContent('The handyman says he paid £3.60.');
+    expect(card).toHaveTextContent('The handyman says he paid £1.20 each, £3.60 in all.');
   });
 
   it('opens the job from its card, with the whole record one step away', async () => {

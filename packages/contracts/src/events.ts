@@ -674,6 +674,12 @@ export const EVENT_REGISTRY = {
       to: z.enum(EXCEPTION_ASSIGNEES),
     }),
   },
+  /** What an open exception is about was corrected, such as a receipt he sent again with new figures. */
+  'exception.context_changed': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({}),
+  },
   /** A quote that lapsed was issued again, at the price the reissue rule gives. */
   'quote.version_reissued': {
     subject: 'quote_versions',

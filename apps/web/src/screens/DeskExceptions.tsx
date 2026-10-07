@@ -140,7 +140,8 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         happened: item.material ? (
           <p>
             A receipt for {item.material.name} × {item.material.quantity} is waiting to be looked at. The
-            handyman says he paid {poundsLabel(item.material.receiptUnitPence * item.material.quantity)}.
+            handyman says he paid {poundsLabel(item.material.receiptUnitPence)} each,{' '}
+            {poundsLabel(item.material.receiptUnitPence * item.material.quantity)} in all.
           </p>
         ) : (
           <p>A receipt is waiting to be looked at.</p>

@@ -1745,6 +1745,73 @@ describe('the pay on an offer', () => {
   });
 });
 
+describe('a receipt he sends again from the day', () => {
+  const receipt = (sha256: string, receiptUnitPence: number) => ({
+    name: 'Wall plugs',
+    quantity: 3,
+    receiptUnitPence,
+    sha256,
+    contentType: 'image/jpeg',
+    byteLength: 4,
+  });
+  const contextChanges = (key: string) =>
+    t
+      .admin<{ n: number }>(
+        `select count(*)::int as n from events e join exceptions x on x.id = e.subject_id
+         where x.public_key = $1 and e.type = 'exception.context_changed'`,
+        [key],
+      )
+      .then((rows) => rows[0]!.n);
+
+  it('gives the open check the new cost, once for the same figures', async () => {
+    const { jobId } = await freshDraft();
+    const sha = 'b1'.repeat(32);
+    const first = await command('jobReceipt', receipt(sha, 120), { as: 'handyman', jobId });
+    const again = await command('jobReceipt', receipt(sha, 150), { as: 'handyman', jobId });
+    expect(again.documentId).toBe(first.documentId);
+    await command('jobReceipt', receipt(sha, 150), { as: 'handyman', jobId });
+    const key = `receipt_to_check:${first.documentId}`;
+    expect(await contextChanges(key)).toBe(1);
+    const queue = await read('deskExceptions', { as: 'operator' });
+    expect(queue.items.filter((item) => item.id === key)).toEqual([
+      expect.objectContaining({ material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 150 } }),
+    ]);
+  });
+
+  it('is refused once Ben has checked it, and the check stays closed', async () => {
+    const { jobId } = await freshDraft();
+    const sha = 'b2'.repeat(32);
+    const { documentId } = await command('jobReceipt', receipt(sha, 120), { as: 'handyman', jobId });
+    const key = `receipt_to_check:${documentId}`;
+    const checked = await ask(
+      API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(key)),
+      {
+        as: 'operator',
+        method: 'POST',
+        body: { resolution: 'checked' },
+      },
+    );
+    expect(checked.status).toBe(200);
+    const refused = await ask(pathOf('jobReceipt', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: receipt(sha, 150),
+    });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'already_checked' }]);
+    const rows = await t.admin<{ open: boolean; context: unknown }>(
+      `select resolved_at is null as open, context from exceptions where public_key = $1`,
+      [key],
+    );
+    expect(rows).toEqual([
+      {
+        open: false,
+        context: { documentId, material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 } },
+      },
+    ]);
+    expect(await contextChanges(key)).toBe(0);
+  });
+});
+
 describe('POST /v1/offers/:offerId/respond', () => {
   const match: JobMatcher = async (_scope, query) => {
     const contractor = seeded.first.parties.contractor;

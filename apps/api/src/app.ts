@@ -70,7 +70,7 @@ import {
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
-import { ReceiptPhotoError, attachReceipts, recordDayReceipt } from './receipts';
+import { ReceiptCheckedError, ReceiptPhotoError, attachReceipts, recordDayReceipt } from './receipts';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
@@ -176,6 +176,7 @@ function refusalOf(error: unknown): Response | null {
   if (error instanceof QuoteEditRejectedError || error instanceof ReceiptPhotoError)
     return refuse(400, 'rejected');
   if (error instanceof StaleQuoteVersionError) return refuse(409, 'stale');
+  if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
   if (error instanceof QuoteVersionNotFoundError || error instanceof JobNotFoundError)
     return refuse(404, 'not_found');
   if (error instanceof PermissionDeniedError) return refuse(403, 'forbidden');
