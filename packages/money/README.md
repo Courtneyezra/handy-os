@@ -43,7 +43,7 @@ change.
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `object-store.ts`                                 | The S3-compatible file store for job files and invoice PDFs, its in-memory fake, and signed upload and read links                           |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
-| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
+| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, its in-memory fake, and the one production holds until Stripe is built  |
 | `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
 
 ## The rules
@@ -130,8 +130,9 @@ but not yet done are the accountant's.
 
 ## Not built
 
-- **No live payment provider.** `provider.ts` is an interface and a fake: no library, no key, no
-  network call. Stripe Connect is a later change.
+- **No live payment provider.** `provider.ts` is an interface, a test fake and an unavailable-provider
+  adapter. Production refuses checkout until Stripe is configured; see [deploy.md](../../docs/deploy.md).
+  Stripe Connect is a later change.
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
