@@ -541,10 +541,24 @@ describe('guards', () => {
     ).toBe('fail');
     expect(runGuards(input('All the best.')).guards.voice.result).toBe('fail');
     expect(runGuards(input('All the best.', { speaker: 'handyman' })).guards.voice.result).toBe('pass');
-    expect(runGuards(input('Is there parking on the drive?')).guards.ask_ledger.result).toBe('fail');
-    expect(
-      runGuards(input('Is there parking on the drive?', { speaker: 'handyman' })).guards.ask_ledger.result,
-    ).toBe('pass');
+    for (const words of ['All the best, 100% sorted.', 'All the best etc.'])
+      expect(runGuards(input(words, { speaker: 'handyman' })).guards.voice.result, words).toBe('fail');
+    for (const words of [
+      "I'll be there tomorrow at 9.",
+      'I can come round tomorrow instead.',
+      'See you tonight.',
+    ])
+      expect(runGuards(input(words, { speaker: 'handyman' })).guards.date_time_duration.result, words).toBe(
+        'fail',
+      );
+
+    const parking = 'Is there parking on the drive?';
+    expect(runGuards(input(parking)).guards.ask_ledger.result).toBe('fail');
+    const before = input(parking, { speaker: 'handyman' });
+    expect(before.file.stage).not.toBe('accepted');
+    expect(runGuards(before).guards.ask_ledger.result).toBe('fail');
+    before.file.stage = 'accepted';
+    expect(runGuards(before).guards.ask_ledger.result).toBe('pass');
   });
   it('business claim: a superlative about us is a claim, and stands only on a reviewed row cited verbatim', () => {
     const superlative = 'We are the top rated handyman firm in Nottingham.';

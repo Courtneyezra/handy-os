@@ -170,6 +170,11 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
   });
 
   it('lets ordinary job messages through: arrival, materials, access, progress and a sign-off', () => {
+    const booked = () => {
+      const c = conversation();
+      c.file.stage = 'accepted';
+      return c;
+    };
     for (const words of [
       // The live false positive: "I will bring" was read as a claim about the business.
       'Morning, I will bring the worktop at 9.',
@@ -181,7 +186,7 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       "I'll be there at 9am.",
       'Running late, with you around 9:30.',
       'Should be with you this afternoon.',
-      'See you tomorrow morning.',
+      'Be with you later today.',
       'On the drive now, about 20 minutes away.',
       'The shelf is up. Just finishing the edges.',
       "I'll finish the edges this afternoon.",
@@ -191,13 +196,16 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       'I have parked on the drive.',
       'The key safe worked. I am in.',
       'Is there parking on the drive?',
+      'Will someone be in on the day?',
+      'Can you leave a spare key under the mat?',
+      'How do I get into the property?',
       'Thanks, see you soon.',
       'Cheers.',
       'Speak soon.',
       'All the best.',
       'Best wishes.',
     ]) {
-      const out = handyman(words);
+      const out = handyman(words, booked());
       expect(out.ok, out.ok ? words : `${words} :: ${out.failures.join(' | ')}`).toBe(true);
     }
   });
@@ -233,6 +241,19 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       ['Usually it is supplied by the customer.', 'business_claim'],
       ['I am the best handyman in town.', 'business_claim'],
       ['I can come on Tuesday instead.', 'date_time_duration'],
+      ['I can come on 14 October instead.', 'date_time_duration'],
+      ['See you tomorrow morning.', 'date_time_duration'],
+      ['I can come round tomorrow instead.', 'date_time_duration'],
+      ["I'll be there tomorrow at 9.", 'date_time_duration'],
+      ['I can pop round tonight instead.', 'date_time_duration'],
+      ["I'll be there first thing.", 'date_time_duration'],
+      ['All the best, 100% sorted.', 'voice'],
+      ['All the best etc.', 'voice'],
+      // Before the quote is accepted a day-of-job question waits, for him as for the desk (answer 257).
+      ['Is there parking on the drive?', 'ask_ledger'],
+      ['Will someone be in on the day?', 'ask_ledger'],
+      ['Can you leave a spare key under the mat?', 'ask_ledger'],
+      ['How do I get into the property?', 'ask_ledger'],
       ["I'll check and come back to you on the colour.", 'commitment_fault'],
     ];
     for (const [words, guard] of cases) {

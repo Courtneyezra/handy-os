@@ -170,9 +170,9 @@ export interface GuardInput {
    * Who wrote the words. Absent, the desk's composer, and every guard reads as it always has.
    * `handyman` is the assigned handyman's own message (ruling 262, `checkPersonMessage`): the
    * safety checks still run. Bringing a thing to this job, a clock time or a same-day arrival,
-   * how the work is going, and a polite sign-off are his to say. A price off the quote, a
-   * calendar date the diary did not give, a guarantee, a claim about the business, regulated
-   * work and a contact detail are still refused.
+   * how the work is going, and a polite sign-off are his to say. A price off the quote, another
+   * day than the booked one, a guarantee, a claim about the business, regulated work, a contact
+   * detail and a day-of-job question before the quote is accepted are still refused.
    */
   speaker?: 'handyman';
 }
@@ -407,15 +407,15 @@ function businessClaimHit(sentence: string, handyman: boolean): string | null {
 }
 
 /**
- * A clock time or a same-visit span. "at 9am", "around 9:30", "this afternoon", "20 minutes",
- * "tomorrow". A weekday, a calendar date, "next week" or a lead time is not this: those still
- * need the diary.
+ * A clock time or a same-day span. "at 9am", "around 9:30", "this afternoon", "20 minutes". A
+ * weekday, a calendar date, "tomorrow", "tonight", "next week" or a lead time is not this: moving
+ * a visit goes through the diary.
  */
 function handymanArrivalTime(match: string): boolean {
   const text = match.trim();
   return (
     /^(?:(?:at|by|from|around|about)\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock)?$/i.test(text) ||
-    /^(?:tomorrow|tonight|later today|first thing|this (?:morning|afternoon|evening))$/i.test(text) ||
+    /^(?:later today|this (?:morning|afternoon|evening))$/i.test(text) ||
     /^(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half a|couple of|few)\s+(?:mins?|minutes?|hours?|hrs?)$/i.test(
       text,
     ) ||
@@ -443,11 +443,13 @@ function commitmentHit(text: string, handyman: boolean): string | null {
 }
 
 /** "All the best" and "Best wishes" are his sign-off. "We are the best" is not. */
-function handymanSignOff(sentence: string, banned: string): boolean {
-  return (
-    /^best\.?$/i.test(banned.trim()) &&
-    /\b(?:all the best|best wishes|with best wishes|best regards)\b/i.test(sentence)
-  );
+const RE_SIGN_OFF = /\b(?:all the best|(?:with )?best wishes|best regards)\b/gi;
+
+/** The first banned word, reading past a handyman's sign-off. */
+function voiceHit(sentence: string, handyman: boolean): string | null {
+  const banned = bannedWordMatch(sentence);
+  if (!banned || !handyman || !/^best\.?$/i.test(banned.trim())) return banned;
+  return bannedWordMatch(sentence.replace(RE_SIGN_OFF, ' '));
 }
 
 export function checkDate(input: GuardInput): GuardVerdict {
@@ -882,9 +884,7 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
   // refused. A sentence that also asks the proposed subject is refused all the same: the day-of-job
   // words are in it. Ben's fixed lines are his own.
   const proposed = input.proposedSubject;
-  // Ruling 257 stops the desk asking about the day of the job while it is still scoping. The
-  // handyman is the person on the job, so the gate, the parking and the keys are his to ask about.
-  if (input.speaker !== 'handyman' && BEFORE_ACCEPTANCE.includes(input.file.stage)) {
+  if (BEFORE_ACCEPTANCE.includes(input.file.stage)) {
     const dayOf = ownSentences(input).find(asksDayOfJob);
     if (dayOf)
       return fail(
@@ -1077,9 +1077,8 @@ export function checkLength(input: GuardInput): GuardVerdict {
  */
 export function checkVoice(input: GuardInput): GuardVerdict {
   for (const sentence of ownSentences(input)) {
-    const banned = bannedWordMatch(sentence);
-    if (banned && !(input.speaker === 'handyman' && handymanSignOff(sentence, banned)))
-      return fail(`a word the desk never uses ("${banned}", in "${sentence}")`);
+    const banned = voiceHit(sentence, input.speaker === 'handyman');
+    if (banned) return fail(`a word the desk never uses ("${banned}", in "${sentence}")`);
     const third = thirdPersonMatch(sentence);
     if (third)
       return fail(
