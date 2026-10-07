@@ -350,6 +350,7 @@ export const HeldException = z.object({
   kind: z.literal('held'),
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
+  callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
 });
@@ -377,6 +378,19 @@ export type ExceptionItem = z.infer<typeof ExceptionItem>;
 export const ExceptionsView = z.object({
   items: z.array(ExceptionItem),
   runningFine: z.number().int().nonnegative().optional(),
+  leads: z
+    .array(
+      z.object({
+        conversationId: id,
+        customerName: z.string(),
+        firstInboundAt: z.iso.datetime(),
+        firstHumanContactAt: z.iso.datetime().nullable(),
+        elapsedMinutes: z.number().int().nonnegative(),
+        workingMinutes: z.number().int().nonnegative(),
+        overdue: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type ExceptionsView = z.infer<typeof ExceptionsView>;
 

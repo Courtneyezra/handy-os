@@ -29,6 +29,7 @@ import { randomUUID } from 'node:crypto';
 import { systemActor, type BridgeRecording, type BridgeStatus, type CallStatus } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -43,8 +44,8 @@ import {
   partyArrivedFrom,
   type Principal,
 } from '@handy-os/identity';
-import { raiseCallToReconcile } from '@handy-os/desk';
-import { and, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { raiseException, raiseCallToReconcile } from '@handy-os/desk';
+import { and, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
 import {
@@ -74,6 +75,7 @@ const {
   assignments,
   bridgeCalls,
   businesses,
+  conversations,
   calls,
   documents,
   jobs,
@@ -98,6 +100,9 @@ const FINISHED_STAGES = ['done', 'closed', 'cancelled'] as const;
 const OPEN_STALE_MS = 60 * 60 * 1000;
 /** A connected bridge with no callback for this long is closed the same way. */
 const CONNECTED_STALE_MS = 4 * 60 * 60 * 1000;
+/** Ben missed a call-first bridge: he is rung once more after this long (ruling 250). */
+const BEN_RETRY_MS = 5 * 60 * 1000;
+const BEN_RETRY = ':retry';
 const UNANSWERED = new Set(['no-answer', 'busy', 'failed', 'canceled', 'completed']);
 const ENDED_CALL: readonly CallStatus[] = ['completed', 'busy', 'no_answer', 'failed', 'canceled'];
 /** The handyman hung up while the customer's phone was still ringing: a miss with no text. */
@@ -320,6 +325,41 @@ async function advance(
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
   const moved = { ...row, ...next };
+  if (
+    (to === 'assignee_missed' || (to === 'failed' && row.parentCallSid)) &&
+    row.direction === 'outbound' &&
+    row.runId?.startsWith('ben:') &&
+    row.conversationId
+  ) {
+    const retry = benRetryRun(row.runId);
+    await enqueueJob(
+      scope,
+      {
+        type: 'call.ben_missed',
+        payload: { bridgeId: row.id },
+        dedupeKey: `call.ben_missed:${row.id}`,
+        runAt: new Date(now.getTime() + (retry ? BEN_RETRY_MS : 0)),
+      },
+      now,
+    );
+  } else if (
+    (to === 'assignee_missed' || to === 'failed' || to === 'missed') &&
+    row.direction === 'inbound' &&
+    !row.contractorPartyId &&
+    row.conversationId
+  ) {
+    await raiseException(scope, {
+      kind: 'held',
+      reason: 'call_back_now',
+      context: {},
+      key: `call_back_now:${row.id}`,
+      jobId: row.jobId,
+      conversationId: row.conversationId,
+      urgency: 95,
+      by: BRIDGE,
+      at: now,
+    });
+  }
   if (to === 'failed' && (moved.jobId || moved.conversationId)) {
     const callId = await ensureFailedCall(scope, moved, now);
     if (callId) {
@@ -605,7 +645,18 @@ export async function placeAssignedCall(
   }
   if (!prepared.ok || prepared.duplicate) return prepared;
 
-  const urls = bridgeUrls(deps.publicBaseUrl, principal.businessId, prepared.bridgeId);
+  return dialPrepared(db, principal, prepared, deps);
+}
+
+async function dialPrepared(
+  db: Database,
+  context: BusinessContext,
+  prepared: { bridgeId: string; to: string; from: string },
+  deps: BridgeDeps,
+): Promise<PlaceCallResult> {
+  const now = clock(deps);
+  if (!deps.voice) return { ok: false, reason: 'dial_failed' };
+  const urls = bridgeUrls(deps.publicBaseUrl, context.businessId, prepared.bridgeId);
   let sid: string;
   try {
     sid = (
@@ -619,18 +670,118 @@ export async function placeAssignedCall(
       })
     ).sid;
   } catch {
-    await withBusiness(db, principal, async (scope) => {
+    await withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, prepared.bridgeId);
       if (!row || row.parentCallSid || row.status !== 'ringing_assignee') return;
       await advance(scope, row, ['ringing_assignee'], 'failed', { error: 'dial_failed' }, now);
     });
     return { ok: false, reason: 'dial_failed' };
   }
-  await withBusiness(db, principal, async (scope) => {
+  await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, prepared.bridgeId);
     if (row) await attachParentCall(scope, row, sid, now);
   });
   return { ok: true, duplicate: false, bridgeId: prepared.bridgeId, status: 'ringing_assignee' };
+}
+
+/** The worker's call-first act. Ben answers before the customer is dialled. */
+export async function placeBenCall(
+  db: Database,
+  context: BusinessContext,
+  input: { conversationId: string; runId: string },
+  deps: BridgeDeps,
+): Promise<PlaceCallResult> {
+  if (!deps.voice) return { ok: false, reason: 'dial_failed' };
+  const now = clock(deps);
+  const runId = `ben:${input.runId}`;
+  const prepared = await withBusiness(db, context, async (scope) => {
+    // Serialize Ben's claims even though he is not a job's assigned contractor.
+    await scope.tx
+      .select({ id: businesses.id })
+      .from(businesses)
+      .where(eq(businesses.id, scope.businessId))
+      .for('update');
+    const prior = await bridgeByRun(scope, runId);
+    if (prior)
+      return { ok: true as const, duplicate: true as const, bridgeId: prior.id, status: prior.status };
+    const settings = await loadCallSettings(scope);
+    if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
+    const line = await businessLine(scope);
+    if (!line) return { ok: false as const, reason: 'no_business_number' as const };
+    if (!settings.benPhone || settings.benPhone === line.number)
+      return { ok: false as const, reason: 'no_assignee_phone' as const };
+    if (await benBusy(scope, now)) return { ok: false as const, reason: 'assignee_busy' as const };
+    const [conversation] = await scope.tx
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
+    if (!conversation) return { ok: false as const, reason: 'not_found' as const };
+    const customerPhone = await phoneOf(scope, conversation.partyId);
+    if (!customerPhone || customerPhone === line.number)
+      return { ok: false as const, reason: 'no_customer_phone' as const };
+    if (await optOutBarring(scope, conversation.partyId, 'service_reply'))
+      return { ok: false as const, reason: 'do_not_contact' as const };
+    const bridgeId = randomUUID();
+    await scope.tx.insert(bridgeCalls).values({
+      id: bridgeId,
+      businessId: scope.businessId,
+      conversationId: conversation.id,
+      customerPartyId: conversation.partyId,
+      jobId: conversation.jobId,
+      direction: 'outbound',
+      status: 'ringing_assignee',
+      runId,
+      whisper: bridgeWhisper({ businessName: line.name, customerName: null, jobTitle: null }),
+      occurredAt: now,
+      updatedAt: now,
+    });
+    await appendEvent(scope, {
+      type: 'bridge.opened',
+      actor: BRIDGE,
+      subjectId: bridgeId,
+      payload: { direction: 'outbound', status: 'ringing_assignee' },
+      idempotencyKey: `bridge.opened:${bridgeId}`,
+      occurredAt: now,
+      channel: 'call',
+      partyId: conversation.partyId,
+    });
+    return {
+      ok: true as const,
+      duplicate: false as const,
+      bridgeId,
+      to: settings.benPhone,
+      from: line.number,
+    };
+  });
+  if (!prepared.ok || prepared.duplicate) return prepared;
+  return dialPrepared(db, context, prepared, deps);
+}
+
+/** The run of Ben's one retry of a call-first bridge's run, without its `ben:`; null when the run is already the retry. */
+export function benRetryRun(runId: string): string | null {
+  return runId.startsWith('ben:') && !runId.endsWith(BEN_RETRY) ? `${runId.slice(4)}${BEN_RETRY}` : null;
+}
+
+/** Whether Ben is on a bridged call. A bridge whose callback never came stops counting once it is stale. */
+export async function benBusy(scope: BusinessScope, now: Date): Promise<boolean> {
+  const rows = await scope.tx
+    .select({ status: bridgeCalls.status, updatedAt: bridgeCalls.updatedAt })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, scope.businessId),
+        inArray(bridgeCalls.status, [...OPEN]),
+        or(
+          like(bridgeCalls.runId, 'ben:%'),
+          and(eq(bridgeCalls.direction, 'inbound'), isNull(bridgeCalls.contractorPartyId)),
+        ),
+      ),
+    );
+  return rows.some(
+    (row) =>
+      now.getTime() - row.updatedAt.getTime() <
+      (row.status === 'connected' ? CONNECTED_STALE_MS : OPEN_STALE_MS),
+  );
 }
 
 function recordingOn(row: Bridge): boolean {
@@ -1165,7 +1316,7 @@ async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): 
   const to =
     leg === 'assignee' && row.contractorPartyId
       ? await phoneOf(scope, row.contractorPartyId)
-      : settings.businessFallback;
+      : settings.benPhone;
   if (!to) return HANGUP_TWIML;
   return (await inboundDial(scope, row, leg, to, deps)) ?? HANGUP_TWIML;
 }
@@ -1283,7 +1434,7 @@ export async function beginInboundCall(
       }
     }
     const leg = nextInboundLeg(
-      { assignee: assigneePhone, business: settings.businessFallback },
+      { assignee: assigneePhone, business: settings.benPhone },
       { assignee: false, business: false },
       line.number,
     );
@@ -1315,7 +1466,7 @@ export async function beginInboundCall(
     if (leg === 'text') return { kind: 'miss' as const, bridgeId };
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { kind: 'hangup' as const };
-    const dialTo = leg === 'assignee' ? assigneePhone : settings.businessFallback;
+    const dialTo = leg === 'assignee' ? assigneePhone : settings.benPhone;
     const twiml = dialTo ? await inboundDial(scope, row, leg, dialTo, deps) : null;
     if (twiml) return { kind: 'twiml' as const, twiml };
     if (row.status === 'ringing_assignee' || row.status === 'ringing_business') {
@@ -1483,9 +1634,9 @@ export async function onInboundDialEnded(
     const callerGone = ended.callStatus?.toLowerCase() === 'completed';
     const next =
       line && !callerGone
-        ? nextInboundLeg({ assignee: assigneePhone, business: settings.businessFallback }, tried, line.number)
+        ? nextInboundLeg({ assignee: assigneePhone, business: settings.benPhone }, tried, line.number)
         : 'text';
-    if (next === 'business' && line && settings.businessFallback) {
+    if (next === 'business' && line && settings.benPhone) {
       const moved = await advance(
         scope,
         row,
@@ -1494,7 +1645,7 @@ export async function onInboundDialEnded(
         { assigneeTried: tried.assignee, businessTried: false, contractorPartyId: null },
         now,
       );
-      const twiml = await inboundDial(scope, moved, 'business', settings.businessFallback, deps);
+      const twiml = await inboundDial(scope, moved, 'business', settings.benPhone, deps);
       if (twiml) return { kind: 'twiml' as const, twiml, voice: settings.voice };
       await advance(scope, moved, ['ringing_business'], 'missed', { businessTried: true }, now);
       return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };

@@ -189,6 +189,18 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
+      if (item.reason === 'callback_booked' || item.reason === 'call_back_now')
+        return {
+          happened: (
+            <p>
+              {item.reason === 'call_back_now' ? 'Call back now.' : 'Callback booked for Ben.'}
+              {item.callback &&
+                ` ${new Date(item.callback.startsAt).toLocaleString('en-GB', { timeZone: 'Europe/London' })}`}
+            </p>
+          ),
+          stopped: 'The customer is waiting for a human call.',
+          options: ['Call the customer', 'Mark it done after the call'],
+        };
       if (item.reason === 'which_job' && item.turnId)
         return {
           happened: <HeldMessage turnId={item.turnId} now={now} />,
@@ -556,6 +568,24 @@ export function DeskExceptions() {
             : 'Only what needs a decision shows here.'
         }
       />
+      {!!queue.data.leads?.length && (
+        <section aria-label="Speed to lead" className="hs-stack">
+          <h2>Speed to lead</h2>
+          {queue.data.leads.map((lead) => (
+            <div key={lead.conversationId} className="hs-card">
+              <b>{lead.customerName}</b>{' '}
+              {lead.overdue && (
+                <strong style={{ color: 'var(--hs-danger, #b91c1c)' }}>Human contact overdue. </strong>
+              )}
+              <span>
+                {lead.firstHumanContactAt
+                  ? `First human contact after ${lead.elapsedMinutes} minutes`
+                  : `Waiting ${lead.workingMinutes} working minutes for human contact`}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
       {runningFine !== undefined && <p>{runningFineLabel(runningFine)}</p>}
       <p>
         <Link href="/desk/brief">This morning's brief</Link>

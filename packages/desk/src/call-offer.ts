@@ -93,7 +93,8 @@ export interface CallOfferEvent {
     | 'times_again'
     | 'rung_now'
     | 'slot_booked'
-    | 'asked_after_decline';
+    | 'asked_after_decline'
+    | 'ben_missed';
   /** What happened, in the desk's own words: never the customer's. */
   detail: string | null;
   turnId: string | null;
@@ -164,11 +165,19 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
 /** The photos alternative every offer carries. */
 export const PHOTOS_INSTEAD = "Or if it's easier, send a few photos here instead.";
 
+function callWhen(nowOk: boolean, slots: readonly CallSlot[]): string {
+  const times = slotsInWords(slots);
+  return nowOk ? (times ? `now, or on ${times}` : 'now') : `on ${times}`;
+}
+
 /** The offer (answer 250): the call now where it can ring, the three slots, or photos. */
 export function offerLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  const times = slotsInWords(slots);
-  const when = nowOk ? (times ? `now, or on ${times}` : 'now') : `on ${times}`;
-  return `Would a quick call help? I can ring you ${when}. ${PHOTOS_INSTEAD}`;
+  return `Would a quick call help? I can ring you ${callWhen(nowOk, slots)}. ${PHOTOS_INSTEAD}`;
+}
+
+/** A question about whether we are a real person, answered with a call with Ben: now where it can ring, else the slots. */
+export function realPersonLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
+  return `Would you like a call with Ben ${callWhen(nowOk, slots)}?`;
 }
 
 /** The one gentle nudge (answer 250: "call or photos"). */
@@ -180,6 +189,11 @@ export const CALL_NOW_LINE = "Great, I'll give you a ring now.";
 /** Which time suits, when "now" cannot ring or they said yes without one. */
 export function pickLineText(slots: readonly CallSlot[], slotGone: boolean): string {
   return `${slotGone ? 'Sorry, that time has just gone. ' : ''}Which time suits you: ${slotsInWords(slots)}?`;
+}
+
+/** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
+export function benOnAJobLineText(slots: readonly CallSlot[]): string {
+  return `Sorry, Ben's on a job right now. ${pickLineText(slots, false)} ${PHOTOS_INSTEAD}`;
 }
 
 /** The slot, booked. */
@@ -203,11 +217,16 @@ const QUIET_KINDS = new Set(['short_pause', 'promise_of_more', 'not_ready']);
  * mention is decided, so no photo is asked for ahead of an offer still to come (CF13).
  */
 export function offerableConversation(file: CaseFile, party: Party, turn: Turn): boolean {
-  if (file.callOffer) return false;
   if (file.intent !== 'quote_request') return false;
   // Nothing sent, accepted or booked on it: a quote Quoting has drafted for Ben to price is not one the customer has.
   if (file.stage !== 'first_contact' && file.stage !== 'scoping' && file.stage !== 'ready') return false;
   if (file.job.bookingRef) return false;
+  return callOfferableParty(file, party, turn);
+}
+
+/** Whether this customer may be offered a call on this turn at all: no offer yet, WhatsApp or SMS, and none of 259's or the text preference's bars. */
+export function callOfferableParty(file: CaseFile, party: Party, turn: Turn): boolean {
+  if (file.callOffer) return false;
   if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return false;
   return !party.prefersText && !hasRung(file, party) && party.role !== 'internal';
 }
@@ -591,6 +610,16 @@ export function recordSlotBooked(offer: CallOffer, at: Date, slot: CallSlot, tur
 export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: string): void {
   if (offer.history.some((h) => h.event === 'asked_after_decline' && h.turnId === turnId)) return;
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
+}
+
+/** Ben missed the call and its retry: the offer stands again on the slots the customer was just shown. */
+export function recordBenMissed(offer: CallOffer, at: Date, slots: CallSlot[], turnId: string): void {
+  if (offer.history.some((h) => h.event === 'ben_missed' && h.turnId === turnId)) return;
+  offer.state = 'offered';
+  offer.takenAs = null;
+  offer.nowOffered = false;
+  offer.slots = slots;
+  event(offer, at, 'ben_missed', 'Ben missed the call and its retry: which time suits', turnId);
 }
 
 export function recordNudge(

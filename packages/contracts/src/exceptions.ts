@@ -134,7 +134,9 @@ export const EXCEPTION_CONTEXT = {
   call_to_reconcile: z.strictObject({ callId: id }),
   /** The total of the quote the customer was asked to accept, and what they had already paid. */
   below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
-  held: z.strictObject({}),
+  held: z.strictObject({
+    callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
+  }),
 } as const satisfies Record<ExceptionKind, z.ZodType>;
 export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
   (typeof EXCEPTION_CONTEXT)[K]

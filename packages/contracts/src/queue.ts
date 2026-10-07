@@ -39,6 +39,10 @@ type ReminderStepsMatch = [InvoiceReminderStep] extends [z.infer<typeof reminder
 void (true satisfies ReminderStepsMatch);
 
 export const QUEUE_REGISTRY = {
+  /** A callback the customer booked is due: Ben is rung, or told on his desk where he cannot be. */
+  'call.remind': { payload: z.strictObject({ exceptionId: id }) },
+  /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
+  'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
   /** A scoped draft is ready: start the existing matching and offer chain. */
   'offer.start': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** Tell the handyman a job has been offered to him. */

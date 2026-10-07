@@ -381,6 +381,9 @@ importers:
       '@handy-os/quoting':
         specifier: workspace:*
         version: link:../../packages/quoting
+      '@handy-os/scheduling':
+        specifier: workspace:*
+        version: link:../../packages/scheduling
       drizzle-orm:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)(@types/pg@8.23.1)(pg@8.23.1)
@@ -596,6 +599,9 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../db
+      '@handy-os/desk':
+        specifier: workspace:*
+        version: link:../desk
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity

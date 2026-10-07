@@ -113,6 +113,7 @@ const fresh = (): Play => ({
 });
 
 const scriptRouter = (text: string) => {
+  if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/not happy|peeling|sealant/i.test(text))
     return routerReading({
       intent: 'complaint_refund_trust',
@@ -131,6 +132,7 @@ const scriptRouter = (text: string) => {
 };
 
 const scriptComposer = (text: string): string => {
+  if (/It is the kitchen mixer|Now please/.test(text)) return 'Thanks for that.';
   if (/fence/i.test(text))
     return 'Yes, we do fence repairs. Is it a single panel, and is the post still sound?';
   if (/Thursday morning is fine/i.test(text)) return 'Thank you.';
@@ -146,8 +148,10 @@ export function createV1Door(
 ): JourneyDoor {
   const providers: FakeProviders = createFakeProviders();
   const notifier = createFakeNotifier();
+  const voice = createFakeVoiceProvider();
   const clock = { ms: TUESDAY };
   const now = () => new Date(clock.ms);
+  const bridge = { publicBaseUrl: 'https://api.handy.example.invalid', voice, providers };
   let currentText = '';
   let benReplies = 0;
   let phones = 820;
@@ -168,7 +172,7 @@ export function createV1Door(
   });
   const worker: Worker = createWorker({
     db,
-    handlers: queueHandlers({ db, notifier, payments: createFakePaymentProvider() }),
+    handlers: queueHandlers({ db, notifier, payments: createFakePaymentProvider(), bridge }),
     clock: now,
   });
 
@@ -201,7 +205,12 @@ export function createV1Door(
     if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
     play.partyId = arrived.partyId;
     for (let pass = 0; pass < 3; pass++) {
-      const done = await workDeskQueue(db, business, { providers, now, desk: { client } });
+      const done = await workDeskQueue(db, business, {
+        providers,
+        now,
+        bridge,
+        desk: { client },
+      });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
       if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) return;
@@ -522,7 +531,6 @@ export function createV1Door(
           loadPrincipal(scope, business.parties.contractor),
         );
         if (!principal) throw new Error('the handyman has no principal');
-        const voice = createFakeVoiceProvider();
         const text = '[Handyman]: The tap is done.';
         const deps = {
           publicBaseUrl: 'https://api.handy.example.invalid',
@@ -723,13 +731,38 @@ export function createV1Door(
       else if (journey.fixture === 'draft-quote') await prepareDraft();
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
+      if (journey.id === 'web-form-lead')
+        await withBusiness(db, business, async (scope) => {
+          const id = randomUUID();
+          await scope.tx.insert(schema.settings).values({
+            id,
+            businessId: scope.businessId,
+            key: 'call.ben_e164',
+            kind: 'value',
+            value: '+441632960811',
+            changedBy: FIXTURE,
+          });
+          await appendEvent(scope, {
+            type: 'setting.changed',
+            actor: FIXTURE,
+            subjectId: id,
+            payload: { key: 'call.ben_e164' },
+            idempotencyKey: `v1:setting:${id}`,
+          });
+        });
     },
     play: async (beat, journey) => {
       const sentAt = providers.messaging.sent.length;
       const emailAt = providers.email.sent.length;
       const noticeAt = notifier.notices.length;
       const started = Date.now();
+      const voiceAt = voice.placed.length;
       await act(beat, journey);
+      if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
+        const call = voice.placed.slice(voiceAt)[0];
+        if (!call || call.to !== '+441632960811' || call.from !== business.businessPhone)
+          throw new Error('the accepted call offer did not ring Ben from the business number');
+      }
       return observe(started, sentAt, emailAt, noticeAt);
     },
   };

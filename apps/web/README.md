@@ -23,7 +23,11 @@ tracker and the web form:
   held because she has more than one live job and it names none (`which_job`) shows her words and the
   jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
   her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of
-  what was done to put it right, including any return visit. Beside it, every open job (`/desk/jobs`), to look at. Receipts
+  what was done to put it right, including any return visit. A callback the customer booked
+  (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
+  time; Ben marks it Done after the call. Above the queue, speed to lead: each lead of the last week,
+  how long it waited for first human contact, flagged once overdue. Beside it, every open job
+  (`/desk/jobs`), to look at. Receipts
   sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing.

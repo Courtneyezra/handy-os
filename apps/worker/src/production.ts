@@ -3,8 +3,14 @@
  * The payment provider refuses to move money. The model gateway stays off unless the environment
  * sets `COMMS_MODEL_GATEWAY=1`, which this process does not.
  */
-import { createResendProvider, createTwilioProvider } from '@handy-os/comms';
+import {
+  createResendProvider,
+  createTwilioProvider,
+  createTwilioVoiceProvider,
+  type BridgeDeps,
+} from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
+import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
 import { createUnavailablePaymentProvider } from '@handy-os/money';
 import { createHandymanNotifier } from './handyman-notifier';
@@ -14,22 +20,40 @@ import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { workDeskQueue } from './desk-worker';
 
-function providersFor(config: ProductionConfig) {
-  return {
+/** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
+export function workerComposition(db: Database, config: ProductionConfig, fetchImpl?: typeof fetch) {
+  const fetched = fetchImpl ? { fetch: fetchImpl } : {};
+  const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
+  const providers = {
     messaging: createTwilioProvider({
-      accountSid: config.twilioAccountSid,
-      authToken: config.twilioAuthToken,
+      ...twilio,
       statusCallbackUrl: `${config.publicBaseUrl}/webhooks/twilio/${config.businessId}/message-status`,
     }),
-    email: createResendProvider({ apiKey: config.resendApiKey }),
+    email: createResendProvider({ apiKey: config.resendApiKey, ...fetched }),
+  };
+  const bridge: BridgeDeps = {
+    publicBaseUrl: config.publicBaseUrl,
+    voice: createTwilioVoiceProvider(twilio),
+    providers,
+  };
+  return {
+    providers,
+    bridge,
+    handlers: queueHandlers({
+      db,
+      notifier: createHandymanNotifier(db, providers),
+      providers,
+      payments: createUnavailablePaymentProvider(),
+      comms: { providers },
+      bridge,
+    }),
   };
 }
 
 export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const config = loadProductionConfig(env);
   const handle = openDatabase(config.databaseUrl);
-  const providers = providersFor(config);
-  const payments = createUnavailablePaymentProvider();
+  const { providers, bridge, handlers } = workerComposition(handle.db, config);
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,
@@ -38,13 +62,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   });
   const worker = createWorker({
     db: handle.db,
-    handlers: queueHandlers({
-      db: handle.db,
-      notifier: createHandymanNotifier(handle.db, providers),
-      providers,
-      payments,
-      comms: { providers },
-    }),
+    handlers,
     onError: (error) => reportFailure({ about: 'queue' }, error),
     onDead: (job) =>
       reportFailure(
@@ -66,6 +84,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       { businessId: config.businessId },
       {
         providers,
+        bridge,
         draining,
         onError: (error, { turnId, attempts, gaveUp }) =>
           reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),

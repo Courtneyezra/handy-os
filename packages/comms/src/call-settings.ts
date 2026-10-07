@@ -37,6 +37,8 @@ export interface CallSettings {
   recordingNotice: string;
   /** The office handset, E.164, or null when that leg does not exist. */
   businessFallback: string | null;
+  /** Ben’s handset, falling back to the office handset. */
+  benPhone: string | null;
   missedCallText: string;
   customerMissedText: string;
   voice: string;
@@ -47,6 +49,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   recording: true,
   recordingNotice: DEFAULT_RECORDING_NOTICE,
   businessFallback: null,
+  benPhone: null,
   missedCallText: DEFAULT_MISSED_CALL_TEXT,
   customerMissedText: DEFAULT_CUSTOMER_MISSED_TEXT,
   voice: DEFAULT_CALL_VOICE,
@@ -57,6 +60,7 @@ const KEYS = {
   recording: 'call.recording',
   recordingNotice: 'call.recording_notice',
   businessFallback: 'call.business_fallback_e164',
+  benPhone: 'call.ben_e164',
   missedCallText: 'call.missed_call_text',
   customerMissedText: 'call.customer_missed_text',
   voice: 'call.voice',
@@ -80,11 +84,15 @@ export async function loadCallSettings(scope: BusinessScope): Promise<CallSettin
   const stored = new Map(rows.map((row) => [row.key, row.value]));
   const fallback = stored.get(KEYS.businessFallback);
   const voice = stored.get(KEYS.voice);
+  const ben = stored.get(KEYS.benPhone);
   return {
     enabled: stored.get(KEYS.enabled) !== false,
     recording: stored.get(KEYS.recording) !== false,
     recordingNotice: text(stored.get(KEYS.recordingNotice), DEFAULT_RECORDING_NOTICE, 240),
     businessFallback: typeof fallback === 'string' ? parsePhone(fallback) : null,
+    benPhone:
+      (typeof ben === 'string' ? parsePhone(ben) : null) ??
+      (typeof fallback === 'string' ? parsePhone(fallback) : null),
     missedCallText: text(stored.get(KEYS.missedCallText), DEFAULT_MISSED_CALL_TEXT, 480),
     customerMissedText: text(stored.get(KEYS.customerMissedText), DEFAULT_CUSTOMER_MISSED_TEXT, 480),
     voice: typeof voice === 'string' && VOICE.test(voice) ? voice : DEFAULT_CALL_VOICE,

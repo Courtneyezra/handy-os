@@ -29,6 +29,7 @@ import { listOpenExceptions, refundedOnJob, type OpenException } from '@handy-os
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
+import { speedToLead } from './speed-to-lead';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -215,7 +216,12 @@ function toItem(
         paidPence: row.context.paidPence,
       };
     case 'held':
-      return { ...shared, kind: 'held', reason: row.reason };
+      return {
+        ...shared,
+        kind: 'held',
+        reason: row.reason,
+        ...(row.context.callback ? { callback: row.context.callback } : {}),
+      };
   }
 }
 
@@ -298,6 +304,7 @@ export async function exceptionsQueue(
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return {
     items,
+    leads: await speedToLead(scope, now),
     runningFine: await runningFine(
       scope,
       new Set(items.flatMap((item) => (item.job ? [item.job.jobId] : []))),
