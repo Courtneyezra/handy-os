@@ -9,7 +9,7 @@
  * key of its own.
  *
  * A phone never sends the bytes to the API. `signUpload` is a PUT the job's assignee performs,
- * and `signRead` is a GET for someone the API has already allowed to see the document. The memory
+ * bound to the declared type, size and sha256 so the store refuses any other body, and `signRead` is a GET for someone the API has already allowed to see the document. The memory
  * store's URLs are paths (`/object-uploads/:token`, `/object-reads/:token`) the API serves. The
  * S3 store's URLs are on the bucket. The bucket has to allow the web app's origin to PUT and GET;
  * that is hosting, not a second store.
@@ -32,7 +32,12 @@ export interface SignedUpload {
 export interface ObjectStore {
   /** What a document may claim once its object is in this store. */
   readonly durability: DocumentDurability;
-  signUpload(input: { storageKey: string; contentType: string; byteLength: number }): Promise<SignedUpload>;
+  signUpload(input: {
+    storageKey: string;
+    contentType: string;
+    byteLength: number;
+    sha256: string;
+  }): Promise<SignedUpload>;
   /**
    * A URL for the object. The memory store answers null when it does not hold it; the S3 store
    * signs without asking the bucket, so the caller reads a confirmed (`stored`) row first.
@@ -45,7 +50,7 @@ export interface ObjectStore {
 }
 
 export interface MemoryObjectStore extends ObjectStore {
-  /** Take a PUT a `signUpload` URL pointed at. False when the token, type or size does not match. */
+  /** Take a PUT a `signUpload` URL pointed at. False when the token, type, size or hash does not match. */
   receive(token: string, bytes: Uint8Array, contentType: string): Promise<boolean>;
   /** The bytes a `signRead` URL points at, or null when the token is not live. */
   readGranted(token: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
@@ -61,6 +66,7 @@ interface UploadGrant {
   storageKey: string;
   contentType: string;
   byteLength: number;
+  sha256: string;
   expiresAt: number;
 }
 
@@ -86,12 +92,13 @@ export function memoryObjectStore(options?: {
 
   return {
     durability,
-    async signUpload({ storageKey, contentType, byteLength }) {
+    async signUpload({ storageKey, contentType, byteLength, sha256 }) {
       const grant = token();
       uploads.set(grant, {
         storageKey,
         contentType,
         byteLength,
+        sha256,
         expiresAt: now().getTime() + GRANT_MS,
       });
       return { url: `/object-uploads/${grant}`, headers: { 'content-type': contentType } };
@@ -117,6 +124,7 @@ export function memoryObjectStore(options?: {
       const upload = uploads.get(grant);
       if (!upload || upload.expiresAt <= now().getTime()) return false;
       if (upload.contentType !== contentType || upload.byteLength !== bytes.byteLength) return false;
+      if (sha256Hex(bytes) !== upload.sha256) return false;
       objects.set(upload.storageKey, { bytes: Uint8Array.from(bytes), contentType });
       return true;
     },
@@ -334,7 +342,7 @@ export function s3ObjectStore(config: {
     now: config.now ?? (() => new Date()),
     expiresSeconds: config.expiresSeconds ?? GRANT_MS / 1000,
   };
-  const presign = (method: 'GET' | 'PUT', key: string, contentType?: string): string => {
+  const presign = (method: 'GET' | 'PUT', key: string, headers?: Record<string, string>): string => {
     const target = s3Target(resolved, key);
     const query = presignQuery({
       method,
@@ -345,14 +353,19 @@ export function s3ObjectStore(config: {
       region: resolved.region,
       expiresSeconds: resolved.expiresSeconds,
       now: resolved.now(),
-      ...(contentType ? { headers: { 'content-type': contentType } } : {}),
+      ...(headers ? { headers } : {}),
     });
     return `${target.url}?${query}`;
   };
   return {
     durability: 'stored',
-    async signUpload({ storageKey, contentType }) {
-      return { url: presign('PUT', storageKey, contentType), headers: { 'content-type': contentType } };
+    async signUpload({ storageKey, contentType, byteLength, sha256 }) {
+      const headers = {
+        'content-type': contentType,
+        'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64'),
+      };
+      const url = presign('PUT', storageKey, { ...headers, 'content-length': String(byteLength) });
+      return { url, headers };
     },
     async signRead(storageKey) {
       return presign('GET', storageKey);

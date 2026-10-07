@@ -5,7 +5,7 @@
  * The seeded handyman works Mondays, except 2026-10-19, and already holds the morning of
  * 2026-10-07. Each test books a different Monday so the two do not take the same half day.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -34,10 +34,10 @@ import {
   decideHeldExtraWork,
   declineExtraWork,
   proposeExtraWork,
-  recordTaskPhoto,
   reportProgress,
 } from './job-progress';
-import { memoryObjectStore, type ObjectStore } from './storage';
+import { confirmJobFile, prepareJobFile, type JobFileKind } from './job-files';
+import { documentStorageKey, memoryObjectStore, type MemoryObjectStore } from './storage';
 
 const NOW = new Date('2026-10-06T10:00:00Z');
 const TEST = systemActor('test');
@@ -47,6 +47,7 @@ const PNG = Uint8Array.from(
     'base64',
   ),
 );
+const PNG_SHA256 = createHash('sha256').update(PNG).digest('hex');
 
 const intake: IntakeLine[] = [
   {
@@ -61,7 +62,7 @@ const intake: IntakeLine[] = [
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 let providers: FakeProviders;
-let photos: ObjectStore;
+let photos: MemoryObjectStore;
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -260,13 +261,35 @@ async function arrive(jobId: string) {
   await progress(jobId, 'arrived');
 }
 
-const photo = (jobId: string, taskId: string, phase: 'before' | 'after') =>
-  recordTaskPhoto(
+async function upload(jobId: string, kind: JobFileKind, taskId: string | null) {
+  const prepared = await prepareJobFile(
     t.db,
     seeded.first,
-    { jobId, byPartyId: handyman(), taskId, phase, contentType: 'image/png', bytes: PNG },
+    {
+      jobId,
+      byPartyId: handyman(),
+      kind,
+      taskId,
+      contentType: 'image/png',
+      byteLength: PNG.byteLength,
+      sha256: PNG_SHA256,
+    },
     photos,
   );
+  expect(await photos.receive(prepared.url.slice('/object-uploads/'.length), PNG, 'image/png')).toBe(true);
+  return confirmJobFile(
+    t.db,
+    seeded.first,
+    { jobId, byPartyId: handyman(), documentId: prepared.documentId },
+    photos,
+  );
+}
+
+const photo = (jobId: string, taskId: string, phase: 'before' | 'after') => upload(jobId, phase, taskId);
+
+const signature = async (jobId: string) => ({
+  documentId: (await upload(jobId, 'signature', null)).documentId,
+});
 
 describe('from booked to done', () => {
   it('tells the customer on the way, on arrival and when the work is finished', async () => {
@@ -295,7 +318,7 @@ describe('from booked to done', () => {
         byPartyId: handyman(),
         verdict: null,
         reason: null,
-        signature: { contentType: 'image/png', bytes: PNG },
+        signature: await signature(jobId),
         nothingToReport: true,
         snags: null,
         extras: null,
@@ -331,7 +354,7 @@ describe('from booked to done', () => {
         byPartyId: handyman(),
         verdict: null,
         reason: null,
-        signature: { contentType: 'image/png', bytes: PNG },
+        signature: await signature(jobId),
         nothingToReport: true,
         snags: null,
         extras: null,
@@ -367,6 +390,53 @@ describe('from booked to done', () => {
       ),
     ).toEqual([{ step: 'on_my_way' }, { step: 'arrived' }, { step: 'complete' }]);
     await expect(progress(jobId, 'on_my_way')).rejects.toMatchObject({ code: 'out_of_order' });
+  });
+
+  it('refuses an upload larger than its kind allows before reading it back', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-12-07', 'am', 90);
+    const [task] = await jobTasks(jobId);
+    if (!task) throw new Error('missing task');
+    const prepared = await prepareJobFile(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        kind: 'before',
+        taskId: task.id,
+        contentType: 'image/png',
+        byteLength: PNG.byteLength,
+        sha256: PNG_SHA256,
+      },
+      photos,
+    );
+    const key = documentStorageKey({
+      businessId: seeded.first.businessId,
+      jobId,
+      kind: 'before',
+      taskId: task.id,
+      sha256: PNG_SHA256,
+    });
+    await photos.put(key, new Uint8Array(8 * 1024 * 1024 + 1), 'image/png');
+    let reads = 0;
+    const counted = {
+      ...photos,
+      get: async (storageKey: string) => {
+        reads += 1;
+        return photos.get(storageKey);
+      },
+    };
+    await expect(
+      confirmJobFile(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: handyman(), documentId: prepared.documentId },
+        counted,
+      ),
+    ).rejects.toMatchObject({ code: 'too_large' });
+    expect(reads).toBe(0);
   });
 
   it('refuses the wrong handyman, a job with no date, a step out of order, and extra work on a draft', async () => {

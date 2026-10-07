@@ -25,13 +25,11 @@ export {
   JobCommandError,
   raiseExtraWorkBelowPaid,
   proposeExtraWork,
-  recordTaskPhoto,
   reportProgress,
   type CompleteInput,
   type ExtraWorkNotices,
   type ExtraWorkOffer,
   type ExtraWorkResult,
-  type PhotoResult,
   type ProgressResult,
 } from './job-progress';
 export {

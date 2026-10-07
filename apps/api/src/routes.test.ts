@@ -1963,6 +1963,12 @@ describe('a job file in the object store', () => {
     expect(twice.documentId).toBe(once.documentId);
     expect(once.url).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
     expect(await storedEvents(prepared.documentId)).toBe(1);
+    const reupload = await ask(pathOf('jobFileUpload', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: uploadBody('receipt'),
+    });
+    expect([reupload.status, await reupload.json()]).toEqual([409, { error: 'already_stored' }]);
   });
 
   it('tells a handyman who does not lead the job that there is no such job, before reading the body', async () => {

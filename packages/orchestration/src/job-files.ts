@@ -1,12 +1,13 @@
 /**
  * A phone file for a job. The assignee asks for an upload URL, PUTs the bytes there, then confirms.
  *
- * The document row is created at the ask and says `local_only`: the bytes are not in yet. Confirm
- * reads the object back, checks it is the file that was named, and, when this store is the durable
- * one, flips the row to `stored`. The same file (same job, kind, task and sha256) is one row.
+ * The document row is created at the ask and says `local_only`: the bytes are not in yet. The URL
+ * is bound to the declared type, size and sha256. Confirm asks the store for the object's size
+ * first, reads it back only once that is within the kind's limit, checks it is the file that was
+ * named, and, when this store is the durable one, flips the row to `stored`. The same file (same
+ * job, kind, task and sha256) is one row, and a `stored` row is never offered a second upload.
  *
- * The in-process photo and signature paths put the bytes themselves and record the row in one step.
- * This path never takes the bytes: they go to the signed URL.
+ * This is the one way a job file is written: the API never takes the bytes, they go to the signed URL.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { isUuid, partyActor } from '@handy-os/contracts';
@@ -89,13 +90,19 @@ export async function prepareJobFile(
     if (input.kind !== 'receipt') await assertBooked(scope, input.jobId);
     if (input.taskId) await assertTask(scope, input.jobId, input.taskId);
     const [existing] = await scope.tx
-      .select({ id: documents.id, kind: documents.kind, jobId: documents.jobId })
+      .select({
+        id: documents.id,
+        kind: documents.kind,
+        jobId: documents.jobId,
+        durability: documents.durability,
+      })
       .from(documents)
       .where(and(eq(documents.businessId, scope.businessId), eq(documents.storageKey, storageKey)));
     const documentId = existing?.id ?? randomUUID();
     if (existing) {
       if (existing.kind !== input.kind || existing.jobId !== input.jobId)
         throw new JobCommandError('invalid');
+      if (existing.durability === 'stored') throw new JobCommandError('already_stored');
     } else {
       await scope.tx.insert(documents).values({
         id: documentId,
@@ -118,12 +125,20 @@ export async function prepareJobFile(
         jobId: input.jobId,
       });
     }
-    const signed = await store.signUpload({ storageKey, contentType, byteLength: input.byteLength });
+    const signed = await store.signUpload({
+      storageKey,
+      contentType,
+      byteLength: input.byteLength,
+      sha256,
+    });
     return { documentId, ...signed };
   });
 }
 
-/** The object is in the store. Flips the row to `stored` only when the store itself is durable. */
+/**
+ * The object is in the store. Flips the row to `stored` only when the store itself is durable. The
+ * object is checked between two transactions, so no transaction waits on the store.
+ */
 export async function confirmJobFile(
   db: Database,
   context: BusinessContext,
@@ -131,9 +146,9 @@ export async function confirmJobFile(
   store: ObjectStore,
 ): Promise<StoredJobFile> {
   if (!isUuid(input.documentId)) throw new JobCommandError('not_found');
-  return withBusiness(db, context, async (scope) => {
+  const row = await withBusiness(db, context, async (scope) => {
     await assertLead(scope, input.byPartyId, input.jobId);
-    const [row] = await scope.tx
+    const [found] = await scope.tx
       .select({
         id: documents.id,
         kind: documents.kind,
@@ -144,13 +159,20 @@ export async function confirmJobFile(
       })
       .from(documents)
       .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, input.documentId)));
-    if (!row || row.jobId !== input.jobId) throw new JobCommandError('not_found');
-    const object = await store.get(row.storageKey);
-    if (!object || !row.contentHash) throw new JobCommandError('not_uploaded');
-    if (!['before', 'after', 'receipt', 'signature'].includes(row.kind)) throw new JobCommandError('invalid');
-    checkFile(row.kind as JobFileKind, object.contentType, object.bytes.byteLength, row.contentHash, null);
-    const hash = createHash('sha256').update(object.bytes).digest('hex');
-    if (hash !== row.contentHash) throw new JobCommandError('not_uploaded');
+    if (!found || found.jobId !== input.jobId) throw new JobCommandError('not_found');
+    return found;
+  });
+  if (!isJobFileKind(row.kind)) throw new JobCommandError('invalid');
+  if (!row.contentHash) throw new JobCommandError('not_uploaded');
+  const head = await store.head(row.storageKey);
+  if (!head) throw new JobCommandError('not_uploaded');
+  checkFile(row.kind, head.contentType, head.byteLength, row.contentHash, null);
+  const object = await store.get(row.storageKey);
+  if (!object || object.bytes.byteLength !== head.byteLength) throw new JobCommandError('not_uploaded');
+  const hash = createHash('sha256').update(object.bytes).digest('hex');
+  if (hash !== row.contentHash) throw new JobCommandError('not_uploaded');
+  return withBusiness(db, context, async (scope) => {
+    await assertLead(scope, input.byPartyId, input.jobId);
     let durability = row.durability;
     if (store.durability === 'stored' && row.durability !== 'stored') {
       const [flipped] = await scope.tx
@@ -178,6 +200,10 @@ export async function confirmJobFile(
     }
     return { documentId: row.id, durability, url: await store.signRead(row.storageKey) };
   });
+}
+
+function isJobFileKind(kind: string): kind is JobFileKind {
+  return kind === 'before' || kind === 'after' || kind === 'receipt' || kind === 'signature';
 }
 
 function checkFile(

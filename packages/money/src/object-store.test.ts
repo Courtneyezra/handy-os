@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   documentStoreFromEnv,
@@ -11,6 +12,7 @@ import {
 
 const SECRET = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
 const ACCESS_KEY = 'AKIAIOSFODNN7EXAMPLE';
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 describe('presignQuery', () => {
   it('matches the published Signature Version 4 presigned GET', () => {
@@ -44,11 +46,13 @@ describe('memoryObjectStore', () => {
       storageKey: 'biz/job/receipt/abc',
       contentType: 'image/jpeg',
       byteLength: 4,
+      sha256: sha256(Uint8Array.from([1, 2, 3, 4])),
     });
     expect(upload.url).toMatch(/^\/object-uploads\//);
     const token = upload.url.slice('/object-uploads/'.length);
     expect(await store.receive(token, Uint8Array.from([1, 2, 3]), 'image/jpeg')).toBe(false);
     expect(await store.receive(token, Uint8Array.from([1, 2, 3, 4]), 'image/png')).toBe(false);
+    expect(await store.receive(token, Uint8Array.from([4, 3, 2, 1]), 'image/jpeg')).toBe(false);
     expect(await store.head('biz/job/receipt/abc')).toBeNull();
     expect(await store.receive(token, Uint8Array.from([1, 2, 3, 4]), 'image/jpeg')).toBe(true);
     expect(await store.head('biz/job/receipt/abc')).toEqual({ byteLength: 4, contentType: 'image/jpeg' });
@@ -68,6 +72,7 @@ describe('memoryObjectStore', () => {
       storageKey: 'key',
       contentType: 'image/png',
       byteLength: 1,
+      sha256: sha256(Uint8Array.from([1])),
     });
     clock = new Date(clock.getTime() + 11 * 60 * 1000);
     const token = upload.url.slice('/object-uploads/'.length);
@@ -128,13 +133,19 @@ describe('objectStoreFromEnv', () => {
       storageKey: 'biz/job/before/abc',
       contentType: 'image/jpeg',
       byteLength: 4,
+      sha256: sha256(Uint8Array.from([1, 2, 3, 4])),
     });
     expect(fetch).not.toHaveBeenCalled();
     expect(upload.url).toMatch(
       /^https:\/\/fsn1\.your-objectstorage\.com\/handy-files\/biz\/job\/before\/abc\?/,
     );
-    expect(upload.headers).toEqual({ 'content-type': 'image/jpeg' });
-    expect(upload.url).toContain('X-Amz-SignedHeaders=content-type%3Bhost');
+    expect(upload.headers).toEqual({
+      'content-type': 'image/jpeg',
+      'x-amz-checksum-sha256': Buffer.from(sha256(Uint8Array.from([1, 2, 3, 4])), 'hex').toString('base64'),
+    });
+    expect(upload.url).toContain(
+      'X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-checksum-sha256',
+    );
     expect(await store.signRead('biz/job/before/abc')).toMatch(
       /^https:\/\/fsn1\.your-objectstorage\.com\/handy-files\/biz\/job\/before\/abc\?/,
     );

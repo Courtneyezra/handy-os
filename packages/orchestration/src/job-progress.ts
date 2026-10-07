@@ -13,7 +13,7 @@
  * approves is then asked of the customer the same way. Finishing the job withdraws what nobody
  * answered. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
   isUuid,
@@ -59,14 +59,12 @@ import {
   ukDateWords,
 } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { documentStorageKey, documentUploaded, type ObjectStore } from './storage';
+import { documentUploaded, type ObjectStore } from './storage';
 
 const { assignments, documents, extraWork, jobCompletions, jobs, parties, tasks } = schema;
 
 const FINISHED = new Set<JobStage>(['done', 'closed', 'cancelled']);
 const ALREADY_WORKING = new Set<JobStage>(['in_progress', 'verifying']);
-const IMAGE_TYPE = /^image\/(jpeg|png|webp|gif)$/;
-const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
 export class JobCommandError extends Error {
   constructor(
@@ -81,6 +79,7 @@ export class JobCommandError extends Error {
       | 'invalid'
       | 'too_large'
       | 'not_uploaded'
+      | 'already_stored'
       | 'notices_not_configured',
     readonly failures: string[] = [],
   ) {
@@ -92,11 +91,6 @@ export class JobCommandError extends Error {
 export interface ProgressResult {
   step: 'on_my_way' | 'arrived' | 'complete';
   words: string;
-}
-
-export interface PhotoResult {
-  documentId: string;
-  url: string | null;
 }
 
 export interface ExtraWorkResult {
@@ -276,113 +270,19 @@ export async function reportProgress(
   return { step: input.step, words: plan.words };
 }
 
-function checkImage(contentType: string, bytes: Uint8Array): void {
-  if (!IMAGE_TYPE.test(contentType)) throw new JobCommandError('invalid');
-  if (bytes.byteLength === 0) throw new JobCommandError('invalid');
-  if (bytes.byteLength > MAX_PHOTO_BYTES) throw new JobCommandError('too_large');
-}
-
-/**
- * A before or after photo of a task, kept in the store and pointed at by a document row. The same
- * bytes for the same task and phase are recorded once.
- */
-export async function recordTaskPhoto(
-  db: Database,
-  context: BusinessContext,
-  input: {
-    jobId: string;
-    byPartyId: string;
-    taskId: string | null;
-    phase: 'before' | 'after';
-    contentType: string;
-    bytes: Uint8Array;
-  },
-  store: ObjectStore,
-): Promise<PhotoResult> {
-  checkImage(input.contentType, input.bytes);
-  const contentHash = createHash('sha256').update(input.bytes).digest('hex');
-  const storageKey = documentStorageKey({
-    businessId: context.businessId,
-    jobId: input.jobId,
-    kind: input.phase,
-    taskId: input.taskId,
-    sha256: contentHash,
-  });
-  await store.put(storageKey, input.bytes, input.contentType);
-  const record = async (scope: BusinessScope): Promise<PhotoResult> => {
-    const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
-    requireBooked(job);
-    if (input.taskId) {
-      const [task] = await scope.tx
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(
-          and(
-            eq(tasks.businessId, scope.businessId),
-            eq(tasks.id, input.taskId),
-            eq(tasks.jobId, input.jobId),
-          ),
-        );
-      if (!task) throw new JobCommandError('invalid');
-    }
-    const [existing] = await scope.tx
-      .select({ id: documents.id, storageKey: documents.storageKey })
-      .from(documents)
-      .where(
-        and(
-          eq(documents.businessId, scope.businessId),
-          eq(documents.jobId, input.jobId),
-          eq(documents.kind, input.phase),
-          eq(documents.contentHash, contentHash),
-          input.taskId ? eq(documents.taskId, input.taskId) : isNull(documents.taskId),
-        ),
-      );
-    if (existing) return { documentId: existing.id, url: await store.signRead(existing.storageKey) };
-
-    const documentId = randomUUID();
-    await scope.tx.insert(documents).values({
-      id: documentId,
-      businessId: scope.businessId,
-      kind: input.phase,
-      storageKey,
-      durability: store.durability,
-      contentHash,
-      retentionClass: 'job_record',
-      jobId: input.jobId,
-      taskId: input.taskId,
-      partyId: input.byPartyId,
-    });
-    await appendEvent(scope, {
-      type: 'document.recorded',
-      actor: partyActor(input.byPartyId),
-      subjectId: documentId,
-      payload: { kind: input.phase },
-      idempotencyKey: `document.recorded:${storageKey}`,
-      jobId: input.jobId,
-    });
-    return { documentId, url: await store.signRead(storageKey) };
-  };
-  try {
-    return await withBusiness(db, context, record);
-  } catch (error) {
-    if (!(error instanceof DuplicateEventError)) throw error;
-    return withBusiness(db, context, record);
-  }
-}
-
 export interface CompleteInput {
   jobId: string;
   byPartyId: string;
   verdict: 'happy' | 'not_happy' | null;
   reason: string | null;
-  signature: { contentType: string; bytes: Uint8Array } | { documentId: string } | null;
+  signature: { documentId: string } | null;
   nothingToReport: boolean;
   snags: string | null;
   extras: string | null;
   accessNotes: string | null;
 }
 
-/** Finish the job. The gate runs before the signature is kept and before the customer is told. */
+/** Finish the job. The gate runs on the uploaded signature and photos before the customer is told. */
 export async function completeJob(
   db: Database,
   context: BusinessContext,
@@ -431,7 +331,7 @@ export async function completeJob(
     const actor = partyActor(input.byPartyId);
     let signatureDocumentId: string | null = null;
     let signed = false;
-    if (input.signature && 'documentId' in input.signature) {
+    if (input.signature) {
       const [existing] = await scope.tx
         .select({
           id: documents.id,
@@ -452,8 +352,6 @@ export async function completeJob(
       if (!(await documentUploaded(store, existing))) throw new JobCommandError('not_uploaded');
       signatureDocumentId = existing.id;
       signed = true;
-    } else if (input.signature && input.signature.bytes.byteLength > 0) {
-      signed = true;
     }
     const gate = completionGate({
       taskIds: taskRows.map((task) => task.id),
@@ -471,40 +369,6 @@ export async function completeJob(
     });
     if (!gate.ready) throw new JobCommandError('not_ready', gate.failures);
     if (!notices) throw new JobCommandError('notices_not_configured');
-
-    if (input.signature && !('documentId' in input.signature) && signed) {
-      checkImage(input.signature.contentType, input.signature.bytes);
-      const contentHash = createHash('sha256').update(input.signature.bytes).digest('hex');
-      const storageKey = documentStorageKey({
-        businessId: scope.businessId,
-        jobId: input.jobId,
-        kind: 'signature',
-        taskId: null,
-        sha256: contentHash,
-      });
-      await store.put(storageKey, input.signature.bytes, input.signature.contentType);
-      signatureDocumentId = randomUUID();
-      await scope.tx.insert(documents).values({
-        id: signatureDocumentId,
-        businessId: scope.businessId,
-        kind: 'signature',
-        storageKey,
-        durability: store.durability,
-        contentHash,
-        retentionClass: 'job_record',
-        jobId: input.jobId,
-        taskId: null,
-        partyId: input.byPartyId,
-      });
-      await appendEvent(scope, {
-        type: 'document.recorded',
-        actor,
-        subjectId: signatureDocumentId,
-        payload: { kind: 'signature' },
-        idempotencyKey: `document.recorded:${storageKey}`,
-        jobId: input.jobId,
-      });
-    }
 
     const completionId = randomUUID();
     const now = new Date();

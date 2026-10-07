@@ -17,11 +17,13 @@ Set all four variables together on the API host and any worker writing invoice P
 | `FILE_STORE_REGION`            | Bucket region for Hetzner; `auto` for Cloudflare R2 (the default)          |
 
 Give the key access to PUT, GET and HEAD objects in that bucket. Keep the bucket private. Configure
-bucket CORS to allow the deployed web origin to PUT and GET, with the `content-type` header. Upload
-and read grants expire after ten minutes. The browser uploads bytes directly to the bucket, then
-asks the API to confirm: the API verifies the content hash before recording `document.stored` in the
+bucket CORS to allow the deployed web origin to PUT and GET, with the `content-type` and
+`x-amz-checksum-sha256` headers. Upload and read grants expire after ten minutes. An upload URL is
+signed for the declared type, size and SHA-256, so the bucket refuses any other body. The browser
+uploads bytes directly to the bucket, then asks the API to confirm: the API checks the object's size
+with a HEAD before reading it back, verifies the content hash, then records `document.stored` in the
 same business transaction as the durability change. A failed upload can be retried with the same
-file. Completion, the signature and receipts count only documents confirmed `stored`, so a pending
+file; a file already confirmed `stored` is never offered another upload URL. Completion, the signature and receipts count only documents confirmed `stored`, so a pending
 upload cannot satisfy them and the bucket is not read again; with the memory store the bytes are read
 back and hashed instead. A read link is minted only for a confirmed document.
 
