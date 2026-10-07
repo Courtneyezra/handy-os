@@ -41,6 +41,7 @@ change.
 | `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                 |
 | `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
+| `object-store.ts`                                 | The S3-compatible file store for job files and invoice PDFs, its in-memory fake, and signed upload and read links                           |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
 | `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
 | `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
@@ -131,11 +132,11 @@ but not yet done are the accountant's.
 
 - **No live payment provider.** `provider.ts` is an interface and a fake: no library, no key, no
   network call. Stripe Connect is a later change.
-- **The durable file store is optional at boot.** `object-store.ts` is the one S3-compatible
-  adapter (Hetzner Object Storage or Cloudflare R2). With `FILE_STORE_ENDPOINT`, `FILE_STORE_BUCKET`,
-  `FILE_STORE_ACCESS_KEY_ID` and `FILE_STORE_SECRET_ACCESS_KEY` set, `documentStoreFromEnv` keeps
-  invoice PDFs there and the row says `stored`. Without them the in-memory fake remains, and the row
-  says `local_only`: a restart loses the bytes.
+- **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
+  S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
+  row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
+  `local_only`: a restart loses the bytes. The variables and the boot rules are in
+  [docs/object-storage.md](../../docs/object-storage.md).
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
 - A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
