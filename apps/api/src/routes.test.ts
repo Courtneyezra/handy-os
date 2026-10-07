@@ -840,6 +840,50 @@ describe('POST /v1/desk/exceptions', () => {
     );
   });
 
+  it('takes a refund the provider cancelled as a refusal: the card can be closed, and a retry asks anew', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.refund(subjectId);
+    const jobId = fixtures.first.jobs.fence;
+    await receive(jobId, 10_000, `refund-${subjectId}`);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, { jobId, subjectId, amountPence: 2_000, by: systemActor('test') }),
+    );
+    const before = await taken(jobId);
+    const asked: string[] = [];
+    const cancelling: PaymentProvider = {
+      ...payments,
+      refundPayment: async (request) => {
+        asked.push(request.idempotencyKey);
+        return { ...(await payments.refundPayment(request)), status: 'cancelled', succeededAt: null };
+      },
+    };
+    const first = await post(
+      'resolveException',
+      key,
+      { resolution: 'refunded' },
+      { as: 'operator', refunds: cancelling },
+    );
+    expect(first.status).toBe(502);
+    const card = (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key);
+    expect(card).toMatchObject({ refundFailed: 'refund_cancelled' });
+    expect(card).not.toHaveProperty('pendingPence');
+    expect(
+      (
+        await post(
+          'resolveException',
+          key,
+          { resolution: 'refunded' },
+          { as: 'operator', refunds: cancelling },
+        )
+      ).status,
+    ).toBe(502);
+    expect(new Set(asked).size).toBe(2);
+    expect(await taken(jobId)).toBe(before);
+    expect((await post('resolveException', key, { resolution: 'declined' }, { as: 'operator' })).status).toBe(
+      200,
+    );
+  });
+
   it('refuses a retry of a pending complaint refund for another amount, and posts what the provider confirmed', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.complaint(subjectId);

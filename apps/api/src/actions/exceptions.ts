@@ -254,11 +254,11 @@ async function refundThroughProvider(
     .catch(() => null);
   if (refund?.status !== 'succeeded') {
     const reason =
-      refund?.status !== 'failed'
+      !refund || refund.status === 'pending'
         ? REFUND_PENDING
         : refund.failure && EXCEPTION_REASON.test(refund.failure)
           ? refund.failure
-          : 'refund_failed';
+          : `refund_${refund.status}`;
     await withBusiness(db, principal, (scope) =>
       noteRefundFailed(scope, { key: open.key, reason, amountPence, by, at: now }),
     );

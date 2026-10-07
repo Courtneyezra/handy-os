@@ -543,7 +543,7 @@ describe('the exceptions queue', () => {
       since: minutesAgo(15),
       urgency: 90,
       assignee: 'desk',
-      refundedPence: 0,
+      refundedPence: 20_000,
       refundFailed: 'refund_pending',
       pendingPence: 10_000,
     };

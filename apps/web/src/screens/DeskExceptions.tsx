@@ -464,8 +464,10 @@ export function ExceptionCard({
                         .catch(() => setFailed(true));
                     }}
                   >
-                    {refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
-                      'founder' && !canManage
+                    {pendingPence === undefined &&
+                    refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
+                      'founder' &&
+                    !canManage
                       ? 'Send to the founder'
                       : 'Refund'}
                   </Button>
