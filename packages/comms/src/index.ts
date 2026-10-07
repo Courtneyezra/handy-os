@@ -21,6 +21,7 @@ export {
   placeAssignedCall,
   placeBenCall,
   benBusy,
+  benRetryRun,
   type AssigneeAnswer,
   type BridgeDeps,
   type BridgeLegStatus,

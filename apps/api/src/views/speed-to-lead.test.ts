@@ -149,4 +149,46 @@ describe('speed to lead', () => {
       firstInboundAt: start.toISOString(),
     });
   });
+  it('lists a lead for a week from its latest new enquiry, never from an old one', async () => {
+    const write = (body: string, at: string) =>
+      receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'sms',
+          from: '+447700900983',
+          to: seeded.first.businessPhone,
+          body,
+          providerMessageId: randomUUID(),
+        },
+        { now: () => new Date(at) },
+      );
+    const old = await write('Please fix my fence.', '2026-09-01T10:00:00Z');
+    if (old.outcome !== 'recorded') throw new Error(old.outcome);
+    await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(seeded.first.parties.operator),
+        toPartyId: old.partyId,
+        channel: 'sms',
+        body: 'Happy to help with the fence.',
+        idempotencyKey: 'speed-old-human',
+      },
+      { providers, now: () => new Date('2026-09-01T10:02:00Z') },
+    );
+    const read = (at: string) =>
+      withBusiness(t.db, seeded.first, async (scope) =>
+        (await speedToLead(scope, new Date(at))).find((lead) => lead.conversationId === old.conversationId),
+      );
+    expect(await read('2026-09-01T10:03:00Z')).toMatchObject({ overdue: false });
+    expect(await read('2026-09-08T10:00:00Z')).toBeUndefined();
+    await write('Can you also look at my shed door?', '2026-10-07T10:00:00Z');
+    expect(await read('2026-10-07T10:10:00Z')).toMatchObject({
+      firstInboundAt: '2026-10-07T10:00:00.000Z',
+      firstHumanContactAt: null,
+      overdue: true,
+    });
+  });
 });

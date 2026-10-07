@@ -109,8 +109,8 @@ export async function bookCallback(
   );
   return { ok: true as const };
 }
-/** The callback is due: put an urgent reminder on Ben's desk, once, unless he has closed it. */
-export async function remindCallback(scope: BusinessScope, exceptionId: string, at: Date) {
+/** The booked callback once its time has come; null once it is closed. Early, it throws, so the queue tries again. */
+export async function dueCallback(scope: BusinessScope, exceptionId: string, at: Date) {
   const [row] = await scope.tx
     .select()
     .from(exceptions)
@@ -122,16 +122,23 @@ export async function remindCallback(scope: BusinessScope, exceptionId: string, 
         isNull(exceptions.resolvedAt),
       ),
     );
-  if (!row || !row.conversationId) return;
+  if (!row || !row.conversationId) return null;
   const callback = (row.context as { callback?: { startsAt: string; endsAt: string } }).callback;
-  if (!callback || Date.parse(callback.startsAt) > at.getTime()) return;
+  if (!callback) return null;
+  if (Date.parse(callback.startsAt) > at.getTime()) throw new Error(`callback ${exceptionId} is not due yet`);
+  return { id: row.id, jobId: row.jobId, conversationId: row.conversationId, callback };
+}
+/** Ben could not be rung for a due callback: an urgent reminder on his desk, once, unless he has closed it. */
+export async function remindCallback(scope: BusinessScope, exceptionId: string, at: Date) {
+  const due = await dueCallback(scope, exceptionId, at);
+  if (!due) return;
   await raiseException(scope, {
     kind: 'held',
     reason: 'call_back_now',
-    key: `call.remind:${row.id}`,
-    jobId: row.jobId,
-    conversationId: row.conversationId,
-    context: { callback },
+    key: `call.remind:${due.id}`,
+    jobId: due.jobId,
+    conversationId: due.conversationId,
+    context: { callback: due.callback },
     urgency: 95,
     by: CALLBACK,
     at,

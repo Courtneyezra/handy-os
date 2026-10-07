@@ -2,7 +2,7 @@
  * What the worker runs for each kind of queued work: the whole vocabulary, so a job type with no
  * handler does not compile.
  */
-import { notifyHandyman, type GateDeps, type Providers } from '@handy-os/comms';
+import { notifyHandyman, type BridgeDeps, type GateDeps, type Providers } from '@handy-os/comms';
 import { withBusiness, type Database } from '@handy-os/db';
 import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
 import {
@@ -11,8 +11,8 @@ import {
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
-import { remindCallback } from '@handy-os/scheduling';
 import { sendBalanceNotices } from './balance-notice';
+import { benMissed, ringCallback } from './call-first';
 import type { QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
@@ -30,6 +30,8 @@ export interface HandlerDependencies {
   comms?: GateDeps;
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
   offerChain?: OfferChainOptions;
+  /** The call bridge Ben is rung through. Absent, a due callback goes on his desk, and Ben's missed call waits for it. */
+  bridge?: BridgeDeps;
 }
 
 export function queueHandlers({
@@ -39,13 +41,14 @@ export function queueHandlers({
   payments,
   comms,
   offerChain,
+  bridge,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
     'call.remind': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        remindCallback(scope, work.payload.exceptionId, now),
-      ),
+      ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
+    'call.ben_missed': (work, now) =>
+      benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'offer.start': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         startDraftOfferChain(scope, work.payload, now, offerChain),

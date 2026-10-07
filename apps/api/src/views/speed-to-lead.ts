@@ -1,9 +1,14 @@
-/** First inbound to first verified human message or connected bridge, one row per lead. */
+/**
+ * A lead's first inbound to its first verified human message or connected bridge, one row per lead.
+ * A lead is a new enquiry: an inbound after a week with none from that conversation. It is listed
+ * for a week from its start.
+ */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
-import { and, eq, inArray, like } from 'drizzle-orm';
+import { and, eq, gte, inArray, like } from 'drizzle-orm';
 
 const { conversations, parties, turns, calls, events, bridgeCalls, settings } = schema;
+const LEAD_WINDOW_MS = 7 * 24 * 60 * 60_000;
 export async function speedToLead(scope: BusinessScope, now: Date) {
   const [setting] = await scope.tx
     .select({ value: settings.value })
@@ -13,6 +18,39 @@ export async function speedToLead(scope: BusinessScope, now: Date) {
     typeof setting?.value === 'number' && Number.isFinite(setting.value) && setting.value > 0
       ? setting.value
       : 5;
+  // Two windows back: an inbound in the last week starts a lead only if the week before it had none.
+  const since = new Date(now.getTime() - 2 * LEAD_WINDOW_MS);
+  const inbound = await scope.tx
+    .select({ id: turns.conversationId, at: turns.occurredAt })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.direction, 'inbound'),
+        gte(turns.occurredAt, since),
+      ),
+    );
+  const incomingCalls = await scope.tx
+    .select({ id: calls.conversationId, at: calls.occurredAt })
+    .from(calls)
+    .where(
+      and(
+        eq(calls.businessId, scope.businessId),
+        eq(calls.direction, 'inbound'),
+        gte(calls.occurredAt, since),
+      ),
+    );
+  const first = new Map<string, Date>();
+  const latest = new Map<string, Date>();
+  for (const row of [...inbound, ...incomingCalls].sort((a, b) => a.at.getTime() - b.at.getTime())) {
+    if (!row.id) continue;
+    const last = latest.get(row.id);
+    if (!last || row.at.getTime() - last.getTime() >= LEAD_WINDOW_MS) first.set(row.id, row.at);
+    latest.set(row.id, row.at);
+  }
+  for (const [id, start] of first) if (now.getTime() - start.getTime() >= LEAD_WINDOW_MS) first.delete(id);
+  const ids = [...first.keys()];
+  if (!ids.length) return [];
   const leads = await scope.tx
     .select({ id: conversations.id, name: parties.displayName })
     .from(conversations)
@@ -20,15 +58,7 @@ export async function speedToLead(scope: BusinessScope, now: Date) {
       parties,
       and(eq(parties.businessId, conversations.businessId), eq(parties.id, conversations.partyId)),
     )
-    .where(eq(conversations.businessId, scope.businessId));
-  const inbound = await scope.tx
-    .select({ id: turns.conversationId, at: turns.occurredAt })
-    .from(turns)
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.direction, 'inbound')));
-  const incomingCalls = await scope.tx
-    .select({ id: calls.conversationId, at: calls.occurredAt })
-    .from(calls)
-    .where(and(eq(calls.businessId, scope.businessId), eq(calls.direction, 'inbound')));
+    .where(and(eq(conversations.businessId, scope.businessId), inArray(conversations.id, ids)));
   const humanMessages = await scope.tx
     .select({ id: turns.conversationId, at: turns.occurredAt })
     .from(turns)
@@ -38,6 +68,8 @@ export async function speedToLead(scope: BusinessScope, now: Date) {
         eq(turns.direction, 'outbound'),
         inArray(turns.status, ['sent', 'delivered']),
         like(turns.approver, 'party:%'),
+        inArray(turns.conversationId, ids),
+        gte(turns.occurredAt, since),
       ),
     );
   const connected = await scope.tx
@@ -47,10 +79,14 @@ export async function speedToLead(scope: BusinessScope, now: Date) {
       bridgeCalls,
       and(eq(bridgeCalls.businessId, events.businessId), eq(bridgeCalls.id, events.subjectId)),
     )
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'bridge.advanced')));
-  const first = new Map<string, Date>();
-  for (const row of [...inbound, ...incomingCalls])
-    if (row.id && (!first.has(row.id) || first.get(row.id)! > row.at)) first.set(row.id, row.at);
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'bridge.advanced'),
+        inArray(bridgeCalls.conversationId, ids),
+        gte(events.occurredAt, since),
+      ),
+    );
   const human = new Map<string, Date>();
   for (const row of [
     ...humanMessages,

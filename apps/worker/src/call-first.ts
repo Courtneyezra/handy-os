@@ -1,10 +1,36 @@
 /** Production call-first dependencies: Ben's diary and the existing recorded bridge. */
 import type { DeskDeps } from '@handy-os/agents';
-import { benBusy, loadCallSettings, placeBenCall, type BridgeDeps } from '@handy-os/comms';
+import {
+  benBusy,
+  benRetryRun,
+  loadCallSettings,
+  placeBenCall,
+  sendMessage,
+  type BridgeDeps,
+} from '@handy-os/comms';
+import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { loadCaseFile } from '@handy-os/desk';
-import { bookCallback, isWithinClock, nextCallbackSlots, OFFICE_HOURS } from '@handy-os/scheduling';
+import {
+  benOnAJobLineText,
+  CaseFileConflictError,
+  landPersonMessage,
+  loadCaseFile,
+  openCaseFileOf,
+  raiseException,
+  recordBenMissed,
+  saveCaseFile,
+} from '@handy-os/desk';
+import {
+  bookCallback,
+  dueCallback,
+  isWithinClock,
+  nextCallbackSlots,
+  OFFICE_HOURS,
+  remindCallback,
+} from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+
+const BRIDGE = systemActor('call_bridge');
 
 export function callFirst(
   db: Database,
@@ -43,7 +69,7 @@ export function callFirst(
         try {
           return await read(async (scope) => {
             const settings = await loadCallSettings(scope);
-            return settings.enabled && !!settings.benPhone && !(await benBusy(scope));
+            return settings.enabled && !!settings.benPhone && !(await benBusy(scope, at));
           });
         } catch {
           return false;
@@ -78,4 +104,125 @@ export function callFirst(
         }),
     },
   };
+}
+
+/**
+ * Ben missed a call-first bridge (ruling 250): he is rung once more, five minutes on. Missed again,
+ * or with no retry possible, the customer is told he is on a job and picks a time from the free
+ * slots, and Ben has the call on his desk.
+ */
+export async function benMissed(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  bridge: BridgeDeps | undefined,
+  now: () => Date,
+): Promise<void> {
+  const row = await withBusiness(db, context, async (scope) => {
+    const [found] = await scope.tx
+      .select()
+      .from(schema.bridgeCalls)
+      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridgeId)));
+    return found ?? null;
+  });
+  if (!row?.runId?.startsWith('ben:') || !row.conversationId || !row.customerPartyId) return;
+  if (row.status !== 'assignee_missed' && row.status !== 'failed') return;
+  const retry = benRetryRun(row.runId);
+  if (retry && bridge?.voice) {
+    const rung = await placeBenCall(
+      db,
+      context,
+      { conversationId: row.conversationId, runId: retry },
+      { ...bridge, now },
+    );
+    if (rung.ok) return;
+  }
+  const key = retry ?? row.runId.slice('ben:'.length);
+  const conversationId = row.conversationId;
+  const partyId = row.customerPartyId;
+  const at = now();
+  const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at));
+  if (slots.length) {
+    if (!bridge?.providers) throw new Error('no providers to tell the customer Ben is on a job');
+    const body = benOnAJobLineText(slots);
+    const sent = await sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.call_bridge',
+        approver: BRIDGE,
+        toPartyId: partyId,
+        channel: 'sms',
+        body,
+        idempotencyKey: `call.ben_missed:${key}`,
+        ...(row.jobId ? { jobId: row.jobId } : {}),
+      },
+      { providers: bridge.providers, now },
+    );
+    if (sent.outcome === 'sent') {
+      const land = () =>
+        withBusiness(db, context, async (scope) => {
+          const held = await openCaseFileOf(scope, partyId);
+          if (!held || held.conversationId !== conversationId) return;
+          if (held.file.turns.some((t) => t.id === sent.turnId)) return;
+          const landed = landPersonMessage(
+            {
+              file: held.file,
+              partyId,
+              approver: BRIDGE,
+              channel: 'sms',
+              window: { state: 'open', reason: 'sms has no window', opensUntil: null },
+              bubbles: [{ text: body, gapMs: 0 }],
+              turnId: sent.turnId,
+              sendId: `call.ben_missed:${key}`,
+            },
+            { now: () => at },
+          );
+          if (!landed.ok) return;
+          if (held.file.callOffer) recordBenMissed(held.file.callOffer, at, slots, sent.turnId);
+          await saveCaseFile(scope, held, { by: BRIDGE, now: at });
+        });
+      try {
+        await land();
+      } catch (error) {
+        if (!(error instanceof CaseFileConflictError)) throw error;
+        await land();
+      }
+    }
+  }
+  await withBusiness(db, context, (scope) =>
+    raiseException(scope, {
+      kind: 'held',
+      reason: 'call_back_now',
+      context: {},
+      key: `call_back_now:${key}`,
+      jobId: row.jobId,
+      conversationId,
+      urgency: 95,
+      by: BRIDGE,
+      at,
+    }),
+  );
+}
+
+/** A booked callback is due (ruling 250: "the system rings Ben then"); where he cannot be rung, it is on his desk. */
+export async function ringCallback(
+  db: Database,
+  context: BusinessContext,
+  exceptionId: string,
+  bridge: BridgeDeps | undefined,
+  now: () => Date,
+): Promise<void> {
+  const due = await withBusiness(db, context, (scope) => dueCallback(scope, exceptionId, now()));
+  if (!due) return;
+  if (bridge?.voice) {
+    const rung = await placeBenCall(
+      db,
+      context,
+      { conversationId: due.conversationId, runId: `callback:${exceptionId}` },
+      { ...bridge, now },
+    );
+    if (rung.ok) return;
+  }
+  await withBusiness(db, context, (scope) => remindCallback(scope, exceptionId, now()));
 }

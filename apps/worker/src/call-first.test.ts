@@ -21,8 +21,8 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { listOpenExceptions, openCaseFileOf, resolveException } from '@handy-os/desk';
-import { bookCallback, nextCallbackSlots, remindCallback } from '@handy-os/scheduling';
-import { callFirst } from './call-first';
+import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
+import { benMissed, callFirst, ringCallback } from './call-first';
 import { workDeskQueue } from './desk-worker';
 
 let t: TestDatabase;
@@ -91,7 +91,7 @@ async function work(client: FakeModelClient) {
 }
 
 describe('production call-first', () => {
-  it('offers after the job description and rings Ben before connecting the customer; a miss texts once and raises call back now', async () => {
+  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then the customer picks a time', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
@@ -121,17 +121,50 @@ describe('production call-first', () => {
     const bridgeId = stored?.file.callOffer?.bridgeId;
     expect(bridgeId).toBeTruthy();
     const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
+    const sentTo = () => providers.messaging.sent.filter((message) => message.to === phone);
+    const before = sentTo().length;
     await onAssigneeStatus(t.db, seeded.first, bridgeId!, miss, bridge);
     await onAssigneeStatus(t.db, seeded.first, bridgeId!, miss, bridge);
-    const texts = providers.messaging.sent.filter(
-      (message) => message.to === phone && message.body.includes('Sorry we missed your call'),
+    expect(sentTo()).toHaveLength(before);
+    const queued = await t.admin<{ run_at: Date }>(
+      'select run_at from queue.jobs where business_id = $1 and type = $2 and dedupe_key = $3',
+      [seeded.first.businessId, 'call.ben_missed', `call.ben_missed:${bridgeId}`],
     );
-    expect(texts).toHaveLength(1);
-    const rows = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
+    expect(new Date(queued[0]!.run_at).getTime()).toBe(at.getTime() + 5 * 60_000);
+    const callBackNow = async () =>
+      (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).filter(
+        (row) => row.reason === 'call_back_now' && row.conversationId === arrived.conversationId,
+      );
+    expect(await callBackNow()).toEqual([]);
+
+    at = new Date(at.getTime() + 5 * 60_000);
+    const placed = voice.placed.length;
+    await benMissed(t.db, seeded.first, bridgeId!, bridge, now);
+    await benMissed(t.db, seeded.first, bridgeId!, bridge, now);
+    expect(voice.placed.length).toBe(placed + 1);
+    expect(voice.placed.at(-1)).toMatchObject({ to: '+441632960811', from: seeded.first.businessPhone });
+    const [retry] = await t.admin<{ id: string }>(
+      'select id from bridge_calls where business_id = $1 and run_id like $2',
+      [seeded.first.businessId, '%:retry'],
+    );
+    await onAssigneeStatus(t.db, seeded.first, retry!.id, miss, bridge);
+    await benMissed(t.db, seeded.first, retry!.id, bridge, now);
+    await benMissed(t.db, seeded.first, retry!.id, bridge, now);
     expect(
-      rows.some((row) => row.reason === 'call_back_now' && row.conversationId === arrived.conversationId),
-    ).toBe(true);
+      sentTo()
+        .slice(before)
+        .map((message) => message.body),
+    ).toEqual([expect.stringMatching(/^Sorry, Ben's on a job right now\. Which time suits you: .+\?/)]);
+    expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
+    expect(await callBackNow()).toHaveLength(1);
+    const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    expect(after?.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
+    expect(after?.file.callOffer?.slots).toHaveLength(3);
     expect(await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).toEqual([]);
+
+    await write(phone, 'The first one please');
+    await work(client);
+    expect(sentTo().at(-1)?.body).toContain("Great, I'll ring you on ");
   });
 
   it('uses the existing recording and customer dial when Ben answers, and the same retry rings once', async () => {
@@ -172,7 +205,7 @@ describe('production call-first', () => {
     );
   });
 
-  it('reserves a chosen callback once, rejects a competing lead and raises a due reminder for Ben', async () => {
+  it('reserves a chosen callback once, rejects a competing lead and rings Ben when it is due', async () => {
     const a = await write(`+447700900${n++}`, 'Need a tap fixed.');
     const b = await write(`+447700900${n++}`, 'Need a door fixed.');
     const slots = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
@@ -188,20 +221,22 @@ describe('production call-first', () => {
       await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, b.conversationId, slot, now())),
     ).toMatchObject({ ok: false, reason: 'taken' });
     const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
-      (row) => row.reason === 'callback_booked',
+      (row) => row.reason === 'callback_booked' && row.conversationId === a.conversationId,
     )!;
     expect(booked.context).toEqual({ callback: { startsAt: slot.startsAt, endsAt: slot.endsAt } });
     const queued = await t.admin<{ count: number }>(
-      'select count(*)::int as count from queue.jobs where business_id = $1 and type = $2',
-      [seeded.first.businessId, 'call.remind'],
+      'select count(*)::int as count from queue.jobs where business_id = $1 and dedupe_key = $2',
+      [seeded.first.businessId, `call.remind:${booked.id}`],
     );
     expect(queued[0]?.count).toBe(1);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      remindCallback(scope, booked.id, new Date(slot.startsAt)),
-    );
-    await withBusiness(t.db, seeded.first, (scope) =>
-      remindCallback(scope, booked.id, new Date(slot.startsAt)),
-    );
+    await expect(ringCallback(t.db, seeded.first, booked.id, bridge, now)).rejects.toThrow(/not due/);
+    const due = () => new Date(slot.startsAt);
+    const placed = voice.placed.length;
+    await ringCallback(t.db, seeded.first, booked.id, bridge, due);
+    expect(voice.placed.length).toBe(placed + 1);
+    expect(voice.placed.at(-1)).toMatchObject({ to: '+441632960811', from: seeded.first.businessPhone });
+    await ringCallback(t.db, seeded.first, booked.id, undefined, due);
+    await ringCallback(t.db, seeded.first, booked.id, undefined, due);
     const reminders = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).filter(
       (row) => row.key === `call.remind:${booked.id}`,
     );
@@ -239,5 +274,18 @@ describe('production call-first', () => {
         (message) => message.to === phone && message.body.includes('Sorry we missed your call'),
       ),
     ).toHaveLength(1);
+  });
+
+  it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {
+    const phone = `+447700900${n++}`;
+    const arrived = await write(phone, 'My garden gate is broken.');
+    await work(models());
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    const ringAt = new Date(at.getTime() + 3 * 60 * 60_000);
+    const deps = callFirst(t.db, seeded.first, bridge, () => ringAt);
+    const call = await deps.acts!.ringNow(stored!.file, 'stale-test');
+    expect(call.ok).toBe(true);
+    expect(await deps.times.nowCanRing(ringAt)).toBe(false);
+    expect(await deps.times.nowCanRing(new Date(ringAt.getTime() + 61 * 60_000))).toBe(true);
   });
 });

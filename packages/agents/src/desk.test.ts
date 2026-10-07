@@ -924,15 +924,71 @@ describe('a conversation that is ready and waiting on a lane that is not built',
 
 describe('a customer asks whether the desk is a real person', () => {
   it.each(['Are you a real person?', 'Is this a bot?', 'Am I speaking to a human?'])(
-    'offers Ben and holds the turn without a model reply: %s',
+    'holds the turn for Ben with no reply and no call promised while call-first is off: %s',
     async (text) => {
       const door = tapDoor(['Yes I am a person.']);
       const { file, result, received } = await door.message({ from: DRAMA_PHONE, text });
-      expect(received.join(' ')).toBe('Would you like a call with Ben now?');
+      expect(received).toEqual([]);
       expect(result.decision).toBe('hold');
       expect(result.calls).toEqual([]);
       expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
-      expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
+      expect(file.callOffer ?? null).toBeNull();
     },
   );
+
+  it('offers the next slots, not now, when no call can ring now', async () => {
+    const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
+    const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
+    expect(received.join(' ')).toBe(
+      'Would you like a call with Ben on Wednesday 7 October at 10:30am or 11am?',
+    );
+    expect(result.calls).toEqual([]);
+    expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
+    expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
+  });
+
+  it('offers now where a call can ring', async () => {
+    const offer = {
+      ...callFirst(),
+      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true as const, slots: SLOTS }) },
+    };
+    const door = tapDoor(['Yes I am a person.'], { callOffer: offer });
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
+    expect(received.join(' ')).toBe(
+      'Would you like a call with Ben now, or on Wednesday 7 October at 10:30am or 11am?',
+    );
+    expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
+  });
+
+  it('offers nothing to a customer who has already rung, and leaves a standing offer alone', async () => {
+    const door = tapDoor(['Thanks, what is the postcode?'], {
+      callOffer: callFirst(),
+      models: {
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: TAP },
+              { key: 'already_rung', value: 'true' },
+            ],
+            answeredSubjects: ['job'],
+          }),
+      },
+    });
+    await door.message({ from: DRAMA_SECOND_PHONE, text: 'I rang earlier about my leaking kitchen tap.' });
+    const asked = await door.message({ from: DRAMA_SECOND_PHONE, text: 'Am I speaking to a human?' });
+    expect(asked.received).toEqual([]);
+    expect(asked.result.decision).toBe('hold');
+    expect(asked.file.callOffer ?? null).toBeNull();
+
+    let t = Date.parse('2026-10-06T14:00:00Z');
+    const offered = tapDoor(['Yes I am a person.'], {
+      callOffer: callFirst(),
+      now: () => new Date((t += 60_000)),
+    });
+    await offered.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
+    const again = await offered.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
+    expect(again.received).toEqual([]);
+    expect(again.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
+    expect(again.file.callOffer!.history.map((h) => h.event)).toEqual(['offered']);
+  });
 });

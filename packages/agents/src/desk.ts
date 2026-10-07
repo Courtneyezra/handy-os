@@ -65,8 +65,9 @@ import {
   asksProposed,
   bookedLineText,
   callOfferLine,
-  REAL_PERSON_CALL_LINE,
   asksIfRealPerson,
+  callOfferableParty,
+  realPersonLineText,
   carriedAddressGuardOn,
   chooseChannel,
   complaintWithNewWorkReason,
@@ -893,8 +894,22 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
+    // A question about whether we are a real person is held for Ben, never denied, and offered a
+    // call under the call offer's own rules (rulings 250, 259): none while call-first is off, to a
+    // customer who has rung, or where an offer has already been made.
     if (asksIfRealPerson(turn.body)) {
-      this.holdFor(file, 'callback', 'real_person_question: offer a call with Ben now', { turn });
+      const offerDeps = (await this.callOfferSwitch()).deps;
+      const t =
+        offerDeps && callOfferableParty(file, party, turn) ? await offerTimes(this.now(), offerDeps) : null;
+      const offering = t && (t.nowOk || t.slots.length) ? t : null;
+      this.holdFor(
+        file,
+        'callback',
+        offering
+          ? 'real_person_question: a call with Ben offered'
+          : 'real_person_question: no call offered, yours to answer',
+        { turn },
+      );
       const held = this.nothing(
         file,
         party.personId,
@@ -903,20 +918,21 @@ export class Desk implements DeskLike {
         'real person question held for Ben',
         'hold',
       );
+      if (!offering) return held;
       const result = await this.offerLineAlone(
         file,
         party,
         turn,
         ctx,
-        { kind: 'callback_to_ben', text: REAL_PERSON_CALL_LINE, kbId: null },
+        callOfferLine('call_offer', realPersonLineText(offering.nowOk, offering.slots)),
         held,
       );
       if (result.delivered)
         recordOffer(file, {
           at: this.now(),
           turnId: result.landedTurnId ?? null,
-          nowOffered: true,
-          slots: [],
+          nowOffered: offering.nowOk,
+          slots: offering.slots,
         });
       return result;
     }
