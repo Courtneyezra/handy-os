@@ -1827,13 +1827,13 @@ describe('POST /v1/offers/:offerId/respond', () => {
     ];
   };
 
-  async function offeredJob(): Promise<{ jobId: string; offerId: string }> {
+  async function offeredJob(at: Date = NOW): Promise<{ jobId: string; offerId: string }> {
     const jobId = await addTestJob(t.db, seeded.first, {
       customerPartyId: seeded.first.parties.customer,
       skills: ['general'],
     });
     const started = await withBusiness(t.db, seeded.first, (scope) =>
-      startOfferChain(scope, { jobId, by: partyActor(seeded.first.parties.owner) }, NOW, { match }),
+      startOfferChain(scope, { jobId, by: partyActor(seeded.first.parties.owner) }, at, { match }),
     );
     expect(started.outcome).toBe('offered');
     if (started.outcome !== 'offered') throw new Error('the chain did not offer the job');
@@ -1859,6 +1859,35 @@ describe('POST /v1/offers/:offerId/respond', () => {
 
     const work = await read('handymanWork', { as: 'handyman' });
     expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
+  });
+
+  it('refuses an accept once the offer’s clock has run out, and leaves it unanswered', async () => {
+    const late = await offeredJob(new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000));
+    const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', late.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'accepted' },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'closed' });
+
+    const [offer] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ response: schema.offers.response, expiresAt: schema.offers.expiresAt })
+        .from(schema.offers)
+        .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, late.offerId))),
+    );
+    expect(offer!.expiresAt.getTime()).toBeLessThanOrEqual(NOW.getTime());
+    expect(offer!.response).toBeNull();
+    const assigned = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ id: schema.assignments.id })
+        .from(schema.assignments)
+        .where(
+          and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, late.jobId)),
+        ),
+    );
+    expect(assigned).toEqual([]);
   });
 
   it('hides an offer that is not his, and refuses a body that is not an answer', async () => {
