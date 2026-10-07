@@ -37,7 +37,8 @@ tracker and the web form:
   screen is for.
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
   month against the one before. A figure this record cannot count says it is not available. A refund
-  above Ben's limit is listed there; paying it stays with the provider.
+  that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
+  the provider.
 
 ## How it is put together
 
