@@ -33,12 +33,12 @@ import {
   type DayCapacity,
   type HalfDay,
 } from '@handy-os/scheduling';
-import { and, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
-import { MATCH_HORIZON_DAYS, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
+import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { MATCH_HORIZON_DAYS, jobNeeds, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
 import { readDayPlanSettings, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
-const { assignments, bookings, jobs, objectives, offers, payouts, properties, tasks } = schema;
+const { assignments, bookings, jobs, objectives, offers, payouts, properties } = schema;
 
 const OPEN_STAGES = JOB_STAGES.filter(
   (stage) => stage !== 'done' && stage !== 'closed' && stage !== 'cancelled',
@@ -216,17 +216,7 @@ function pack(
 async function durations(scope: BusinessScope, jobIds: readonly string[]): Promise<Map<string, number>> {
   const totals = new Map<string, number>();
   if (!jobIds.length) return totals;
-  const rows = await scope.tx
-    .select({ jobId: tasks.jobId, estimatedMinutes: tasks.estimatedMinutes })
-    .from(tasks)
-    .where(
-      and(
-        eq(tasks.businessId, scope.businessId),
-        inArray(tasks.jobId, [...jobIds]),
-        ne(tasks.status, 'cancelled'),
-      ),
-    );
-  for (const row of rows) totals.set(row.jobId, (totals.get(row.jobId) ?? 0) + (row.estimatedMinutes ?? 0));
+  for (const jobId of jobIds) totals.set(jobId, (await jobNeeds(scope, jobId)).minutes);
   return totals;
 }
 

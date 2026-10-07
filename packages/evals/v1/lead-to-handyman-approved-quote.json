@@ -2,7 +2,6 @@
   "id": "lead-to-handyman-approved-quote",
   "title": "A lead is scoped, matched, accepted and the approved quote is sent",
   "kind": "capability",
-  "pending": "A scoped draft does not start matching. startOfferChain runs when Ben reoffers an unassigned job, and from tests. Nothing takes a new lead through match, notify, accept, approve and send.",
   "persona": {
     "name": "Chris Dalton",
     "about": "A homeowner in Nottingham who writes in about a dripping tap and wants a quote.",
@@ -15,7 +14,17 @@
       "beats": [
         {
           "do": "customer",
-          "text": "My kitchen tap is dripping. Can you quote to fix it?",
+          "text": "My kitchen tap is dripping. Can you quote to fix it?"
+        },
+        {
+          "do": "customer",
+          "text": "The job is at NG1 1AA."
+        },
+        { "do": "run" },
+        { "do": "handyman_respond", "response": "accepted" },
+        { "do": "run" },
+        {
+          "do": "handyman_approve",
           "checkpoints": [
             {
               "id": "quote-sent",

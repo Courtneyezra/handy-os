@@ -1,7 +1,7 @@
 /**
  * Matching: who a job is put to, and in what order. Three things decide it, and nothing else:
  *
- *   skills        he covers every skill and accreditation the job's tasks name;
+ *   skills        he covers every skill and accreditation returned by `jobNeeds`;
  *   area          the property is inside the radius he works from his base;
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
@@ -21,12 +21,13 @@
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { onSiteMinutes } from '@handy-os/quoting';
 import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
 
-const { contractorProfiles, jobs, properties, tasks } = schema;
+const { contractorProfiles, jobs, properties, quoteLines, quoteVersions, quotes, tasks } = schema;
 
 /** How far ahead his diary is read: the thirty days the date picker shows. */
 export const MATCH_HORIZON_DAYS = 30;
@@ -69,7 +70,12 @@ export interface JobNeeds {
   location: LatLng | null;
 }
 
-/** Read what a job needs from its tasks (a cancelled task asks nothing) and its property. */
+/**
+ * Non-cancelled tasks own skills, accreditations and duration. With none, the latest quote version
+ * supplies skills from categories and duration via onSiteMinutes; it supplies no accreditations.
+ * Matching and day planning share this fallback so a new lead's work still consumes capacity.
+ * See matcher.test.ts for draft-duration and task-precedence regressions.
+ */
 export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<JobNeeds> {
   if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
   const [job] = await scope.tx
@@ -88,11 +94,39 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     .where(
       and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')),
     );
+  let categories: string[] = [];
+  let quoteMinutes = 0;
+  if (work.length === 0) {
+    const [quote] = await scope.tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+    if (quote) {
+      const [version] = await scope.tx
+        .select({ id: quoteVersions.id })
+        .from(quoteVersions)
+        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
+        .orderBy(desc(quoteVersions.versionNo))
+        .limit(1);
+      if (version) {
+        const lines = await scope.tx
+          .select({
+            category: quoteLines.category,
+            minutes: quoteLines.minutes,
+            allowanceMinutes: quoteLines.allowanceMinutes,
+          })
+          .from(quoteLines)
+          .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
+        categories = lines.map((line) => line.category.replace(/_minor$/, ''));
+        quoteMinutes = onSiteMinutes(lines);
+      }
+    }
+  }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
   return {
-    skills: distinct(work.flatMap((t) => t.requiredSkills)),
+    skills: distinct(work.length ? work.flatMap((t) => t.requiredSkills) : categories),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
-    minutes: work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0),
+    minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
     location:
       job.latitude !== null && job.longitude !== null
         ? { latitude: job.latitude, longitude: job.longitude }
@@ -112,8 +146,8 @@ export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCand
 }
 
 /**
- * The handymen a job could go to, best first. Empty when nobody fits, and when the job's tasks name
- * no skill: a job nobody has scoped cannot be matched to anybody.
+ * The handymen a job could go to, best first. Empty when nobody fits or `jobNeeds` yields no skill:
+ * a job nobody has scoped cannot be matched to anybody.
  */
 export const matchJob: JobMatcher = async (scope, query, now) => {
   const needs = await jobNeeds(scope, query.jobId);

@@ -15,6 +15,7 @@ import { createV1Door } from './v1-door';
 
 const PLAYED = [
   'web-form-lead',
+  'lead-to-handyman-approved-quote',
   'date-change',
   'handyman-calls-through-bridge',
   'inbound-call-routed-to-assignee-then-missed-call-text',

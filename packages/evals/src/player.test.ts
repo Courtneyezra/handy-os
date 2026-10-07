@@ -135,7 +135,7 @@ describe('play a journey', () => {
 describe('the V1 journeys', () => {
   const loaded = loadV1Journeys();
 
-  it('every file is valid, and the ones the door does not play say why', () => {
+  it('every file is valid and all V1 journeys are ready to play', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
@@ -158,10 +158,11 @@ describe('the V1 journeys', () => {
         'scope-change-mid-job-requote-reapprove',
       ].sort(),
     );
-    const pending = loaded.journeys.filter((item) => item.pending).map((item) => item.id);
-    expect(pending.sort()).toEqual(['lead-to-handyman-approved-quote']);
-    for (const item of loaded.journeys.filter((row) => row.pending))
-      expect(item.pending!.length).toBeGreaterThan(20);
-    for (const item of loaded.journeys.filter((row) => !row.pending)) expect(item.kind).toBe('regression');
+    expect(loaded.journeys.filter((item) => item.pending)).toEqual([]);
+    expect(loaded.journeys.find((item) => item.id === 'lead-to-handyman-approved-quote')?.kind).toBe(
+      'capability',
+    );
+    for (const item of loaded.journeys.filter((row) => row.id !== 'lead-to-handyman-approved-quote'))
+      expect(item.kind).toBe('regression');
   });
 });
