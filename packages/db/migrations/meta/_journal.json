@@ -239,6 +239,13 @@
       "when": 1791334330837,
       "tag": "0033_empty_carmella_unuscione",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1791343540545,
+      "tag": "0034_fresh_shriek",
+      "breakpoints": true
     }
   ]
 }

@@ -37,10 +37,12 @@ import {
   JobHasNoPropertyError,
   JobNotCompletableError,
   JobNotDoneError,
+  MoneyRuleError,
   NoCompletionPhotoError,
   NotFoundError,
 } from './errors';
-import { issueInvoice } from './invoices';
+import { extendInvoice, issueInvoice } from './invoices';
+import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { setMoneySetting } from './settings';
 import { addCompletionPhoto, BLINDS_LINES, newJob, pay, REPAIR_LINES, TEST } from './test-support';
 import { appendEvent } from '@handy-os/db';
@@ -717,5 +719,187 @@ describe('the invoice PDF', () => {
     expect(claimedText).toContain('Next-day slots');
     const long = await renderBalanceInvoicePdf({ ...input, view: sampleView(40) });
     expect((await PDFDocument.load(long)).getPageCount()).toBeGreaterThan(1);
+  });
+});
+
+/**
+ * The £204 quote from the checkout: a tap and shelves. Deposit £69. An accepted £60 of extra labour
+ * brings the job to £264, so the balance charged is £195.
+ */
+const QUOTE_204: QuotedLine[] = [
+  {
+    category: 'plumbing_minor',
+    labourPence: 9_000,
+    materialsPence: 1_100,
+    adjustmentPence: -800,
+    vatRateBps: 2000,
+  },
+  {
+    category: 'shelving',
+    labourPence: 12_000,
+    materialsPence: 0,
+    adjustmentPence: -900,
+    vatRateBps: 2000,
+  },
+];
+const EXTRA_60: QuotedLine = {
+  category: 'general_fixing',
+  labourPence: 6_000,
+  materialsPence: 0,
+  adjustmentPence: 0,
+  vatRateBps: 2000,
+};
+const ACCEPTED = [...QUOTE_204, EXTRA_60];
+
+const asking = () => {
+  const inner = createFakePaymentProvider();
+  const amounts: number[] = [];
+  const provider: PaymentProvider = {
+    ...inner,
+    requestPayment: async (request) => {
+      amounts.push(request.amountPence);
+      return inner.requestPayment(request);
+    },
+  };
+  return { provider, inner, amounts };
+};
+
+describe('accepted extra work on the invoice', () => {
+  const extend = (
+    scope: BusinessScope,
+    jobId: string,
+    extraWorkId: string,
+    lines: readonly QuotedLine[] = ACCEPTED,
+    totalPence = 26_400,
+  ) =>
+    extendInvoice(scope, {
+      jobId,
+      lines,
+      totalPence,
+      by: TEST,
+      extraWorkId,
+    });
+
+  it('charges the £195 balance, with VAT on every line, and asks the provider for that amount', async () => {
+    const prepared = await first((scope) =>
+      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
+    );
+    expect(prepared.invoice).toMatchObject({ totalGrossPence: 20_400, dueOnAcceptancePence: 6_900 });
+    const vatBefore = prepared.invoice.vatPence;
+    const extraWorkId = randomUUID();
+    const { provider, inner, amounts } = asking();
+
+    const extended = await first((scope) => extend(scope, prepared.jobId, extraWorkId));
+    const again = await first((scope) => extend(scope, prepared.jobId, extraWorkId));
+    expect(extended).toMatchObject({
+      extended: true,
+      totalGrossPence: 26_400,
+      outstandingPence: 19_500,
+      balancePayUrl: null,
+    });
+    expect(again).toMatchObject({ extended: false, totalGrossPence: 26_400, outstandingPence: 19_500 });
+
+    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
+    expect(view.balancePence).toBe(19_500);
+    expect(view.paidPence).toBe(6_900);
+    expect(view.totalVatPence - vatBefore).toBe(1_000);
+    expect(view.lines.every((line) => line.vatRate === 'standard' && line.vatPence > 0)).toBe(true);
+    expect(view.lines.reduce((sum, line) => sum + line.vatPence, 0)).toBe(view.totalVatPence);
+    // £60 gross contains £10 of VAT. His share is of the £50 net; this does not pay him the £60.
+    expect(view.lines.find((line) => line.grossPence === 6_000)).toMatchObject({
+      kind: 'labour',
+      vatPence: 1_000,
+      netPence: 5_000,
+    });
+
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: recording().deliver, at },
+    );
+    expect(amounts).toEqual([19_500]);
+    expect(presented.balancePence).toBe(19_500);
+    expect(presented.payUrl).toMatch(/^https:\/\/pay\.example\.invalid\//);
+    const payment = await inner.getPayment(presented.providerReference!);
+    expect(payment).toMatchObject({ amountPence: 19_500, status: 'pending', payUrl: presented.payUrl });
+  });
+
+  it('reopens a pay-in-full invoice and charges the balance the page shows', async () => {
+    const prepared = await first((scope) => readyJob(scope, 'pay_in_full', pricedLinesOfQuote(QUOTE_204)));
+    expect(prepared.invoice).toMatchObject({
+      totalGrossPence: 19_788,
+      discountPence: 612,
+      dueOnAcceptancePence: 19_788,
+      balancePence: 0,
+    });
+    const { provider, inner, amounts } = asking();
+    const extended = await first((scope) => extend(scope, prepared.jobId, randomUUID()));
+    expect(extended).toMatchObject({
+      extended: true,
+      totalGrossPence: 26_400,
+      outstandingPence: 6_612,
+      balancePayUrl: null,
+    });
+    expect(amounts).toEqual([]);
+    const row = await first(async (scope) => {
+      const [invoice] = await scope.tx
+        .select({ discountPence: schema.invoices.discountPence, status: schema.invoices.status })
+        .from(schema.invoices)
+        .where(eq(schema.invoices.id, prepared.invoice.invoiceId));
+      return invoice;
+    });
+    expect(row).toEqual({ discountPence: 612, status: 'open' });
+
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider, pdf, deliver: recording().deliver, at },
+    );
+    expect(presented.balancePence).toBe(6_612);
+    expect(amounts).toEqual([6_612]);
+    expect(presented.payUrl).toMatch(/^https:\/\/pay\.example\.invalid\//);
+
+    inner.settlePayment(presented.providerReference!, new Date('2026-10-20T15:00:00Z'));
+    const settled = await first((scope) =>
+      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+    );
+    expect(settled).toMatchObject({
+      outcome: 'recorded',
+      payment: { recorded: true, kind: 'balance', invoicePaid: true },
+    });
+    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
+    expect(view).toMatchObject({ paidPence: 26_400, balancePence: 0 });
+  });
+
+  it('leaves a job with no invoice alone, and refuses a total the lines do not make', async () => {
+    const bare = await first((scope) => newJob(scope, seeded.first));
+    expect(await first((scope) => extend(scope, bare, randomUUID()))).toBeNull();
+
+    const prepared = await first((scope) =>
+      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote(QUOTE_204)),
+    );
+    await expect(
+      first((scope) => extend(scope, prepared.jobId, randomUUID(), ACCEPTED, 26_401)),
+    ).rejects.toThrow(MoneyRuleError);
+    await expect(
+      first((scope) => extend(scope, prepared.jobId, randomUUID(), ACCEPTED, 26_401)),
+    ).rejects.toThrow(/do not add up/);
+    const small: QuotedLine = {
+      category: 'general_fixing',
+      labourPence: 1_000,
+      materialsPence: 0,
+      adjustmentPence: 0,
+      vatRateBps: 2000,
+    };
+    const paidUp = await first((scope) => readyJob(scope, 'pay_in_full', pricedLinesOfQuote(QUOTE_204)));
+    await expect(first((scope) => extend(scope, paidUp.jobId, randomUUID(), [small], 1_000))).rejects.toThrow(
+      /already paid/,
+    );
+    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
+    expect(view.totalGrossPence).toBe(20_400);
+    const full = await first((scope) => balanceInvoice(scope, paidUp.invoice.invoiceId));
+    expect(full.totalGrossPence).toBe(19_788);
   });
 });

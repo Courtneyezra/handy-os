@@ -1218,6 +1218,19 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);
     expect(after.booking?.paidPence).toBe(before.booking?.paidPence);
     expect(after.booking?.balancePence).toBe(before.extraWork!.totalPence - before.booking!.paidPence);
+    // The invoice now owes that same balance. Accepting does not open a pay link: the balance is asked when the job is done.
+    const invoiced = await one<{ total: number; paid: number; pay: string | null }>(
+      `select i.total_gross_pence::int as total,
+              coalesce((select sum(p.amount_pence) from payments p
+                        where p.business_id = i.business_id and p.invoice_id = i.id), 0)::int as paid,
+              i.balance_pay_url as pay
+         from invoices i
+        where i.job_id = $1 and i.status <> 'void'`,
+      [jobId],
+    );
+    expect(invoiced!.total).toBe(after.quote!.totalPence);
+    expect(invoiced!.total - invoiced!.paid).toBe(after.booking!.balancePence);
+    expect(invoiced!.pay).toBeNull();
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
@@ -1240,6 +1253,12 @@ describe('extra work found on site, answered on the quote page', () => {
     ).toEqual({ n: 1 });
     // The same answer again is the same answer; a decline of it now is refused, and changes nothing.
     expect((await answerAt('acceptExtraWork', proposed.extraWorkId)).status).toBe(200);
+    expect(
+      await one<{ total: number }>(
+        `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
+        [jobId],
+      ),
+    ).toEqual({ total: after.quote!.totalPence });
     const again = await answerAt('declineExtraWork', proposed.extraWorkId);
     expect([again.status, await again.json()]).toEqual([404, { error: 'not_found' }]);
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
@@ -1272,7 +1291,8 @@ describe('extra work found on site, answered on the quote page', () => {
     );
     expect(stranger.status).toBe(404);
 
-    // The invoice still charges the quote less the deposit, so the larger balance shown has no pay link.
+    // A later edit is not on the invoice. The balance shown is that edited quote, which is more than
+    // the invoice charges, so the pay link stays hidden.
     await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
     const presented = await completeJob(
       t.db,
@@ -1288,6 +1308,12 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(done.booking?.balancePence).toBe(Math.max(0, edited.totalPence - done.booking!.paidPence));
     expect(done.booking?.balancePence).not.toBe(13_500);
     expect(done.booking?.balancePayUrl).toBeNull();
+    expect(
+      await one<{ total: number }>(
+        `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
+        [jobId],
+      ),
+    ).toEqual({ total: after.quote!.totalPence });
     expect(errors).toEqual([]);
   });
 
@@ -1348,6 +1374,96 @@ describe('extra work found on site, answered on the quote page', () => {
     // Approving does not replace the quote that stands: the customer answers on the page.
     const shown = QuotePageView.parse(await (await get(path('view', token))).json());
     expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(errors).toEqual([]);
+  });
+
+  it('refuses at 409 extra work that would take the job below what was paid in full, and changes nothing', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
+    // A small extra, and the first line re-timed down: the new total is less than the customer paid.
+    const held = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: {
+          title: 'Tighten the hinge',
+          category: 'general_fixing',
+          minutes: 5,
+          changes: [{ lineKey: 'line_2', minutes: 1 }],
+        },
+      },
+      links,
+    );
+    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'outside_guardrails');
+    const ben = {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    };
+    await resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, links);
+    const invoice = `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`;
+    const before = await one<{ total: number }>(invoice, [jobId]);
+    const shown = await page(token);
+    expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(shown.extraWork!.totalPence).toBeLessThan(shown.booking!.paidPence);
+
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      documents,
+      notices,
+    });
+    const accept = () =>
+      telling(
+        new Request(`${API}${path('acceptExtraWork', token)}`, {
+          method: 'POST',
+          body: JSON.stringify({ extraWorkId: held.extraWorkId }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    const refused = await accept();
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(await one<{ total: number }>(invoice, [jobId])).toEqual(before);
+    // Ben is told: one card for the job, with the total the customer was asked to accept and what they paid.
+    const belowPaid = async () => (await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid');
+    const cards = await belowPaid();
+    expect(cards).toMatchObject([
+      {
+        kind: 'below_paid',
+        assignee: 'desk',
+        proposedTotalPence: shown.extraWork!.totalPence,
+        paidPence: shown.booking!.paidPence,
+      },
+    ]);
+    // Tapping accept again is refused the same way, and leaves that one open card.
+    const again = await accept();
+    expect([again.status, await again.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await belowPaid()).toEqual(cards);
+    expect(await one(`select status from extra_work where id = $1`, [held.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(await one<{ total: number }>(invoice, [jobId])).toEqual(before);
+    const after = await page(token);
+    expect(after.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(after.quote?.totalPence).toBe(shown.quote?.totalPence);
     expect(errors).toEqual([]);
   });
 });

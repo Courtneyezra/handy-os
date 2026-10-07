@@ -23,6 +23,7 @@ export {
   hasAcceptedExtraWork,
   pendingExtraWork,
   JobCommandError,
+  raiseExtraWorkBelowPaid,
   proposeExtraWork,
   recordTaskPhoto,
   reportProgress,

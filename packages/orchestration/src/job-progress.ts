@@ -3,9 +3,10 @@
  * on site.
  *
  * A tap is recorded here and the customer is told afterwards, through the scheduling notices (SMS,
- * the one gate). The price of extra work is written only by the price writer. A date moves only
- * through `rewalkBooking`. The customer's acceptance and that move are one transaction, so a diary
- * that cannot take the work leaves the quote unaccepted.
+ * the one gate). The price of extra work is written only by the price writer. Accepting it extends
+ * the job's invoice through the money package, so the balance asked is the balance the customer is
+ * shown. A date moves only through `rewalkBooking`. The customer's acceptance and that move are one
+ * transaction, so a diary that cannot take the work leaves the quote unaccepted.
  *
  * EXTRA_WORK: inside his time steps the customer is asked, and the quote that stands is replaced
  * only when they accept. Outside those steps it is held for the operator first; what the operator
@@ -32,8 +33,10 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { raiseBelowPaid } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { extendInvoice } from '@handy-os/money';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
@@ -852,9 +855,36 @@ async function authoriseCustomer(scope: BusinessScope, partyId: string, jobId: s
 }
 
 /**
+ * Accepting the extra work was refused because its total is below what the customer has paid. In its
+ * own transaction, after that refusal, Ben gets one card for the proposal the customer was asked to
+ * accept. Nothing is accepted and no money moves. Null when no proposal is waiting.
+ */
+export async function raiseExtraWorkBelowPaid(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; extraWorkId?: string },
+  refused: { proposedTotalPence: number; paidPence: number },
+) {
+  return withBusiness(db, context, async (scope) => {
+    const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
+    const open = rows[0]?.status === 'proposed' ? rows[0] : null;
+    if (!open) return null;
+    return raiseBelowPaid(scope, {
+      jobId: input.jobId,
+      versionId: open.quoteVersionId,
+      proposedTotalPence: refused.proposedTotalPence,
+      paidPence: refused.paidPence,
+      by: partyActor(input.byPartyId),
+    });
+  });
+}
+
+/**
  * The customer accepts the extra work. The diary is re-walked first, in the same transaction as
- * the acceptance: if no day can take it, the quote stays as it was. The handyman's answer is not
- * this function; he does not see the price here either.
+ * the acceptance: if no day can take it, the quote stays as it was. Accepting adds the quote's
+ * lines, VAT on each one, to the job's invoice, so the balance asked of the provider is the balance
+ * the customer is shown. His pay stays his share of the labour net of VAT, and is written when the
+ * job is signed off. The handyman's answer is not this function; he does not see the price here either.
  */
 export async function acceptExtraWork(
   db: Database,
@@ -947,6 +977,19 @@ export async function acceptExtraWork(
       payload: { quoteVersionId: open.quoteVersionId, taskId },
       idempotencyKey: `extra.work_accepted:${open.id}`,
       jobId: input.jobId,
+    });
+    await extendInvoice(scope, {
+      jobId: input.jobId,
+      lines: offered.lines.map((line) => ({
+        category: line.category,
+        labourPence: line.labourPence,
+        materialsPence: line.materialsPence,
+        adjustmentPence: line.adjustmentPence,
+        vatRateBps: line.vatRateBps,
+      })),
+      totalPence: offered.totalPence,
+      by: actor,
+      extraWorkId: open.id,
     });
     return {
       write: true as const,

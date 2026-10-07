@@ -22,6 +22,7 @@ import { z } from 'zod';
  *   receipt_to_check     a receipt is waiting to be looked at; it does not hold the job up
  *   message_unsent       a message to the customer could not be delivered
  *   call_to_reconcile    a call is waiting to be reconciled
+ *   below_paid           accepted extra work would bring the job below what the customer paid
  *   held                 something else the desk held for a person
  */
 export const EXCEPTION_KINDS = [
@@ -34,6 +35,7 @@ export const EXCEPTION_KINDS = [
   'receipt_to_check',
   'message_unsent',
   'call_to_reconcile',
+  'below_paid',
   'held',
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
@@ -51,6 +53,7 @@ export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
   refund: 80,
   unallocated_payment: 70,
   paid_without_date: 70,
+  below_paid: 70,
   unassigned: 60,
   outside_guardrails: 50,
   message_unsent: 40,
@@ -119,6 +122,8 @@ export const EXCEPTION_CONTEXT = {
   receipt_to_check: z.strictObject({ documentId: id }),
   message_unsent: z.strictObject({ refusal: reasonWord }),
   call_to_reconcile: z.strictObject({ callId: id }),
+  /** The total of the quote the customer was asked to accept, and what they had already paid. */
+  below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
   held: z.strictObject({}),
 } as const satisfies Record<ExceptionKind, z.ZodType>;
 export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
@@ -150,4 +155,5 @@ export const exceptionKey = {
   receiptToCheck: (documentId: string) => `receipt_to_check:${documentId}`,
   messageUnsent: (key: string) => `message_unsent:${key}`,
   callToReconcile: (callId: string) => `call_to_reconcile:${callId}`,
+  belowPaid: (versionId: string) => `below_paid:${versionId}`,
 } as const;

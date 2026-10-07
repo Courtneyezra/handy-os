@@ -180,7 +180,11 @@ outstanding: presented, not issued again.
   for Poppins, which this repository does not carry. A character those fonts cannot draw is replaced, so a name cannot stop the invoice being presented. Insurance,
   review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
   `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set.
-- The amount asked of the provider is fixed when the balance is presented.
+- The amount asked of the provider is the invoice's outstanding balance. Accepted extra work adds
+  its lines to this invoice, with VAT on every line, and the balance becomes the new outstanding.
+  Accepted work that would take the invoice below what the customer has already paid is refused
+  (`TotalBelowPaidError`, `below_paid` at the API), and a `below_paid` card goes on Ben's queue.
+  The handyman's pay is still his share of the labour net of VAT.
 - The handyman's pay is an input at sign-off. Pay tiers are not built.
 - Signing off sets the job's stage to `closed`. That is the record of the job on its property.
 

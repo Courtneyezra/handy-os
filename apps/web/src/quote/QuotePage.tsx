@@ -60,6 +60,7 @@ const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a moment.';
+const CANNOT_ACCEPT_ONLINE = 'This change cannot be accepted online. Handy will be in touch.';
 const COULD_NOT_TELL = 'We could not send that. Please message us, or try again in a moment.';
 
 export interface QuotePageProps {
@@ -875,7 +876,9 @@ function ExtraWork({
         )}
         {answer.isError && (
           <p role="alert" className="hs-alert">
-            {COULD_NOT_ANSWER}
+            {answer.error instanceof QuoteFailure && answer.error.code === 'below_paid'
+              ? CANNOT_ACCEPT_ONLINE
+              : COULD_NOT_ANSWER}
           </p>
         )}
       </Card>

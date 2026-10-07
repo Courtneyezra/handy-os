@@ -464,6 +464,21 @@ export const EVENT_REGISTRY = {
       cisInScope: z.boolean(),
     }),
   },
+  /**
+   * The customer accepted extra work, so this invoice now carries the accepted quote. The balance
+   * is the new outstanding amount. One invoice row; this is not a second invoice.
+   */
+  'invoice.extended': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      totalGrossPence: Pence,
+      vatPence: Pence,
+      balancePence: Pence,
+      cisInScope: z.boolean(),
+    }),
+  },
   'invoice.paid': { subject: 'invoices', version: 1, payload: none },
   /**
    * The balance was presented: the outstanding amount as a ledger view, with its due date. One

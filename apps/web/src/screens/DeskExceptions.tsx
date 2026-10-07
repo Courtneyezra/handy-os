@@ -34,6 +34,7 @@ const KINDS: Record<ExceptionKind, { label: string; edge: ExceptionCardProps['ki
   receipt_to_check: { label: 'Receipt to check', edge: 'quality' },
   message_unsent: { label: 'Message not sent', edge: 'quality' },
   call_to_reconcile: { label: 'Call to reconcile', edge: 'quality' },
+  below_paid: { label: 'Below what was paid', edge: 'unassigned' },
   held: { label: 'Held', edge: 'complaint' },
 };
 
@@ -152,6 +153,17 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         happened: <p>A call is waiting to be reconciled.</p>,
         stopped: `It has waited since ${timeLabel(item.since, now)}.`,
         options: ['Reconcile the call'],
+      };
+    case 'below_paid':
+      return {
+        happened: (
+          <p>
+            The customer tried to accept extra work for a new total of {poundsLabel(item.proposedTotalPence)},
+            less than the {poundsLabel(item.paidPence)} already paid.
+          </p>
+        ),
+        stopped: 'It was not accepted. The customer was told Handy will be in touch.',
+        options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
       if (item.reason === 'which_job' && item.turnId)

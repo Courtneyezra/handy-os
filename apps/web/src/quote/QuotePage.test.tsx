@@ -113,7 +113,12 @@ interface Harness {
 
 function renderQuote(
   sequence: View[],
-  options: { fail?: QuoteFailure; returned?: boolean; app?: { search: string } } = {},
+  options: {
+    fail?: QuoteFailure;
+    answerFail?: QuoteFailure;
+    returned?: boolean;
+    app?: { search: string };
+  } = {},
 ): Harness {
   const harness: Harness = {
     checkouts: [],
@@ -151,6 +156,7 @@ function renderQuote(
     },
     acceptExtraWork: async ({ extraWorkId }) => {
       harness.answers.push(`accept:${extraWorkId}`);
+      if (options.answerFail) throw options.answerFail;
       return next();
     },
     declineExtraWork: async ({ extraWorkId }) => {
@@ -475,6 +481,40 @@ describe('the customer’s quote', () => {
     expect(extra).toHaveTextContent('becomes £331');
     await user.click(screen.getByRole('button', { name: 'Yes, do the extra · £400 in all' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Extra work' })).not.toBeInTheDocument());
+    expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
+  });
+
+  it('says extra work that cannot be accepted online will be taken up by Handy', async () => {
+    const user = userEvent.setup();
+    const paidInFull = view({
+      state: 'accepted',
+      dates: [],
+      checkout: null,
+      booking: { days: ['2026-10-07'], slot: 'am', paidPence: 19_000, balancePence: 0, invoiceUrl: null },
+      extraWork: {
+        extraWorkId: EXTRA_ID,
+        title: 'Tighten the hinge',
+        pricePence: 1_000,
+        otherWorkChanged: true,
+        lines: [
+          {
+            description: 'Fix the dripping tap',
+            pricePence: 17_500,
+            includesMaterials: false,
+            notIncluded: [],
+          },
+          { description: 'Tighten the hinge', pricePence: 1_000, includesMaterials: false, notIncluded: [] },
+        ],
+        totalPence: 18_500,
+      },
+    });
+    const harness = renderQuote([paidInFull], { answerFail: new QuoteFailure(409, 'below_paid') });
+    await user.click(await screen.findByRole('button', { name: 'Yes, do the extra · £185 in all' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This change cannot be accepted online. Handy will be in touch.',
+    );
+    expect(screen.queryByText(/could not record your answer/)).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Extra work' })).toBeInTheDocument();
     expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
   });
 

@@ -9,7 +9,8 @@
  * The checkout lane raises `unallocated_payment`, `paid_without_date`, and a `held` row when a
  * later quote replaces the version the customer paid for. Quote approval raises a receipt to check.
  * A saved conversation raises a complaint or a refund. The call bridge and the outbound gate raise
- * the call and the undelivered message. Those helpers are the only way in.
+ * the call and the undelivered message. Extra work refused below what was paid raises `below_paid`.
+ * Those helpers are the only way in.
  *
  * A card is about a job or, before there is one, about the customer's conversation: an enquiry's
  * message that did not arrive, or its call that failed, still reaches the queue.
@@ -557,6 +558,29 @@ export const raisePaidVersionReplaced = (
     reason: 'paid_version_replaced',
     context: {},
     key: `held:paid_version_replaced:${input.checkoutId}`,
+    by: input.by,
+    at: input.at,
+  });
+
+/** Accepted extra work was refused: its total is below what the customer has already paid. */
+export const raiseBelowPaid = (
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    /** The quote version the customer was asked to accept. */
+    versionId: string;
+    proposedTotalPence: number;
+    paidPence: number;
+    by: Actor;
+    at?: Date;
+  },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'below_paid',
+    reason: 'below_paid',
+    context: { proposedTotalPence: input.proposedTotalPence, paidPence: input.paidPence },
+    key: exceptionKey.belowPaid(input.versionId),
     by: input.by,
     at: input.at,
   });

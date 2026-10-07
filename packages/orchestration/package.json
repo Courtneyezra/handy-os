@@ -14,6 +14,7 @@
     "@handy-os/desk": "workspace:*",
     "@handy-os/domain": "workspace:*",
     "@handy-os/identity": "workspace:*",
+    "@handy-os/money": "workspace:*",
     "@handy-os/quoting": "workspace:*",
     "@handy-os/scheduling": "workspace:*",
     "drizzle-orm": "^0.45.3"

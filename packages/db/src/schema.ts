@@ -1777,7 +1777,7 @@ export const ledgerPostings = pgTable(
   ],
 );
 
-/** What the customer owes for a job, issued from the lines of the quote they accepted. */
+/** What the customer owes for a job: the quote they accepted, extended when they accept extra work. */
 export const invoices = pgTable(
   'invoices',
   {
@@ -1787,7 +1787,10 @@ export const invoices = pgTable(
     customerPartyId: uuid('customer_party_id').notNull(),
     /** The invoice number: one unbroken sequence per business. */
     number: integer('number').notNull(),
-    /** The lines as charged, each with its VAT rate; after the pay-in-full discount where one applies. */
+    /**
+     * The lines as charged, each with its VAT rate. Issued with the pay-in-full discount when one
+     * applies; accepted extra work replaces them with the accepted quote's lines.
+     */
     lines: jsonb('lines').$type<PricedLine[]>().notNull(),
     paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
     totalGrossPence: pence('total_gross_pence'),

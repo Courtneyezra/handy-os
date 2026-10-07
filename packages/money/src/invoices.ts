@@ -19,14 +19,16 @@ import {
   NotFoundError,
   OverpaymentError,
   PaymentMismatchError,
+  TotalBelowPaidError,
 } from './errors';
 import { credit, debit, postEntry } from './ledger';
 import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentTerms } from './payment-terms';
-import { pence } from './pence';
+import { pence, sumPence } from './pence';
+import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { loadVatAccounting } from './settings';
 import { lineTotals, vatDueOnPayment, vatInPayment } from './vat';
 
-const { invoices, jobs, payments } = schema;
+const { events, invoices, jobs, payments } = schema;
 
 export interface IssueInvoice {
   jobId: string;
@@ -308,11 +310,131 @@ export async function recordCustomerPayment(
       actor: input.by,
       subjectId: invoice.id,
       payload: {},
-      idempotencyKey: `invoice.paid:${invoice.id}`,
+      idempotencyKey: `invoice.paid:${invoice.id}:${input.provider}:${input.providerReference}`,
       occurredAt: input.receivedAt,
       jobId: invoice.jobId,
       partyId: invoice.customerPartyId,
     });
   }
   return { paymentId, kind, taxPoint, vatPence, vatDuePence, recorded: true, invoicePaid };
+}
+
+export interface ExtendInvoice {
+  jobId: string;
+  /** The accepted quote, every line: labour, materials and the adjustment that makes the total. */
+  lines: readonly QuotedLine[];
+  /** What that quote comes to. The lines have to add up to it. */
+  totalPence: number;
+  by: Actor;
+  /** The extra work being accepted. The same one twice changes the invoice once. */
+  extraWorkId: string;
+}
+
+export interface ExtendedInvoice {
+  invoiceId: string;
+  totalGrossPence: number;
+  vatPence: number;
+  outstandingPence: number;
+  balancePayUrl: string | null;
+  /** False when this extra work was already on the invoice. */
+  extended: boolean;
+}
+
+/**
+ * The customer accepted extra work, so the job's invoice becomes the accepted quote: every line,
+ * VAT on each one. The balance is that total less what they have already paid, which is the balance
+ * their page shows. A line he re-timed is in the new total, and a pay-in-full discount no longer
+ * reduces what is still owed. The balance is asked of the provider when the job is finished.
+ *
+ * His pay is still his share of the labour net of VAT, and is written when the job is signed off.
+ * A job with no invoice yet is left alone: the invoice is issued when the deposit is paid.
+ * The same extra work twice changes nothing.
+ */
+export async function extendInvoice(
+  scope: BusinessScope,
+  input: ExtendInvoice,
+): Promise<ExtendedInvoice | null> {
+  if (!isUuid(input.jobId)) throw new NotFoundError('job', String(input.jobId));
+  if (!isUuid(input.extraWorkId)) throw new MoneyRuleError('accepted extra work is named by its id');
+
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    )
+    .for('update');
+  if (!invoice) return null;
+
+  const key = `invoice.extended:${input.extraWorkId}`;
+  const [already] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+  const paidPence = await paidSoFar(scope, invoice.id);
+  if (already) {
+    return {
+      invoiceId: invoice.id,
+      totalGrossPence: invoice.totalGrossPence,
+      vatPence: invoice.vatPence,
+      outstandingPence: invoice.totalGrossPence - paidPence,
+      balancePayUrl: invoice.balancePayUrl,
+      extended: false,
+    };
+  }
+
+  const priced = pricedLinesOfQuote(input.lines);
+  if (priced.length === 0) {
+    throw new InvalidLinesError('accepted extra work needs lines to charge, each with its VAT rate');
+  }
+  const newTotal = sumPence(priced.map((line) => line.grossPence));
+  if (newTotal !== pence(input.totalPence, 'the accepted total')) {
+    throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
+  }
+  if (newTotal < paidPence) {
+    throw new TotalBelowPaidError(invoice.id, newTotal, paidPence);
+  }
+  const outstandingPence = newTotal - paidPence;
+  const vatPence = lineTotals(priced, await loadVatAccounting(scope)).vatPence;
+  const cisInScope = jobWithinCis(priced);
+  const dueOnAcceptancePence = Math.min(invoice.dueOnAcceptancePence, newTotal);
+  const status = outstandingPence > 0 && invoice.status === 'paid' ? 'open' : invoice.status;
+  await scope.tx
+    .update(invoices)
+    .set({
+      lines: priced,
+      totalGrossPence: newTotal,
+      vatPence,
+      cisInScope,
+      dueOnAcceptancePence,
+      status,
+    })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.extended',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: {
+      jobId: input.jobId,
+      totalGrossPence: newTotal,
+      vatPence,
+      balancePence: outstandingPence,
+      cisInScope,
+    },
+    idempotencyKey: key,
+    jobId: input.jobId,
+    partyId: invoice.customerPartyId,
+  });
+  return {
+    invoiceId: invoice.id,
+    totalGrossPence: newTotal,
+    vatPence,
+    outstandingPence,
+    balancePayUrl: invoice.balancePayUrl,
+    extended: true,
+  };
 }
