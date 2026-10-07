@@ -392,7 +392,7 @@ function allOf(re: RegExp, text: string): string[] {
 function ordinaryJobBring(sentence: string, match: string): boolean {
   if (!/^(?:i|we)\s+(?:(?:will|can|just|also)\s+)?(?:bring|brings|carry|carries)$/i.test(match.trim()))
     return false;
-  return !/\b(?:usually|normally|generally|typically|always|never|our own|supplied|included|covered|insured|qualified|certified|registered|accredited|guarantee|warranty)\b/i.test(
+  return !/\b(?:usually|normally|generally|typically|always|never|our own|supplied|included|cover|covered|insurance|insured|liability|experience|years|trade|qualified|certified|registered|accredited|guarantee|warranty)\b/i.test(
     sentence,
   );
 }

@@ -243,6 +243,8 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       ["We're fully insured.", 'business_claim'],
       ['We cover the whole of Nottingham.', 'business_claim'],
       ['We always bring our own dust sheets.', 'business_claim'],
+      ['I also carry public liability insurance.', 'business_claim'],
+      ["I bring 15 years' experience.", 'business_claim'],
       ["We don't do roofing.", 'business_claim'],
       ['There is no VAT on it.', 'business_claim'],
       ['I will supply the tap myself.', 'business_claim'],
