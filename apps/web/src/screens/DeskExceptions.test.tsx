@@ -563,6 +563,37 @@ describe('the exceptions queue', () => {
     );
   });
 
+  it('reads the queue again when a refund fails, so the amount it may have sent is shown at once', async () => {
+    const item: ExceptionItem = {
+      id: 'complaint:complaint-4',
+      kind: 'complaint',
+      reason: 'complaint',
+      job: job(7, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(15),
+      urgency: 90,
+      assignee: 'desk',
+      refundedPence: 0,
+    };
+    const answers = {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      [pathOf('resolveException', { exceptionId: item.id })]: refusal(502, 'refund_failed'),
+    };
+    renderApp({ answers });
+    await userEvent.type(await screen.findByLabelText('Refund, in pounds'), '100');
+    // The provider may have sent it: the server now holds the card pending at that amount.
+    Object.assign(
+      answers,
+      answer('deskExceptions', {
+        items: [{ ...item, refundFailed: 'refund_pending', pendingPence: 10_000 }],
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
+    expect(await screen.findByText(/A refund of £100.00 may already have gone back/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close it' })).not.toBeInTheDocument();
+  });
+
   it('refunds or declines a refund that is Ben’s to decide', async () => {
     const item: ExceptionItem = {
       id: 'refund:refund-2',
