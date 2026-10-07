@@ -539,7 +539,7 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
 
 /**
  * The founder's week and month. The week is the last one that has closed, against the week before.
- * The month is the same. Refunds above £250 are the open ones, not tied to the week.
+ * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
  */
 export const FounderView = z.object({
   week: FounderWeek,

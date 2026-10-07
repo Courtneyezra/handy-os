@@ -58,7 +58,7 @@ describe('the founder’s week', () => {
     expect(screen.getByText('28 Sept to 4 Oct')).toBeInTheDocument();
     expect(screen.getByText('No enquiries that week.')).toBeInTheDocument();
     expect(screen.queryByText('Where enquiries went')).not.toBeInTheDocument();
-    expect(screen.getByText("Nothing above Ben's £250 limit is waiting.")).toBeInTheDocument();
+    expect(screen.getByText('No refund past £250 on a job is waiting.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show the/ })).not.toBeInTheDocument();
     const enquiries = screen.getByText('Enquiries');
     expect(enquiries.closest('button')).toBeNull();
@@ -72,7 +72,7 @@ describe('the founder’s week', () => {
     expect(screen.getByText('No handymen on the roster.')).toBeInTheDocument();
   });
 
-  it('opens the jobs behind a figure, and lists a refund above £250 without a way to pay it here', async () => {
+  it('opens the jobs behind a figure, and lists a refund past £250 on the job without a way to pay it here', async () => {
     renderApp({ answers: { ...owner, ...answer('founderView', busyWeek()) } });
     expect(await screen.findByText('Where enquiries went')).toBeInTheDocument();
     expect(screen.getByRole('meter', { name: 'Offers taken by the first handyman' })).toHaveAttribute(
@@ -96,7 +96,7 @@ describe('the founder’s week', () => {
       `/jobs/${door.jobId}`,
     );
 
-    const refunds = screen.getByRole('region', { name: "Refunds above Ben's £250 limit" });
+    const refunds = screen.getByRole('region', { name: 'Refunds past £250 on the job' });
     expect(within(refunds).getByText('£320.00')).toBeInTheDocument();
     expect(within(refunds).getByRole('link', { name: 'Hang a door' })).toHaveAttribute(
       'href',

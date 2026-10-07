@@ -1943,6 +1943,35 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(other.items.map((item) => item.id)).not.toEqual(brief.items.map((item) => item.id));
   });
 
+  it('leaves a cancelled overnight job out of the enquiries, so the night adds up', async () => {
+    const jobId = fixtures.first.jobs.window;
+    const move = (from: JobStage, to: JobStage) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: to })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('test'),
+          subjectId: jobId,
+          jobId,
+          payload: { from, to },
+          idempotencyKey: `test:overnight-cancelled:${to}`,
+        });
+      });
+    await move('scoping', 'cancelled');
+    try {
+      const brief = await read('deskBrief', { as: 'operator' });
+      expect(brief.overnight).toEqual({ enquiries: 1, scoped: 1, waiting: 0 });
+      expect(brief.lines).toContain(
+        'Overnight: 1 new enquiry. 1 was answered and scoped, 0 are waiting for you.',
+      );
+    } finally {
+      await move('cancelled', 'scoping');
+    }
+  });
+
   it('counts a job as on today only on the days its booking takes, not the days between them', async () => {
     const briefAt = async (now: string) => {
       const response = await createApp({

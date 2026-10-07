@@ -1,7 +1,7 @@
 /**
  * The founder's week and month. Figures come from the API for the last closed London week and
  * month, each against the one before. A figure the record cannot count says so. Tapping a figure
- * opens the jobs behind it. Refunds above Ben's limit are listed; the provider still takes the refund.
+ * opens the jobs behind it. The refunds that are the founder's are listed; the provider still takes the refund.
  */
 import { BEN_REFUND_LIMIT_PENCE, type Channel, type FounderWeek } from '@handy-os/contracts';
 import { Button, Funnel, KeyValue, Kpi, Meter, TabBar } from '@handy-os/ui';
@@ -306,8 +306,8 @@ export function FounderView() {
           />
         </div>
       )}
-      <section aria-label={`Refunds above Ben's ${limit} limit`} className="hs-card hs-stack">
-        <b>Above Ben's {limit}</b>
+      <section aria-label={`Refunds past ${limit} on the job`} className="hs-card hs-stack">
+        <b>Past {limit} on the job</b>
         {data.founderRefunds.length ? (
           <ul className="hs-stack">
             {data.founderRefunds.map((refund) => (
@@ -318,7 +318,7 @@ export function FounderView() {
             ))}
           </ul>
         ) : (
-          <p>Nothing above Ben's {limit} limit is waiting.</p>
+          <p>No refund past {limit} on a job is waiting.</p>
         )}
         <p>
           <Link href="/desk">Open the queue</Link>

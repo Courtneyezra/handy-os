@@ -92,11 +92,9 @@ export async function deskBrief(
         lt(jobs.createdAt, window.overnightEnd),
       ),
     );
-  const overnight = {
-    enquiries: created.length,
-    scoped: created.filter((row) => SCOPED.has(row.stage)).length,
-    waiting: created.filter((row) => row.stage === 'enquiry').length,
-  };
+  const scoped = created.filter((row) => SCOPED.has(row.stage)).length;
+  const waiting = created.filter((row) => row.stage === 'enquiry').length;
+  const overnight = { enquiries: scoped + waiting, scoped, waiting };
 
   const booked = await scope.tx
     .select({ jobId: bookings.jobId })
