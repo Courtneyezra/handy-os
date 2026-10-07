@@ -20,8 +20,8 @@ tracker and the web form:
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API. A message
-  held because she has more than one live job and it names none (`which_job`) shows her words and the
-  jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
+  held because she has more than one live job and it names none, or asks to book again while her desk
+  file is open on work still going (`which_job`), shows her words and the jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
   her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. Beside it, every open job (`/desk/jobs`), to look at. Receipts
   sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen

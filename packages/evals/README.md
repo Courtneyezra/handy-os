@@ -51,8 +51,8 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                               |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                    |
 
-A V1 file may name a `fixture` (`offer-chain`, `draft-quote`, `assigned-message`, `quote-page`) for the state the
-door builds before the first beat, and `pending` for why it is not played. `recordedOnJob` holds when
+A V1 file may name a `fixture` (`offer-chain`, `draft-quote`, `assigned-message`, `quote-page`, `rebooking`) for the
+state the door builds before the first beat, and `pending` for why it is not played. `recordedOnJob` holds when
 the beat's words were kept on the job.
 
 A journey may carry `start`: how it opens when that is not a plain WhatsApp message to a fresh door
