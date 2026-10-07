@@ -5,7 +5,12 @@
 import { notifyHandyman, type GateDeps, type Providers } from '@handy-os/comms';
 import { withBusiness, type Database } from '@handy-os/db';
 import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
-import { offerChainWork, type MatchingNotifier, type OfferChainOptions } from '@handy-os/orchestration';
+import {
+  startDraftOfferChain,
+  offerChainWork,
+  type MatchingNotifier,
+  type OfferChainOptions,
+} from '@handy-os/orchestration';
 import { sendBalanceNotices } from './balance-notice';
 import type { QueueHandlers } from './queue';
 
@@ -36,6 +41,10 @@ export function queueHandlers({
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
+    'offer.start': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        startDraftOfferChain(scope, work.payload, now, offerChain),
+      ),
     'offer.notify': (work, now) => offers['offer.notify'](work, now),
     'offer.expire': (work, now) => offers['offer.expire'](work, now),
     'escalation.notify': (work) => offers['escalation.notify'](work),

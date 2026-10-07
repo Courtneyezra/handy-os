@@ -689,6 +689,13 @@ export async function draftQuote(
         dedupeKey: `handyman.quote_to_approve:${versionId}`,
       });
     }
+    if (!leadId) {
+      await enqueueJob(scope, {
+        type: 'offer.start',
+        payload: { jobId: input.jobId, versionId },
+        dedupeKey: `offer.start:${input.jobId}:${versionId}`,
+      });
+    }
     return { quoteId: quote.id, versionId, versionNo, created: true };
   });
 }

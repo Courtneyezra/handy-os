@@ -49,6 +49,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     return Promise.resolve();
   };
   const handlers: QueueHandlers = {
+    'offer.start': note,
     'offer.notify': note,
     'offer.expire': note,
     'escalation.notify': note,

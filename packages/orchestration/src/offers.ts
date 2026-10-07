@@ -337,6 +337,37 @@ export async function startOfferChain(
   return advance(scope, job, { now, by: input.by, match: options.match ?? routedDayMatch });
 }
 
+/** Durable draft handoff. Stale drafts and jobs already placed need no new chain. */
+export async function startDraftOfferChain(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string },
+  now: Date,
+  options: OfferChainOptions = {},
+): Promise<ChainStep | null> {
+  const job = await lockJob(scope, input.jobId);
+  if (!isJobOpen(job) || (await liveLead(scope, job.id)) || job.escalatedToOperatorAt) return null;
+  const [draft] = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.id, input.versionId),
+        eq(schema.quoteVersions.status, 'draft'),
+        eq(schema.quotes.jobId, input.jobId),
+      ),
+    );
+  if (!draft) return null;
+  return startOfferChain(scope, { jobId: job.id, by: systemActor('quote-draft') }, now, options);
+}
+
 /** Find an offer, take its job's lock, and read the offer again under it. */
 async function lockOffer(scope: BusinessScope, offerId: string): Promise<{ job: LockedJob; offer: Offer }> {
   if (!isUuid(offerId)) throw new OfferNotFoundError(offerId);
@@ -422,6 +453,39 @@ async function assign(
     },
     now,
   );
+  const drafts = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quotes.jobId, input.jobId),
+        eq(schema.quoteVersions.status, 'draft'),
+      ),
+    );
+  for (const draft of drafts) {
+    await enqueueJob(
+      scope,
+      {
+        type: 'handyman.notify',
+        payload: {
+          jobId: input.jobId,
+          contractorPartyId: input.contractorPartyId,
+          kind: 'quote_to_approve',
+          subjectId: draft.id,
+        },
+        dedupeKey: `handyman.quote_to_approve:${draft.id}`,
+      },
+      now,
+    );
+  }
   return assignmentId;
 }
 

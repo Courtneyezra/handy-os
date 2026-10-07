@@ -73,6 +73,10 @@ job-total envelope. Inside his time steps the result is an `offered` version; ou
 `held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
 until the customer accepts it. The job's side is `packages/orchestration`.
 
+An unassigned job's scoped draft queues `offer.start` in the same transaction. The worker starts
+the existing offer chain; acceptance queues the current draft's approval notice for the assigned
+handyman. Assigned jobs receive that notice directly when the draft is written.
+
 On approval, by the handyman or by Ben from his queue, the quote link is sent to the customer through
 the outbound gate (`deliverApprovedQuote`).
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.
