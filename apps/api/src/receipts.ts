@@ -3,12 +3,11 @@
  * document. The bytes are in the object store; this only checks they are, and on the day puts the
  * receipt on Ben's queue with what the handyman says he paid.
  */
-import { createHash } from 'node:crypto';
 import { isUuid, partyActor, type JobReceiptRequest } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseReceiptToCheck } from '@handy-os/desk';
 import type { Principal } from '@handy-os/identity';
-import type { ObjectStore } from '@handy-os/orchestration';
+import { documentUploaded, type ObjectStore } from '@handy-os/orchestration';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 const { assignments, documents } = schema;
@@ -58,22 +57,27 @@ async function receiptsOnJob(
   scope: BusinessScope,
   jobId: string,
   ids: readonly string[],
-): Promise<Map<string, { storageKey: string; contentHash: string | null }>> {
+): Promise<Map<string, { storageKey: string; contentHash: string | null; durability: string }>> {
   if (!ids.length) return new Map();
   const rows = await scope.tx
     .select({
       id: documents.id,
       storageKey: documents.storageKey,
       contentHash: documents.contentHash,
+      durability: documents.durability,
       kind: documents.kind,
       jobId: documents.jobId,
     })
     .from(documents)
     .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, [...ids])));
-  const found = new Map<string, { storageKey: string; contentHash: string | null }>();
+  const found = new Map<string, { storageKey: string; contentHash: string | null; durability: string }>();
   for (const row of rows) {
     if (row.kind !== 'receipt' || row.jobId !== jobId) continue;
-    found.set(row.id, { storageKey: row.storageKey, contentHash: row.contentHash });
+    found.set(row.id, {
+      storageKey: row.storageKey,
+      contentHash: row.contentHash,
+      durability: row.durability,
+    });
   }
   return found;
 }
@@ -95,9 +99,7 @@ export async function requireReceiptObjects(
   for (const id of ids) {
     const document = keys.get(id);
     if (!document) throw new ReceiptPhotoError();
-    const object = await store.get(document.storageKey);
-    if (!object || createHash('sha256').update(object.bytes).digest('hex') !== document.contentHash)
-      throw new ReceiptNotUploadedError();
+    if (!(await documentUploaded(store, document))) throw new ReceiptNotUploadedError();
   }
 }
 
@@ -132,9 +134,7 @@ export async function recordDayReceipt(
     const keys = await receiptsOnJob(scope, jobId, [receipt.documentId]);
     const document = keys.get(receipt.documentId);
     if (!document) return null;
-    const object = await store.get(document.storageKey);
-    if (!object || createHash('sha256').update(object.bytes).digest('hex') !== document.contentHash)
-      throw new ReceiptNotUploadedError();
+    if (!(await documentUploaded(store, document))) throw new ReceiptNotUploadedError();
     const raised = await raiseReceiptToCheck(scope, {
       jobId,
       documentId: receipt.documentId,

@@ -33,9 +33,11 @@ export interface ObjectStore {
   /** What a document may claim once its object is in this store. */
   readonly durability: DocumentDurability;
   signUpload(input: { storageKey: string; contentType: string; byteLength: number }): Promise<SignedUpload>;
-  /** A URL for the object, or null when this store does not hold it. */
+  /**
+   * A URL for the object. The memory store answers null when it does not hold it; the S3 store
+   * signs without asking the bucket, so the caller reads a confirmed (`stored`) row first.
+   */
   signRead(storageKey: string): Promise<string | null>;
-  exists(storageKey: string): Promise<boolean>;
   /** The size and type, or null when the object is absent. A store error is thrown, not hidden. */
   head(storageKey: string): Promise<{ byteLength: number; contentType: string } | null>;
   put(storageKey: string, bytes: Uint8Array, contentType: string): Promise<void>;
@@ -99,9 +101,6 @@ export function memoryObjectStore(options?: {
       const grant = token();
       reads.set(grant, { storageKey, expiresAt: now().getTime() + GRANT_MS });
       return `/object-reads/${grant}`;
-    },
-    async exists(storageKey) {
-      return objects.has(storageKey);
     },
     async head(storageKey) {
       const object = objects.get(storageKey);
@@ -356,11 +355,7 @@ export function s3ObjectStore(config: {
       return { url: presign('PUT', storageKey, contentType), headers: { 'content-type': contentType } };
     },
     async signRead(storageKey) {
-      const found = await this.head(storageKey);
-      return found ? presign('GET', storageKey) : null;
-    },
-    async exists(storageKey) {
-      return (await this.head(storageKey)) !== null;
+      return presign('GET', storageKey);
     },
     async head(storageKey) {
       const response = await s3Call(resolved, 'HEAD', storageKey, null, null);
@@ -394,42 +389,34 @@ const present = (value: string | undefined): string | undefined => {
   return trimmed ? trimmed : undefined;
 };
 
-const FileStoreEnv = z
-  .object({
-    endpoint: z
-      .url({ error: 'FILE_STORE_ENDPOINT must be an http(s) URL' })
-      .refine((value) => {
-        if (!URL.canParse(value)) return false;
-        const url = new URL(value);
-        return (
-          ['http:', 'https:'].includes(url.protocol) &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash &&
-          (url.pathname === '/' || url.pathname === '')
-        );
-      }, 'FILE_STORE_ENDPOINT must be an http(s) origin without credentials, path, query or fragment')
-      .optional(),
-    bucket: z.string().optional(),
-    accessKeyId: z.string().optional(),
-    secretAccessKey: z.string().optional(),
-    region: z.string().optional(),
-  })
-  .superRefine((value, context) => {
-    const named = [value.endpoint, value.bucket, value.accessKeyId, value.secretAccessKey];
-    const set = named.filter((item) => item !== undefined).length;
-    if (set !== 0 && set !== named.length) {
-      context.addIssue({
-        code: 'custom',
-        message:
-          'FILE_STORE_ENDPOINT, FILE_STORE_BUCKET, FILE_STORE_ACCESS_KEY_ID and FILE_STORE_SECRET_ACCESS_KEY must be set together',
-      });
-    }
-    if (value.endpoint && !/^https?:\/\//.test(value.endpoint)) {
-      context.addIssue({ code: 'custom', message: 'FILE_STORE_ENDPOINT must be an http(s) URL' });
-    }
-  });
+const FileStoreEnv = z.object({
+  endpoint: z
+    .url({ error: 'FILE_STORE_ENDPOINT must be an http(s) URL' })
+    .refine((value) => {
+      if (!URL.canParse(value)) return false;
+      const url = new URL(value);
+      return (
+        ['http:', 'https:'].includes(url.protocol) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        (url.pathname === '/' || url.pathname === '')
+      );
+    }, 'FILE_STORE_ENDPOINT must be an http(s) origin without credentials, path, query or fragment')
+    .optional(),
+  bucket: z.string().optional(),
+  accessKeyId: z.string().optional(),
+  secretAccessKey: z.string().optional(),
+  region: z.string().optional(),
+});
+
+const REQUIRED_FILE_STORE_VARIABLES = [
+  'FILE_STORE_ENDPOINT',
+  'FILE_STORE_BUCKET',
+  'FILE_STORE_ACCESS_KEY_ID',
+  'FILE_STORE_SECRET_ACCESS_KEY',
+] as const;
 
 export interface ObjectStoreEnvOptions {
   fetch?: typeof fetch;
@@ -437,15 +424,22 @@ export interface ObjectStoreEnvOptions {
 }
 
 /**
- * The store for this process. With no file-store variables, the memory stand-in. With all four of
- * endpoint, bucket, access key and secret, the S3 store (`FILE_STORE_REGION` defaults to `auto`,
- * which R2 requires and Hetzner accepts when set to the bucket's location). A partial set refuses
- * to boot rather than silently keeping files in memory.
+ * The store for this process. With no file-store variables, the memory stand-in, for tests and a
+ * local run only. With all four of endpoint, bucket, access key and secret, the S3 store
+ * (`FILE_STORE_REGION` defaults to `auto`, which R2 requires and Hetzner accepts when set to the
+ * bucket's location). A partial set, or any missing variable in production (`NODE_ENV=production`),
+ * refuses to boot and names what is missing rather than silently keeping files in memory.
  */
 export function objectStoreFromEnv(
   env: NodeJS.ProcessEnv = process.env,
   options?: ObjectStoreEnvOptions,
 ): ObjectStore {
+  const missing = REQUIRED_FILE_STORE_VARIABLES.filter((name) => !present(env[name]));
+  if (
+    missing.length &&
+    (missing.length < REQUIRED_FILE_STORE_VARIABLES.length || env.NODE_ENV === 'production')
+  )
+    throw new ObjectStoreError(`the file store needs ${missing.join(', ')}`);
   const parsed = FileStoreEnv.safeParse({
     endpoint: present(env.FILE_STORE_ENDPOINT),
     bucket: present(env.FILE_STORE_BUCKET),

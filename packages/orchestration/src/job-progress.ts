@@ -59,7 +59,7 @@ import {
   ukDateWords,
 } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { documentStorageKey, type ObjectStore } from './storage';
+import { documentStorageKey, documentUploaded, type ObjectStore } from './storage';
 
 const { assignments, documents, extraWork, jobCompletions, jobs, parties, tasks } = schema;
 
@@ -413,6 +413,7 @@ export async function completeJob(
         kind: documents.kind,
         storageKey: documents.storageKey,
         contentHash: documents.contentHash,
+        durability: documents.durability,
       })
       .from(documents)
       .where(
@@ -424,9 +425,7 @@ export async function completeJob(
       );
     const uploadedPictures = [];
     for (const picture of pictures) {
-      const object = await store.get(picture.storageKey);
-      if (object && createHash('sha256').update(object.bytes).digest('hex') === picture.contentHash)
-        uploadedPictures.push(picture);
+      if (await documentUploaded(store, picture)) uploadedPictures.push(picture);
     }
     const reason = blankToNull(input.reason);
     const actor = partyActor(input.byPartyId);
@@ -439,6 +438,7 @@ export async function completeJob(
           storageKey: documents.storageKey,
           kind: documents.kind,
           contentHash: documents.contentHash,
+          durability: documents.durability,
         })
         .from(documents)
         .where(
@@ -449,9 +449,7 @@ export async function completeJob(
           ),
         );
       if (!existing || existing.kind !== 'signature') throw new JobCommandError('invalid');
-      const object = await store.get(existing.storageKey);
-      if (!object || createHash('sha256').update(object.bytes).digest('hex') !== existing.contentHash)
-        throw new JobCommandError('not_uploaded');
+      if (!(await documentUploaded(store, existing))) throw new JobCommandError('not_uploaded');
       signatureDocumentId = existing.id;
       signed = true;
     } else if (input.signature && input.signature.bytes.byteLength > 0) {

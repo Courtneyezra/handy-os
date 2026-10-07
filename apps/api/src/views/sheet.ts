@@ -10,7 +10,7 @@
 import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import type { ObjectStore } from '@handy-os/orchestration';
+import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
@@ -21,7 +21,10 @@ const { assignments, bookings, documents, events, jobs, offers, parties, tasks }
 /** The door is on the sheet only while the booked job is still open. */
 const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying']);
 
-/** Pictures on the sheet. Counts elsewhere stay on PHOTO_KINDS; a receipt and a signature are files too. */
+/**
+ * Pictures on the sheet. Counts elsewhere stay on PHOTO_KINDS; a receipt and a signature are files
+ * too, for the desk and the job's handyman. A handyman only offered the job sees the photos.
+ */
 const SHEET_KINDS = [...PHOTO_KINDS, 'receipt', 'signature'] as const;
 
 /** The most events a sheet's timeline carries: the newest are kept. */
@@ -109,13 +112,14 @@ export async function jobSheet(
       kind: documents.kind,
       taskId: documents.taskId,
       storageKey: documents.storageKey,
+      durability: documents.durability,
     })
     .from(documents)
     .where(
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        inArray(documents.kind, SHEET_KINDS),
+        inArray(documents.kind, viewer === 'offered' ? PHOTO_KINDS : SHEET_KINDS),
       ),
     )
     .orderBy(recordedOrder(documents, 'documents'));
@@ -164,7 +168,7 @@ export async function jobSheet(
     materials: record.materials,
     photos: await Promise.all(
       pictures.map(async (picture) => {
-        const signed = store ? await store.signRead(picture.storageKey) : null;
+        const signed = store ? await signDocumentRead(store, picture) : null;
         const url = signed && requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed;
         return {
           documentId: picture.documentId,

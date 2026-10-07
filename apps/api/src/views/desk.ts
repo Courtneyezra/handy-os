@@ -27,6 +27,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { listOpenExceptions, refundedOnJob, type OpenException } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -313,7 +314,7 @@ const RECEIPT_PREFIX = 'receipt_to_check:';
 export async function withReceiptPhotos(
   scope: BusinessScope,
   view: ExceptionsView,
-  signRead: (storageKey: string) => Promise<string | null>,
+  store: ObjectStore,
   requestUrl: string,
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
@@ -321,20 +322,20 @@ export async function withReceiptPhotos(
     const id = item.id.slice(RECEIPT_PREFIX.length);
     return isUuid(id) ? [id] : [];
   });
-  const keys = new Map<string, string>();
+  const keys = new Map<string, { storageKey: string; durability: string }>();
   if (ids.length) {
     const rows = await scope.tx
-      .select({ id: documents.id, storageKey: documents.storageKey })
+      .select({ id: documents.id, storageKey: documents.storageKey, durability: documents.durability })
       .from(documents)
       .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, ids)));
-    for (const row of rows) keys.set(row.id, row.storageKey);
+    for (const row of rows) keys.set(row.id, row);
   }
   const items = await Promise.all(
     view.items.map(async (item) => {
       if (item.kind !== 'receipt_to_check') return item;
       const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
-      const storageKey = isUuid(id) ? keys.get(id) : undefined;
-      const signed = storageKey ? await signRead(storageKey) : null;
+      const document = isUuid(id) ? keys.get(id) : undefined;
+      const signed = document ? await signDocumentRead(store, document) : null;
       return { ...item, photoUrl: signed ? absoluteObjectUrl(requestUrl, signed) : null };
     }),
   );

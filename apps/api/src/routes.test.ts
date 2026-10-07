@@ -2035,6 +2035,36 @@ describe('a job file in the object store', () => {
     expect(new Uint8Array(await got.arrayBuffer())).toEqual(jpeg);
   });
 
+  it('keeps the receipt off the job record of a handyman who has only been offered the job', async () => {
+    const { jobId } = await freshDraft();
+    const stored = await storeJobFile(jobId, 'receipt', Uint8Array.from([21, 22, 23]));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      const contractorPartyId = fixtures.first.otherHandyman;
+      await scope.tx.insert(schema.offers).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        rank: 1,
+        offeredAt: NOW,
+        expiresAt: new Date(NOW.getTime() + 30 * 60_000),
+      });
+      await appendEvent(scope, {
+        type: 'offer.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId, rank: 1 },
+        idempotencyKey: `test:offer.made:${id}`,
+        jobId,
+      });
+    });
+    const sheet = await read('jobSheet', { as: 'other', jobId });
+    expect(sheet.viewer).toBe('offered');
+    expect(sheet.photos.map((photo) => photo.documentId)).not.toContain(stored.documentId);
+    expect(sheet.photos.every((photo) => photo.kind !== 'receipt' && photo.kind !== 'signature')).toBe(true);
+  });
+
   it('serves each read token its own bytes, and refuses a token it never issued', async () => {
     const { jobId } = await freshDraft();
     const first = await storeJobFile(jobId, 'receipt', jpeg);

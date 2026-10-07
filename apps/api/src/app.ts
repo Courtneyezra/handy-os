@@ -43,6 +43,7 @@ import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import type { PaymentProvider } from '@handy-os/money';
 import {
   assertRoutingConfigured,
+  isMemoryObjectStore,
   JobNotOpenError,
   objectStoreFromEnv,
   OfferClosedError,
@@ -254,7 +255,7 @@ export function createApp({
       app.all(path, (c) => quotes(c.req.raw));
   }
 
-  mountObjectRoutes(app, photos);
+  if (isMemoryObjectStore(photos)) mountObjectRoutes(app, photos);
 
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
     const principal = await authenticateRequest(auth, c.req.raw);
@@ -326,7 +327,7 @@ export function createApp({
   });
   serve('deskExceptions', ({ scope, now, requestUrl }) =>
     exceptionsQueue(scope, now, exceptionSources).then((view) =>
-      withReceiptPhotos(scope, view, (storageKey) => photos.signRead(storageKey), requestUrl),
+      withReceiptPhotos(scope, view, photos, requestUrl),
     ),
   );
   serve('deskJobs', ({ scope }) => deskJobs(scope));

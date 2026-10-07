@@ -1,11 +1,11 @@
 /**
  * The memory store's upload and read URLs. The token is the credential, so these sit outside the
- * session. An S3 store's URLs are on the bucket; hitting these then is a 404.
+ * session. They are mounted only with the memory store; an S3 store's URLs are on the bucket.
  *
  * The browser PUTs from the web app's origin, so the token routes allow any origin. The token is
  * the secret. The bucket's own CORS is hosting, not a second store.
  */
-import { isMemoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
+import type { MemoryObjectStore } from '@handy-os/orchestration';
 import type { Env, Hono } from 'hono';
 
 const MAX_OBJECT_BYTES = 15_000_000;
@@ -17,7 +17,7 @@ function allow(headers: Headers): void {
   headers.set('access-control-max-age', '600');
 }
 
-export function mountObjectRoutes<E extends Env>(app: Hono<E>, photos: ObjectStore): void {
+export function mountObjectRoutes<E extends Env>(app: Hono<E>, photos: MemoryObjectStore): void {
   app.options('/object-uploads/:token', (c) => {
     allow(c.res.headers);
     return c.body(null, 204);
@@ -28,7 +28,6 @@ export function mountObjectRoutes<E extends Env>(app: Hono<E>, photos: ObjectSto
   });
   app.put('/object-uploads/:token', async (c) => {
     allow(c.res.headers);
-    if (!isMemoryObjectStore(photos)) return c.json({ error: 'not_found' }, 404);
     const claimed = Number(c.req.header('content-length'));
     if (Number.isFinite(claimed) && claimed > MAX_OBJECT_BYTES) return c.json({ error: 'too_large' }, 413);
     const bytes = new Uint8Array(await c.req.arrayBuffer());
@@ -39,7 +38,6 @@ export function mountObjectRoutes<E extends Env>(app: Hono<E>, photos: ObjectSto
     return c.body(null, 204);
   });
   app.get('/object-reads/:token', async (c) => {
-    if (!isMemoryObjectStore(photos)) return c.json({ error: 'not_found' }, 404);
     const granted = await photos.readGranted(c.req.param('token'));
     if (!granted) return c.json({ error: 'not_found' }, 404);
     const headers = new Headers({

@@ -49,7 +49,7 @@ describe('memoryObjectStore', () => {
     const token = upload.url.slice('/object-uploads/'.length);
     expect(await store.receive(token, Uint8Array.from([1, 2, 3]), 'image/jpeg')).toBe(false);
     expect(await store.receive(token, Uint8Array.from([1, 2, 3, 4]), 'image/png')).toBe(false);
-    expect(await store.exists('biz/job/receipt/abc')).toBe(false);
+    expect(await store.head('biz/job/receipt/abc')).toBeNull();
     expect(await store.receive(token, Uint8Array.from([1, 2, 3, 4]), 'image/jpeg')).toBe(true);
     expect(await store.head('biz/job/receipt/abc')).toEqual({ byteLength: 4, contentType: 'image/jpeg' });
     const read = await store.signRead('biz/job/receipt/abc');
@@ -80,6 +80,9 @@ describe('objectStoreFromEnv', () => {
     expect(objectStoreFromEnv({}).durability).toBe('local_only');
     expect(documentStoreFromEnv({}).durability).toBe('local_only');
     expect(() => objectStoreFromEnv({ FILE_STORE_BUCKET: 'files' })).toThrow(ObjectStoreError);
+    expect(() => objectStoreFromEnv({ FILE_STORE_BUCKET: 'files' })).toThrow(
+      'the file store needs FILE_STORE_ENDPOINT, FILE_STORE_ACCESS_KEY_ID, FILE_STORE_SECRET_ACCESS_KEY',
+    );
     expect(() =>
       objectStoreFromEnv({
         FILE_STORE_ENDPOINT: 'not a url',
@@ -88,6 +91,24 @@ describe('objectStoreFromEnv', () => {
         FILE_STORE_SECRET_ACCESS_KEY: 's',
       }),
     ).toThrow(/http/);
+  });
+
+  it('refuses to boot in production without the file store, naming each missing variable', () => {
+    expect(() => objectStoreFromEnv({ NODE_ENV: 'production' })).toThrow(
+      'the file store needs FILE_STORE_ENDPOINT, FILE_STORE_BUCKET, FILE_STORE_ACCESS_KEY_ID, FILE_STORE_SECRET_ACCESS_KEY',
+    );
+    expect(() => documentStoreFromEnv({ NODE_ENV: 'production', FILE_STORE_BUCKET: 'files' })).toThrow(
+      'the file store needs FILE_STORE_ENDPOINT, FILE_STORE_ACCESS_KEY_ID, FILE_STORE_SECRET_ACCESS_KEY',
+    );
+    expect(
+      objectStoreFromEnv({
+        NODE_ENV: 'production',
+        FILE_STORE_ENDPOINT: 'https://fsn1.your-objectstorage.com',
+        FILE_STORE_BUCKET: 'handy-files',
+        FILE_STORE_ACCESS_KEY_ID: ACCESS_KEY,
+        FILE_STORE_SECRET_ACCESS_KEY: SECRET,
+      }).durability,
+    ).toBe('stored');
   });
 
   it('builds an S3 store from the four variables and does not call the network to sign', async () => {
@@ -114,8 +135,10 @@ describe('objectStoreFromEnv', () => {
     );
     expect(upload.headers).toEqual({ 'content-type': 'image/jpeg' });
     expect(upload.url).toContain('X-Amz-SignedHeaders=content-type%3Bhost');
-    expect(await store.exists('biz/job/before/abc')).toBe(false);
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(await store.signRead('biz/job/before/abc')).toMatch(
+      /^https:\/\/fsn1\.your-objectstorage\.com\/handy-files\/biz\/job\/before\/abc\?/,
+    );
+    expect(fetch).not.toHaveBeenCalled();
     expect(
       documentStoreFromEnv({
         FILE_STORE_ENDPOINT: 'https://fsn1.your-objectstorage.com',

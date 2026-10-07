@@ -84,9 +84,11 @@ export {
 } from './job-files';
 export {
   documentStorageKey,
+  documentUploaded,
   isMemoryObjectStore,
   memoryObjectStore,
   objectStoreFromEnv,
+  signDocumentRead,
   type MemoryObjectStore,
   type ObjectStore,
   type SignedUpload,
