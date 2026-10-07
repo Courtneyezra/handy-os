@@ -240,6 +240,13 @@ export const MONEY_SETTINGS = {
   'invoice.dbs': z.string().min(1).max(80),
   'invoice.insured': z.string().min(1).max(80),
   'invoice.next_day_slots': z.string().min(1).max(80),
+  /** Policy facts and approved wording, entered by the business only when current proof is held. */
+  'insurance.policy': z.strictObject({
+    insurer: z.string().trim().min(1).max(80),
+    validFrom: z.iso.date(),
+    validUntil: z.iso.date(),
+    limits: z.array(z.string().trim().min(1).max(120)).min(1).max(8),
+  }),
 } as const;
 export type MoneySettingKey = keyof typeof MONEY_SETTINGS;
 export type MoneySettingValue<K extends MoneySettingKey> = z.infer<(typeof MONEY_SETTINGS)[K]>;

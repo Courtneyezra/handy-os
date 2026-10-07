@@ -145,6 +145,7 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
             onChanged={() => void page.refetch()}
           />
         )}
+        <InsuranceProof insurance={view.trust?.insurance} />
         {view.handymanName && view.state !== 'open' && view.state !== 'accepted' && (
           <Handyman name={view.handymanName} minutes={view.quote?.estimatedMinutes} trust={view.trust} />
         )}
@@ -220,6 +221,7 @@ function Price({ view, quote, held }: { view: QuotePageView; quote: Quote; held?
         note={quote.vatPence > 0 ? `Includes ${pounds(quote.vatPence)} VAT` : 'No VAT to add'}
       />
       {held}
+      <ProtectionSummary businessName={view.business.name} />
       <ul className="hs-stack">
         {quote.lines.map((line, index) => (
           <li key={index}>
@@ -431,7 +433,7 @@ function BookAndPay({
           </div>
         )}
         <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
-          Guaranteed by {view.business.name}. Card payments are secure.
+          Pay through the Handy booking page. Your job and payment stay on one record.
         </p>
       </div>
     </Panel>
@@ -687,9 +689,7 @@ function Tracker({
           </a>
         </div>
       )}
-      <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
-        Every job booked through {view.business.name} is guaranteed.
-      </p>
+      <ProtectionSummary businessName={view.business.name} />
     </section>
   );
 }
@@ -788,10 +788,7 @@ function JobDone({
           Book another job
         </a>
       )}
-      <p className="hs-tiny hs-mut">
-        If something is not right, tell us and {view.handymanName ?? 'your handyman'} comes back. Guaranteed
-        by {view.business.name}.
-      </p>
+      <ProtectionSummary businessName={view.business.name} />
     </section>
   );
 }
@@ -890,6 +887,51 @@ function trustWords(trust: QuotePageView['trust']): string | null {
   if (!trust) return null;
   const parts = [trust.identity, trust.insured, trust.rating].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** The short customer explanation, grounded in the signed guarantee and Handy booking record. */
+function ProtectionSummary({ businessName }: { businessName: string }) {
+  return (
+    <section aria-label="Handy booking protection">
+      <Card tone="note" className="hs-stack">
+        <b>What booking through {businessName} means</b>
+        <p>
+          Your job and payment stay on one Handy record. If the work is not right, tell us and we will review
+          it and put it right at no charge within 12 months of the job. Any agreed fix or return visit is
+          recorded against your job. Your legal rights still apply.
+        </p>
+      </Card>
+    </section>
+  );
+}
+
+function InsuranceProof({ insurance }: { insurance: NonNullable<QuotePageView['trust']>['insurance'] }) {
+  if (!insurance) return null;
+  return (
+    <section aria-label="Insurance details">
+      <Card className="hs-stack">
+        <b>Insurance details</b>
+        <p>{insurance.insurer}</p>
+        <p>
+          Policy period: {insuranceDate(insurance.validFrom)} to {insuranceDate(insurance.validUntil)}
+        </p>
+        <ul>
+          {insurance.limits.map((limit) => (
+            <li key={limit}>{limit}</li>
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}
+
+function insuranceDate(day: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T12:00:00Z`));
 }
 
 function Handyman({

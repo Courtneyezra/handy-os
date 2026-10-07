@@ -785,8 +785,27 @@ describe('POST /v1/desk/exceptions', () => {
       raiseComplaint(scope, { jobId: fixtures.first.jobs.doors, subjectId, by: systemActor('test') }),
     );
     try {
-      const resolved = await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' });
+      const missingNote = await post('resolveException', key, { resolution: 'cleared' }, { as: 'operator' });
+      expect(missingNote.status).toBe(400);
+      const resolved = await post(
+        'resolveException',
+        key,
+        { resolution: 'cleared', note: 'Booked a no-charge return visit.' },
+        { as: 'operator' },
+      );
       expect(resolved.status).toBe(200);
+      const [closed] = await withBusiness(t.db, seeded.first, (scope) =>
+        scope.tx
+          .select({ resolutionNote: schema.exceptions.resolutionNote })
+          .from(schema.exceptions)
+          .where(
+            and(
+              eq(schema.exceptions.businessId, seeded.first.businessId),
+              eq(schema.exceptions.publicKey, key),
+            ),
+          ),
+      );
+      expect(closed?.resolutionNote).toBe('Booked a no-charge return visit.');
       const { items } = await read('deskExceptions', { as: 'operator' });
       expect(items.map((item) => item.id)).not.toContain(key);
       const missing = await post(
@@ -946,7 +965,12 @@ describe('POST /v1/desk/exceptions', () => {
       },
     };
     const refund = (amountPence: number, refunds: PaymentProvider) =>
-      post('resolveException', key, { resolution: 'refunded', amountPence }, { as: 'operator', refunds });
+      post(
+        'resolveException',
+        key,
+        { resolution: 'refunded', amountPence, note: 'Arranged a no-charge return visit.' },
+        { as: 'operator', refunds },
+      );
     expect((await refund(10_000, lost)).status).toBe(502);
     expect((await refund(5_000, confirming)).status).toBe(400);
     expect((await refund(30_000, confirming)).status).toBe(400);
@@ -1080,7 +1104,11 @@ describe('POST /v1/desk/exceptions', () => {
     const sent = await post(
       'resolveException',
       exceptionKey.complaint(complaint),
-      { resolution: 'refunded', amountPence: 6_000 },
+      {
+        resolution: 'refunded',
+        amountPence: 6_000,
+        note: 'Customer refund sent for the agreed remedy.',
+      },
       { as: 'operator' },
     );
     expect(sent.status).toBe(200);
@@ -1107,7 +1135,11 @@ describe('POST /v1/desk/exceptions', () => {
     const resolved = await post(
       'resolveException',
       key,
-      { resolution: 'refunded', amountPence: 30_000 },
+      {
+        resolution: 'refunded',
+        amountPence: 30_000,
+        note: 'Sent to founder to decide the customer refund.',
+      },
       { as: 'operator' },
     );
     expect(resolved.status).toBe(200);

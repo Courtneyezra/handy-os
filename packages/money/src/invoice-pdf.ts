@@ -38,6 +38,8 @@ const BOTTOM = 58;
 export interface InvoicePdfClaims {
   badges?: readonly string[];
   footer?: readonly string[];
+  /** The signed Handy no-charge put-right wording for a Handy booking. */
+  guarantee?: string;
 }
 
 export interface InvoicePdfParty {
@@ -128,6 +130,7 @@ export async function renderBalanceInvoicePdf(input: InvoicePdfInput): Promise<U
   const claims = input.claims ?? {};
   const badges = (claims.badges ?? []).filter((badge) => badge.trim() !== '');
   const footer = (claims.footer ?? []).filter((line) => line.trim() !== '');
+  const guarantee = claims.guarantee?.trim() ?? '';
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -218,6 +221,13 @@ export async function renderBalanceInvoicePdf(input: InvoicePdfInput): Promise<U
     y -= 36;
   } else {
     y -= 28;
+  }
+
+  if (guarantee) {
+    text(cursor, 'HANDY BOOKING PROMISE', M, y, 8, { bold: true, color: MUTED });
+    text(cursor, guarantee, M, y - 13, 9);
+    text(cursor, 'Your legal rights still apply.', M, y - 25, 9, { color: MUTED });
+    y -= 44;
   }
 
   text(cursor, 'BILL TO', M, y, 8, { bold: true, color: MUTED });

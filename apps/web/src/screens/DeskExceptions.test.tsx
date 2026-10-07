@@ -533,7 +533,12 @@ describe('the exceptions queue', () => {
         ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
       },
     });
-    expect(await screen.findByRole('button', { name: 'Close it' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Close it' })).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
+      'Booked a no-charge return visit for 8 October.',
+    );
+    expect(screen.getByRole('button', { name: 'Close it' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Refund' })).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Refund, in pounds'), '40');
     await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
@@ -541,14 +546,24 @@ describe('the exceptions queue', () => {
       expect.objectContaining({
         path: pathOf('resolveException', { exceptionId: item.id }),
         method: 'POST',
-        body: { resolution: 'refunded', amountPence: 4_000 },
+        body: {
+          resolution: 'refunded',
+          amountPence: 4_000,
+          note: 'Booked a no-charge return visit for 8 October.',
+        },
       }),
     );
     await userEvent.clear(screen.getByLabelText('Refund, in pounds'));
     await userEvent.type(screen.getByLabelText('Refund, in pounds'), '300');
     await userEvent.click(screen.getByRole('button', { name: 'Send to the founder' }));
     expect(calls).toContainEqual(
-      expect.objectContaining({ body: { resolution: 'refunded', amountPence: 30_000 } }),
+      expect.objectContaining({
+        body: {
+          resolution: 'refunded',
+          amountPence: 30_000,
+          note: 'Booked a no-charge return visit for 8 October.',
+        },
+      }),
     );
   });
 
@@ -596,9 +611,15 @@ describe('the exceptions queue', () => {
     expect(await screen.findByText(/A refund of £100.00 may already have gone back/)).toBeInTheDocument();
     expect(screen.getByLabelText('Refund, in pounds')).toHaveValue('100.00');
     expect(screen.queryByRole('button', { name: 'Close it' })).not.toBeInTheDocument();
+    await userEvent.type(
+      screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
+      'Return visit arranged.',
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
     expect(calls).toContainEqual(
-      expect.objectContaining({ body: { resolution: 'refunded', amountPence: 10_000 } }),
+      expect.objectContaining({
+        body: { resolution: 'refunded', amountPence: 10_000, note: 'Return visit arranged.' },
+      }),
     );
   });
 
@@ -621,6 +642,10 @@ describe('the exceptions queue', () => {
     };
     renderApp({ answers });
     await userEvent.type(await screen.findByLabelText('Refund, in pounds'), '100');
+    await userEvent.type(
+      screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
+      'Refund requested after review.',
+    );
     // The provider may have sent it: the server now holds the card pending at that amount.
     Object.assign(
       answers,

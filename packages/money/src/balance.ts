@@ -260,6 +260,7 @@ async function invoiceClaims(scope: BusinessScope): Promise<InvoicePdfClaims> {
   return {
     badges: [liability, review, dbs, insured].filter((claim): claim is string => claim !== undefined),
     footer: [nextDay, insured].filter((claim): claim is string => claim !== undefined),
+    guarantee: 'If the work is not right, we will put it right at no charge within 12 months of the job.',
   };
 }
 
