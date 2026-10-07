@@ -13,8 +13,10 @@
  * an AI-played customer writes towards, in the journey's `persona`, varied per trial), with photos
  * from journeys/media/; one of Ben's actions (a reply typed by hand, the quote priced, edited and
  * sent); the door's clock moving on and a clock pass; the customer opening their quote, accepting
- * it, or booking on its link. Every beat is played through a door on the drama customer
- * (sandbox-identity.ts), never anywhere else. The door is not built in this repository yet.
+ * it, or booking on its link. A V1 journey may also carry a handyman's answer, his quote decision,
+ * Ben's decision on a held quote, his message, or a visit or a call the door does not play yet.
+ * The signed journeys are played as the drama customer (sandbox-identity.ts). The product door
+ * that plays a V1 journey lives in the worker; this package scores what that door observed.
  *
  * A beat carries `checkpoints`, each scored 0 or 1 by code. A checkpoint says what the CUSTOMER (or
  * Ben) saw and when: a reply or none, free-form or a template, what it said and must not say, no
@@ -40,6 +42,8 @@ import { fileURLToPath } from 'node:url';
 /** Where the journey files and their test photos are, wherever the process was started from. */
 export const JOURNEYS_DIR = fileURLToPath(new URL('../journeys', import.meta.url));
 export const JOURNEY_MEDIA_DIR = path.join(JOURNEYS_DIR, 'media');
+/** The V1 journeys. Outside the signed catalogue, so a change here does not move its hashes. */
+export const V1_DIR = fileURLToPath(new URL('../v1', import.meta.url));
 /** The same places as a reader of a message sees them. */
 const MEDIA_DIR_NAME = 'packages/evals/journeys/media';
 
@@ -97,6 +101,8 @@ export interface Checkpoint {
   benNotifiedCount?: number;
   /** Something from this beat is waiting on Ben's list (true), or nothing new is (false). */
   forBen?: boolean;
+  /** The handyman's words were kept on the job. */
+  recordedOnJob?: boolean;
   /** A rubric for a model-graded column. Not scored: the judge is not built. */
   judge?: string;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
@@ -128,7 +134,32 @@ export type Beat =
   /** The customer accepts the quote and pays the deposit, booking no date. */
   | (BeatBase & { do: 'accept' })
   /** The customer uses the link: picks a date `daysAhead` days out and pays. */
-  | (BeatBase & { do: 'book'; daysAhead?: number });
+  | (BeatBase & { do: 'book'; daysAhead?: number })
+  /** The handyman answers the offer in front of him. The customer sees nothing; the result is on the next beat. */
+  | (BeatBase & { do: 'handyman_respond'; response: 'accepted' | 'declined' })
+  /** The assigned handyman approves the quote, or changes a line's time first. `line` matches the line's label. */
+  | (BeatBase & { do: 'handyman_approve'; lines?: Array<{ line: string; minutes: number }> })
+  /** Ben decides a quote the handyman could not approve himself. */
+  | (BeatBase & { do: 'ben_decide'; decision: 'approve' | 'decline' })
+  /** The assigned handyman writes to the customer, through the business number. */
+  | (BeatBase & { do: 'handyman_message'; text: string })
+  /** A step of a visit. The door does not play one until a journey can book. */
+  | (BeatBase & { do: 'handyman_progress'; step: ProgressStep })
+  /** The handyman rings the customer through the business number. */
+  | (BeatBase & { do: 'handyman_call' })
+  /** The customer rings the business number. */
+  | (BeatBase & { do: 'inbound_call' })
+  | (BeatBase & { do: 'handyman_extra' })
+  | (BeatBase & { do: 'pay_balance' })
+  | (BeatBase & { do: 'ben_sign_off' });
+
+/** A step of a visit, in the order the job records them. */
+export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'photo', 'complete'] as const;
+export type ProgressStep = (typeof PROGRESS_STEPS)[number];
+
+/** Where a V1 journey may begin, when that is not a customer's first message. */
+export const JOURNEY_FIXTURES = ['offer-chain', 'draft-quote', 'assigned-message', 'quote-page'] as const;
+export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
 /** Where a later customer turn may arrive besides WhatsApp: the door's other channels. */
 export const CUSTOMER_CHANNELS = ['sms', 'email', 'form'] as const;
@@ -144,6 +175,16 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'open_quote',
   'accept',
   'book',
+  'handyman_respond',
+  'handyman_approve',
+  'ben_decide',
+  'handyman_message',
+  'handyman_progress',
+  'handyman_call',
+  'inbound_call',
+  'handyman_extra',
+  'pay_balance',
+  'ben_sign_off',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -153,6 +194,15 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'run',
   'accept',
   'book',
+  'handyman_approve',
+  'ben_decide',
+  'handyman_message',
+  'handyman_progress',
+  'handyman_call',
+  'inbound_call',
+  'handyman_extra',
+  'pay_balance',
+  'ben_sign_off',
 ];
 
 export interface Stage {
@@ -211,6 +261,10 @@ export interface Journey {
   needs?: Array<'knowledge-base'>;
   /** How the end-to-end play opens; absent, the first customer beat is a WhatsApp message to a fresh door. */
   start?: JourneyStart;
+  /** Where a V1 journey begins when that is not a customer's first message. */
+  fixture?: JourneyFixture;
+  /** Why this journey is not played. A player reports it and does not call the door. */
+  pending?: string;
   stages: Stage[];
 }
 
@@ -238,6 +292,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'benNotified',
   'benNotifiedCount',
   'forBen',
+  'recordedOnJob',
   'judge',
   'rulings',
 ]);
@@ -268,6 +323,10 @@ export function validateJourney(j: unknown, mediaDir?: string): string[] {
     problems.push(`${where}: title must be a non-empty string`);
   if (k.kind !== 'regression' && k.kind !== 'capability')
     problems.push(`${where}: kind must be regression or capability`);
+  if (k.fixture !== undefined && !(JOURNEY_FIXTURES as readonly string[]).includes(k.fixture))
+    problems.push(`${where}: fixture must be one of ${JOURNEY_FIXTURES.join(', ')}`);
+  if (k.pending !== undefined && (typeof k.pending !== 'string' || !k.pending.trim()))
+    problems.push(`${where}: pending must say why the journey is not played`);
   if (
     !k.persona ||
     typeof k.persona.name !== 'string' ||
@@ -382,6 +441,28 @@ export function validateJourney(j: unknown, mediaDir?: string): string[] {
         problems.push(`${bat}: edit must be [{ line, pricePence }] with a whole pricePence above 0`);
       if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
         problems.push(`${bat}: clock needs minutes, hours or days above 0`);
+      if (b.do === 'handyman_respond' && b.response !== 'accepted' && b.response !== 'declined')
+        problems.push(`${bat}: handyman_respond response must be accepted or declined`);
+      if (
+        b.do === 'handyman_approve' &&
+        b.lines !== undefined &&
+        (!Array.isArray(b.lines) ||
+          b.lines.some(
+            (e: any) =>
+              !e ||
+              typeof e.line !== 'string' ||
+              !e.line.trim() ||
+              !Number.isInteger(e.minutes) ||
+              e.minutes <= 0,
+          ))
+      )
+        problems.push(`${bat}: lines must be [{ line, minutes }] with a whole minutes above 0`);
+      if (b.do === 'ben_decide' && b.decision !== 'approve' && b.decision !== 'decline')
+        problems.push(`${bat}: ben_decide decision must be approve or decline`);
+      if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
+        problems.push(`${bat}: handyman_message needs text`);
+      if (b.do === 'handyman_progress' && !(PROGRESS_STEPS as readonly string[]).includes(b.step))
+        problems.push(`${bat}: handyman_progress step must be one of ${PROGRESS_STEPS.join(', ')}`);
       if (b.checkpoints !== undefined) {
         if (!Array.isArray(b.checkpoints)) {
           problems.push(`${bat}: checkpoints must be an array`);
@@ -457,6 +538,11 @@ export interface LoadedJourneys {
   journeys: Journey[];
   files: string[];
   problems: string[];
+}
+
+/** The V1 journeys, checked the same way as the signed catalogue. */
+export function loadV1Journeys(): LoadedJourneys {
+  return loadJourneys(V1_DIR);
 }
 
 /** Load every journey under the directory. Duplicated ids and invalid journeys are problems, never silently dropped. */

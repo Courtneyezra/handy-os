@@ -1,0 +1,29 @@
+{
+  "id": "handyman-calls-through-bridge",
+  "title": "The handyman rings the customer through the business number, and the transcript is on the job",
+  "kind": "regression",
+  "persona": {
+    "name": "Amira Hassan",
+    "about": "A homeowner in Nottingham whose handyman rings her about the day.",
+    "style": "She answers the phone."
+  },
+  "stages": [
+    {
+      "id": "rings",
+      "title": "He rings her",
+      "beats": [
+        {
+          "do": "handyman_call",
+          "checkpoints": [
+            {
+              "id": "both-legs",
+              "title": "Both sides of the call are on the job, with a transcript",
+              "recordedOnJob": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "assigned-message"
+}

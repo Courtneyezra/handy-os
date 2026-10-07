@@ -1,0 +1,54 @@
+/**
+ * The phase 1 journeys on the stub door. Scripted beats, fakes only: no live provider and no
+ * model call. A journey marked pending is reported and not played. Removing that mark from a
+ * beat this door cannot play makes the beat throw.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { loadV1Journeys, playJourney } from '@handy-os/evals';
+import { createV1Door } from './v1-door';
+
+const PLAYED = [
+  'web-form-lead',
+  'handyman-calls-through-bridge',
+  'inbound-call-routed-to-assignee-then-missed-call-text',
+  'complaint',
+  'handyman-declines-next-then-ben',
+  'handyman-edits-outside-guardrails-ben-exception',
+  'handyman-messages-through-business-number',
+  'price-haggle',
+];
+
+let t: TestDatabase;
+let business: SeededBusiness;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+}, 120_000);
+afterAll(() => t.close());
+
+describe('the V1 journeys on the stub door', () => {
+  it('plays the journeys the desk can run and leaves the rest pending', async () => {
+    const loaded = loadV1Journeys();
+    expect(loaded.problems).toEqual([]);
+    const workerJourneys = loaded.journeys.filter(
+      (journey) => !journey.pending && journey.fixture !== 'quote-page',
+    );
+    expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
+
+    const door = createV1Door(t.db, business, t.admin);
+    const failures: string[] = [];
+    for (const journey of workerJourneys) {
+      const report = await playJourney(door, journey);
+      expect(report.pending).toBe(journey.pending ?? null);
+      if (!journey.pending) failures.push(...report.failures);
+    }
+    expect(failures).toEqual([]);
+  }, 180_000);
+});

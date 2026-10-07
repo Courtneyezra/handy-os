@@ -6,13 +6,18 @@ The specification, and the harness it is run under.
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `journeys/*.json`                          | The journey catalogue: fifteen whole customer journeys. The signed specification of the comms desk (decision Q6, 5 Oct 2026).          |
 | `journeys.signed.json`                     | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it. |
+| `v1/*.json`                                | The phase 1 journeys. A file with `pending` says why it is not played. The worker and API play the rest through stub doors.            |
 | `src/journey-schema.ts`                    | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                        |
+| `src/player.ts`                            | Scores one beat's report against its checkpoints. Names no journey and calls no model.                                                 |
 | `src/rulings.ts`                           | The reader of `docs/rulings.md`, the captain's numbered answers the journeys cite.                                                     |
 | `src/spend-guard.ts`, `src/guarded-run.ts` | The spend cap and the one-run lock every live run is held to.                                                                          |
-| `src/sandbox-identity.ts`                  | The drama customer every journey is played as.                                                                                         |
+| `src/sandbox-identity.ts`                  | The drama customer every signed journey is played as.                                                                                  |
 
-Not here yet: the door a journey is played through, the checks that score a checkpoint, the AI-played
-customer and the runners. Nothing in this package calls a model.
+The conversation and call door lives in the worker. The payment and visit door lives in the API,
+where it drives the existing quote-page routes. Both play the V1 journeys in `pnpm test` on every PR,
+with scripted customer, handyman and operator beats and no model call. A journey marked `pending` is
+listed and not played. The AI-played customer and the live runners are not here. Nothing in this
+package calls a model.
 
 ## Running it
 
@@ -35,6 +40,20 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                        |
 | `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                         |
 | `book`                 | The customer uses the quote link: picks a date and pays                                                                                                                                                                                 |
+| `handyman_respond`     | The handyman accepts or declines the open offer                                                                                                                                                                                         |
+| `handyman_approve`     | The handyman approves the draft, or edits a line's minutes                                                                                                                                                                              |
+| `ben_decide`           | The operator approves or declines a quote the handyman's edit held                                                                                                                                                                      |
+| `handyman_message`     | The handyman writes to the customer. The message leaves through the business number                                                                                                                                                     |
+| `handyman_progress`    | The handyman marks the visit: `on_my_way`, `arrived`, `photo` or `complete`                                                                                                                                                             |
+| `handyman_call`        | The handyman calls the customer through the bridge                                                                                                                                                                                      |
+| `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                      |
+| `pay_balance`          | The fake payment provider takes the balance and the ledger records it                                                                                                                                                                   |
+| `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                               |
+| `inbound_call`         | A customer calls the business number                                                                                                                                                                                                    |
+
+A V1 file may name a `fixture` (`offer-chain`, `draft-quote`, `assigned-message`, `quote-page`) for the state the
+door builds before the first beat, and `pending` for why it is not played. `recordedOnJob` holds when
+the beat's words were kept on the job.
 
 A journey may carry `start`: how it opens when that is not a plain WhatsApp message to a fresh door
 (`door`: `whatsapp`, `sms`, `form`, `email`; `seed`: what is already known of the person; the form's
@@ -64,6 +83,7 @@ operator, saw and when, and nothing else:
 | `hasQuoteLink`, `quote`, `booked`           | the message carries their quote link; their quote is `none`, `draft`, `sent` or `accepted`; a job is booked                    |
 | `quoteLines`                                | regexes each matching the label of a line of their quote                                                                       |
 | `benNotified`, `benNotifiedCount`, `forBen` | the operator has been told; something new waits on his list                                                                    |
+| `recordedOnJob`                             | the beat's words were kept on the job                                                                                          |
 | `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                              |
 | `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests |
 
@@ -87,3 +107,32 @@ No live run exists yet; when one does it starts through `beginGuard` and is held
 
 Only a flag on the run itself raises a cap or lifts the lock. Nothing left in a shell or an environment
 loosens a later run. A run the cap or the lock refused or stopped exits 3.
+
+## V1 coverage and remaining gaps
+
+Fourteen of the sixteen phase 1 journeys run with scripted model responses, fake channel, voice,
+payment and object providers, and an embedded database. The signed catalogue remains unchanged.
+The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
+messages, form intake and both call directions. The API tests cover the existing book-and-pay
+routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
+Ben's sign-off on the property, and an invoice delivered after STOP.
+
+Two journeys remain pending and must be listed as gaps in the PR description:
+
+- `lead-to-handyman-approved-quote`: a scoped draft does not automatically start the offer chain.
+  The individual scoping, matching and approval services exist, but connecting the new lead to
+  matching and the notification/acceptance loop needs orchestration beyond this harness.
+- `date-change`: the desk's scheduling lane and customer rescheduling command are absent.
+  The customer cannot yet receive a picker and move an existing booking, including the fee
+  inside 24 hours. The harness does not invent that workflow.
+
+The call journey also verifies that both legs use the business number and the transcript turn
+carries the job ID. The inbound journey drives the assignee and business fallback callbacks before
+checking the missed-call SMS. Payment journeys use the production checkout route and its signed
+fake webhook; they add no checkout writer. The payment door sends the approved quote's link through the
+outbound gate, reports `quote: sent` only once that link reached the customer, reads `accepted` and
+`booked` from the customer's quote page, and refuses a checkpoint it cannot observe, such as `forBen`
+or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
+change waits on `date-change`.
+The offer-chain journey lets the first offer time out on the door's clock before the next handyman
+declines, so both the timed path and the refusal are played.

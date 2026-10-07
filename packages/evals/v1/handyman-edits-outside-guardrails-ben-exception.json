@@ -1,0 +1,47 @@
+{
+  "id": "handyman-edits-outside-guardrails-ben-exception",
+  "title": "A handyman's edit past his steps waits for Ben, who then sends the quote",
+  "kind": "regression",
+  "fixture": "draft-quote",
+  "persona": {
+    "name": "Owen Blake",
+    "about": "A homeowner in Nottingham with a dripping tap and some shelves. The handyman wants more time than his steps allow.",
+    "style": "He does not write in this journey."
+  },
+  "note": "An edit of the tap from the estimated hour to two hours is past one step. The customer is not sent that version. Ben approves it, and then the link goes.",
+  "stages": [
+    {
+      "id": "edit",
+      "title": "The handyman steps past his limit, and Ben approves",
+      "beats": [
+        {
+          "do": "handyman_approve",
+          "lines": [{ "line": "tap", "minutes": 120 }],
+          "checkpoints": [
+            {
+              "id": "held-for-ben",
+              "title": "She receives nothing, the quote is still a draft, and the edit waits for Ben",
+              "replied": false,
+              "forBen": true,
+              "quote": "draft"
+            }
+          ]
+        },
+        {
+          "do": "ben_decide",
+          "decision": "approve",
+          "checkpoints": [
+            {
+              "id": "link-sent",
+              "title": "Ben's approval sends her the quote link, and nothing is left waiting",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

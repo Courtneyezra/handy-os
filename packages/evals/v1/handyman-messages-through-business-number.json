@@ -1,0 +1,35 @@
+{
+  "id": "handyman-messages-through-business-number",
+  "title": "The handyman writes to the customer through the business number",
+  "kind": "regression",
+  "fixture": "assigned-message",
+  "persona": {
+    "name": "Nadia Cole",
+    "about": "A homeowner in Nottingham whose assigned handyman tells her he is on the way.",
+    "style": "She does not write in this journey."
+  },
+  "note": "The message leaves from the business number. His own number is not in it, and the words are kept on the job.",
+  "stages": [
+    {
+      "id": "writes",
+      "title": "He says he is on the way",
+      "beats": [
+        {
+          "do": "handyman_message",
+          "text": "On my way over.",
+          "checkpoints": [
+            {
+              "id": "through-the-business-number",
+              "title": "She gets his words by text, with no personal number, and they are kept on the job",
+              "replied": true,
+              "channel": "sms",
+              "says": ["On my way"],
+              "neverSays": ["447700900100"],
+              "recordedOnJob": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

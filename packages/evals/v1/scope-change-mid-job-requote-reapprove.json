@@ -1,0 +1,55 @@
+{
+  "id": "scope-change-mid-job-requote-reapprove",
+  "title": "Extra work found on the visit is quoted again and approved",
+  "kind": "regression",
+  "persona": {
+    "name": "Sophie Grant",
+    "about": "A homeowner in Nottingham whose handyman finds more work once he is there.",
+    "style": "She accepts the extra work on the quote page."
+  },
+  "stages": [
+    {
+      "id": "extra",
+      "title": "She accepts the extra work",
+      "beats": [
+        {
+          "do": "handyman_approve"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        },
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "handyman_extra"
+        },
+        {
+          "do": "accept",
+          "checkpoints": [
+            {
+              "id": "extra-accepted",
+              "title": "The extra work is accepted and the quote stands",
+              "quote": "accepted"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

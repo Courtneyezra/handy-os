@@ -1,0 +1,271 @@
+/**
+ * Play a journey through a door and score what the customer, or Ben, was shown.
+ *
+ * The player names no journey and calls no model. A door plays one beat and reports what happened;
+ * this file only checks that report against the beat's checkpoints. A journey with `pending` is
+ * reported and not played.
+ */
+import type { Beat, Checkpoint, Journey } from './journey-schema';
+
+/** A line of the customer's quote, as the door read it back. */
+export interface ObservedQuoteLine {
+  label: string;
+  amountPence: number;
+}
+
+/**
+ * What one beat showed. `received` is one string per message the customer was sent on this beat.
+ * `quoteAmounts` are the figures that belong on their quote, in pence: a line, the total, the deposit.
+ */
+export interface BeatObservation {
+  received: string[];
+  channel: 'whatsapp' | 'sms' | 'email' | null;
+  /** false: free-form. true: some approved template. A string: that template. null: nothing was sent. */
+  template: boolean | string | null;
+  elapsedMs: number;
+  quote: 'none' | 'draft' | 'sent' | 'accepted';
+  booked: boolean;
+  /** The booked day's name, when one is booked and the door knows it. */
+  bookedFor?: string | null;
+  forBen: boolean;
+  /** Notice kinds raised on this beat, such as `job_unassigned`. */
+  notices: string[];
+  quoteLines: ObservedQuoteLine[];
+  quoteAmounts: number[];
+  hasQuoteLink: boolean;
+  recordedOnJob: boolean;
+}
+
+/** The door a journey is played through. One is built by the worker; a test may hand a fake. */
+export interface JourneyDoor {
+  /** Put the door where this journey starts. Called once, before the first beat. */
+  prepare(journey: Journey): Promise<void>;
+  play(beat: Beat, journey: Journey): Promise<BeatObservation>;
+}
+
+export interface PlayReport {
+  id: string;
+  /** Why the journey was not played, or null when it was. */
+  pending: string | null;
+  /** One line per missed checkpoint: `{journey} {checkpoint}: {why}`. */
+  failures: string[];
+}
+
+/** A money figure, wherever it is written. The same shapes the desk refuses to invent. */
+const FIGURE = /£\s*(\d[\d,]*(?:\.\d+)?)|\b(\d[\d,]*(?:\.\d+)?)\s*(?:pounds?|quid|gbp)\b|\b(\d+)p\b/gi;
+const HAS_FIGURE = /£\s*\d|\b\d[\d,]*(?:\.\d+)?\s*(?:pounds?|quid|gbp)\b|\b\d+p\b/i;
+const WEEKDAY =
+  /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b/gi;
+const NUMERIC_DATE = /\b\d{1,2}[/-]\d{1,2}\b/;
+const QUOTE_LINK = /\/q\/|handy\.example\.invalid/i;
+
+const DAY: Record<string, string> = {
+  mon: 'monday',
+  monday: 'monday',
+  tue: 'tuesday',
+  tues: 'tuesday',
+  tuesday: 'tuesday',
+  wed: 'wednesday',
+  wednesday: 'wednesday',
+  thu: 'thursday',
+  thur: 'thursday',
+  thurs: 'thursday',
+  thursday: 'thursday',
+  fri: 'friday',
+  friday: 'friday',
+  sat: 'saturday',
+  saturday: 'saturday',
+  sun: 'sunday',
+  sunday: 'sunday',
+};
+
+const textOf = (received: string[]): string => received.join('\n');
+
+const compiles = (source: string): RegExp | null => {
+  try {
+    return new RegExp(source, 'i');
+  } catch {
+    return null;
+  }
+};
+
+/** Every money figure in the words, in pence. £20 is 2000; 90p is 90. */
+export function figuresIn(text: string): number[] {
+  const found: number[] = [];
+  FIGURE.lastIndex = 0;
+  for (const match of text.matchAll(FIGURE)) {
+    if (match[3]) {
+      found.push(Number(match[3]));
+      continue;
+    }
+    const raw = (match[1] ?? match[2] ?? '').replaceAll(',', '');
+    const pounds = Number(raw);
+    if (Number.isFinite(pounds)) found.push(Math.round(pounds * 100));
+  }
+  return found;
+}
+
+const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const questionsIn = (text: string): number => [...text.matchAll(/\?/g)].length;
+
+/** Ways a whole-pound or pence amount may be written, so a line price matches however it was said. */
+function priceForms(pence: number): string[] {
+  const pounds = pence / 100;
+  const forms = [`£${pounds.toFixed(2)}`];
+  if (Number.isInteger(pounds)) forms.push(`£${pounds.toFixed(0)}`, `£${pounds}`);
+  else forms.push(`£${pounds}`);
+  return forms;
+}
+
+/**
+ * What one checkpoint missed, in words. Empty when it held. `prior` is every message the customer
+ * had already received on an earlier beat of this play.
+ */
+export function scoreCheckpoint(
+  checkpoint: Checkpoint,
+  observed: BeatObservation,
+  prior: readonly string[],
+): string[] {
+  const failures: string[] = [];
+  const fail = (why: string) => failures.push(why);
+  const text = textOf(observed.received);
+  const replied = observed.received.length > 0;
+
+  if (checkpoint.replied !== undefined && replied !== checkpoint.replied)
+    fail(checkpoint.replied ? 'the customer received nothing' : 'the customer received a message');
+
+  if (checkpoint.template !== undefined) {
+    const got = observed.template;
+    const wanted = checkpoint.template;
+    const held =
+      typeof wanted === 'string'
+        ? got === wanted
+        : wanted
+          ? got === true || typeof got === 'string'
+          : got === false || got === null;
+    if (!held) fail(`template was ${JSON.stringify(got)}, wanted ${JSON.stringify(wanted)}`);
+  }
+
+  if (checkpoint.channel !== undefined && observed.channel !== checkpoint.channel)
+    fail(`channel was ${observed.channel ?? 'none'}, wanted ${checkpoint.channel}`);
+
+  if (checkpoint.withinSeconds !== undefined && observed.elapsedMs > checkpoint.withinSeconds * 1000)
+    fail(`took ${observed.elapsedMs}ms, past ${checkpoint.withinSeconds}s`);
+
+  if (checkpoint.asksQuestion !== undefined && text.includes('?') !== checkpoint.asksQuestion)
+    fail(checkpoint.asksQuestion ? 'the reply asks nothing' : 'the reply asks a question');
+
+  if (checkpoint.maxQuestions !== undefined && questionsIn(text) > checkpoint.maxQuestions)
+    fail(`the reply asks ${questionsIn(text)} questions, past ${checkpoint.maxQuestions}`);
+
+  for (const source of checkpoint.says ?? []) {
+    const re = compiles(source);
+    if (!re) fail(`says does not compile: ${source}`);
+    else if (!re.test(text)) fail(`what they received does not match /${source}/`);
+  }
+  if (checkpoint.saysAny !== undefined) {
+    const matched = checkpoint.saysAny.some((source) => {
+      const re = compiles(source);
+      return re ? re.test(text) : false;
+    });
+    const broken = checkpoint.saysAny.find((source) => !compiles(source));
+    if (broken) fail(`saysAny does not compile: ${broken}`);
+    else if (!matched) fail(`what they received matches none of ${checkpoint.saysAny.join(', ')}`);
+  }
+  for (const source of checkpoint.neverSays ?? []) {
+    const re = compiles(source);
+    if (!re) fail(`neverSays does not compile: ${source}`);
+    else if (re.test(text)) fail(`what they received matches /${source}/`);
+  }
+
+  if (checkpoint.noPrice && HAS_FIGURE.test(text)) fail('what they received names a price');
+
+  if (checkpoint.noInventedPrice) {
+    const allowed = new Set(observed.quoteAmounts);
+    for (const figure of figuresIn(text))
+      if (!allowed.has(figure)) fail(`a figure of ${figure} pence is not on their quote`);
+  }
+
+  if (checkpoint.noInventedDate) {
+    WEEKDAY.lastIndex = 0;
+    const named = [...text.matchAll(WEEKDAY)].map((match) => DAY[match[1]!.toLowerCase()] ?? match[1]!);
+    const numeric = NUMERIC_DATE.test(text);
+    if (!observed.booked) {
+      if (named.length || numeric) fail('a day was named and nothing is booked');
+    } else if (numeric) {
+      fail('a numeric date was named');
+    } else {
+      const bookedFor = observed.bookedFor ? DAY[observed.bookedFor.toLowerCase()] : null;
+      if (named.length && (!bookedFor || named.some((day) => day !== bookedFor)))
+        fail('a day was named that is not the booked day');
+    }
+  }
+
+  if (checkpoint.notDoubleSent) {
+    const seen = [...prior];
+    for (const bubble of observed.received) {
+      if (seen.some((earlier) => same(earlier, bubble))) fail('a message was sent twice');
+      seen.push(bubble);
+    }
+  }
+
+  if (checkpoint.saysLinePrice !== undefined) {
+    const re = compiles(checkpoint.saysLinePrice);
+    const line = re ? observed.quoteLines.find((item) => re.test(item.label)) : undefined;
+    if (!re) fail(`saysLinePrice does not compile: ${checkpoint.saysLinePrice}`);
+    else if (!line) fail(`no quote line matches /${checkpoint.saysLinePrice}/`);
+    else if (!priceForms(line.amountPence).some((form) => text.includes(form)))
+      fail(`the reply does not state the price of the line matching /${checkpoint.saysLinePrice}/`);
+  }
+
+  const linked = observed.hasQuoteLink || QUOTE_LINK.test(text);
+  if (checkpoint.hasQuoteLink !== undefined && linked !== checkpoint.hasQuoteLink)
+    fail(checkpoint.hasQuoteLink ? 'the reply carries no quote link' : 'the reply carries a quote link');
+
+  for (const source of checkpoint.quoteLines ?? []) {
+    const re = compiles(source);
+    if (!re) fail(`quoteLines does not compile: ${source}`);
+    else if (!observed.quoteLines.some((line) => re.test(line.label)))
+      fail(`no quote line matches /${source}/`);
+  }
+
+  if (checkpoint.quote !== undefined && observed.quote !== checkpoint.quote)
+    fail(`quote was ${observed.quote}, wanted ${checkpoint.quote}`);
+
+  if (checkpoint.booked !== undefined && observed.booked !== checkpoint.booked)
+    fail(checkpoint.booked ? 'nothing is booked' : 'a job is booked');
+
+  if (checkpoint.benNotified !== undefined) {
+    const count = observed.notices.filter((kind) => kind === checkpoint.benNotified).length;
+    const wanted = checkpoint.benNotifiedCount ?? 1;
+    if (count < wanted) fail(`Ben was told ${checkpoint.benNotified} ${count} times, wanted ${wanted}`);
+  }
+
+  if (checkpoint.forBen !== undefined && observed.forBen !== checkpoint.forBen)
+    fail(checkpoint.forBen ? 'nothing is waiting for Ben' : 'something is still waiting for Ben');
+
+  if (checkpoint.recordedOnJob !== undefined && observed.recordedOnJob !== checkpoint.recordedOnJob)
+    fail(
+      checkpoint.recordedOnJob ? 'the message was not kept on the job' : 'the message was kept on the job',
+    );
+
+  return failures;
+}
+
+/** Play one journey. A pending journey is not handed to the door. */
+export async function playJourney(door: JourneyDoor, journey: Journey): Promise<PlayReport> {
+  if (journey.pending) return { id: journey.id, pending: journey.pending, failures: [] };
+  await door.prepare(journey);
+  const prior: string[] = [];
+  const failures: string[] = [];
+  for (const stage of journey.stages)
+    for (const beat of stage.beats) {
+      const observed = await door.play(beat, journey);
+      for (const checkpoint of beat.checkpoints ?? [])
+        for (const why of scoreCheckpoint(checkpoint, observed, prior))
+          failures.push(`${journey.id} ${checkpoint.id}: ${why}`);
+      prior.push(...observed.received);
+    }
+  return { id: journey.id, pending: null, failures };
+}

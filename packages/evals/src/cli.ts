@@ -1,13 +1,13 @@
 /**
  * The spec, checked and listed. Plays nothing and spends nothing.
  *
- *   pnpm evals:list                                   every journey with its stages and checkpoints
+ *   pnpm evals:list                                   every journey with its stages and checkpoints, then each V1 journey
  *   pnpm evals:list -- --rulings-source <file>        also compare docs/rulings.md with the live record
  *
  * Exit 1 when a journey file is invalid, a journey cites an answer the rulings record does not hold,
  * the record disagrees with itself, or it is behind the live record it was compared with.
  */
-import { checkpointsOf, loadJourneys } from './journey-schema';
+import { checkpointsOf, loadJourneys, loadV1Journeys, type Journey } from './journey-schema';
 import { readRulings, rulingsProblems, staleness } from './rulings';
 
 function main(argv: string[]): number {
@@ -23,6 +23,11 @@ function main(argv: string[]): number {
   problems.push(...rulingsProblems(rulings).map((p) => `docs/rulings.md: ${p}`));
   const held = new Set(rulings.answers);
 
+  const cite = (journey: Journey, where: string): void => {
+    for (const n of new Set(checkpointsOf(journey).flatMap((c) => c.checkpoint.rulings ?? [])))
+      if (!held.has(n)) problems.push(`${where}: cites answer ${n}, which docs/rulings.md does not hold`);
+  };
+
   const { journeys, problems: invalid } = loadJourneys();
   problems.push(...invalid);
   for (const journey of journeys) {
@@ -32,13 +37,21 @@ function main(argv: string[]): number {
       `${journey.id}  (${journey.kind}, ${journey.stages.length} stages, ${checkpoints.length} checkpoints, ${cited.size} rulings cited)`,
     );
     for (const stage of journey.stages) console.log(`    ${stage.id}: ${stage.title}`);
-    for (const n of cited)
-      if (!held.has(n))
-        problems.push(`${journey.id}: cites answer ${n}, which docs/rulings.md does not hold`);
+    cite(journey, journey.id);
   }
   const stated = rulings.stated;
   console.log(
     `\n${journeys.length} journeys; rulings record: ${stated ? `${stated.count} answers as at ${stated.asAt}` : 'size not stated'}`,
+  );
+
+  const v1 = loadV1Journeys();
+  problems.push(...v1.problems);
+  for (const journey of v1.journeys) {
+    console.log(journey.pending ? `v1 ${journey.id}  pending: ${journey.pending}` : `v1 ${journey.id}  play`);
+    cite(journey, `v1 ${journey.id}`);
+  }
+  console.log(
+    `${v1.journeys.length} v1 journeys; ${v1.journeys.filter((journey) => !journey.pending).length} ready to play`,
   );
 
   if (source) {

@@ -1,0 +1,34 @@
+{
+  "id": "booking-from-handyman-diary",
+  "title": "The customer books a day from the handyman's diary",
+  "kind": "regression",
+  "persona": {
+    "name": "Laura Bennett",
+    "about": "A homeowner in Nottingham picking a day the assigned handyman is free.",
+    "style": "She uses the quote link."
+  },
+  "stages": [
+    {
+      "id": "picks",
+      "title": "She picks one of his free days",
+      "beats": [
+        {
+          "do": "handyman_approve"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

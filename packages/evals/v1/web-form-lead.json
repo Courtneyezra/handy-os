@@ -1,0 +1,32 @@
+{
+  "id": "web-form-lead",
+  "title": "A web form becomes a lead the desk answers",
+  "kind": "regression",
+  "persona": {
+    "name": "Tom Ellis",
+    "about": "A homeowner in Nottingham who fills in the web form about a leaking tap.",
+    "style": "He writes the job in the form and leaves a mobile number."
+  },
+  "stages": [
+    {
+      "id": "form",
+      "title": "He sends the form",
+      "beats": [
+        {
+          "do": "customer",
+          "channel": "form",
+          "text": "Kitchen tap dripping, please quote.",
+          "checkpoints": [
+            {
+              "id": "answered",
+              "title": "He gets a reply by text, and no price",
+              "replied": true,
+              "channel": "sms",
+              "noPrice": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
