@@ -1218,6 +1218,19 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);
     expect(after.booking?.paidPence).toBe(before.booking?.paidPence);
     expect(after.booking?.balancePence).toBe(before.extraWork!.totalPence - before.booking!.paidPence);
+    // The invoice now owes that same balance. Accepting does not open a pay link: the balance is asked when the job is done.
+    const invoiced = await one<{ total: number; paid: number; pay: string | null }>(
+      `select i.total_gross_pence::int as total,
+              coalesce((select sum(p.amount_pence) from payments p
+                        where p.business_id = i.business_id and p.invoice_id = i.id), 0)::int as paid,
+              i.balance_pay_url as pay
+         from invoices i
+        where i.job_id = $1 and i.status <> 'void'`,
+      [jobId],
+    );
+    expect(invoiced!.total).toBe(after.quote!.totalPence);
+    expect(invoiced!.total - invoiced!.paid).toBe(after.booking!.balancePence);
+    expect(invoiced!.pay).toBeNull();
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
@@ -1240,6 +1253,12 @@ describe('extra work found on site, answered on the quote page', () => {
     ).toEqual({ n: 1 });
     // The same answer again is the same answer; a decline of it now is refused, and changes nothing.
     expect((await answerAt('acceptExtraWork', proposed.extraWorkId)).status).toBe(200);
+    expect(
+      await one<{ total: number }>(
+        `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
+        [jobId],
+      ),
+    ).toEqual({ total: after.quote!.totalPence });
     const again = await answerAt('declineExtraWork', proposed.extraWorkId);
     expect([again.status, await again.json()]).toEqual([404, { error: 'not_found' }]);
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({

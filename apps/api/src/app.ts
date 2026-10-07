@@ -496,6 +496,7 @@ export function createApp({
     quoteLinkUrl: quotePage
       ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
       : null,
+    payments: quotePage?.payments ?? null,
   };
   const command = (
     key:

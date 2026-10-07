@@ -23,6 +23,7 @@ import {
   reportProgress,
   type ObjectStore,
 } from '@handy-os/orchestration';
+import type { PaymentProvider } from '@handy-os/money';
 import { QuoteEditRejectedError, StaleQuoteVersionError } from '@handy-os/quoting';
 import { ZodError } from 'zod';
 
@@ -34,6 +35,11 @@ export interface CommandDeps {
   photos: ObjectStore;
   /** The link sent for a quote link's token. Absent, extra work cannot be put to the customer. */
   quoteLinkUrl?: ((token: string) => string) | null;
+  /**
+   * The payment provider. Present when a balance was already asked, so accepted extra work can
+   * ask again for the new outstanding amount.
+   */
+  payments?: PaymentProvider | null;
 }
 
 /** A command the route can answer with, or null when the error is the server's to log. */
@@ -185,6 +191,7 @@ export async function postExtraAccept(
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },
     deps.notices,
+    deps.payments,
   );
 }
 

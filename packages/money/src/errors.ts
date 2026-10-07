@@ -26,7 +26,7 @@ export class PaymentInProgressError extends MoneyRuleError {
   }
 }
 
-/** The job already has an invoice. A change of scope voids it and issues another; it is never edited. */
+/** The job already has an invoice. Accepted extra work extends that invoice; a second one is refused. */
 export class InvoiceExistsError extends MoneyRuleError {
   constructor(jobId: string) {
     super(`job ${jobId} already has an invoice`);

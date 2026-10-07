@@ -887,14 +887,17 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const businessId = businessOfQuoteLinkToken(token);
     const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
-    const answer = decision === 'accept' ? acceptExtraWork : declineExtraWork;
+    const answered = {
+      jobId: standing.jobId,
+      byPartyId: standing.customerPartyId,
+      extraWorkId: parsed.data.extraWorkId,
+    };
     try {
-      await answer(
-        deps.db,
-        { businessId },
-        { jobId: standing.jobId, byPartyId: standing.customerPartyId, extraWorkId: parsed.data.extraWorkId },
-        deps.notices,
-      );
+      if (decision === 'accept') {
+        await acceptExtraWork(deps.db, { businessId }, answered, deps.notices, deps.payments);
+      } else {
+        await declineExtraWork(deps.db, { businessId }, answered, deps.notices);
+      }
     } catch (error) {
       const refused = commandFailure(error);
       if (refused) return json(refused.status, await refused.json(), cors);
