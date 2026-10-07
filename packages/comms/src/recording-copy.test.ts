@@ -133,3 +133,31 @@ it('leaves failed copies retryable and raises one desk exception when the copy i
     ),
   ).toEqual([{ n: 1 }]);
 });
+
+it('gives up on a recording with neither a job nor a conversation without raising', async () => {
+  const context = seeded.first;
+  await recordCallStatus(
+    t.db,
+    context,
+    {
+      providerCallId: 'CAnocontext',
+      direction: 'outbound',
+      from: context.businessPhone,
+      to: '+447700900813',
+      status: 'completed',
+    },
+    {},
+  );
+  const attached = await recordCallRecording(t.db, context, {
+    providerCallId: 'CAnocontext',
+    recordingId: 'REnocontext',
+  });
+  if (attached.outcome !== 'recording_attached') throw new Error('not attached');
+  await expect(escalateCallRecording(t.db, context, attached.documentId)).resolves.toBeUndefined();
+  expect(
+    await t.admin(
+      "select count(*)::int as n from exceptions where kind = 'call_to_reconcile' and context->>'callId' = $1",
+      [attached.callId],
+    ),
+  ).toEqual([{ n: 0 }]);
+});
