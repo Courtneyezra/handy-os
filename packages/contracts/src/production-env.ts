@@ -147,8 +147,17 @@ export interface ObjectStorageConfig {
   secretAccessKey: string;
 }
 
+/** Who staging may reach: every send and every call leg to anyone else is refused. */
+export interface StagingAllowlist {
+  /** E.164. */
+  phones: readonly string[];
+  /** Lower case. */
+  emails: readonly string[];
+}
+
 export interface ProductionConfig {
   staging?: boolean;
+  stagingAllowlist?: StagingAllowlist;
   databaseUrl: string;
   hostMarker: string;
   businessId: string;
@@ -189,6 +198,13 @@ function namesOf(issues: readonly { path: PropertyKey[] }[]): string[] {
   return ordered;
 }
 
+function listOf(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 function portProblem(raw: string | undefined, fallback: number): number | null {
   const value = raw?.trim() ?? '';
   if (!value) return fallback;
@@ -209,6 +225,10 @@ export function loadProductionConfig(env: Env): ProductionConfig {
   const parsed = productionEnvSchema.safeParse(input);
   const problems = new Set<string>(parsed.success ? [] : namesOf(parsed.error.issues));
   const staging = input.HANDY_HOST === 'staging';
+  const stagingAllowlist: StagingAllowlist = {
+    phones: listOf(env.STAGING_ALLOWED_PHONES),
+    emails: listOf(env.STAGING_ALLOWED_EMAILS).map((email) => email.toLowerCase()),
+  };
   if (staging) {
     const host = databaseHost(input.DATABASE_URL);
     const stagingHost = env.HANDY_STAGING_DATABASE_HOST?.trim();
@@ -219,6 +239,10 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     if (!input.STRIPE_SECRET_KEY.startsWith('sk_test_')) problems.add('STRIPE_SECRET_KEY');
     if (!input.CLERK_PUBLISHABLE_KEY.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
     if (!input.OBJECT_STORAGE_BUCKET.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
+    if (!stagingAllowlist.phones.length || !stagingAllowlist.phones.every(isE164))
+      problems.add('STAGING_ALLOWED_PHONES');
+    if (!stagingAllowlist.emails.length || !stagingAllowlist.emails.every(isCanonicalEmail))
+      problems.add('STAGING_ALLOWED_EMAILS');
   }
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);
@@ -234,6 +258,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
   const origin = `https://${value.SITE_ADDRESS}`;
   return {
     staging,
+    ...(staging ? { stagingAllowlist } : {}),
     databaseUrl: value.DATABASE_URL,
     hostMarker: value.HANDY_PRODUCTION_HOST_MARKER,
     businessId: value.HANDY_BUSINESS_ID,

@@ -7,14 +7,12 @@ import {
   createResendProvider,
   createTwilioProvider,
   createTwilioVoiceProvider,
+  stagingPhoneAllowed,
+  stagingProviders,
+  stagingVoice,
   type BridgeDeps,
 } from '@handy-os/comms';
-import {
-  loadProductionConfig,
-  reportFailure,
-  stagingChannelFetch,
-  type ProductionConfig,
-} from '@handy-os/contracts';
+import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
 import { createUnavailablePaymentProvider } from '@handy-os/money';
@@ -26,24 +24,22 @@ import { startDeskLoop } from './desk-loop';
 import { workDeskQueue } from './desk-worker';
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
-export function workerComposition(
-  db: Database,
-  config: ProductionConfig,
-  fetchImpl: typeof fetch | undefined = config.staging ? stagingChannelFetch : undefined,
-) {
+export function workerComposition(db: Database, config: ProductionConfig, fetchImpl?: typeof fetch) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
-  const providers = {
-    messaging: createTwilioProvider({
-      ...twilio,
-      statusCallbackUrl: `${config.publicBaseUrl}/webhooks/twilio/${config.businessId}/message-status`,
-    }),
-    email: createResendProvider({ apiKey: config.resendApiKey, ...fetched }),
-  };
+  const messaging = createTwilioProvider({
+    ...twilio,
+    statusCallbackUrl: `${config.publicBaseUrl}/webhooks/twilio/${config.businessId}/message-status`,
+  });
+  const email = createResendProvider({ apiKey: config.resendApiKey, ...fetched });
+  const allow = config.stagingAllowlist;
+  const providers = allow ? stagingProviders({ messaging, email }, allow) : { messaging, email };
+  const voice = createTwilioVoiceProvider(twilio);
   const bridge: BridgeDeps = {
     publicBaseUrl: config.publicBaseUrl,
-    voice: createTwilioVoiceProvider(twilio),
+    voice: allow ? stagingVoice(voice, allow) : voice,
     providers,
+    ...(allow ? { dialAllowed: stagingPhoneAllowed(allow) } : {}),
   };
   return {
     providers,

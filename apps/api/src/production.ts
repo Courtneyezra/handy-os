@@ -1,4 +1,3 @@
-import { stagingChannelFetch } from '@handy-os/contracts';
 /**
  * The production API: one business and live channel providers. No payment provider is configured
  * until a live one is built: the quote page offers no book-and-pay, and a refund Ben resolves is
@@ -11,6 +10,9 @@ import {
   createTwilioProvider,
   createTwilioVoiceProvider,
   readCallRecording,
+  stagingPhoneAllowed,
+  stagingProviders,
+  stagingVoice,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
@@ -45,7 +47,6 @@ export function createProductionApp(
     accountSid: config.twilioAccountSid,
     authToken: config.twilioAuthToken,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -54,9 +55,11 @@ export function createProductionApp(
   const email = createResendProvider({
     apiKey: config.resendApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   });
-  const providers = { messaging, email };
+  const allow = config.stagingAllowlist;
+  const providers = allow ? stagingProviders({ messaging, email }, allow) : { messaging, email };
+  const voice = createTwilioVoiceProvider(twilio);
+  const dialAllowed = allow ? stagingPhoneAllowed(allow) : undefined;
   const transcriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
@@ -94,9 +97,10 @@ export function createProductionApp(
     notices: { providers },
     delivery: { providers },
     calls: {
-      voice: createTwilioVoiceProvider(twilio),
+      voice: allow ? stagingVoice(voice, allow) : voice,
       publicBaseUrl: config.publicBaseUrl,
       transcriber,
+      ...(dialAllowed ? { dialAllowed } : {}),
     },
     quotePage: {
       payments: null,
@@ -119,6 +123,7 @@ export function createProductionApp(
         return providers;
       },
       transcriber,
+      ...(dialAllowed ? { dialAllowed } : {}),
       onError,
     },
   });

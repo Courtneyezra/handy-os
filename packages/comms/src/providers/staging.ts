@@ -1,0 +1,48 @@
+/**
+ * Staging reaches only the people on its allowlist: an SMS, a WhatsApp, an email or a placed call
+ * to anyone else is refused before the provider is asked. Reading a received email is not a send,
+ * so it passes through.
+ */
+import type { StagingAllowlist } from '@handy-os/contracts';
+import { ProviderSendError, type Providers } from './types';
+import type { VoiceProvider } from './voice';
+
+const refused = () => new ProviderSendError('staging refuses a recipient not on its allowlist', null);
+
+/** Whether staging may reach this phone, by SMS, WhatsApp or a call leg. */
+export function stagingPhoneAllowed(allow: StagingAllowlist): (phone: string) => boolean {
+  return (phone) => allow.phones.includes(phone);
+}
+
+export function stagingProviders(providers: Providers, allow: StagingAllowlist): Providers {
+  const phone = stagingPhoneAllowed(allow);
+  return {
+    messaging: {
+      sendSms: async (message) => {
+        if (!phone(message.to)) throw refused();
+        return providers.messaging.sendSms(message);
+      },
+      sendWhatsApp: async (message) => {
+        if (!phone(message.to)) throw refused();
+        return providers.messaging.sendWhatsApp(message);
+      },
+    },
+    email: {
+      sendEmail: async (message) => {
+        if (!allow.emails.includes(message.to.trim().toLowerCase())) throw refused();
+        return providers.email.sendEmail(message);
+      },
+      fetchReceived: (emailId) => providers.email.fetchReceived(emailId),
+    },
+  };
+}
+
+export function stagingVoice(voice: VoiceProvider, allow: StagingAllowlist): VoiceProvider {
+  const phone = stagingPhoneAllowed(allow);
+  return {
+    placeCall: async (request) => {
+      if (!phone(request.to)) throw refused();
+      return voice.placeCall(request);
+    },
+  };
+}

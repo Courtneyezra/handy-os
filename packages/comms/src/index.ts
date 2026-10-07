@@ -130,6 +130,7 @@ export {
 export { createResendProvider, type ResendConfig } from './providers/resend';
 export { createTwilioProvider, type TwilioConfig } from './providers/twilio';
 export { createTwilioVoiceProvider, type VoiceCallRequest, type VoiceProvider } from './providers/voice';
+export { stagingPhoneAllowed, stagingProviders, stagingVoice } from './providers/staging';
 export {
   ProviderSendError,
   type EmailMessage,
