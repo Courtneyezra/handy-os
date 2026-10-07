@@ -55,7 +55,7 @@ export async function deskBrief(scope: BusinessScope, now: Date, partyId: string
   const items = queue.items.map((item) => ({
     id: item.id,
     kind: item.kind,
-    title: item.job.title,
+    title: item.job?.title ?? 'No job yet',
     assignee: item.assignee,
   }));
   const base = {

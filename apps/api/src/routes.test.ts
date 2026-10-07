@@ -2013,6 +2013,12 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(view.previousMonth.to).toBe('2026-08-31');
     expect(view.month.reviews).toEqual({ available: false, count: null, jobs: [], people: [] });
     expect(view.month.rework).toEqual({ available: false, count: null, jobs: [], people: [] });
-    expect(view.founderRefunds).toEqual([]);
+    // The open refunds are the founder's ones on the desk's queue, left open by the tests above.
+    const { items } = await read('deskExceptions', { as: 'owner' });
+    const founders = items.filter((item) => item.kind === 'refund' && item.assignee === 'founder');
+    expect(founders.length).toBeGreaterThan(0);
+    expect(view.founderRefunds.map((refund) => refund.id).sort()).toEqual(
+      founders.map((item) => item.id).sort(),
+    );
   });
 });

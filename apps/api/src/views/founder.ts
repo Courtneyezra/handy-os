@@ -204,12 +204,14 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
         lt(exceptions.raisedAt, window.end),
       ),
     );
+  // A card raised before there is a job still needed Ben; it has no job to point at.
+  const raisedJobIds = raised.flatMap((row) => (row.jobId ? [row.jobId] : []));
 
   const records = await loadJobs(scope, [
     ...cohortIds,
     ...offerRows.map((row) => row.jobId),
     ...approved.map((row) => row.jobId),
-    ...raised.map((row) => row.jobId),
+    ...raisedJobIds,
   ]);
 
   const reached = (atLeast: number) =>
@@ -350,10 +352,7 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
       },
       neededBen: {
         count: raised.length,
-        jobs: refs(
-          raised.map((row) => row.jobId),
-          records,
-        ),
+        jobs: refs(raisedJobIds, records),
       },
     },
   };
@@ -470,9 +469,10 @@ export async function founderView(scope: BusinessScope, now: Date): Promise<Foun
         ),
       ),
   ]);
+  // A refund card is always raised on a job.
   const records = await loadJobs(
     scope,
-    openRefunds.map((row) => row.jobId),
+    openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
   );
   return {
     week: weekStatsThis,
@@ -481,8 +481,8 @@ export async function founderView(scope: BusinessScope, now: Date): Promise<Foun
     previousMonth: monthBefore,
     founderRefunds: openRefunds.flatMap((row) => {
       const amount = amountPence(row.context);
-      const title = records.get(row.jobId)?.card.title;
-      if (amount === null || !title) return [];
+      const title = row.jobId ? records.get(row.jobId)?.card.title : undefined;
+      if (amount === null || !row.jobId || !title) return [];
       return [
         {
           id: row.publicKey,
