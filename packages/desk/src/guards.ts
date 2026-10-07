@@ -416,10 +416,15 @@ function handymanArrivalTime(match: string): boolean {
   return (
     /^(?:(?:at|by|from|around|about)\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock)?$/i.test(text) ||
     /^(?:later today|this (?:morning|afternoon|evening))$/i.test(text) ||
-    /^(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half a|couple of|few)\s+(?:mins?|minutes?|hours?|hrs?)$/i.test(
+    /^(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half a|couple of|few)\s+(?:mins?|minutes?)$/i.test(
       text,
     ) ||
-    /^(?:within|in)\s+(?:\d+|a|an|one|two|three|four|five|six|seven|a couple of|a few)\s+hours?$/i.test(text)
+    /^(?:[1-9]|1[0-2]|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half a|couple of|few)\s+(?:hours?|hrs?)$/i.test(
+      text,
+    ) ||
+    /^(?:within|in)\s+(?:[1-9]|1[0-2]|a|an|one|two|three|four|five|six|seven|a couple of|a few)\s+hours?$/i.test(
+      text,
+    )
   );
 }
 
