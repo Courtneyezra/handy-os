@@ -371,24 +371,30 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             throw new Error(`the quote door does not play ${beat.do}`);
         }
         const view = await page();
+        if (view.state === 'expired')
+          throw new Error(`the quote door cannot report an expired quote in ${journey.id}`);
         const email = providers.email.sent
           .slice(emailAt)
           .filter((message) => message.to === business.customerEmail);
         const messages = providers.messaging.sent
           .slice(smsAt)
           .filter((message) => message.to.replace('whatsapp:', '') === business.customerPhone);
+        const received = [
+          ...messages.map((message) => message.body),
+          ...email.map((message) => message.text),
+        ];
         return {
-          received: [...messages.map((message) => message.body), ...email.map((message) => message.text)],
+          received,
           channel: email.length ? 'email' : (messages.at(-1)?.channel ?? null),
           template: null,
           elapsedMs: 0,
-          quote: view.state === 'accepted' ? 'accepted' : view.state === 'unavailable' ? 'none' : 'sent',
+          quote: view.state === 'accepted' ? 'accepted' : view.state === 'open' ? 'sent' : 'none',
           booked: (view.booking?.days.length ?? 0) > 0,
           forBen: false,
           notices: [],
           quoteLines: [],
           quoteAmounts: [],
-          hasQuoteLink: false,
+          hasQuoteLink: received.some((body) => /\/q\//.test(body)),
           recordedOnJob: false,
         } satisfies BeatObservation;
       },
