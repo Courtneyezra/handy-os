@@ -113,4 +113,5 @@ export {
   dateChangePicker,
   holdDateChange,
   confirmDateChange,
+  DateChangeFeeChangedError,
 } from './date-change';

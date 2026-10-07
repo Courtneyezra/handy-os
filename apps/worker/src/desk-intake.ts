@@ -134,9 +134,12 @@ const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => (
   outcome: { outcome: 'skipped', reason },
 });
 
+/** The handyman a burst goes to; `pickerFirst` when the desk may take it only by answering with the date picker. */
+type HandymanRoute = { to: string; pickerFirst: boolean };
+
 type Prepared =
   | { go: false; outcome: IntakeOutcome }
-  | { go: true; held: StoredCaseFile; turnIds: string[]; holder: string; routeTo: string | null };
+  | { go: true; held: StoredCaseFile; turnIds: string[]; holder: string; route: HandymanRoute | null };
 
 /** A pass that failed after it took a burst: `cause` is what failed, `holder` the burst it held. */
 export class BurstFailedError extends Error {
@@ -167,27 +170,41 @@ export async function handleInboundTurn(
   const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), quietMs));
   if (!prepared.go) return prepared.outcome;
 
-  const { held, turnIds, holder, routeTo } = prepared;
+  const { held, turnIds, holder, route } = prepared;
   const { file } = held;
   let result: DeskResult;
   try {
-    if (routeTo) {
+    // A booked job's date change is the desk's only when it answers with the picker; anything else stays his.
+    let read: DeskResult | null = null;
+    if (!route || route.pickerFirst) {
+      const burst = turnIds.map((id) => {
+        const turn = file.turns.find((t) => t.id === id);
+        if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
+        return turn;
+      });
+      read = await deps.desk.handleTurn(file, customerTurnOf(burst), {
+        ...(held.jobId ? { jobId: held.jobId } : {}),
+        ...(route ? { pickerOnly: true } : {}),
+      });
+    }
+    if (route && read?.decision !== 'send') {
       for (const id of turnIds) {
         const turn = file.turns.find((t) => t.id === id);
-        if (turn) turn.handledBy = `routed:${routeTo}`;
+        if (turn) turn.handledBy = `routed:${route.to}`;
       }
       file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
-      await withBusiness(db, context, (scope) => saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
+      const runId = read?.runId;
+      await withBusiness(db, context, (scope) =>
+        saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() }),
+      );
       if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
-      return { outcome: 'routed', caseFileId: file.id, turnIds, contractorPartyId: routeTo };
+      return { outcome: 'routed', caseFileId: file.id, turnIds, contractorPartyId: route.to };
     }
-    const burst = turnIds.map((id) => {
+    result = read!;
+    for (const id of turnIds) {
       const turn = file.turns.find((t) => t.id === id);
-      if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
-      return turn;
-    });
-    result = await deps.desk.handleTurn(file, customerTurnOf(burst), held.jobId ? { jobId: held.jobId } : {});
-    for (const turn of burst) turn.handledBy = result.runId;
+      if (turn) turn.handledBy = result.runId;
+    }
     file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
     await withBusiness(db, context, async (scope) => {
       const saved = await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: result.runId, now: now() });
@@ -290,8 +307,8 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     handed.handedAt = now.toISOString();
     await syncControl(scope, standing.file, from.partyId, row.conversationId, now);
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
-    const routeTo = await routeOf(scope, standing, live, handed.turnIds);
-    return { go: true, held, turnIds: handed.turnIds, holder, routeTo };
+    const route = await routeOf(scope, standing, live, handed.turnIds);
+    return { go: true, held, turnIds: handed.turnIds, holder, route };
   }
 
   const done = (t: Turn | undefined) => !!t && (!!t.handledBy || coveredByReply(standing!.file, t));
@@ -300,7 +317,8 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   const dateTarget = dateChangeMatch(row.body)
     ? (live.find((job) => job.jobId === row.jobId) ?? (live.length === 1 ? live[0] : undefined))
     : undefined;
-  const dateJobId = dateTarget && (await scheduled(scope, dateTarget.jobId)) ? dateTarget.jobId : null;
+  const dateJob = dateTarget && (await scheduled(scope, dateTarget.jobId)) ? dateTarget : null;
+  const dateJobId = dateJob?.jobId ?? null;
 
   // Everything the person has sent that the desk has not read goes together, once they are quiet.
   // A reply that will be routed to the handyman on her one live job is not held for that window.
@@ -369,8 +387,8 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
       for (const turn of burst)
         await attributeTurnToJob(scope, { turnId: turn.id, jobId: standing.jobId, by: DESK_INTAKE });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
-    const routeTo = await routeOf(scope, standing, live, wait.turnIds);
-    return { go: true, held, turnIds: wait.turnIds, holder, routeTo };
+    const route = await routeOf(scope, standing, live, wait.turnIds);
+    return { go: true, held, turnIds: wait.turnIds, holder, route };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
   const repeatJobId = repeatJobIdOf(first);
@@ -394,7 +412,8 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     jobId,
     by: DESK_INTAKE,
   });
-  return { go: true, held, turnIds: wait.turnIds, holder, routeTo: null };
+  const route = dateJob ? { to: dateJob.contractorPartyId, pickerFirst: true } : null;
+  return { go: true, held, turnIds: wait.turnIds, holder, route };
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {
@@ -405,23 +424,37 @@ async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> 
   return job?.stage === 'scheduled';
 }
 
+/**
+ * A date change on a booked job goes to the desk first, on a file of that job, for the picker; the
+ * desk passes it back to the handyman unless the picker answers it. A file open on another job
+ * would not be that job's, so the turn is routed to him as any other.
+ */
+async function pickerFirst(
+  scope: BusinessScope,
+  body: string,
+  jobId: string,
+  standing: StoredCaseFile | null,
+): Promise<boolean> {
+  if (standing && standing.jobId !== jobId) return false;
+  return !!dateChangeMatch(body) && (await scheduled(scope, jobId));
+}
+
 /** The handyman a burst on an open file goes to: the file's job is live and every turn of the burst is on it. */
 async function routeOf(
   scope: BusinessScope,
   standing: StoredCaseFile,
   live: { jobId: string; contractorPartyId: string }[],
   turnIds: string[],
-): Promise<string | null> {
+): Promise<HandymanRoute | null> {
   const job = live.find((j) => j.jobId === standing.jobId);
   if (!job || !turnIds.length) return null;
   const rows = await scope.tx
     .select({ jobId: turns.jobId, body: turns.body })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, turnIds)));
-  if (rows.some((r) => dateChangeMatch(r.body)) && (await scheduled(scope, job.jobId))) return null;
-  return rows.length === turnIds.length && rows.every((r) => r.jobId === job.jobId)
-    ? job.contractorPartyId
-    : null;
+  if (rows.length !== turnIds.length || rows.some((r) => r.jobId !== job.jobId)) return null;
+  const pickerFirst = rows.some((r) => dateChangeMatch(r.body)) && (await scheduled(scope, job.jobId));
+  return { to: job.contractorPartyId, pickerFirst };
 }
 
 /**
@@ -472,8 +505,8 @@ async function routeOrHold(
     // the desk already has open.
     const named = live.find((job) => job.jobId === row.jobId);
     if (!named) return null;
-    if (dateChangeMatch(row.body) && (await scheduled(scope, named.jobId))) return null;
     if (live.length === 1 && standing?.jobId === named.jobId) return null;
+    if (await pickerFirst(scope, row.body, named.jobId, standing)) return null;
     return {
       outcome: 'routed',
       caseFileId: null,
@@ -504,7 +537,7 @@ async function routeOrHold(
   // different job stays open and does not take the message.
   if (standing?.jobId === only.jobId) return null;
   await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
-  if (dateChangeMatch(row.body) && (await scheduled(scope, only.jobId))) return null;
+  if (await pickerFirst(scope, row.body, only.jobId, standing)) return null;
   return {
     outcome: 'routed',
     caseFileId: null,

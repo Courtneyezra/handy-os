@@ -26,7 +26,13 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { GUARD_NAMES, openCaseFileOf, type DeskLike, type DeskResult } from '@handy-os/desk';
+import {
+  GUARD_NAMES,
+  openCaseFileOf,
+  type DeskLike,
+  type DeskResult,
+  type TurnOptions,
+} from '@handy-os/desk';
 import { handleInboundTurn } from './desk-intake';
 
 const TEST = systemActor('test');
@@ -927,6 +933,86 @@ describe('a message from a customer with more than one live job', () => {
       );
       expect(thread?.messages.map((m) => m.id)).not.toContain(later.turnId);
     }
+  });
+});
+
+describe('a date change on a booked job a handyman holds', () => {
+  /** Her file is open on the job, which is booked with the handyman. */
+  async function booked() {
+    const phone = mobile();
+    const opening: DeskLike = {
+      handleTurn: async (file) => answered(file.parties[0]!.personId),
+      clockPass: async () => {
+        throw new Error('no clock pass');
+      },
+    };
+    const lead = await writesIn(phone, 'Can you fix a dripping tap?');
+    await handleInboundTurn(t.db, business, lead.turnId, { desk: opening, now: () => NOW, quietMs: 0 });
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, lead.partyId));
+    const jobId = stored?.jobId;
+    if (!jobId) throw new Error('the enquiry opened no job');
+    await setStage(jobId, 'enquiry', 'accepted');
+    await assignLead(jobId, business.parties.contractor);
+    await setStage(jobId, 'accepted', 'scheduled');
+    return { phone, jobId, fileId: stored.file.id };
+  }
+
+  /** A desk that answers only as the picker would: `send` when it sent one, `none` when it did not. */
+  function pickerDesk(sends: boolean) {
+    const asked: TurnOptions[] = [];
+    const desk: DeskLike = {
+      handleTurn: async (file, _turn, opts = {}) => {
+        asked.push(opts);
+        const result = answered(file.parties[0]!.personId);
+        return sends ? { ...result, decision: 'send', delivered: true } : result;
+      },
+      clockPass: async () => {
+        throw new Error('no clock pass');
+      },
+    };
+    return { desk, asked };
+  }
+
+  it('still reaches the handyman when it is mixed with other work and the desk sends no picker', async () => {
+    const { phone, jobId, fileId } = await booked();
+    const { desk, asked } = pickerDesk(false);
+    const mixed = await writesIn(
+      phone,
+      "the tap's dripping again, can he come another day this week and bring a washer",
+    );
+    const outcome = await handleInboundTurn(t.db, business, mixed.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(asked).toEqual([{ jobId, pickerOnly: true }]);
+    expect(outcome).toEqual({
+      outcome: 'routed',
+      caseFileId: fileId,
+      turnIds: [mixed.turnId],
+      contractorPartyId: business.parties.contractor,
+    });
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, { jobId, partyId: business.parties.contractor, desk: false, now: NOW }),
+    );
+    expect(thread?.messages.map((m) => m.id)).toContain(mixed.turnId);
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, mixed.partyId));
+    expect(stored?.file.turns.find((turn) => turn.id === mixed.turnId)?.handledBy).toBe(
+      `routed:${business.parties.contractor}`,
+    );
+  });
+
+  it('is answered by the desk when it sends the date picker', async () => {
+    const { phone, jobId } = await booked();
+    const { desk, asked } = pickerDesk(true);
+    const move = await writesIn(phone, 'Can we move the booking to another day?');
+    const outcome = await handleInboundTurn(t.db, business, move.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(asked).toEqual([{ jobId, pickerOnly: true }]);
+    expect(outcome).toMatchObject({ outcome: 'handled', turnIds: [move.turnId] });
   });
 });
 

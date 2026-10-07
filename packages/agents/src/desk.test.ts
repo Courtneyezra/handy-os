@@ -1027,4 +1027,53 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
       expect(door.calls('composer')).toBe(0);
     },
   );
+
+  it('sends nothing for a mixed message on a booked job its handyman holds, so it stays his', async () => {
+    let asked = 0;
+    const door = tapDoor(['Thanks, what is the postcode?'], {
+      dateChange: async () => {
+        asked += 1;
+        return { url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 };
+      },
+      models: {
+        router: ({ n }) =>
+          n === 1
+            ? routerReading()
+            : routerReading({
+                intent: 'changing_booked_date',
+                exception: 'date_change',
+                asks: [
+                  { intent: 'changing_booked_date', words: 'can he come another day this week' },
+                  { intent: 'quote_request', words: "the tap's dripping again" },
+                ],
+              }),
+      },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const sentBefore = door.gate.sent.length;
+    const composedBefore = door.calls('composer');
+    const turn = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: "the tap's dripping again, can he come another day this week and bring a washer",
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!turn.ok) throw new Error(turn.reason);
+    const result = await door.desk.handleTurn(file, turn.value, { pickerOnly: true });
+    expect(result.decision).toBe('none');
+    expect(result.delivered).toBe(false);
+    expect(asked).toBe(0);
+    expect(door.gate.sent).toHaveLength(sentBefore);
+    expect(door.calls('composer')).toBe(composedBefore);
+    expect(file.held).toHaveLength(0);
+  });
 });

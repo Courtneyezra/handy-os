@@ -116,6 +116,7 @@ import {
   dateChangePicker,
   holdDateChange,
   confirmDateChange,
+  DateChangeFeeChangedError,
   BookingNotConfirmedError,
   BookingNotFoundError,
   addDays,
@@ -753,7 +754,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (error instanceof SlotUnavailableError) return json(409, { error: 'slot_unavailable' }, cors);
       if (error instanceof BookingNotConfirmedError || error instanceof BookingNotFoundError)
         return json(409, { error: 'not_booked' }, cors);
-      if (error instanceof Error && error.message === 'date_change_fee_changed')
+      if (error instanceof DateChangeFeeChangedError)
         return json(409, { error: 'date_change_fee_changed' }, cors);
       throw error;
     }

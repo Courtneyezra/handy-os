@@ -16,7 +16,7 @@ import {
 } from './bookings';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, openDays } from './capacity';
 import { capacityOverDays } from './resolver';
-import { SLOT_TIMES, type SlotType } from './slot-times';
+import { SLOT_CAPACITY_MIN, SLOT_TIMES, type SlotType } from './slot-times';
 import { addDays, isDay, ukDay, ukParts } from './uk-time';
 const { bookings, jobs } = schema;
 
@@ -29,6 +29,17 @@ export function bookedStart(day: string, slot: SlotType): Date {
 }
 export const lateDateChangeFee = (day: string, slot: SlotType, now: Date): number =>
   bookedStart(day, slot).getTime() - now.getTime() < 24 * 60 * 60_000 ? 1500 : 0;
+
+/** The late fee the customer accepted is not the one that applies now. */
+export class DateChangeFeeChangedError extends Error {
+  constructor(
+    readonly jobId: string,
+    readonly feePence: number,
+  ) {
+    super(`the date change fee for job ${jobId} is now ${feePence} pence`);
+    this.name = 'DateChangeFeeChangedError';
+  }
+}
 
 async function bookedJob(scope: BusinessScope, jobId: string) {
   const booking = await loadJobBooking(scope, jobId);
@@ -107,7 +118,7 @@ export async function holdDateChange(
     now,
   );
   const days = daysFor(capacities, input.slot, original.minutes);
-  if (!days || original.minutes > 240 !== (input.slot === 'full_day'))
+  if (!days || original.minutes > SLOT_CAPACITY_MIN.am !== (input.slot === 'full_day'))
     throw new SlotUnavailableError(input.day, input.slot);
   const id = randomUUID();
   const holdExpiresAt = new Date(now.getTime() + SLOT_HOLD_MINUTES * 60_000);
@@ -168,7 +179,7 @@ export async function confirmDateChange(
     throw new SlotUnavailableError(held.firstDay, held.slot);
   }
   const feePence = lateDateChangeFee(current.firstDay, current.slot, now);
-  if (input.acceptedFeePence !== feePence) throw new Error('date_change_fee_changed');
+  if (input.acceptedFeePence !== feePence) throw new DateChangeFeeChangedError(input.jobId, feePence);
   if (
     held.holdExpiresAt <= now ||
     current.minutes !== held.minutes ||

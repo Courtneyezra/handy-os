@@ -330,6 +330,8 @@ interface RunContext {
   offerAnswerLine: FixedLine | null;
   /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
   jobId: string | null;
+  /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
+  pickerOnly: boolean;
 }
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
@@ -741,6 +743,7 @@ export class Desk implements DeskLike {
       lateArrivals: opts.lateArrivals ?? null,
       offerAnswerLine: null,
       jobId: opts.jobId ?? null,
+      pickerOnly: opts.pickerOnly ?? false,
     };
     let result: DeskResult;
     try {
@@ -1147,6 +1150,14 @@ export class Desk implements DeskLike {
           : { ...result, decision: 'hold', note: sent.reason };
       }
     }
+    if (ctx.pickerOnly)
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'not a date change the picker answers: the turn stays with the assigned handyman',
+      );
 
     // The call offer (rulings 250, 258, 259), only while call-first is switched on: an offer
     // standing on the conversation is read against this turn in code. A decline is recorded before
