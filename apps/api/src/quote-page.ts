@@ -743,7 +743,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!answer.success) return { invalid: true as const };
         await confirmDateChange(scope, { ...answer.data, jobId: standing.jobId, by }, now);
         return {
-          page: await pageOf(scope, standing, now, false, apiBase),
+          page: await pageOf(scope, standing, now, false, apiBase, payable),
         };
       });
       if (!result) return json(404, NOT_FOUND, cors);
