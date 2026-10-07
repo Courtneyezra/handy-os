@@ -980,11 +980,13 @@ export async function balanceExceptions(scope: BusinessScope, now: Date): Promis
     const daysSincePresented = Math.floor((now.getTime() - view.presentedAt.getTime()) / DAY_MS);
     const optedOut = await optOutsOfParty(scope, invoice.customerPartyId);
     const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));
+    const remindersSuppressed =
+      stopped === 'all' || (optedOut.length > 0 && (await isOpeningInvoice(scope, invoice.id)));
     const reason: BalanceExceptionReason | null = invoice.balanceUndeliveredAt
       ? 'undelivered'
       : !invoice.balancePayUrl
         ? 'no_payment_link'
-        : stopped === 'all' && daysSincePresented >= FIRST_REMINDER_DAY
+        : remindersSuppressed && daysSincePresented >= FIRST_REMINDER_DAY
           ? 'do_not_contact'
           : daysSincePresented >= BALANCE_ESCALATION_STEP
             ? 'day_30'
