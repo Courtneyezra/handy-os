@@ -1009,9 +1009,7 @@ describe('collecting opening invoices', () => {
   it.each(['initial', 'reminder'] as const)(
     'keeps an uncontactable opening balance visible on %s collection',
     async (path) => {
-      const customerPartyId = await first((scope) =>
-        createParty(scope, { createdFrom: 'import', by: TEST }),
-      );
+      const customerPartyId = await first((scope) => createParty(scope, { createdFrom: 'import', by: TEST }));
       const prepared = await opening(customerPartyId);
       const invoiceId = prepared.invoice.invoiceId;
       const sent = recording();
