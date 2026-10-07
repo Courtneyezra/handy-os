@@ -1,0 +1,28 @@
+import '@fontsource/poppins/latin-400.css';
+import '@fontsource/poppins/latin-600.css';
+import '@handy-os/ui/tokens.css';
+import '@handy-os/ui/components.css';
+import '../src/styles.css';
+import { createRoot } from 'react-dom/client';
+import { ClockProvider } from '../src/lib/clock';
+import { App } from '../src/app';
+import { QuoteApp, quoteTokenOf } from '../src/quote/QuoteApp';
+import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
+import { FakeSession, fakeSignedIn } from '../src/session/fake';
+const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
+const person = localStorage.getItem('iphone-person') ?? 'handyman';
+const token = quoteTokenOf(location.pathname);
+const enquiry = enquiryBusinessIdOf(location.pathname);
+createRoot(document.getElementById('root')!).render(
+  <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
+    {token ? (
+      <QuoteApp token={token} search={location.search} />
+    ) : enquiry ? (
+      <EnquireApp businessId={enquiry} />
+    ) : (
+      <FakeSession session={fakeSignedIn({ businessId: fixture.businessId, getToken: async () => person })}>
+        <App />
+      </FakeSession>
+    )}
+  </ClockProvider>,
+);
