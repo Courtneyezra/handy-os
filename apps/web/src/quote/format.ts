@@ -55,5 +55,18 @@ export function durationLabel(minutes: number): string {
   return `about ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
 
-/** A WhatsApp link to a number in E.164. */
-export const whatsappLink = (e164: string): string => `https://wa.me/${e164.replace(/\D/g, '')}`;
+/** A WhatsApp link to a number in E.164, with the customer's words filled in when she is asking something. */
+export function whatsappLink(e164: string, text?: string): string {
+  const base = `https://wa.me/${e164.replace(/\D/g, '')}`;
+  return text ? `${base}?text=${encodeURIComponent(text)}` : base;
+}
+
+/** Today's calendar day in the UK, as `YYYY-MM-DD`. A date the tracker compares with the booking. */
+export function ukDayOf(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}

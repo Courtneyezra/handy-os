@@ -7,6 +7,7 @@ import {
   dayLabel,
   durationLabel,
   pounds,
+  ukDayOf,
   whatsappLink,
 } from './format';
 
@@ -50,7 +51,15 @@ describe('how a customer reads a quote', () => {
     ]);
   });
 
-  it('links to WhatsApp by the digits of the number', () => {
+  it('links to WhatsApp by the digits of the number, and fills in what she is asking', () => {
     expect(whatsappLink('+447700900123')).toBe('https://wa.me/447700900123');
+    expect(whatsappLink('+44 7700 900123', 'I would like to change the date')).toBe(
+      'https://wa.me/447700900123?text=I%20would%20like%20to%20change%20the%20date',
+    );
+  });
+
+  it('names today in the UK, including after midnight there', () => {
+    expect(ukDayOf(at('2026-10-06T10:00:00Z'))).toBe('2026-10-06');
+    expect(ukDayOf(at('2026-10-06T23:30:00Z'))).toBe('2026-10-07');
   });
 });

@@ -555,6 +555,31 @@ describe('the web form', () => {
   it('is not found for a business that does not exist', async () => {
     expect((await post(enquiry(), randomUUID())).status).toBe(404);
   });
+
+  it('lets the web app read the form from another origin when that origin is named', async () => {
+    const open = createChannelRoutes({
+      db: t.db,
+      publicBaseUrl: `${BASE}/`,
+      webBaseUrl: 'https://app.handy.example.invalid',
+      secretsFor: (businessId) => secrets.get(businessId) ?? null,
+      providersFor: () => providers,
+      now: () => NOW,
+    });
+    const preflight = await open(
+      new Request(`http://internal:8080/v1/forms/${seeded.first.businessId}/enquiry`, { method: 'OPTIONS' }),
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('https://app.handy.example.invalid');
+    const posted = await open(
+      new Request(`http://internal:8080/v1/forms/${seeded.first.businessId}/enquiry`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(enquiry()),
+      }),
+    );
+    expect(posted.headers.get('access-control-allow-origin')).toBe('https://app.handy.example.invalid');
+    expect(posted.status).toBe(201);
+  });
 });
 
 describe('the routes', () => {

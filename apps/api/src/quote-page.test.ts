@@ -27,6 +27,7 @@ import {
   completeJob,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  setMoneySetting,
   signFakeWebhook,
   type FakeDocumentStore,
   type FakePaymentProvider,
@@ -729,13 +730,19 @@ describe('the payment provider’s webhook', () => {
     expect(moved).toEqual({ actor: 'system:payment-provider', payload: { from: 'quoted', to: 'scheduled' } });
 
     // The customer's page: accepted, with the date and what is left to pay.
-    expect(await page(token)).toMatchObject({
+    // Trust is absent until a later test sets it: this database is shared by the file.
+    const accepted = await page(token);
+    expect(accepted).toMatchObject({
       state: 'accepted',
       dates: [],
       checkout: null,
       booking: { days: [WED], slot: 'am', paidPence: 6_900, balancePence: 13_500 },
       quote: { totalPence: 20_400 },
+      visit: 'booked',
+      photos: [],
+      bookAgainPath: `/enquire/${seeded.first.businessId}`,
     });
+    expect(accepted.trust).toBeUndefined();
     // Accepted, it takes no second payment.
     const again = await post(path('checkout', token), { ...DEPOSIT, day: THU });
     expect([again.status, await again.json()]).toEqual([409, { error: 'already_accepted' }]);
@@ -758,6 +765,9 @@ describe('the payment provider’s webhook', () => {
     );
     const shown = await page(token);
     expect(shown.booking?.invoiceUrl).toBe(presented.invoiceUrl);
+    expect(shown.visit).toBe('done');
+    expect(shown.photos).toEqual([{ label: 'Finished work' }]);
+    expect(shown.booking?.balancePayUrl).toBe(presented.payUrl);
     expect(presented.invoiceUrl.startsWith(`${API}/public/v1/invoices/`)).toBe(true);
 
     const served = await routes(new Request(presented.invoiceUrl));
@@ -1186,6 +1196,7 @@ describe('extra work found on site, answered on the quote page', () => {
       await (await telling(new Request(`${API}${path('view', token)}`))).json(),
     );
     expect(before.state).toBe('accepted');
+    expect(before.visit).toBe('arrived');
     expect(before.extraWork).toMatchObject({ title: 'Board over the hole', otherWorkChanged: false });
     expect(before.extraWork?.lines.map((line) => line.description)).toContain('Board over the hole');
     expect(before.extraWork?.pricePence).toBeGreaterThan(0);
@@ -1260,6 +1271,23 @@ describe('extra work found on site, answered on the quote page', () => {
       newQuoteLinkToken(seeded.first.businessId),
     );
     expect(stranger.status).toBe(404);
+
+    // The invoice still charges the quote less the deposit, so the larger balance shown has no pay link.
+    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId, by: TEST },
+      { provider: payments, pdf: { documents, publicBaseUrl: API }, deliver: async () => {}, at: now },
+    );
+    expect(presented.payUrl).not.toBeNull();
+    const done = QuotePageView.parse(
+      await (await telling(new Request(`${API}${path('view', token)}`))).json(),
+    );
+    expect(done.visit).toBe('done');
+    expect(done.booking?.balancePence).toBe(Math.max(0, edited.totalPence - done.booking!.paidPence));
+    expect(done.booking?.balancePence).not.toBe(13_500);
+    expect(done.booking?.balancePayUrl).toBeNull();
     expect(errors).toEqual([]);
   });
 
@@ -1321,5 +1349,52 @@ describe('extra work found on site, answered on the quote page', () => {
     const shown = QuotePageView.parse(await (await get(path('view', token))).json());
     expect(shown.extraWork?.extraWorkId).toBe(held.extraWorkId);
     expect(errors).toEqual([]);
+  });
+});
+
+describe('a concern about a paid job, and the trust line', () => {
+  it('refuses a concern before she has paid, and raises one complaint once she has', async () => {
+    const { token, jobId } = await quoted();
+    const early = await post(path('concern', token), { reason: 'not_happy' });
+    expect([early.status, await early.json()]).toEqual([409, { error: 'not_ready' }]);
+    expect((await post(path('concern', token), { reason: 'refund' })).status).toBe(422);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'complaint')).toEqual([]);
+
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(2));
+    now = minutesOn(3);
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+
+    const told = await post(path('concern', token), { reason: 'not_right' });
+    expect(told.status).toBe(200);
+    expect(QuotePageView.parse(await told.json()).state).toBe('accepted');
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'complaint')).toMatchObject([
+      { reason: 'not_right' },
+    ]);
+
+    // The same open complaint is the row already raised. A second reason does not open another.
+    expect((await post(path('concern', token), { reason: 'not_happy' })).status).toBe(200);
+    const complaints = (await exceptionsOf(jobId)).filter((item) => item.kind === 'complaint');
+    expect(complaints).toMatchObject([{ reason: 'not_right' }]);
+    expect(errors).toEqual([]);
+  });
+
+  it('prints the trust line only from settings the business has set', async () => {
+    const { token } = await quoted();
+    expect((await page(token)).trust).toBeUndefined();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setMoneySetting(scope, 'invoice.dbs', 'Identity checked', TEST);
+      await setMoneySetting(scope, 'invoice.insured', 'Insured for the work', TEST);
+      await setMoneySetting(scope, 'invoice.review_summary', 'Customers say the work is careful', TEST);
+    });
+    // Last in the file: these settings stay on the shared database.
+    const shown = await page(token);
+    expect(shown.trust).toEqual({
+      identity: 'Identity checked',
+      insured: 'Insured for the work',
+      rating: 'Customers say the work is careful',
+    });
+    expect(JSON.stringify(shown)).not.toContain('4.9');
+    expect(JSON.stringify(shown)).not.toContain('You earn');
   });
 });

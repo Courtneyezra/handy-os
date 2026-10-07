@@ -1,7 +1,7 @@
 # @handy-os/web
 
 The web app. Two dashboards are built, Ben works his queue from one of them, the handyman has his
-suggested day, and the customer's quote page books, pays and answers extra work:
+suggested day, and the customer has the quote page, the tracker and the web form:
 
 - **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
   waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
@@ -15,12 +15,14 @@ suggested day, and the customer's quote page books, pays and answers extra work:
   jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
   her himself, which leaves it on no job. Beside it, every open job (`/desk/jobs`), to look at.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
-  approved quote, the assigned handyman's name, the dates his diary can offer, and takes one payment:
-  the deposit, or the whole price. Once booked, extra work the handyman found on site is shown there
-  for the customer to accept or decline, and after they accept it the page shows the job as it now
-  stands, its new total, and that total less what is paid as due when the job is done. The founder's
-  views, and every other action (answering an offer, approving a quote) are later changes.
-  `docs/personas.md` says who each screen is for.
+  approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
+  in one step. The balance is said under the button. There is no pay-later option. Once booked, the
+  same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
+  work is accepted or declined, then the finished work and the balance. A trust line is shown only
+  when the business has set one. The web form (`/enquire/:businessId`) starts an enquiry: the postcode
+  and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
+  email, and the success view does not read her number back. The founder's views are a later change. `docs/personas.md` says who each
+  screen is for.
 
 ## How it is put together
 
@@ -31,7 +33,8 @@ suggested day, and the customer's quote page books, pays and answers extra work:
 | `src/shell/`   | The frame and the navigation                                                                               |
 | `src/ui/`      | Page chrome the design system leaves to a screen: titles, sections, empty and loading states               |
 | `src/screens/` | The screens. Thin: they lay out what a route answered and decide nothing                                   |
-| `src/quote/`   | The customer's quote page, as its own small app: no session, no shell                                      |
+| `src/quote/`   | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell          |
+| `src/enquire/` | The web enquiry form, also outside the signed-in shell                                                     |
 
 Three rules hold it together:
 
@@ -91,4 +94,5 @@ everyone else the sign-in, which offers no way to sign up.
 `pnpm test` runs them with the rest. The screens are tested through the whole app (`src/test/harness.tsx`):
 a fixed session, a fixed clock, and an API that is a table of answers, each checked against the
 contract so a test cannot render a shape the API would never send. The quote page is tested on its own
-(`src/quote/`): the same rule, and no session, because the link is the credential.
+(`src/quote/`) and the web form (`src/enquire/`): the same rule, and no session, because the link, or the
+business in the form's address, is the credential.

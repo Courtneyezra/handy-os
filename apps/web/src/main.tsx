@@ -9,6 +9,7 @@ import './styles.css';
 import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
+import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
 import { QuoteApp, quoteTokenOf } from './quote/QuoteApp';
 import { chooseSession } from './session/choose';
 
@@ -29,12 +30,20 @@ const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
 
-// A customer's quote is read by whoever holds its link: that page loads no login provider at all.
+// A customer's quote is read by whoever holds its link, and the web form by whoever opens it.
+// Neither loads a login provider. The signed-in app is everything else.
 const quoteToken = quoteTokenOf(window.location.pathname);
+const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 if (quoteToken) {
   root.render(
     <StrictMode>
       <QuoteApp token={quoteToken} search={window.location.search} api={api} />
+    </StrictMode>,
+  );
+} else if (enquiryBusinessId) {
+  root.render(
+    <StrictMode>
+      <EnquireApp businessId={enquiryBusinessId} api={api} />
     </StrictMode>,
   );
 } else {
