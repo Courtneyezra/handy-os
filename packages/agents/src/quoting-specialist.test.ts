@@ -42,7 +42,7 @@ const gateLine = {
   assumptions: [] as string[],
   notIncluded: [] as string[],
 };
-const tapOnly = { lines: [tapLine], customerType: 'homeowner' as const, missing: [] as string[] };
+const tapOnly = { lines: [tapLine], missing: [] as string[] };
 const tapAndGate = { ...tapOnly, lines: [tapLine, gateLine] };
 
 function fixture(text: string, jobType: string): CaseFile {
@@ -71,6 +71,16 @@ function fixture(text: string, jobType: string): CaseFile {
     by: 'scoping',
   });
   if (!recorded.ok) throw new Error(recorded.reason);
+  const postcode = /[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}/.exec(text)?.[0];
+  if (postcode) {
+    const located = recordFact(file, {
+      key: 'location',
+      value: postcode,
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!located.ok) throw new Error(located.reason);
+  }
   return file;
 }
 
@@ -358,6 +368,16 @@ describe('when the draft does and does not run', () => {
     expect(file.job.quoteRef).toBe('quote-existing');
   });
 
+  it('a job with no full postcode on the file is not drafted, and no model is asked', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = fixture('Hi, my kitchen tap is leaking', 'leaking kitchen mixer tap');
+    await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
+    expect(drafts).toEqual([]);
+    expect(client.calls).toEqual([]);
+    expect(file.job.quoteRef).toBeNull();
+  });
+
   it('holds before any model call when no job is open', async () => {
     const { lane: quoting, drafts } = lane();
     quoting.jobIdOf = () => null;
@@ -384,7 +404,6 @@ describe('the desk drafts a scoped job', () => {
         notIncluded: [] as string[],
       },
     ],
-    customerType: 'homeowner' as const,
     missing: [] as string[],
   };
 
@@ -466,7 +485,6 @@ describe('the desk drafts a scoped job', () => {
                     notIncluded: [],
                   },
                 ],
-                customerType: 'homeowner',
                 missing: [],
               }
             : scopingReading({
@@ -489,6 +507,53 @@ describe('the desk drafts a scoped job', () => {
     expect(file.job.quoteRef).toBeNull();
     expect(file.ledger.find((l) => l.subject === JOB_LIST_SUBJECT)?.askCount).toBe(1);
     expect(file.callOffer ?? null).toBeNull();
+  });
+
+  it('a customer saying "yes go ahead" while scoping drafts nothing, and is held for a person', async () => {
+    const drafts: DraftInput[] = [];
+    const door = new StubDoor({
+      quoting: {
+        jobIdOf: () => 'job-1',
+        draft: {
+          draft: async (input) => {
+            drafts.push(input);
+            return {
+              quoteId: 'quote-1',
+              versionId: 'version-1',
+              created: true,
+              estimatorFailed: null,
+              lines: [],
+            };
+          },
+        },
+      },
+      models: {
+        router: ({ user }) =>
+          /go ahead/.test(user)
+            ? routerReading({
+                intent: 'accepting_in_chat',
+                asks: [{ intent: 'accepting_in_chat', words: 'yes go ahead' }],
+                turnKind: 'answer',
+              })
+            : routerReading(),
+        specialist: ({ system }) =>
+          system.includes('lines of a quote')
+            ? intake
+            : scopingReading({
+                facts: [{ key: 'job_type', value: 'dripping kitchen mixer tap' }],
+                answeredSubjects: ['job'],
+              }),
+        composer: () => composerWrites("Thanks. What's the postcode for the job?"),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen mixer tap is dripping' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'yes go ahead' });
+    expect(file.stage).toBe('scoping');
+    expect(drafts).toEqual([]);
+    expect(file.job.quoteRef).toBeNull();
+    expect(door.models.calls.filter((c) => c.system.includes('lines of a quote'))).toEqual([]);
+    const held = file.held.find((i) => i.reason.startsWith('no_lane: the quoting lane'));
+    expect(held?.asked).toMatch(/go ahead/);
   });
 
   it('drafts on the clock two quiet hours later and sends nothing', async () => {

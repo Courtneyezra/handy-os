@@ -22,6 +22,7 @@ import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
   ask,
+  isReady,
   isTurnOf,
   ledgerEntry,
   messagesOf,
@@ -42,12 +43,11 @@ import { ToolConnection, isRefusal } from './tools/connection';
 import { laneSharedContext } from './tools/shared-server';
 import { frozenCopy } from './tools/servers';
 
-const CUSTOMER_TYPES = ['homeowner', 'landlord', 'agent', 'business'] as const;
-
 /** A `missing` label saying the work is not the quote's: withdrawn, or gas or asbestos. */
 const RE_NOT_A_LINE = /\b(?:withdrawn|withdrew|no longer|not wanted|cancel(?:l?ed)?|dropped|gas|asbestos)\b/i;
 
-const SENT_STAGES = new Set(['quoted', 'accepted', 'booked', 'done']);
+/** A quote has gone out: the lane does not draft another, and a question about it is not answered here. */
+export const SENT_STAGES: ReadonlySet<string> = new Set(['quoted', 'accepted', 'booked', 'done']);
 
 /** Two quiet hours after "is that everything?" with no reply, the draft goes ahead (answer 187). */
 export const JOB_LIST_QUIET_MS = 2 * 3_600_000;
@@ -83,8 +83,7 @@ export const intakeOutputSchema = z.object({
     )
     .min(1)
     .max(16),
-  customerType: z.enum(CUSTOMER_TYPES),
-  /** Short labels of what the assigned handyman may want to check. Never a figure. */
+  /** Work the customer asked for that is not a line: withdrawn, or gas or asbestos. Never a figure. */
   missing: z.array(z.string().min(1).max(300)).max(12),
 });
 export type IntakeOutput = z.infer<typeof intakeOutputSchema>;
@@ -100,7 +99,6 @@ const clamp = (s: string, n: number): string => {
  */
 export function clampIntake(out: IntakeOutput): IntakeOutput {
   return {
-    customerType: out.customerType,
     missing: out.missing.map((m) => clamp(m, 40)).slice(0, 6),
     lines: out.lines.map((l) => ({
       title: clamp(l.title, 120),
@@ -116,10 +114,9 @@ export function clampIntake(out: IntakeOutput): IntakeOutput {
 const INTAKE_SYSTEM = [
   'You are the Quoting specialist. You never write to the customer. You turn the thread into the lines of a quote for the pricing engine to price, for the assigned handyman to approve. No prose and never a figure of money. You do not estimate time or a price.',
   'lines: one per piece of work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
-  'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line; if the assigned handyman may want to ask about it, name it in missing instead.',
+  'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
   'Gas work (a boiler, a combi, a gas hob, fire or appliance) and asbestos work are never a line: we do not take them on. Quote only the other work they asked for; artex is work we do.',
-  'customerType: homeowner unless they say landlord, letting agent or business.',
-  'missing: up to six short labels of what the assigned handyman may want to check before the quote goes out (e.g. "which tap", "wall material", "photo of the panel"). Photos are optional: name them only when they would change the price.',
+  'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>" or "gas or asbestos: <the work>". Nothing else; empty when there is none.',
   'Reply with the JSON object only.',
 ].join('\n');
 
@@ -255,7 +252,7 @@ function quotingConnection(
 
 /**
  * Draft a quote for the assigned handyman, or say why this turn does not. Never prose.
- * The desk decides when the job is ready; this does not ask that again.
+ * A job that is not ready (job type, full postcode, confirmed) is not drafted.
  */
 export function quote(
   file: CaseFile,
@@ -317,6 +314,12 @@ async function quoteThrough(
       proposal: { ...emptyProposal(true) },
       notes: [{ kind: 'quote_unpriced', drafted: true }],
       note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
+    });
+  }
+  if (!isReady(file)) {
+    return base({
+      proposal: emptyProposal(),
+      note: 'quoting: the job is not ready to draft',
     });
   }
   const jobList = jobListState(file, now());

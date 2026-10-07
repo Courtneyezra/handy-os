@@ -195,7 +195,7 @@ import {
   type OutboundGate,
 } from './gate';
 import { modelLayer, type ModelClient } from './models/clients';
-import { jobListState, quote, type QuotingLane } from './quoting-specialist';
+import { SENT_STAGES, jobListState, quote, type QuotingLane } from './quoting-specialist';
 import {
   COMPLAINT_FAMILY,
   keepRoute,
@@ -299,11 +299,8 @@ export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
 const OPT_OUT_HELD =
   'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
 
-/** The lanes this desk runs before a drafter is handed in. Quoting joins them when one is. */
+/** The lanes this desk runs before a drafter is handed in. Quoting joins them when one is and the job is ready. */
 const BUILT_LANES: ReadonlySet<string> = new Set(['scoping']);
-
-/** A quote has gone out: the lane does not draft another, and a question about it is not answered here. */
-const SENT_STAGES = new Set(['quoted', 'accepted', 'booked', 'done']);
 
 /** Turn kinds that ask the desk nothing: a thanks, a pause, a promise of more, not ready yet. */
 const ASKS_NOTHING: ReadonlySet<string> = new Set([
@@ -361,8 +358,8 @@ export class Desk implements DeskLike {
   }
 
   /** Scoping always. Quoting once a drafter is handed in. Anything else is held. */
-  private builtLanes(): ReadonlySet<string> {
-    return this.deps.quoting ? new Set(['scoping', 'quoting']) : BUILT_LANES;
+  private builtLanes(file: CaseFile): ReadonlySet<string> {
+    return this.deps.quoting && isReady(file) ? new Set(['scoping', 'quoting']) : BUILT_LANES;
   }
 
   private log(line: string): void {
@@ -2447,7 +2444,7 @@ export class Desk implements DeskLike {
     const lane = this.deps.quoting;
     if (!lane) return false;
     const sent = SENT_STAGES.has(file.stage);
-    const wanted = route.subjects.includes('quoting') || (isReady(file) && !file.job.quoteRef);
+    const wanted = isReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
     if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
     const result = await quote(file, turn, party, route, client, {
       lane,
@@ -2484,7 +2481,7 @@ export class Desk implements DeskLike {
 
   /**
    * A subject the router gave to a lane this desk does not run yet (Scheduling, Service, and
-   * Quoting when no drafter is handed in):
+   * Quoting when no drafter is handed in or the job is not ready):
    * it is held for a person, named for the lane that would have answered it, so the reply answers
    * the rest and says nothing of that part. Each part of one message is its own item (ruling 155);
    * a later message for the same lane is noted onto the card that stands and its words join what
@@ -2502,7 +2499,7 @@ export class Desk implements DeskLike {
     let held = false;
     for (const ask of route.asks.filter(only)) {
       const lanes = lanesFor(ask.intent, file.stage);
-      if (!lanes.length || lanes.some((l) => this.builtLanes().has(l))) continue;
+      if (!lanes.length || lanes.some((l) => this.builtLanes(file).has(l))) continue;
       // A lane the route did not carry is already a held ask of its own (`route.held`).
       if (!lanes.some((l) => route.subjects.includes(l))) continue;
       const lane = lanes.find((l) => route.subjects.includes(l)) ?? lanes[0]!;

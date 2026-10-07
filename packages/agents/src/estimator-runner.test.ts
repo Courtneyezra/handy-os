@@ -46,6 +46,42 @@ describe('the estimator runner', () => {
     expect(result.turns).toBe(2);
   });
 
+  it('shows the model every tool schema, and its own refused call on the next step', async () => {
+    let tries = 0;
+    const client = new FakeModelClient({
+      specialist: ({ n }) =>
+        n === 1
+          ? { tool: 'submit_build', input: { lines: [{ index: 0 }] } }
+          : { tool: 'submit_build', input: { lines: [{ lineIndex: 0 }] } },
+    });
+    const build = z.object({ lines: z.array(z.object({ lineIndex: z.number() })) });
+    await asEstimatorRunner(client).run({
+      name: 'quote-estimator',
+      system: 'Estimate. Never a price.',
+      goal: 'Fix the dripping kitchen tap',
+      maxTurns: 4,
+      maxTokens: 1000,
+      tools: [
+        {
+          name: 'submit_build',
+          description: 'Submit the estimate.',
+          inputSchema: build,
+          run: async (raw) => {
+            tries++;
+            build.parse(raw);
+            return { accepted: true };
+          },
+        },
+      ],
+    });
+    expect(tries).toBe(2);
+    const [first, second] = client.calls;
+    expect(first!.system).toContain('submit_build: Submit the estimate.');
+    expect(first!.system).toContain(JSON.stringify(z.toJSONSchema(build, { io: 'input' })));
+    expect(second!.user).toContain('You called submit_build with: {"lines":[{"index":0}]}');
+    expect(second!.user).toMatch(/Tool submit_build returned: \{"refused":/);
+  });
+
   it('throws a max_tokens failure with its own words, so the estimator can retry', async () => {
     const model = asQuotingModel(
       new FakeModelClient({ specialist: () => ({ error: 'stopped at max_tokens' }) }),

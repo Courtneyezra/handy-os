@@ -39,20 +39,33 @@ export function asQuotingModel(client: ModelClient): QuotingModel {
   };
 }
 
+/** Every tool's name, description and input schema, as the model reads them. */
+function toolsPrompt(tools: AgentRunRequest['tools']): string {
+  return [
+    'Each step is one call: {"tool": <name>, "input": <an object of that tool\'s input schema>}. The tools:',
+    ...tools.map(
+      (t) =>
+        `${t.name}: ${t.description}\nInput schema: ${JSON.stringify(z.toJSONSchema(t.inputSchema, { io: 'input' }))}`,
+    ),
+  ].join('\n\n');
+}
+
 /**
- * The estimator's tool loop. Each step names one tool. A thrown refusal is handed back as
- * `{ refused }`. `submit_build` without a refusal ends the loop.
+ * The estimator's tool loop. Each step names one tool. The model reads every tool's schema, and
+ * every call it made with what came back. A thrown refusal is handed back as `{ refused }`.
+ * `submit_build` without a refusal ends the loop.
  */
 export function asEstimatorRunner(client: ModelClient): AgentRunner {
   return {
     async run(request: AgentRunRequest) {
+      const system = `${request.system}\n\n${toolsPrompt(request.tools)}`;
       const transcript: string[] = [request.goal];
       for (let turns = 1; turns <= request.maxTurns; turns++) {
         const res = await client.structured({
           role: 'specialist',
           model: SPECIALIST_MODEL,
           effort: 'medium',
-          system: request.system,
+          system,
           user: transcript.join('\n\n'),
           schema: stepSchema,
           maxTokens: request.maxTokens,
@@ -60,6 +73,7 @@ export function asEstimatorRunner(client: ModelClient): AgentRunner {
         if (res.output == null) throw new Error(res.error ?? 'the model returned nothing');
         const step = stepSchema.parse(res.output);
         const tool = request.tools.find((t) => t.name === step.tool);
+        transcript.push(`You called ${step.tool} with: ${JSON.stringify(step.input)}`);
         if (!tool) {
           transcript.push(
             `No tool named ${step.tool}. Use one of: ${request.tools.map((t) => t.name).join(', ')}.`,
