@@ -1316,9 +1316,7 @@ async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): 
   const to =
     leg === 'assignee' && row.contractorPartyId
       ? await phoneOf(scope, row.contractorPartyId)
-      : row.contractorPartyId
-        ? settings.businessFallback
-        : settings.benPhone;
+      : settings.benPhone;
   if (!to) return HANGUP_TWIML;
   return (await inboundDial(scope, row, leg, to, deps)) ?? HANGUP_TWIML;
 }
@@ -1636,9 +1634,9 @@ export async function onInboundDialEnded(
     const callerGone = ended.callStatus?.toLowerCase() === 'completed';
     const next =
       line && !callerGone
-        ? nextInboundLeg({ assignee: assigneePhone, business: settings.businessFallback }, tried, line.number)
+        ? nextInboundLeg({ assignee: assigneePhone, business: settings.benPhone }, tried, line.number)
         : 'text';
-    if (next === 'business' && line && settings.businessFallback) {
+    if (next === 'business' && line && settings.benPhone) {
       const moved = await advance(
         scope,
         row,
@@ -1647,7 +1645,7 @@ export async function onInboundDialEnded(
         { assigneeTried: tried.assignee, businessTried: false, contractorPartyId: null },
         now,
       );
-      const twiml = await inboundDial(scope, moved, 'business', settings.businessFallback, deps);
+      const twiml = await inboundDial(scope, moved, 'business', settings.benPhone, deps);
       if (twiml) return { kind: 'twiml' as const, twiml, voice: settings.voice };
       await advance(scope, moved, ['ringing_business'], 'missed', { businessTried: true }, now);
       return { kind: 'miss' as const, bridgeId: row.id, voice: settings.voice };

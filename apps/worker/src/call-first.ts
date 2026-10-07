@@ -53,14 +53,7 @@ export function callFirst(
             ),
           );
         off = setting?.value === false;
-        const settings = await loadCallSettings(scope);
-        return off
-          ? 'call-first is off'
-          : !settings.enabled
-            ? 'bridge is off'
-            : !settings.benPhone
-              ? 'Ben has no handset configured'
-              : null;
+        return off ? 'call-first is off' : null;
       }),
     switchedOff: () => off,
     times: {

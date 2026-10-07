@@ -787,6 +787,48 @@ describe('an inbound call to the business number', () => {
     }
   });
 
+  it("falls back to Ben's handset after the assignee misses, with no office handset set", async () => {
+    const ben = '+441632960012';
+    await setSetting(business(), 'call.ben_e164', ben, 'value');
+    try {
+      const callSid = sid();
+      await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        callSid,
+      ]);
+      const next = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(next).toContain(ben);
+      expect(await row(open!.id)).toMatchObject({ status: 'ringing_business' });
+      await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'business',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      const [held] = await t.admin<{ count: number }>(
+        `select count(*)::int as count from exceptions where business_id = $1 and reason = 'call_back_now' and public_key = $2`,
+        [business().businessId, `call_back_now:${open!.id}`],
+      );
+      expect(held?.count).toBe(1);
+    } finally {
+      await setSetting(business(), 'call.ben_e164', '', 'value');
+    }
+  });
+
   it('ends as a miss and texts once when the caller hangs up while the assignee rings', async () => {
     const office = '+441632960012';
     await setSetting(business(), 'call.business_fallback_e164', office, 'value');

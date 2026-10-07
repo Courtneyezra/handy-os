@@ -57,14 +57,14 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 let n = 940;
-async function write(phone: string, text: string) {
+async function write(phone: string, text: string, business = seeded.first) {
   const result = await receiveMessage(
     t.db,
-    seeded.first,
+    business,
     {
       channel: 'sms',
       from: phone,
-      to: seeded.first.businessPhone,
+      to: business.businessPhone,
       body: text,
       providerMessageId: randomUUID(),
     },
@@ -84,9 +84,9 @@ const models = () =>
     composer: ({ n }) =>
       composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
   });
-async function work(client: FakeModelClient) {
+async function work(client: FakeModelClient, business = seeded.first) {
   at = new Date(at.getTime() + 10_000);
-  const result = await workDeskQueue(t.db, seeded.first, { providers, bridge, now, desk: { client } });
+  const result = await workDeskQueue(t.db, business, { providers, bridge, now, desk: { client } });
   expect(result.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
 }
 
@@ -306,5 +306,59 @@ describe('production call-first', () => {
       [seeded.first.businessId, 'call.ben_missed', 'ben:dial-fail-test'],
     );
     expect(queued[0]?.count).toBe(0);
+  });
+
+  it('offers the callback slots when Ben has no handset, and a due one goes on his desk', async () => {
+    const phone = `+447700900${n++}`;
+    await write(phone, 'Are you a real person?', seeded.second);
+    await work(models(), seeded.second);
+    const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
+    expect(offer).toEqual([expect.stringMatching(/^Would you like a call with Ben on .+\?$/)]);
+    expect(offer[0]).not.toContain('now');
+
+    const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);
+    const [slot] = await withBusiness(t.db, seeded.second, (scope) => nextCallbackSlots(scope, now()));
+    await withBusiness(t.db, seeded.second, (scope) =>
+      bookCallback(scope, lead.conversationId, slot!, now()),
+    );
+    const booked = (await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).find(
+      (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
+    )!;
+    const placed = voice.placed.length;
+    await ringCallback(t.db, seeded.second, booked.id, bridge, () => new Date(slot!.startsAt));
+    expect(voice.placed.length).toBe(placed);
+    expect(
+      (await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).some(
+        (row) => row.key === `call.remind:${booked.id}`,
+      ),
+    ).toBe(true);
+  });
+
+  it('holds a real-person question for Ben with no call promised once call-first is switched off', async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.settings).values({
+        id,
+        businessId: scope.businessId,
+        key: 'call.first_enabled',
+        kind: 'switch',
+        value: false,
+        changedBy: actor,
+      });
+      await appendEvent(scope, {
+        type: 'setting.changed',
+        subjectId: id,
+        actor,
+        payload: { key: 'call.first_enabled' },
+        idempotencyKey: `test:${id}`,
+      });
+    });
+    const phone = `+447700900${n++}`;
+    const arrived = await write(phone, 'Is this a bot?', seeded.second);
+    await work(models(), seeded.second);
+    expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
+    const stored = await withBusiness(t.db, seeded.second, (scope) => openCaseFileOf(scope, arrived.partyId));
+    expect(stored?.file.callOffer ?? null).toBeNull();
+    expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(true);
   });
 });
