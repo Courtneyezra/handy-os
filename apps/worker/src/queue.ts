@@ -76,7 +76,7 @@ export interface Worker {
   runDue(): Promise<RunSummary>;
   /** Poll for due work until stopped. */
   start(pollMs?: number): void;
-  /** Stop polling, and wait for the run in hand to finish. */
+  /** Stop polling, and wait for the batch in hand to finish: the run takes no further batch. */
   stop(): Promise<void>;
 }
 
@@ -199,7 +199,7 @@ export function createWorker(options: WorkerOptions): Worker {
 
   async function runDue(): Promise<RunSummary> {
     const summary: RunSummary = { done: 0, retried: 0, dead: 0 };
-    for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
+    for (let batch = 0; batch < MAX_BATCHES_PER_RUN && !draining; batch++) {
       const now = clock();
       const claimed = await claim(now);
       if (!claimed.length) break;
@@ -211,12 +211,14 @@ export function createWorker(options: WorkerOptions): Worker {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<unknown> = Promise.resolve();
   let stopped = true;
+  let draining = false;
 
   return {
     runDue,
     start(pollMs = 1_000) {
       if (!stopped) return;
       stopped = false;
+      draining = false;
       const tick = () => {
         running = runDue()
           .catch((error: unknown) => options.onError?.(error))
@@ -228,6 +230,7 @@ export function createWorker(options: WorkerOptions): Worker {
     },
     async stop() {
       stopped = true;
+      draining = true;
       if (timer) clearTimeout(timer);
       timer = null;
       await running;

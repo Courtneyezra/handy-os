@@ -7,10 +7,17 @@
  * Exit 1 when a journey file is invalid, a journey cites an answer the rulings record does not hold,
  * the record disagrees with itself, or it is behind the live record it was compared with.
  */
+import { pathToFileURL } from 'node:url';
+import { productionHostRefusal } from '@handy-os/contracts';
 import { checkpointsOf, loadJourneys, loadV1Journeys, type Journey } from './journey-schema';
 import { readRulings, rulingsProblems, staleness } from './rulings';
 
-function main(argv: string[]): number {
+export function main(argv: string[]): number {
+  const refusal = productionHostRefusal('pnpm evals:list', process.env);
+  if (refusal) {
+    console.error(refusal);
+    return 1;
+  }
   const sourceAt = argv.indexOf('--rulings-source');
   const source = sourceAt >= 0 ? argv[sourceAt + 1] : undefined;
   if (sourceAt >= 0 && !source) {
@@ -63,4 +70,12 @@ function main(argv: string[]): number {
   return problems.length ? 1 : 0;
 }
 
-process.exitCode = main(process.argv.slice(2));
+function invokedDirectly(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return (
+    entry.endsWith('/cli.ts') || entry.endsWith('/cli.js') || import.meta.url === pathToFileURL(entry).href
+  );
+}
+
+if (invokedDirectly()) process.exitCode = main(process.argv.slice(2));

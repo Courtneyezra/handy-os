@@ -1,0 +1,98 @@
+import { spawn } from 'node:child_process';
+import { mkdir, readdir, readFile, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const root = join(import.meta.dirname, '..');
+
+function run(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: root, env });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+  });
+}
+
+async function linkOne(target: string, path: string): Promise<void> {
+  try {
+    await symlink(target, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+}
+
+/** Point a temp node_modules at every package the isolated install already fetched. */
+async function hoistWorkspaceModules(dest: string): Promise<void> {
+  await mkdir(dest, { recursive: true });
+  const dirs = [join(root, 'node_modules')];
+  for (const top of ['apps', 'packages']) {
+    for (const name of await readdir(join(root, top))) {
+      dirs.push(join(root, top, name, 'node_modules'));
+    }
+  }
+  for (const dir of dirs) {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('@')) {
+        await mkdir(join(dest, entry.name), { recursive: true });
+        for (const pkg of await readdir(join(dir, entry.name))) {
+          if (pkg.startsWith('.')) continue;
+          await linkOne(join(dir, entry.name, pkg), join(dest, entry.name, pkg));
+        }
+        continue;
+      }
+      await linkOne(join(dir, entry.name), join(dest, entry.name));
+    }
+  }
+}
+
+describe('production bundle', () => {
+  const out = join(tmpdir(), `handy-bundle-${process.pid}`);
+
+  afterAll(async () => {
+    await rm(out, { recursive: true, force: true });
+  });
+
+  it('refuses to boot the api when the database url is missing, and the test database is not in the bundle', async () => {
+    await rm(out, { recursive: true, force: true });
+    const bundled = await run(['tools/bundle-server.mjs', join(out, 'dist')], process.env);
+    expect(bundled.code, bundled.stderr).toBe(0);
+    await hoistWorkspaceModules(join(out, 'node_modules'));
+    for (const name of ['api', 'worker', 'migrate', 'bootstrap']) {
+      const checked = await run(['--check', join(out, 'dist', `${name}.js`)], process.env);
+      expect(checked.code, checked.stderr).toBe(0);
+      const source = await readFile(join(out, 'dist', `${name}.js`), 'utf8');
+      expect(source).not.toContain('@electric-sql');
+      expect(source).not.toContain('pglite');
+    }
+    const booted = await run([join(out, 'dist', 'api.js')], {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '/tmp',
+      NODE_ENV: 'production',
+    });
+    expect(booted.code).toBe(1);
+    expect(booted.stderr).toContain('refusing to start');
+    expect(booted.stderr).toContain('DATABASE_URL');
+    expect(booted.stderr).not.toMatch(/postgres(?:ql)?:\/\//);
+  }, 120_000);
+});

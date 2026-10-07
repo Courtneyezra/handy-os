@@ -1,4 +1,4 @@
-import { isUuid, type LoginProvider } from '@handy-os/contracts';
+import { isUuid, refuseProductionHost, type LoginProvider } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import { resolveLogin } from './logins';
 import type { Principal } from './permissions';
@@ -62,8 +62,7 @@ export function createStubAuthProvider(
   identities: Readonly<Record<string, AuthIdentity>>,
   env: NodeJS.ProcessEnv = process.env,
 ): AuthProvider {
-  if (env.NODE_ENV === 'production')
-    throw new Error('the stub auth provider is for tests and local development, never production');
+  refuseProductionHost('the stub auth provider', env);
   const table = new Map(Object.entries(identities));
   return { authenticate: async (credential) => table.get(credential) ?? null };
 }

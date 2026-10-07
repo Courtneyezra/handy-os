@@ -18,6 +18,7 @@
  * after every turn, clock pass and age. The memory store needs nothing from that; a durable store
  * writes what it is handed.
  */
+import { refuseProductionHost } from '@handy-os/contracts';
 import { isClosed, type CaseFile } from './case-file';
 
 export interface CaseFileStore {
@@ -47,6 +48,9 @@ export function newestOpenFor(files: Iterable<CaseFile>, personId: string): Case
 export class MemoryCaseFileStore implements CaseFileStore {
   private files = new Map<string, CaseFile>();
   private forgotten = new Set<string>();
+  constructor() {
+    refuseProductionHost('the memory case file store');
+  }
   get(id: string): CaseFile | null {
     return this.files.get(id) ?? null;
   }

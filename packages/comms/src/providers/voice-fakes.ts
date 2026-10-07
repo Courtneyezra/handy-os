@@ -1,6 +1,7 @@
 /**
  * In-memory stand-ins for placing a call and transcribing one. Nothing here reaches a network.
  */
+import { refuseProductionHost } from '@handy-os/contracts';
 import type { CallTranscriptRequest, CallTranscriber } from './deepgram';
 import type { VoiceCallRequest, VoiceProvider } from './voice';
 
@@ -12,6 +13,7 @@ export interface FakeVoiceProvider extends VoiceProvider {
 }
 
 export function createFakeVoiceProvider(): FakeVoiceProvider {
+  refuseProductionHost('the fake voice provider');
   const placed: VoiceCallRequest[] = [];
   let fail = false;
   let n = 0;
@@ -41,6 +43,7 @@ export interface FakeTranscriber extends CallTranscriber {
 }
 
 export function createFakeTranscriber(text: string | null = '[Handyman]: On my way.'): FakeTranscriber {
+  refuseProductionHost('the fake transcriber');
   const calls: CallTranscriptRequest[] = [];
   let fail = false;
   const transcriber: FakeTranscriber = {

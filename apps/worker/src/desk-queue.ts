@@ -21,7 +21,7 @@
  */
 import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte } from 'drizzle-orm';
 import {
   BurstFailedError,
   DESK_PASS_LEASE_MS,
@@ -43,6 +43,8 @@ export const PASS_LIMIT = 25;
 export interface QueueDeps extends IntakeDeps {
   /** Told of a turn that failed, with the error. Never handed a customer's words by this module. */
   onError?: (error: unknown, about: { turnId: string; attempts: number; gaveUp: boolean }) => void;
+  /** True once the worker is stopping: the pass takes no further turn and puts the rest back as due. */
+  draining?: () => boolean;
 }
 
 export interface QueuePass {
@@ -86,7 +88,17 @@ export async function runDeskQueue(
   });
 
   const pass: QueuePass = { turns: [] };
-  for (const row of claimed) {
+  for (const [index, row] of claimed.entries()) {
+    if (deps.draining?.()) {
+      const left = claimed.slice(index).map((r) => r.id);
+      await withBusiness(db, context, ({ tx }) =>
+        tx
+          .update(eventOutbox)
+          .set({ availableAt: now() })
+          .where(and(eq(eventOutbox.businessId, context.businessId), inArray(eventOutbox.id, left))),
+      );
+      break;
+    }
     const mine = and(eq(eventOutbox.businessId, context.businessId), eq(eventOutbox.id, row.id));
     try {
       const outcome = await handleInboundTurn(db, context, row.turnId, deps);

@@ -29,8 +29,8 @@
  * to a strict shape and a size, and a phone number that does not parse to E.164 is sent back to be
  * corrected rather than stored.
  *
- * These are plain `Request` to `Response` functions with no server under them: mounting them on a
- * port is hosting, which is not built.
+ * These are plain `Request` to `Response` functions. The production server mounts them
+ * (`src/production.ts`) ahead of the login middleware.
  *
  * Clerk's webhook (`handleClerkWebhook`) is mounted apart from the routes in the same way: it takes
  * the raw body and is authenticated by its signature, not by a session.

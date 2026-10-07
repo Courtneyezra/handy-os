@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { refuseProductionHost } from '@handy-os/contracts';
 import { pence } from './pence';
 
 /**
@@ -6,9 +7,10 @@ import { pence } from './pence';
  * later sends the handyman his payout. Stripe is the intended provider, behind this interface.
  *
  * Nothing here is a live integration: no provider's library is adopted, no key is read and no
- * network call is made. The only implementation is the fake below. An adapter moves no money in the
- * books either: what it reports is recorded through `recordCustomerPayment`, `refundCustomer` and
- * `markPayoutPaid`, which post to the one ledger.
+ * network call is made. The fake below is for tests. `createUnavailablePaymentProvider` is what the
+ * production process holds until a live adapter exists: it refuses to move money. An adapter moves
+ * no money in the books either: what it reports is recorded through `recordCustomerPayment`,
+ * `refundCustomer` and `markPayoutPaid`, which post to the one ledger.
  */
 
 export const PROVIDER_STATUSES = ['pending', 'succeeded', 'failed', 'cancelled'] as const;
@@ -197,9 +199,32 @@ let sequence = 0;
  * retried request answered with the first, a payout that succeeds or fails) and touches nothing
  * outside the process.
  */
+const LIVE_PAYMENT_REFUSAL = 'the live payment provider is not built; refusing to move money';
+
+/**
+ * The payment provider the production process holds. Stripe's keys are checked at boot, and this
+ * still refuses every movement of money: taking a payment, refunding one, and paying a handyman.
+ * A webhook is not a payment event.
+ */
+export function createUnavailablePaymentProvider(): PaymentProvider {
+  const refuse = (): Promise<never> => Promise.reject(new Error(LIVE_PAYMENT_REFUSAL));
+  return {
+    name: 'stripe',
+    minSessionMinutes: 30,
+    requestPayment: refuse,
+    getPayment: refuse,
+    cancelPayment: refuse,
+    readWebhook: () => null,
+    refundPayment: refuse,
+    sendPayout: refuse,
+    getPayout: refuse,
+  };
+}
+
 export function createFakePaymentProvider(
   options: { now?: () => Date; minSessionMinutes?: number } = {},
 ): FakePaymentProvider {
+  refuseProductionHost('the fake payment provider');
   const now = options.now ?? (() => new Date());
   const payments = new Map<string, ProviderPayment>();
   const transfers = new Map<string, ProviderTransfer>();

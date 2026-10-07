@@ -1,0 +1,106 @@
+# One Hetzner VPS. Neon is the database, reached by DATABASE_URL. There is no
+# database container. Run from the repo root:
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml build
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
+
+name: handy-os
+
+services:
+  migrate:
+    image: handy-os:${HANDY_IMAGE_TAG:-local}
+    pull_policy: never
+    env_file:
+      - .env
+    command: ['node', 'dist/migrate.js']
+    restart: 'no'
+
+  bootstrap:
+    image: handy-os:${HANDY_IMAGE_TAG:-local}
+    pull_policy: never
+    env_file:
+      - .env
+    command: ['node', 'dist/bootstrap.js']
+    restart: 'no'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: handy-os:${HANDY_IMAGE_TAG:-local}
+    pull_policy: never
+    user: root
+    restart: 'no'
+    volumes:
+      - web:/out
+    command: ['sh', '-c', 'find /out -mindepth 1 -maxdepth 1 -exec rm -rf {} + && cp -a /srv/web/. /out/']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    image: handy-os:${HANDY_IMAGE_TAG:-local}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY}
+    env_file:
+      - .env
+    restart: unless-stopped
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      web:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'node', '/app/deploy/healthcheck.mjs', 'http://127.0.0.1:3000/ready']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    image: handy-os:${HANDY_IMAGE_TAG:-local}
+    pull_policy: never
+    env_file:
+      - .env
+    command: ['node', 'dist/worker.js']
+    restart: unless-stopped
+    stop_grace_period: 5m
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      web:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'node', '/app/deploy/healthcheck.mjs', 'http://127.0.0.1:3001/ready']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_completed_successfully
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - web:/srv/web:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  web:
+  caddy-data:
+  caddy-config:

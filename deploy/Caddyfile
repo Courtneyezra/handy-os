@@ -1,0 +1,26 @@
+{$SITE_ADDRESS} {
+	encode gzip
+	handle /v1/* {
+		reverse_proxy api:3000
+	}
+	handle /webhooks/* {
+		reverse_proxy api:3000
+	}
+	handle /public/* {
+		reverse_proxy api:3000
+	}
+	handle /q/* {
+		reverse_proxy api:3000
+	}
+	handle /health {
+		reverse_proxy api:3000
+	}
+	handle /ready {
+		reverse_proxy api:3000
+	}
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}

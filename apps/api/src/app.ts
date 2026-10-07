@@ -37,8 +37,9 @@ import {
   type ApiResponse,
   type ApiRoute,
   type ApiRouteKey,
+  reportFailure,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import type { PaymentProvider } from '@handy-os/money';
 import {
@@ -102,7 +103,7 @@ import { me } from './views/me';
 import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from './views/quotes';
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
-import { handleClerkWebhook } from './webhooks';
+import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
 
 export interface AppOptions {
   auth: Auth;
@@ -143,6 +144,11 @@ export interface AppOptions {
   delivery?: { providers: Providers; now?: () => Date };
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
+  /**
+   * Provider webhooks and the public enquiry form. Absent, those paths are not served. Mounted
+   * ahead of the login middleware: a provider has no session.
+   */
+  channels?: Omit<ChannelRouteDeps, 'db'>;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -236,12 +242,26 @@ export function createApp({
   photos = objectStoreFromEnv(),
   delivery,
   payments,
+  channels,
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
 
+  app.get('/health', (c) => c.json({ status: 'ok' }));
+  app.get('/ready', async (c) => {
+    const ready = await databaseReady(auth.db);
+    return c.json({ status: ready ? 'ready' : 'not_ready' }, ready ? 200 : 503);
+  });
+
   // Apart from the routes: authenticated by Clerk's signature over the raw body, not by a session.
   app.all('/webhooks/clerk', (c) => handleClerkWebhook(auth, c.req.raw));
+
+  if (channels) {
+    const handle = createChannelRoutes({ ...channels, db: auth.db });
+    app.all('/webhooks/twilio/*', (c) => handle(c.req.raw));
+    app.all('/webhooks/resend/*', (c) => handle(c.req.raw));
+    app.all('/v1/forms/*', (c) => handle(c.req.raw));
+  }
 
   if (quotePage) {
     // Apart from the routes too: the link's token is the credential, and the provider's webhook its signature.
@@ -652,9 +672,9 @@ export function createApp({
   );
 
   app.notFound(() => refuse(404, 'not_found'));
-  app.onError((error) => {
+  app.onError((error, c) => {
     // The reason stays in the log; the answer says only that it was ours.
-    console.error(error);
+    reportFailure({ route: c.req.routePath }, error);
     return refuse(500, 'internal');
   });
   return app;

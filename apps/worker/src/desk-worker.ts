@@ -24,6 +24,7 @@ export interface DeskWorkerDeps {
   now?: () => Date;
   quietMs?: number;
   onError?: QueueDeps['onError'];
+  draining?: QueueDeps['draining'];
 }
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
@@ -53,5 +54,6 @@ export function workDeskQueue(
     now: deps.now,
     quietMs: deps.quietMs,
     onError: deps.onError,
+    draining: deps.draining,
   });
 }

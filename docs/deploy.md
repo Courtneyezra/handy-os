@@ -1,0 +1,97 @@
+# Deploy
+
+One image on the existing Hetzner VPS. Caddy terminates TLS and serves the web app. The API and the worker are the same image, with different commands. Neon is the database, outside the VPS. Nothing in this repository creates those accounts or calls those providers.
+
+`deploy/.env` holds the secrets. It is gitignored. `deploy/.env.example` lists every name the process requires, and no others. Copy it and fill the values. A missing or invalid name is printed when the process refuses to start. The value is not printed.
+
+The image listens on port 3000 and the worker on port 3001. Leave `PORT` and `WORKER_PORT` unset. Caddy and the healthchecks are written for those two ports.
+
+## Accounts and variables
+
+Create these before the first boot. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL. The app opens its own pool of ten connections and does not override TLS.
+
+`HANDY_PRODUCTION_HOST_MARKER` is a fragment of that hostname, eight characters or more. A tool built for tests refuses to run when `HANDY_HOST` is `production`, when `NODE_ENV` is `production`, or when the database host contains that fragment.
+
+| Account                    | What to create                                                                                                                                                                                                 | Variables                                                                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neon                       | A Postgres project and its direct connection string. Allow the VPS address if the project uses an IP allow list.                                                                                               | `DATABASE_URL`, `HANDY_PRODUCTION_HOST_MARKER`                                                                                                  |
+| This deploy                | The one production business. `HANDY_BUSINESS_ID` is a lowercase UUID (`uuidgen`). The slug is lowercase words separated by hyphens.                                                                            | `HANDY_HOST` (`production`), `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, `HANDY_BUSINESS_TRADING_NAME`                                          |
+| DNS and Caddy              | An A or AAAA record for the hostname pointing at the VPS. Open TCP 80 and 443, and UDP 443. The hostname has no scheme, no path, and no space.                                                                 | `SITE_ADDRESS`                                                                                                                                  |
+| Clerk                      | An application, its JWT public key, the publishable key, and a webhook endpoint. Put the PEM on one line with `\n` where the line breaks were. Authorized parties must include `https://` plus `SITE_ADDRESS`. | `CLERK_JWT_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SIGNING_SECRET`                                            |
+| Stripe                     | A secret key and a webhook signing secret.                                                                                                                                                                     | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                                                                                                    |
+| Twilio, including WhatsApp | An account, an auth token, and the business number in E.164. The WhatsApp sender is this number.                                                                                                               | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`                                                                                 |
+| Resend                     | An API key, the inbound webhook secret, and the mailbox address in its canonical form.                                                                                                                         | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`                                                                                  |
+| Deepgram                   | An API key for call transcription.                                                                                                                                                                             | `DEEPGRAM_API_KEY`                                                                                                                              |
+| Anthropic                  | An API key for the desk’s default model route and gateway standby.                                                                                                                                             | `ANTHROPIC_API_KEY`                                                                                                                             |
+| OpenRouter                 | An API key.                                                                                                                                                                                                    | `OPENROUTER_API_KEY`                                                                                                                            |
+| Object storage             | An S3-compatible bucket that accepts path-style requests (`https://endpoint/bucket/key`). The endpoint is `https` with a host.                                                                                 | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
+
+Webhook URLs, with the business id in the path:
+
+- Clerk: `https://SITE_ADDRESS/webhooks/clerk`
+- Stripe: `https://SITE_ADDRESS/webhooks/payments/HANDY_BUSINESS_ID`
+- Twilio inbound messages: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/messages`
+- Twilio message status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/message-status`
+- Twilio voice: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/voice`
+- Twilio voice status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/voice-status`
+- Twilio recording status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/recording-status`
+- Resend inbound email: `https://SITE_ADDRESS/webhooks/resend/HANDY_BUSINESS_ID/inbound-email`
+- The public enquiry form posts to `https://SITE_ADDRESS/v1/forms/HANDY_BUSINESS_ID/enquiry`
+
+The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public key. Secret keys stay in `deploy/.env` and are not written into the image.
+
+## What is ready, and what is not
+
+Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again.
+
+Stripe's keys are required at boot. The live charge adapter is not in this build. Until it is, the quote page offers no date to book and pay, a checkout answers 503 `payments_not_configured` before any date is held, the Stripe webhook answers 503 `payments_not_configured`, a refund Ben resolves is refused, and paying a handyman is refused. Create the Stripe account now. Card charging waits for that adapter.
+
+`DEEPGRAM_API_KEY` is required at boot, but call transcription is not live yet. A call's recording stays with Twilio, and nothing copies it into object storage. When a recorded call ends, the reader finds the recording not stored, marks the call `call.recording_not_stored`, logs it, and keeps the call untranscribed. Transcription goes live with the recording-storage follow-up.
+
+`OPENROUTER_API_KEY` is required at boot and is not used while `COMMS_MODEL_GATEWAY` is unset. Leave that variable unset. Turning it on is a later cutover. Until then, a desk model call uses the existing client, which reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on first use. `ANTHROPIC_API_KEY` is required by the same boot check, so the default route and gateway standby have credentials before the desk starts.
+
+`RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history.
+
+A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
+
+No production database holds a real person's data except the live one this file is for. Test data stays in the embedded database the tests boot themselves.
+
+## Deploy
+
+On the VPS, from a checkout of the release, with Docker Compose v2:
+
+```bash
+export HANDY_IMAGE_TAG="$(git rev-parse --short HEAD)"
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml build
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
+```
+
+`build` builds `handy-os:$HANDY_IMAGE_TAG` once. `up` runs migrate, then bootstrap and the static-file copy, then the API and the worker. Caddy starts when the API is ready. The image is not pulled from a registry. Point DNS at the VPS before `up`, so Caddy can obtain the certificate for `SITE_ADDRESS`.
+
+Readiness is `GET /ready` on the API and on the worker. It answers 200 when the database accepts a query and, for the worker, the queue loop has started. `GET /health` answers 200 without asking the database. From the VPS:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec api \
+  node /app/deploy/healthcheck.mjs http://127.0.0.1:3000/ready
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec worker \
+  node /app/deploy/healthcheck.mjs http://127.0.0.1:3001/ready
+```
+
+Each command exits 0 only when the body says ready.
+
+## Stopping and redeploying
+
+`up -d` with a new image stops the old worker with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Compose waits up to `stop_grace_period` (5 minutes) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send.
+
+## Rollback
+
+Migrations do not run backwards. Rolling back is the previous image, not a database restore.
+
+```bash
+export HANDY_IMAGE_TAG="<the previous short git sha>"
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-build
+```
+
+`--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
+
+Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for both job files and invoice documents. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
