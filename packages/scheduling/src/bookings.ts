@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { DIARY_SLOTS, isUuid, type Actor, type BookingReleaseReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
 import { capacityOverDays } from './resolver';
 import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
@@ -53,14 +53,18 @@ export class BookingNotFoundError extends Error {
 export type BookingRow = typeof bookings.$inferSelect;
 
 /** One handyman's diary is written by one transaction at a time. Held until the transaction ends. */
-async function lockDiary(scope: BusinessScope, contractorPartyId: string): Promise<void> {
+export async function lockDiary(scope: BusinessScope, contractorPartyId: string): Promise<void> {
   await scope.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`diary:${scope.businessId}:${contractorPartyId}`}, 0))`,
   );
 }
 
 /** The days the work takes from `day` in that slot, or null when the diary cannot take it there. */
-function daysFor(capacities: readonly DayCapacity[], slot: SlotType, minutes: number): string[] | null {
+export function daysFor(
+  capacities: readonly DayCapacity[],
+  slot: SlotType,
+  minutes: number,
+): string[] | null {
   const first = capacities[0];
   if (!first) return null;
   if (slot === 'full_day') return workingDaysFrom(capacities, minutes);
@@ -80,6 +84,7 @@ export async function loadJobBooking(scope: BusinessScope, jobId: string): Promi
         eq(bookings.businessId, scope.businessId),
         eq(bookings.jobId, jobId),
         inArray(bookings.status, ['held', 'confirmed']),
+        isNull(bookings.changeOfBookingId),
       ),
     );
   return row ?? null;
@@ -214,7 +219,7 @@ export async function holdSlot(
   return { bookingId, days, slot, holdExpiresAt, created: true };
 }
 
-async function release(
+export async function release(
   scope: BusinessScope,
   booking: Pick<BookingRow, 'id' | 'jobId' | 'contractorPartyId'>,
   reason: BookingReleaseReason,
@@ -237,7 +242,7 @@ async function release(
   });
 }
 
-async function lockedBooking(scope: BusinessScope, bookingId: string): Promise<BookingRow> {
+export async function lockedBooking(scope: BusinessScope, bookingId: string): Promise<BookingRow> {
   const [row] = isUuid(bookingId)
     ? await scope.tx
         .select()
@@ -316,6 +321,8 @@ export async function confirmBooking(
 ): Promise<ConfirmedBooking> {
   const booking = await lockedBooking(scope, input.bookingId);
   const answer = { bookingId: booking.id, days: booking.days, slot: booking.slot };
+  if (booking.changeOfBookingId)
+    throw new TypeError('a proposed move is confirmed through confirmDateChange');
   if (booking.status === 'confirmed') return { ...answer, booked: true };
   if (booking.status === 'released') return { ...answer, booked: false };
 

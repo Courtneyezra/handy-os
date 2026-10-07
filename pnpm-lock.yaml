@@ -608,6 +608,9 @@ importers:
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity
+      '@handy-os/money':
+        specifier: workspace:*
+        version: link:../money
       '@handy-os/quoting':
         specifier: workspace:*
         version: link:../quoting

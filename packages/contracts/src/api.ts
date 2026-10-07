@@ -626,7 +626,20 @@ export type QuotePageLine = z.infer<typeof QuotePageLine>;
 export const bookAgainMessage = (jobId: string, handymanFirstName: string | null) =>
   `Book again with ${handymanFirstName ?? 'the same handyman'} (job ${jobId}) - what I need doing: `;
 
+export const DateChangeHold = z.object({
+  changeId: z.uuid(),
+  holdExpiresAt: z.iso.datetime(),
+  feePence: pence,
+});
+export type DateChangeHold = z.infer<typeof DateChangeHold>;
+export const DateChangeChoice = z.strictObject({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) });
+export const DateChangeConfirmation = z.strictObject({
+  changeId: z.uuid(),
+  acceptedFeePence: z.union([z.literal(0), z.literal(1500)]),
+});
+
 export const QuotePageView = z.object({
+  dateChangeFeePence: pence.optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -813,6 +826,8 @@ export const QUOTE_PAGE_ROUTES = {
   declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
   /** POST a `QuoteConcernRequest`: the customer says the finished job is not right. Answers the view. */
   concern: '/public/v1/quotes/:token/concern',
+  holdDateChange: '/public/v1/quotes/:token/date-change/hold',
+  confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */

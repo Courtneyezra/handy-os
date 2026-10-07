@@ -112,6 +112,31 @@ describe('notifyHandyman', () => {
     expect(providers.messaging.sent.at(-1)?.body).toContain(`https://app.example.invalid/jobs/${jobId}`);
   });
 
+  it('tells the assigned handyman the booked date once after a customer move', async () => {
+    const [booking] = await t.admin<{
+      job_id: string;
+      contractor_party_id: string;
+      first_day: string;
+      slot: string;
+    }>(
+      `select job_id, contractor_party_id, first_day::text, slot from bookings where business_id = $1 and status = 'confirmed' limit 1`,
+      [seeded.first.businessId],
+    );
+    expect(booking).toBeTruthy();
+    const notice = {
+      jobId: booking!.job_id,
+      contractorPartyId: booking!.contractor_party_id,
+      kind: 'date_change' as const,
+      idempotencyKey: 'test:date-change-notice',
+    };
+    const result = await notifyHandyman(t.db, seeded.first, notice, { providers });
+    expect(result.outcome).toBe('sent');
+    expect(providers.messaging.sent.at(-1)?.body).toContain(`${booking!.first_day} (${booking!.slot})`);
+    const sent = providers.messaging.sent.length;
+    await notifyHandyman(t.db, seeded.first, notice, { providers });
+    expect(providers.messaging.sent).toHaveLength(sent);
+  });
+
   it('skips a job the business does not hold', async () => {
     const result = await notifyHandyman(
       t.db,

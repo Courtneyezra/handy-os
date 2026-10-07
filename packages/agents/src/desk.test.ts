@@ -992,3 +992,39 @@ describe('a customer asks whether the desk is a real person', () => {
     expect(again.file.callOffer!.history.map((h) => h.event)).toEqual(['offered']);
   });
 });
+
+describe('the booked date picker (rulings 136, 230, 252)', () => {
+  it.each([
+    { feePence: 0, channel: 'whatsapp' as const },
+    { feePence: 1500, channel: 'whatsapp' as const },
+    { feePence: 1500, channel: 'sms' as const },
+  ])(
+    'answers through the one gate with the diary picker and fee $feePence on $channel, without claiming a move',
+    async ({ feePence, channel }) => {
+      const door = tapDoor(['never composed'], {
+        dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence }),
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'changing_booked_date',
+              exception: 'date_change',
+              asks: [{ intent: 'changing_booked_date', words: 'Can we move the booked date?' }],
+            }),
+        },
+      });
+      const { result, file, received } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Can we move the booked date?',
+        channel,
+      });
+      expect(result.decision, result.note ?? undefined).toBe('send');
+      expect(received.join(' ')).toContain('https://app.example.invalid/quote/test#change-date');
+      expect(received.join(' ')).toContain('until you confirm');
+      if (feePence) expect(received.join(' ')).toContain('£15');
+      else expect(received.join(' ')).not.toMatch(/£15|\bfee\b/i);
+      expect(file.held).toHaveLength(0);
+      expect(door.gate.sent).toHaveLength(1);
+      expect(door.calls('composer')).toBe(0);
+    },
+  );
+});

@@ -42,6 +42,8 @@
 import type { GateDeps } from '@handy-os/comms';
 import {
   bookAgainMessage,
+  DateChangeChoice,
+  DateChangeConfirmation,
   exceptionKey,
   invoicePdfPath,
   isUuid,
@@ -70,6 +72,7 @@ import {
   failCheckout,
   InvoiceExistsError,
   invoiceBalance,
+  invoiceFeePence,
   invoicePdfTokenOfJob,
   businessOfInvoicePdfToken,
   loadInvoicePdf,
@@ -110,6 +113,11 @@ import {
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import {
+  dateChangePicker,
+  holdDateChange,
+  confirmDateChange,
+  BookingNotConfirmedError,
+  BookingNotFoundError,
   addDays,
   capacityOverDays,
   confirmBooking,
@@ -436,12 +444,22 @@ async function pageOf(
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
+    const fees = await invoiceFeePence(scope, standing.jobId);
     const balancePence = extended
-      ? Math.max(0, extended.totalPence - balance.paidPence)
+      ? Math.max(0, extended.totalPence + fees - balance.paidPence)
       : balance.outstandingPence;
+    const picker =
+      kept && standing.stage === 'scheduled'
+        ? await dateChangePicker(scope, standing.jobId, now).catch((error: unknown) => {
+            if (error instanceof BookingNotConfirmedError) return null;
+            throw error;
+          })
+        : null;
     return {
       ...base,
       state: 'accepted',
+      dates: picker?.dates ?? [],
+      ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
       quote: agreed ? await quoteOnPage(scope, agreed) : null,
       booking: {
         days: kept?.days ?? [],
@@ -656,6 +674,8 @@ const ROUTES = {
   acceptExtraWork: pattern(QUOTE_PAGE_ROUTES.acceptExtraWork),
   declineExtraWork: pattern(QUOTE_PAGE_ROUTES.declineExtraWork),
   concern: pattern(QUOTE_PAGE_ROUTES.concern),
+  holdDateChange: pattern(QUOTE_PAGE_ROUTES.holdDateChange),
+  confirmDateChange: pattern(QUOTE_PAGE_ROUTES.confirmDateChange),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -694,6 +714,53 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return standing ? pageOf(scope, standing, now, opening, apiBase, payable) : null;
     });
     return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
+  }
+
+  async function changeDate(token: string, request: Request, confirm: boolean): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let value: unknown;
+    try {
+      value = JSON.parse(body);
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    const now = clock();
+    try {
+      const result = await inBusinessOf(token, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const by = partyActor(standing.customerPartyId);
+        if (!confirm) {
+          const choice = DateChangeChoice.safeParse(value);
+          if (!choice.success) return { invalid: true as const };
+          return { hold: await holdDateChange(scope, { ...choice.data, jobId: standing.jobId, by }, now) };
+        }
+        const answer = DateChangeConfirmation.safeParse(value);
+        if (!answer.success) return { invalid: true as const };
+        const moved = await confirmDateChange(scope, { ...answer.data, jobId: standing.jobId, by }, now);
+        const booking = await loadJobBooking(scope, standing.jobId);
+        return {
+          moved,
+          changeId: answer.data.changeId,
+          booking,
+          page: await pageOf(scope, standing, now, false, apiBase),
+        };
+      });
+      if (!result) return json(404, NOT_FOUND, cors);
+      if ('invalid' in result) return json(422, { error: 'invalid' }, cors);
+      if ('hold' in result) return json(200, result.hold, cors);
+      return json(200, QuotePageView.parse(result.page), cors);
+    } catch (error) {
+      if (error instanceof SlotUnavailableError) return json(409, { error: 'slot_unavailable' }, cors);
+      if (error instanceof BookingNotConfirmedError || error instanceof BookingNotFoundError)
+        return json(409, { error: 'not_booked' }, cors);
+      if (error instanceof Error && error.message === 'date_change_fee_changed')
+        return json(409, { error: 'date_change_fee_changed' }, cors);
+      throw error;
+    }
   }
 
   async function checkout(token: string, request: Request): Promise<Response> {
@@ -1153,7 +1220,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.cancel)) ||
         (token = tokenOf(ROUTES.acceptExtraWork)) ||
         (token = tokenOf(ROUTES.declineExtraWork)) ||
-        (token = tokenOf(ROUTES.concern))
+        (token = tokenOf(ROUTES.concern)) ||
+        (token = tokenOf(ROUTES.holdDateChange)) ||
+        (token = tokenOf(ROUTES.confirmDateChange))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -1163,6 +1232,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             : json(405, { error: 'method_not_allowed' }, cors);
         }
         if (method !== 'POST') return json(405, { error: 'method_not_allowed' }, cors);
+        if (ROUTES.holdDateChange.test(pathname) || ROUTES.confirmDateChange.test(pathname)) {
+          name = 'quotes/date-change';
+          return await changeDate(token, request, ROUTES.confirmDateChange.test(pathname));
+        }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';
           return await refresh(token);

@@ -6,6 +6,7 @@
  * before the page sees it (`QuotePageView`, `QuoteCheckoutStarted` in @handy-os/contracts).
  */
 import {
+  DateChangeHold,
   ApiError,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -45,6 +46,8 @@ export interface QuoteClient {
   declineExtraWork(answer: QuoteExtraWorkAnswer): Promise<QuotePageView>;
   /** Say a paid job is not right. Opens one complaint for the office. */
   concern(request: QuoteConcernRequest): Promise<QuotePageView>;
+  holdDateChange?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<DateChangeHold>;
+  confirmDateChange?(request: { changeId: string; acceptedFeePence: number }): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -90,6 +93,10 @@ export function createQuoteClient({
   };
 
   return {
+    holdDateChange: (body) =>
+      ask('holdDateChange', DateChangeHold, { method: 'POST', body: JSON.stringify(body) }),
+    confirmDateChange: (body) =>
+      ask('confirmDateChange', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     open: () => ask('open', QuotePageView, { method: 'POST' }),
     view: () => ask('view', QuotePageView),
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),

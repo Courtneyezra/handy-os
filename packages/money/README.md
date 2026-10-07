@@ -226,3 +226,10 @@ Moving to it would be a change to the product before it is a change to this pack
 In this package it would mean a ledger in which the customer's money is held for the handyman rather
 than earned by Handy, invoices in his name, a fee statement in place of the payout statement, and the
 threshold watch measured on job value. None of that is started.
+
+A customer date change confirmed inside 24 elapsed hours of the booked UK slot start adds £15
+(VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
+Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
+so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
+it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
+proposed date charges nothing and leaves the original booking in place.

@@ -92,7 +92,12 @@ async function takenMinutes(
           eq(bookings.status, 'confirmed'),
           and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
         ),
-        ...(query.ignoreBookingId ? [ne(bookings.id, query.ignoreBookingId)] : []),
+        ...(query.ignoreBookingId
+          ? [
+              ne(bookings.id, query.ignoreBookingId),
+              or(isNull(bookings.changeOfBookingId), ne(bookings.changeOfBookingId, query.ignoreBookingId)),
+            ]
+          : []),
       ),
     );
   const taken = new Map<string, Record<HalfDay, number>>();
