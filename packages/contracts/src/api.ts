@@ -1112,14 +1112,6 @@ export const JobFileUploadRequest = z.strictObject({
 });
 export type JobFileUploadRequest = z.infer<typeof JobFileUploadRequest>;
 
-export const JobFileUploadResult = z.object({
-  documentId: id,
-  /** Where the phone PUTs the bytes. Absolute. The URL is the credential. */
-  uploadUrl: z.string().min(1),
-  headers: z.record(z.string(), z.string()),
-});
-export type JobFileUploadResult = z.infer<typeof JobFileUploadResult>;
-
 /** Confirm the object is in the store. An empty body: the document id is in the path. */
 export const JobFileStoredRequest = z.strictObject({});
 export type JobFileStoredRequest = z.infer<typeof JobFileStoredRequest>;
@@ -1131,6 +1123,18 @@ export const JobFileStoredResult = z.object({
   url: z.string().nullable(),
 });
 export type JobFileStoredResult = z.infer<typeof JobFileStoredResult>;
+
+/** Where to PUT the bytes, or, when the same file is already confirmed `stored`, that document. */
+export const JobFileUploadResult = z.union([
+  z.object({
+    documentId: id,
+    /** Where the phone PUTs the bytes. Absolute. The URL is the credential. */
+    uploadUrl: z.string().min(1),
+    headers: z.record(z.string(), z.string()),
+  }),
+  JobFileStoredResult,
+]);
+export type JobFileUploadResult = z.infer<typeof JobFileUploadResult>;
 
 /**
  * The completion gate: a signature already stored, or a verdict, the leftover report, and the photos

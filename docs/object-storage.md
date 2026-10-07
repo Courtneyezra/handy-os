@@ -23,7 +23,7 @@ signed for the declared type, size and SHA-256, so the bucket refuses any other 
 uploads bytes directly to the bucket, then asks the API to confirm: the API checks the object's size
 with a HEAD before reading it back, verifies the content hash, then records `document.stored` in the
 same business transaction as the durability change. A failed upload can be retried with the same
-file; a file already confirmed `stored` is never offered another upload URL. Completion, the signature and receipts count only documents confirmed `stored`, so a pending
+file; asking again for a file already confirmed `stored` returns that document with no upload URL. Completion, the signature and receipts count only documents confirmed `stored`, so a pending
 upload cannot satisfy them and the bucket is not read again; with the memory store the bytes are read
 back and hashed instead. A read link is minted only for a confirmed document.
 

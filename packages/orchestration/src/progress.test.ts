@@ -261,7 +261,12 @@ async function arrive(jobId: string) {
   await progress(jobId, 'arrived');
 }
 
-async function upload(jobId: string, kind: JobFileKind, taskId: string | null) {
+async function upload(
+  jobId: string,
+  kind: JobFileKind,
+  taskId: string | null,
+  store: MemoryObjectStore = photos,
+) {
   const prepared = await prepareJobFile(
     t.db,
     seeded.first,
@@ -274,14 +279,15 @@ async function upload(jobId: string, kind: JobFileKind, taskId: string | null) {
       byteLength: PNG.byteLength,
       sha256: PNG_SHA256,
     },
-    photos,
+    store,
   );
-  expect(await photos.receive(prepared.url.slice('/object-uploads/'.length), PNG, 'image/png')).toBe(true);
+  if ('durability' in prepared) return prepared;
+  expect(await store.receive(prepared.url.slice('/object-uploads/'.length), PNG, 'image/png')).toBe(true);
   return confirmJobFile(
     t.db,
     seeded.first,
     { jobId, byPartyId: handyman(), documentId: prepared.documentId },
-    photos,
+    store,
   );
 }
 
@@ -390,6 +396,48 @@ describe('from booked to done', () => {
       ),
     ).toEqual([{ step: 'on_my_way' }, { step: 'arrived' }, { step: 'complete' }]);
     await expect(progress(jobId, 'on_my_way')).rejects.toMatchObject({ code: 'out_of_order' });
+  });
+
+  it('answers a retry of a confirmed file with the stored document, so completion can be pressed again', async () => {
+    const durable = memoryObjectStore({ durability: 'stored' });
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-01-25', 'am', 90);
+    await arrive(jobId);
+    const signed = await upload(jobId, 'signature', null, durable);
+    expect(signed).toMatchObject({ durability: 'stored' });
+    const finish = (signatureDocumentId: string) =>
+      completeJob(
+        t.db,
+        seeded.first,
+        { ...signedOff(jobId), verdict: null, signature: { documentId: signatureDocumentId } },
+        durable,
+        notices(),
+      );
+    await expect(finish(signed.documentId)).rejects.toMatchObject({ code: 'not_ready' });
+
+    const [task] = await jobTasks(jobId);
+    if (!task) throw new Error('missing task');
+    const before = await upload(jobId, 'before', task.id, durable);
+    const lostResponseRetry = await upload(jobId, 'before', task.id, durable);
+    expect(lostResponseRetry).toEqual({
+      documentId: before.documentId,
+      durability: 'stored',
+      url: expect.stringMatching(/^\/object-reads\//),
+    });
+    for (const each of await jobTasks(jobId)) {
+      await upload(jobId, 'before', each.id, durable);
+      await upload(jobId, 'after', each.id, durable);
+    }
+
+    const again = await upload(jobId, 'signature', null, durable);
+    expect(again).toMatchObject({ documentId: signed.documentId, durability: 'stored' });
+    expect(await finish(again.documentId)).toMatchObject({ step: 'complete' });
+    expect(
+      await t.admin(`select count(*)::int as n from documents where job_id = $1 and kind = 'signature'`, [
+        jobId,
+      ]),
+    ).toEqual([{ n: 1 }]);
   });
 
   it('refuses an upload larger than its kind allows before reading it back', async () => {

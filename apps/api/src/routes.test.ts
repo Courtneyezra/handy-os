@@ -177,6 +177,12 @@ async function command<K extends ApiRouteKey>(
   return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
 }
 
+/** The upload arm of a `jobFileUpload` answer: a file not yet stored is always given a URL. */
+function granted(result: ApiResponse<'jobFileUpload'>) {
+  if (!('uploadUrl' in result)) throw new Error('expected an upload URL');
+  return result;
+}
+
 const titles = (cards: readonly JobCard[]) => cards.map((card) => card.title);
 
 describe('every route under /v1', () => {
@@ -1465,6 +1471,7 @@ async function storeJobFile(
     },
     asking,
   );
+  if (!('uploadUrl' in prepared)) return { ...prepared, sha256 };
   await putObject(prepared.uploadUrl, bytes, contentType);
   const stored = await command('jobFileStored', {}, { ...asking, documentId: prepared.documentId });
   return { ...stored, sha256 };
@@ -1939,7 +1946,9 @@ describe('a job file in the object store', () => {
 
   it('refuses to confirm before the bytes are there, then stores the same file once', async () => {
     const { jobId } = await freshDraft();
-    const prepared = await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId });
+    const prepared = granted(
+      await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId }),
+    );
     const early = await ask(
       API_ROUTES.jobFileStored.path.replace(':jobId', jobId).replace(':documentId', prepared.documentId),
       { as: 'handyman', method: 'POST', body: {} },
@@ -1963,12 +1972,13 @@ describe('a job file in the object store', () => {
     expect(twice.documentId).toBe(once.documentId);
     expect(once.url).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
     expect(await storedEvents(prepared.documentId)).toBe(1);
-    const reupload = await ask(pathOf('jobFileUpload', jobId), {
-      as: 'handyman',
-      method: 'POST',
-      body: uploadBody('receipt'),
-    });
-    expect([reupload.status, await reupload.json()]).toEqual([409, { error: 'already_stored' }]);
+    const retried = await command('jobFileUpload', uploadBody('receipt'), { as: 'handyman', jobId });
+    expect(retried).toMatchObject({ documentId: prepared.documentId, durability: 'stored' });
+    expect(retried).not.toHaveProperty('uploadUrl');
+    expect((retried as { url: string }).url).toMatch(
+      /^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//,
+    );
+    expect(await storedEvents(prepared.documentId)).toBe(1);
   });
 
   it('tells a handyman who does not lead the job that there is no such job, before reading the body', async () => {
@@ -2111,6 +2121,7 @@ describe('a job file in the object store', () => {
     });
     expect(granted.status).toBe(200);
     const upload = API_ROUTES.jobFileUpload.response.parse(await granted.json());
+    if (!('uploadUrl' in upload)) throw new Error('expected an upload URL');
     await putObject(upload.uploadUrl, jpeg, 'image/jpeg', local);
     const confirmed = await app().request(
       `${ORIGIN}${API_ROUTES.jobFileStored.path

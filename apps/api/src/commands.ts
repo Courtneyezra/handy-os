@@ -102,6 +102,8 @@ export async function postJobFile(deps: CommandDeps, principal: Principal, jobId
     },
     deps.photos,
   );
+  if ('durability' in prepared)
+    return { ...prepared, url: prepared.url ? absoluteObjectUrl(request.url, prepared.url) : null };
   return {
     documentId: prepared.documentId,
     uploadUrl: absoluteObjectUrl(request.url, prepared.url),

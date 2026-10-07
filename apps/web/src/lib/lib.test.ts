@@ -1,8 +1,10 @@
 /** The small rules the screens stand on: labels, the navigation, and which session a build runs on. */
 import { ROLE_CAPABILITIES, ROLES } from '@handy-os/contracts';
 import { describe, expect, it } from 'vitest';
+import type { ApiClient } from '../api/client';
 import { chooseSession } from '../session/choose';
 import { navFor } from '../shell/nav';
+import { uploadJobFile } from './files';
 import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from './format';
 
 describe('labels', () => {
@@ -85,5 +87,48 @@ describe('the session a build runs on', () => {
     expect(chooseSession({})).toBe('none');
     expect(chooseSession({ clerkPublishableKey: '' })).toBe('none');
     expect(chooseSession({ clerkPublishableKey: '  ' })).toBe('none');
+  });
+});
+
+describe('a job file upload', () => {
+  const JOB = '11111111-1111-4111-8111-111111111111';
+  const DOC = '22222222-2222-4222-8222-222222222222';
+  const fakeClient = (granted: unknown) => {
+    const calls: string[] = [];
+    const client = {
+      get: () => Promise.reject(new Error('unexpected')),
+      post: (key: string) => {
+        calls.push(key);
+        if (key === 'jobFileUpload') return Promise.resolve(granted);
+        return Promise.resolve({
+          documentId: DOC,
+          durability: 'stored',
+          url: 'https://files.example.invalid/read',
+        });
+      },
+      put: (url: string) => {
+        calls.push(`put ${url}`);
+        return Promise.resolve();
+      },
+    } as unknown as ApiClient;
+    return { client, calls };
+  };
+  const file = () => new File([Uint8Array.from([1, 2, 3])], 'sig.png', { type: 'image/png' });
+
+  it('puts the bytes and confirms when the API hands out an upload URL', async () => {
+    const { client, calls } = fakeClient({
+      documentId: DOC,
+      uploadUrl: 'https://files.example.invalid/upload',
+      headers: { 'content-type': 'image/png' },
+    });
+    expect(await uploadJobFile(client, JOB, file(), 'signature')).toMatchObject({ documentId: DOC });
+    expect(calls).toEqual(['jobFileUpload', 'put https://files.example.invalid/upload', 'jobFileStored']);
+  });
+
+  it('takes a file already stored as done, with nothing to put or confirm', async () => {
+    const stored = { documentId: DOC, durability: 'stored', url: 'https://files.example.invalid/read' };
+    const { client, calls } = fakeClient(stored);
+    expect(await uploadJobFile(client, JOB, file(), 'signature')).toEqual(stored);
+    expect(calls).toEqual(['jobFileUpload']);
   });
 });

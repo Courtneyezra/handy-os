@@ -1211,6 +1211,7 @@ describe('a receipt he adds on the day', () => {
     });
     expect(granted.status).toBe(200);
     const upload = API_ROUTES.jobFileUpload.response.parse(await granted.json());
+    if (!('uploadUrl' in upload)) throw new Error('expected an upload URL');
     const put = await app.request(upload.uploadUrl, {
       method: 'PUT',
       headers: upload.headers,

@@ -79,7 +79,6 @@ export class JobCommandError extends Error {
       | 'invalid'
       | 'too_large'
       | 'not_uploaded'
-      | 'already_stored'
       | 'notices_not_configured',
     readonly failures: string[] = [],
   ) {

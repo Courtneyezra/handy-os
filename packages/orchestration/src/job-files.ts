@@ -5,7 +5,8 @@
  * is bound to the declared type, size and sha256. Confirm asks the store for the object's size
  * first, reads it back only once that is within the kind's limit, checks it is the file that was
  * named, and, when this store is the durable one, flips the row to `stored`. The same file (same
- * job, kind, task and sha256) is one row, and a `stored` row is never offered a second upload.
+ * job, kind, task and sha256) is one row. Asking again for a `stored` row answers with that stored
+ * document and no upload URL, so a retry of the same file succeeds without a second upload.
  *
  * This is the one way a job file is written: the API never takes the bytes, they go to the signed URL.
  */
@@ -74,7 +75,7 @@ export async function prepareJobFile(
     sha256: string;
   },
   store: ObjectStore,
-): Promise<PreparedJobFile> {
+): Promise<PreparedJobFile | StoredJobFile> {
   const contentType = input.contentType.toLowerCase();
   const sha256 = input.sha256.toLowerCase();
   checkFile(input.kind, contentType, input.byteLength, sha256, input.taskId);
@@ -102,7 +103,8 @@ export async function prepareJobFile(
     if (existing) {
       if (existing.kind !== input.kind || existing.jobId !== input.jobId)
         throw new JobCommandError('invalid');
-      if (existing.durability === 'stored') throw new JobCommandError('already_stored');
+      if (existing.durability === 'stored')
+        return { documentId, durability: 'stored', url: await store.signRead(storageKey) };
     } else {
       await scope.tx.insert(documents).values({
         id: documentId,
