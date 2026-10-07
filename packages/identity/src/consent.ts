@@ -6,7 +6,8 @@
  * The scopes, from handyservices-app `server/opt-out.ts`:
  *
  *   marketing  a plain STOP or UNSUBSCRIBE. Bars everything the business chose to start. It does not
- *              bar a reply to the person's own enquiry or a message their job needs (rulings 196, 213).
+ *              normally bar a reply to the person's own enquiry or a message their job needs
+ *              (rulings 196, 213); sender policy is applied by optOutCovers below.
  *   all        "do not contact me", "delete my number". Nothing reaches them, a service reply
  *              included; the one exception is a sender registered to pass it (ruling 214).
  */
@@ -142,8 +143,9 @@ export async function optOutsOfParty(scope: BusinessScope, partyId: string): Pro
 
 /**
  * Whether a live opt-out of this scope bars a send of this purpose: the one place scope is read
- * against purpose. A plain STOP bars marketing only. A do-not-contact bars everything, except a
- * service reply from a sender registered to pass it.
+ * against purpose and sender policy. A sender registered to respect every opt-out cannot bypass
+ * a stop by using a service-reply purpose or the do-not-contact exception. Otherwise a plain STOP
+ * bars marketing only, and a do-not-contact bars service replies unless the sender may pass it.
  */
 export function optOutCovers(
   scope: ConsentScope,
