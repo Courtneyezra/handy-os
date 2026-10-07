@@ -16,6 +16,7 @@ import { DeskExceptions } from './screens/DeskExceptions';
 import { Gallery } from './screens/Gallery';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanWork } from './screens/HandymanWork';
+import { JobMessages } from './screens/JobMessages';
 import { QuoteApproval } from './screens/QuoteApproval';
 import { SuggestedDay } from './screens/SuggestedDay';
 import { JobSheet } from './screens/JobSheet';
@@ -122,6 +123,13 @@ function Screens({ me }: { me: MeView }) {
         {({ jobId }) => (
           <Gate me={me} route="handymanQuote">
             <QuoteApproval jobId={jobId} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/jobs/:jobId/messages">
+        {({ jobId }) => (
+          <Gate me={me} route="handymanThread">
+            <JobMessages jobId={jobId} />
           </Gate>
         )}
       </Route>

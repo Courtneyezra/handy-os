@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The handyman's suggested day: his pay, the drive between jobs, and a clear day. */
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
@@ -60,6 +60,32 @@ describe('the suggested day', () => {
     expect(screen.getByText('Accepted')).toBeInTheDocument();
     expect(screen.getByText('Your pay £25.00')).toBeInTheDocument();
     expect(screen.queryByText(/customer/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/690|Yours for/)).not.toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: /Your pay £125.00 of £200.00/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open an offer on My work' })).toHaveAttribute('href', '/work');
+    expect(screen.getByText(/Declining costs nothing/)).toBeInTheDocument();
+  });
+
+  it('accepts the open offers together, and says when one does not go through', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanDay', populated),
+        ...answer('offerRespond', { response: 'accepted', changed: true, jobId: DOORS }, { offerId: OFFER }),
+      },
+      at: '/day',
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept the 1 open offer' }));
+    const posted = calls.find((call) => call.method === 'POST');
+    expect(posted?.path).toBe(`/v1/offers/${OFFER}/respond`);
+    expect(posted?.body).toEqual({ response: 'accepted' });
+
+    cleanup();
+    renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept the 1 open offer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'One offer did not go through. The others still stand. Try again.',
+    );
   });
 
   it('says the day is clear, and the way back to his work', async () => {

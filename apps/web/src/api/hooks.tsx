@@ -62,6 +62,22 @@ export function usePost<K extends ApiRouteKey>(
 /** The API's word for why a read failed, when it failed by refusal. */
 export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);
 
+/** Accept or decline an offer, then read his work and his day again. */
+export function useOfferAnswer() {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { offerId: string; response: 'accepted' | 'declined' }) =>
+      client.post('offerRespond', { offerId: input.offerId }, { response: input.response }),
+    onSuccess: () =>
+      Promise.all(
+        (['handymanWork', 'handymanDay', 'jobSheet'] as const).map((key) =>
+          queries.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  });
+}
+
 /** Change one exception, then refresh Ben's queue: a failure too, since a refund that failed may now be pending. */
 export function useExceptionAction() {
   const client = useApiClient();

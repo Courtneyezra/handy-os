@@ -6,12 +6,12 @@
  * row: filing it again finds it.
  */
 import { randomUUID } from 'node:crypto';
-import { partyActor } from '@handy-os/contracts';
+import { isUuid, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import type { Principal } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
-const { documents } = schema;
+const { assignments, documents } = schema;
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const IMAGE = /^image\/[a-z0-9.+-]+$/;
@@ -86,6 +86,36 @@ async function fileReceipt(
     jobId,
   });
   return id;
+}
+
+/**
+ * File a receipt photo on a job he leads. The same photo twice is the same row. He sends the
+ * photo's hash, not a price: Ben reads the price from the photo. Null when the job is not his.
+ */
+export async function recordReceiptPhoto(
+  db: Database,
+  principal: Principal,
+  jobId: string,
+  photo: Photo,
+): Promise<string | null> {
+  if (!isUuid(jobId)) return null;
+  const read = readPhoto(photo);
+  return withBusiness(db, principal, async (scope) => {
+    const [lead] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, jobId),
+          eq(assignments.contractorPartyId, principal.partyId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    if (!lead) return null;
+    return fileReceipt(scope, jobId, principal.partyId, read);
+  });
 }
 
 /**

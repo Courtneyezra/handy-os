@@ -28,6 +28,8 @@ import {
 import {
   API_ROUTES,
   HandymanMessageRequest,
+  JobReceiptRequest,
+  OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
   isUuid,
@@ -36,10 +38,18 @@ import {
   type ApiRoute,
   type ApiRouteKey,
 } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import type { PaymentProvider } from '@handy-os/money';
-import { assertRoutingConfigured, memoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
+import {
+  assertRoutingConfigured,
+  JobNotOpenError,
+  memoryObjectStore,
+  OfferClosedError,
+  OfferNotFoundError,
+  respondToOffer,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
   deliverApprovedQuote,
@@ -50,6 +60,7 @@ import {
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
   DeskActionError,
@@ -59,7 +70,7 @@ import {
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
-import { ReceiptPhotoError, attachReceipts } from './receipts';
+import { ReceiptPhotoError, attachReceipts, recordReceiptPhoto } from './receipts';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
@@ -258,6 +269,39 @@ export function createApp({
     handymanWork(scope, principal.partyId, now, draftQuotes),
   );
   serve('handymanDay', ({ scope, principal, now }) => handymanDay(scope, principal.partyId, now));
+
+  const offerRespond = API_ROUTES.offerRespond;
+  app.post(offerRespond.path, async (c) => {
+    const principal = c.get('principal');
+    if (!offerRespond.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { offerId } = c.req.param();
+    if (!isUuid(offerId)) return refuse(404, 'not_found');
+    const body = OfferRespondRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'rejected');
+    const now = auth.now?.() ?? new Date();
+    try {
+      const answer = await withBusiness(auth.db, principal, async (scope) => {
+        const result = await respondToOffer(
+          scope,
+          { offerId, response: body.data.response, by: principal },
+          now,
+        );
+        const [row] = await scope.tx
+          .select({ jobId: schema.offers.jobId })
+          .from(schema.offers)
+          .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, offerId)));
+        if (!row) throw new OfferNotFoundError(offerId);
+        return { response: result.response, changed: result.changed, jobId: row.jobId };
+      });
+      return c.json(offerRespond.response.parse(answer));
+    } catch (error) {
+      if (error instanceof OfferNotFoundError) return refuse(404, 'not_found');
+      if (error instanceof OfferClosedError || error instanceof JobNotOpenError) return refuse(409, 'closed');
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
   serve('jobDates', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     return isUuid(jobId) ? jobDates(scope, principal, jobId, now) : null;
@@ -525,6 +569,28 @@ export function createApp({
   };
   command('jobProgress', (principal, jobId, request) => postProgress(commands, principal, jobId, request));
   command('jobPhoto', (principal, jobId, request) => postPhoto(commands, principal, jobId, request));
+
+  const receipt = API_ROUTES.jobReceipt;
+  app.post(receipt.path, async (c) => {
+    const principal = c.get('principal');
+    if (!receipt.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { jobId } = c.req.param();
+    const body = JobReceiptRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'rejected');
+    try {
+      const documentId = await recordReceiptPhoto(auth.db, principal, jobId ?? '', {
+        sha256: body.data.sha256,
+        contentType: body.data.contentType,
+        byteLength: body.data.byteLength,
+      });
+      if (!documentId) return refuse(404, 'not_found');
+      return c.json(receipt.response.parse({ documentId }));
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
   command('jobExtraWorkAccept', (principal, jobId, request) =>

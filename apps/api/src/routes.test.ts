@@ -8,6 +8,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   exceptionKey,
+  partyActor,
   systemActor,
   type ApiResponse,
   type ApiRouteKey,
@@ -46,6 +47,7 @@ import {
   type FakeVoiceProvider,
 } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { startOfferChain, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -157,11 +159,12 @@ async function read<K extends ApiRouteKey>(
 async function command<K extends ApiRouteKey>(
   key: K,
   body: unknown,
-  asking: Asking & { jobId?: string; versionId?: string },
+  asking: Asking & { jobId?: string; versionId?: string; offerId?: string },
 ): Promise<ApiResponse<K>> {
   const path = API_ROUTES[key].path
     .replace(':jobId', asking.jobId ?? '')
-    .replace(':versionId', asking.versionId ?? '');
+    .replace(':versionId', asking.versionId ?? '')
+    .replace(':offerId', asking.offerId ?? '');
   const response = await ask(path, { ...asking, method: 'POST', body });
   expect(response.status, `${key} as ${asking.as}`).toBe(200);
   return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
@@ -195,9 +198,17 @@ describe('every route under /v1', () => {
       ['jobDates', 'handyman'],
       ['handymanQuote', 'operator'],
       ['handymanQuote', 'customer'],
+      ['offerRespond', 'operator'],
+      ['offerRespond', 'customer'],
+      ['jobReceipt', 'operator'],
+      ['jobReceipt', 'customer'],
     ];
     for (const [key, as] of refused) {
-      const response = await ask(pathOf(key, seeded.first.jobId), { as });
+      const post = key === 'offerRespond' || key === 'jobReceipt';
+      const response = await ask(pathOf(key, seeded.first.jobId), {
+        as,
+        ...(post ? { method: 'POST' as const, body: {} } : {}),
+      });
       expect(response.status, `${key} as ${as}`).toBe(403);
       expect(await response.json()).toEqual({ error: 'forbidden' });
     }
@@ -278,6 +289,8 @@ describe('GET /v1/handyman/work', () => {
       workingSecondsLeft: 1200,
       workingSecondsTotal: 1800,
       clockAt: NOW.toISOString(),
+      payPence: null,
+      materialsBackPence: null,
     });
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
   });
@@ -1675,5 +1688,94 @@ describe('the handyman’s quote', () => {
     expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);
     expect(flagged[0]).toMatchObject({ kind: 'receipt_to_check' });
     expect(JSON.stringify(flagged)).not.toMatch(PRICE_LEAK);
+  });
+});
+
+describe('POST /v1/offers/:offerId/respond', () => {
+  const match: JobMatcher = async (_scope, query) => {
+    const contractor = seeded.first.parties.contractor;
+    if (query.exclude?.includes(contractor)) return [];
+    return [
+      {
+        contractorPartyId: contractor,
+        skills: ['general'],
+        distanceMiles: 1,
+        firstFreeDay: '2026-10-08',
+        freeDays: 4,
+      },
+    ];
+  };
+
+  async function offeredJob(): Promise<{ jobId: string; offerId: string }> {
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['general'],
+    });
+    const started = await withBusiness(t.db, seeded.first, (scope) =>
+      startOfferChain(scope, { jobId, by: partyActor(seeded.first.parties.owner) }, NOW, { match }),
+    );
+    expect(started.outcome).toBe('offered');
+    if (started.outcome !== 'offered') throw new Error('the chain did not offer the job');
+    return { jobId, offerId: started.offerId };
+  }
+
+  it('lets him accept his own offer, and decline another, without touching the fixture offer', async () => {
+    const accepted = await offeredJob();
+    const answer = await command(
+      'offerRespond',
+      { response: 'accepted' },
+      { as: 'handyman', offerId: accepted.offerId },
+    );
+    expect(answer).toMatchObject({ response: 'accepted', changed: true, jobId: accepted.jobId });
+
+    const declined = await offeredJob();
+    const no = await command(
+      'offerRespond',
+      { response: 'declined' },
+      { as: 'handyman', offerId: declined.offerId },
+    );
+    expect(no).toMatchObject({ response: 'declined', changed: true, jobId: declined.jobId });
+
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
+  });
+
+  it('hides an offer that is not his, and refuses a body that is not an answer', async () => {
+    const missing = await ask(
+      API_ROUTES.offerRespond.path.replace(':offerId', '00000000-0000-4000-8000-000000009999'),
+      { as: 'handyman', method: 'POST', body: { response: 'accepted' } },
+    );
+    expect(missing.status).toBe(404);
+
+    const foreign = await ask(API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId), {
+      as: 'other',
+      method: 'POST',
+      body: { response: 'declined' },
+    });
+    expect(foreign.status).toBe(404);
+    const bad = await ask(API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'maybe' },
+    });
+    expect(bad.status).toBe(400);
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
+  });
+});
+
+describe('POST /v1/jobs/:jobId/receipts', () => {
+  it('files the same receipt photo once, and only on a job he leads', async () => {
+    const photo = { sha256: 'cd'.repeat(32), contentType: 'image/jpeg', byteLength: 4 };
+    const first = await command('jobReceipt', photo, { as: 'handyman', jobId: seeded.first.jobId });
+    const second = await command('jobReceipt', photo, { as: 'handyman', jobId: seeded.first.jobId });
+    expect(second.documentId).toBe(first.documentId);
+
+    const notHis = await ask(pathOf('jobReceipt', fixtures.first.jobs.doors), {
+      as: 'handyman',
+      method: 'POST',
+      body: photo,
+    });
+    expect(notHis.status).toBe(404);
   });
 });

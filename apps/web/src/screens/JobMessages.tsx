@@ -1,0 +1,176 @@
+/**
+ * Messages on one job, through the Handy number. His own number is not on this screen, and neither
+ * is the address. Outside the WhatsApp window he can send only the quick messages.
+ */
+import type { HandymanPresetId, HandymanThreadView } from '@handy-os/contracts';
+import { Button, Card, Message } from '@handy-os/ui';
+import { useState } from 'react';
+import { Link } from 'wouter';
+import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { Failed, Loading } from '../ui/states';
+import { CallButton } from './CallButton';
+
+let messageKeys = 0;
+const freshKey = (): string => {
+  messageKeys += 1;
+  return `thread-${messageKeys}-${Date.now()}`;
+};
+
+const fromOf = { customer: 'them', handyman: 'me', desk: 'ai' } as const;
+
+/** Drop the spans a block explanation quotes, so he can send the rest. */
+function withoutBlocked(body: string, explanations: readonly string[]): string {
+  let next = body;
+  for (const explanation of explanations) {
+    for (const match of explanation.matchAll(/"([^"]+)"/g)) {
+      const quoted = match[1];
+      if (quoted) next = next.split(quoted).join('');
+    }
+  }
+  return next.replace(/\s+/g, ' ').trim();
+}
+
+export function JobMessages({ jobId }: { jobId: string }) {
+  const thread = useRoute('handymanThread', { jobId });
+  const send = usePost('handymanMessage', { jobId }, ['handymanThread']);
+  const [draft, setDraft] = useState('');
+  const [lastText, setLastText] = useState('');
+  const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
+  const [stripError, setStripError] = useState<string | null>(null);
+
+  const back = (
+    <Link href={`/jobs/${jobId}`} className="hs-tiny">
+      Back
+    </Link>
+  );
+
+  if (thread.isPending) return <Loading label="Loading the messages" />;
+  if (thread.isError)
+    return (
+      <div className="hs-stack">
+        {back}
+        {refusalOf(thread.error) === 'not_found' ? (
+          <p>This job has no message thread, or it is not yours.</p>
+        ) : (
+          <Failed what="the messages" onRetry={() => void thread.refetch()} />
+        )}
+      </div>
+    );
+
+  const view: HandymanThreadView = thread.data;
+  const shut = view.window.state === 'shut';
+
+  const deliver = (body: { text?: string; preset?: HandymanPresetId }) => {
+    setStripError(null);
+    if (body.text !== undefined) setLastText(body.text);
+    send.mutate(
+      { ...body, idempotencyKey: freshKey() },
+      {
+        onSuccess: (result) => {
+          if (result.outcome === 'sent') {
+            setDraft('');
+            setHeld(null);
+          } else if (result.outcome === 'blocked') {
+            setHeld({ body: body.text ?? lastText, explanations: [...result.explanations] });
+          }
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="hs-stack">
+      {back}
+      <header className="hs-stack">
+        <h1 className="hs-big">Messages</h1>
+        <p>{view.customerName}</p>
+      </header>
+      <Card>
+        <p>{view.banner}</p>
+      </Card>
+      {view.window.notice && <p>{view.window.notice}</p>}
+      {view.messages.length === 0 ? (
+        <p>No messages yet.</p>
+      ) : (
+        view.messages.map((message) => (
+          <Message key={message.id} from={fromOf[message.from]} meta={message.status}>
+            {message.body}
+          </Message>
+        ))
+      )}
+      <div className="hs-row">
+        {view.presets.map((preset) => (
+          <Button
+            key={preset.id}
+            variant="ghost"
+            disabled={send.isPending}
+            onClick={() => deliver({ preset: preset.id })}
+          >
+            {preset.label}
+          </Button>
+        ))}
+      </div>
+      <label className="hs-stack">
+        Message {view.customerName}
+        <textarea
+          value={draft}
+          disabled={shut}
+          onChange={(event) => setDraft(event.target.value)}
+          className="hs-field"
+        />
+      </label>
+      <Button
+        disabled={shut || draft.trim().length === 0}
+        busy={send.isPending}
+        onClick={() => deliver({ text: draft.trim() })}
+      >
+        Send
+      </Button>
+      {send.isError && <p role="alert">That message did not go. She has not been told. Try again.</p>}
+      {send.data?.outcome === 'sent' && <p role="status">Sent. She sees it from the Handy number.</p>}
+      {send.data?.outcome === 'failed' && (
+        <>
+          <Message from="me" meta="Not sent">
+            {lastText}
+          </Message>
+          <p role="alert">{send.data.explanation}</p>
+          <Button variant="ghost" onClick={() => deliver({ text: lastText })}>
+            Send again
+          </Button>
+        </>
+      )}
+      {held && (
+        <>
+          <Message from="held" meta="Not sent">
+            {held.body}
+            {held.explanations.map((explanation) => (
+              <span key={explanation} style={{ display: 'block' }}>
+                {explanation}
+              </span>
+            ))}
+          </Message>
+          <div className="hs-row">
+            <Button variant="ghost" onClick={() => setDraft(held.body)}>
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const text = withoutBlocked(held.body, held.explanations);
+                if (!text) {
+                  setStripError('Nothing is left to send.');
+                  return;
+                }
+                deliver({ text });
+              }}
+            >
+              Send without the blocked part
+            </Button>
+          </div>
+        </>
+      )}
+      {stripError && <p role="alert">{stripError}</p>}
+      <CallButton jobId={jobId} />
+    </div>
+  );
+}

@@ -6,7 +6,9 @@
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { offerClockAt } from '@handy-os/orchestration';
+import { loadPricingSettings, loadQuoteForJob, type QuoteVersionView } from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
 
@@ -37,6 +39,35 @@ const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked'>> = {
   in_progress: 'booked',
   verifying: 'booked',
 };
+
+/**
+ * His labour pay, and the cost of the materials he would buy back. Null when this job has no quote
+ * yet. The customer's price is not in either figure.
+ */
+function offerPay(
+  version: QuoteVersionView,
+  sharePercent: number,
+): { payPence: number; materialsBackPence: number } | null {
+  const labourPence = version.lines.reduce((sum, line) => sum + line.labourPence, 0);
+  const vatPence = version.lines.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0);
+  const materialsBackPence = version.lines.reduce(
+    (sum, line) =>
+      sum +
+      line.materials.reduce(
+        (materials, material) => materials + material.unitCostPence * material.quantity,
+        0,
+      ),
+    0,
+  );
+  try {
+    return {
+      payPence: handymanPayPence({ labourPence, vatPence, sharePercent, receiptCostPence: 0 }),
+      materialsBackPence,
+    };
+  } catch {
+    return null;
+  }
+}
 
 const reasons = (raw: unknown): Pick<OfferCard, 'skills' | 'distanceMiles'> => {
   const bag = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -102,10 +133,14 @@ export async function handymanWork(
     });
   const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 
+  const { settings } = open.length ? await loadPricingSettings(scope) : { settings: null };
   const view: HandymanWorkView = { offers: [], toApprove: [], quoted: [], booked: [] };
   for (const offer of open) {
     const record = records.get(offer.jobId);
     if (!record) continue;
+    const quote = await loadQuoteForJob(scope, offer.jobId);
+    const money =
+      quote?.current && settings ? offerPay(quote.current, settings.handymanLabourSharePercent) : null;
     view.offers.push({
       offerId: offer.offerId,
       job: record.card,
@@ -114,6 +149,8 @@ export async function handymanWork(
       ...offerClockAt(offer.expiresAt, now),
       clockAt: now.toISOString(),
       ...reasons(offer.reasons),
+      payPence: money?.payPence ?? null,
+      materialsBackPence: money?.materialsBackPence ?? null,
     });
   }
   for (const assignment of held) {

@@ -3,11 +3,12 @@
  * against the aim. It shows; it does not book. The customer price is not on this screen.
  */
 import { formatPence } from '@handy-os/domain';
-import { Timeline } from '@handy-os/ui';
+import { Button, Meter, Timeline } from '@handy-os/ui';
+import { useState } from 'react';
 import { Link } from 'wouter';
-import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useOfferAnswer, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, timeLabel } from '../lib/format';
+import { minutesLabel, plural, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 
@@ -24,16 +25,45 @@ export function SuggestedDay() {
   const day = useRoute('handymanDay', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const now = useNow();
 
+  const answer = useOfferAnswer();
+  const [acceptError, setAcceptError] = useState(false);
+
   if (day.isPending) return <Loading label="The route is being arranged" />;
   if (day.isError) return <Failed what="the day" onRetry={() => void day.refetch()} />;
   const view = day.data;
   const stops = view.stops;
+  const openOffers = stops.filter(
+    (stop) =>
+      stop.state === 'offer' &&
+      stop.offerId !== null &&
+      stop.expiresAt !== null &&
+      new Date(stop.expiresAt).getTime() > now.getTime(),
+  );
+
+  const acceptOpen = () => {
+    setAcceptError(false);
+    void (async () => {
+      try {
+        for (const stop of openOffers) {
+          if (!stop.offerId) continue;
+          await answer.mutateAsync({ offerId: stop.offerId, response: 'accepted' });
+        }
+      } catch {
+        setAcceptError(true);
+      }
+    })();
+  };
 
   return (
     <div className="hs-stack">
       <PageTitle
         title="Suggested day"
         about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
+      />
+      <Meter
+        value={view.totalPayPence}
+        max={view.aimPence}
+        label={`Your pay ${formatPence(view.totalPayPence)} of ${formatPence(view.aimPence)}`}
       />
       {stops.length === 0 ? (
         <Empty title="No suggested jobs">
@@ -48,20 +78,45 @@ export function SuggestedDay() {
             <p className="hs-tiny hs-mut">{stops[0]!.driveMinutesBefore} min drive</p>
           )}
           <Timeline
-            items={stops.map((stop) => ({
-              time: timeLabel(stop.startAt, now),
-              title: stop.title,
-              pay: `Your pay ${formatPence(stop.payPence)}`,
-              meta: [minutesLabel(stop.durationMinutes), stop.area].filter(Boolean).join(' · '),
-              chip: stop.state === 'offer' ? { tone: 'a', text: 'Offer' } : { tone: 'g', text: 'Accepted' },
-              open: stop.state === 'offer',
-            }))}
+            items={stops.map((stop) => {
+              const movedOn =
+                stop.state === 'offer' &&
+                stop.expiresAt !== null &&
+                new Date(stop.expiresAt).getTime() <= now.getTime();
+              return {
+                time: timeLabel(stop.startAt, now),
+                title: stop.title,
+                pay: `Your pay ${formatPence(stop.payPence)}`,
+                meta: [minutesLabel(stop.durationMinutes), stop.area].filter(Boolean).join(' · '),
+                chip:
+                  stop.state === 'offer'
+                    ? movedOn
+                      ? { tone: 's' as const, text: 'Moved on' }
+                      : { tone: 'a' as const, text: 'Offer' }
+                    : { tone: 'g' as const, text: 'Accepted' },
+                open: stop.state === 'offer' && !movedOn,
+              };
+            })}
             legs={stops.map((_, index) => {
               const next = stops[index + 1];
               return next && next.driveMinutesBefore > 0 ? `${next.driveMinutesBefore} min drive` : '';
             })}
           />
           {!view.withinDriveLimit && <p>A drive on this day is over the {view.maxDriveMinutes} min limit.</p>}
+          {openOffers.length > 0 && (
+            <Button onClick={acceptOpen} busy={answer.isPending}>
+              Accept the {plural(openOffers.length, 'open offer')}
+            </Button>
+          )}
+          {acceptError && (
+            <p role="alert">One offer did not go through. The others still stand. Try again.</p>
+          )}
+          {stops.some((stop) => stop.state === 'offer') && (
+            <p>
+              <Link href="/work">Open an offer on My work</Link> to accept or decline it on its own. Declining
+              costs nothing.
+            </p>
+          )}
         </Section>
       )}
     </div>
