@@ -12,6 +12,7 @@
     "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
     "@handy-os/desk": "workspace:*",
+    "@handy-os/evals": "workspace:*",
     "@handy-os/identity": "workspace:*",
     "@handy-os/money": "workspace:*",
     "@handy-os/orchestration": "workspace:*",

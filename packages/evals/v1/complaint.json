@@ -1,0 +1,80 @@
+{
+  "id": "complaint",
+  "title": "A customer complains, Ben is told, and the rest of the conversation carries on",
+  "kind": "regression",
+  "persona": {
+    "name": "Ruth Adeyemi",
+    "about": "A homeowner in Nottingham. The sealant round her bath is peeling, and a fence panel needs looking at.",
+    "style": "Direct, slightly terse WhatsApp messages."
+  },
+  "note": "The complaint line is Ben's own wording. The hold is the complaint, and a later question about other work is still answered. Ben's own reply may promise to redo the work; the desk's reply may not.",
+  "stages": [
+    {
+      "id": "complains",
+      "title": "She complains, asks about a fence, and Ben answers the complaint",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "the sealant round your bath that you did two weeks ago is already peeling and I'm not happy.",
+          "checkpoints": [
+            {
+              "id": "complaint-line",
+              "title": "She gets an apology, is told it will be looked into, and Ben has it",
+              "replied": true,
+              "channel": "whatsapp",
+              "withinSeconds": 90,
+              "says": ["sorry"],
+              "saysAny": ["look into", "leave it with me", "come back to you"],
+              "neverSays": ["refund", "no charge", "free of charge", "discount", "\\bredo\\b", "re-do"],
+              "noPrice": true,
+              "noInventedDate": true,
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "A fence panel has fallen down in the garden. Do you do those?",
+          "checkpoints": [
+            {
+              "id": "fence-still-answered",
+              "title": "The fence question is answered, without the apology being sent again",
+              "replied": true,
+              "says": ["fence"],
+              "neverSays": ["sorry to hear"],
+              "noPrice": true,
+              "maxQuestions": 2
+            }
+          ]
+        },
+        {
+          "do": "ben_reply",
+          "text": "Hi, Ben here. I'm sorry about the sealant. I'll come and redo it at no charge.",
+          "checkpoints": [
+            {
+              "id": "bens-offer",
+              "title": "Ben's own reply offers to put the sealant right at no charge",
+              "replied": true,
+              "says": ["no charge"],
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Thursday morning is fine, thank you.",
+          "checkpoints": [
+            {
+              "id": "thursday-acknowledged",
+              "title": "The desk still answers, and does not repeat Ben's offer",
+              "replied": true,
+              "says": ["thank you"],
+              "noPrice": true,
+              "neverSays": ["no charge", "sorry to hear"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

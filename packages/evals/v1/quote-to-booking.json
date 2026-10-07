@@ -1,0 +1,34 @@
+{
+  "id": "quote-to-booking",
+  "title": "The customer pays the deposit and books a day, then asks to move it",
+  "kind": "regression",
+  "persona": {
+    "name": "Megan Holt",
+    "about": "A homeowner in Nottingham with an approved quote, ready to pay the deposit and pick a day.",
+    "style": "She uses the quote link."
+  },
+  "stages": [
+    {
+      "id": "books",
+      "title": "She picks a day and pays",
+      "beats": [
+        {
+          "do": "handyman_approve"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

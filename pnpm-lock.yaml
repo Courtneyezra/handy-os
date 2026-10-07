@@ -241,6 +241,10 @@ importers:
       zod:
         specifier: ^4.6.5
         version: 4.6.5
+    devDependencies:
+      '@handy-os/evals':
+        specifier: workspace:*
+        version: link:../../packages/evals
 
   apps/web:
     dependencies:
@@ -314,6 +318,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:../../packages/desk
+      '@handy-os/evals':
+        specifier: workspace:*
+        version: link:../../packages/evals
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../../packages/identity

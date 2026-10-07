@@ -1,0 +1,66 @@
+{
+  "id": "balance-invoice-close-recorded-on-property",
+  "title": "The balance is invoiced, the job closes, and it is recorded on the property",
+  "kind": "regression",
+  "persona": {
+    "name": "David Pearce",
+    "about": "A homeowner in Nottingham whose job is finished and whose balance is due.",
+    "style": "He pays the invoice he is sent."
+  },
+  "stages": [
+    {
+      "id": "close",
+      "title": "The balance goes out and the job closes",
+      "beats": [
+        {
+          "do": "handyman_approve"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        },
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "photo"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "complete"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "invoice",
+              "title": "The invoice reaches the customer",
+              "replied": true
+            }
+          ]
+        },
+        {
+          "do": "pay_balance"
+        },
+        {
+          "do": "ben_sign_off"
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

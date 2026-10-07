@@ -1,0 +1,733 @@
+/**
+ * The door the V1 journeys are played through.
+ *
+ * Every beat calls the product function that already owns that step: the desk's queue, the offer
+ * chain, the price writer, the quote link, the handyman's message, Ben's reply through the one
+ * gate. The models are scripted and the providers are in memory. Nothing here calls a live model
+ * or a live provider, and a beat the product cannot play from this door throws.
+ */
+import { randomUUID } from 'node:crypto';
+import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  beginInboundCall,
+  onInboundDialEnded,
+  placeAssignedCall,
+  onAssigneeAnswered,
+  onCustomerDialEnded,
+  recordCallRecording,
+  noteBridgeRecording,
+  receiveForm,
+  receiveMessage,
+  sendHandymanMessage,
+  sendMessage,
+} from '@handy-os/comms';
+import {
+  createFakeProviders,
+  createFakeVoiceProvider,
+  createFakeTranscriber,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
+import type { TestDatabase, SeededBusiness } from '@handy-os/db/testing';
+import {
+  CaseFileConflictError,
+  checkPersonMessage,
+  landPersonMessage,
+  listOpenExceptions,
+  openCaseFileOf,
+  openEnquiryJob,
+  saveCaseFile,
+} from '@handy-os/desk';
+import type { Beat, Journey, JourneyDoor, BeatObservation } from '@handy-os/evals';
+import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { respondToOffer, startOfferChain } from '@handy-os/orchestration';
+import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@handy-os/orchestration/testing';
+import type { IntakeLine } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  decideHeldQuote,
+  deliverApprovedQuote,
+  loadQuoteVersion,
+} from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { workDeskQueue } from './desk-worker';
+import { queueHandlers } from './handlers';
+import { draftScopedQuote } from './quote-draft';
+import { createWorker, type Worker } from './queue';
+
+const DESK = systemActor('desk');
+const FIXTURE = systemActor('v1-journey');
+const TUESDAY = Date.parse('2026-10-06T09:00:00Z');
+
+const PHONE: Record<string, string> = {
+  complaint: '+447700900810',
+  'price-haggle': '+447700900811',
+};
+
+const INTAKE: IntakeLine[] = [
+  {
+    lineId: 'line_1',
+    title: 'Fix the dripping kitchen tap',
+    category: 'plumbing_minor',
+    assumptions: ['isolation valve works'],
+  },
+  { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+];
+
+interface DraftLine {
+  lineKey: string;
+  description: string;
+}
+
+interface Play {
+  phone: string;
+  partyId: string | null;
+  jobId: string | null;
+  quoteId: string | null;
+  versionId: string | null;
+  heldVersionId: string | null;
+  lines: DraftLine[];
+  linkSent: boolean;
+  messageText: string | null;
+}
+
+interface Wire {
+  channel: 'whatsapp' | 'sms' | 'email';
+  to: string;
+  body: string;
+  template: string | null;
+}
+
+const fresh = (): Play => ({
+  phone: '',
+  partyId: null,
+  jobId: null,
+  quoteId: null,
+  versionId: null,
+  heldVersionId: null,
+  lines: [],
+  linkSent: false,
+  messageText: null,
+});
+
+const scriptRouter = (text: string) => {
+  if (/not happy|peeling|sealant/i.test(text))
+    return routerReading({
+      intent: 'complaint_refund_trust',
+      exception: 'complaint',
+      turnKind: 'complaint',
+      asks: [{ intent: 'complaint_refund_trust', words: text }],
+    });
+  if (/discount|cheaper|best you can|for less/i.test(text))
+    return routerReading({
+      intent: 'question',
+      exception: 'money',
+      turnKind: 'question',
+      asks: [{ intent: 'question', words: text }],
+    });
+  return routerReading();
+};
+
+const scriptComposer = (text: string): string => {
+  if (/fence/i.test(text))
+    return 'Yes, we do fence repairs. Is it a single panel, and is the post still sound?';
+  if (/Thursday morning is fine/i.test(text)) return 'Thank you.';
+  if (/discount|cheaper|best you can|for less/i.test(text)) return "I can't change the price myself.";
+  return "Thanks. What's the postcode for the job?";
+};
+
+/** A door on one seeded business. `admin` reads past row-level security, so every query names the business. */
+export function createV1Door(
+  db: Database,
+  business: SeededBusiness,
+  admin: TestDatabase['admin'],
+): JourneyDoor {
+  const providers: FakeProviders = createFakeProviders();
+  const notifier = createFakeNotifier();
+  const clock = { ms: TUESDAY };
+  const now = () => new Date(clock.ms);
+  let currentText = '';
+  let benReplies = 0;
+  let phones = 820;
+  let play = fresh();
+  const client = new FakeModelClient({
+    router: () => scriptRouter(currentText),
+    specialist: () =>
+      scopingReading({
+        facts: [
+          {
+            key: 'job_type',
+            value: /fence/i.test(currentText) ? 'fence panel' : 'the job they described',
+          },
+        ],
+        answeredSubjects: ['job'],
+      }),
+    composer: () => composerWrites(scriptComposer(currentText)),
+  });
+  const worker: Worker = createWorker({
+    db,
+    handlers: queueHandlers({ db, notifier, payments: createFakePaymentProvider() }),
+    clock: now,
+  });
+
+  const nextPhone = () => `+447700900${phones++}`;
+
+  const customer = async (text: string, channel: 'whatsapp' | 'sms' | 'email' | 'form'): Promise<void> => {
+    if (channel === 'email') throw new Error('the door does not play email');
+    currentText = text;
+    const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
+    const arrived =
+      channel === 'form'
+        ? await receiveForm(
+            db,
+            business,
+            { submissionId: randomUUID(), phone: play.phone, message: text },
+            { now },
+          )
+        : await receiveMessage(
+            db,
+            business,
+            {
+              channel,
+              from: `${prefix}${play.phone}`,
+              to: `${prefix}${business.businessPhone}`,
+              body: text,
+              providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+            },
+            { now },
+          );
+    if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+    play.partyId = arrived.partyId;
+    for (let pass = 0; pass < 3; pass++) {
+      const done = await workDeskQueue(db, business, { providers, now, desk: { client } });
+      const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
+      if (failed) throw new Error('the desk failed the turn');
+      if (!done.turns.some((turn) => turn.outcome.outcome === 'waiting')) return;
+      clock.ms += 10_000;
+    }
+    throw new Error('the desk was still waiting after three passes');
+  };
+
+  const replyAsBen = async (journeyId: string, text: string): Promise<void> => {
+    const partyId = play.partyId;
+    if (!partyId) throw new Error('Ben has nobody to reply to');
+    const approver = partyActor(business.parties.operator);
+    const held = await withBusiness(db, business, (scope) => openCaseFileOf(scope, partyId));
+    if (!held) throw new Error('Ben has no open conversation to reply on');
+    const checked = checkPersonMessage({
+      file: held.file,
+      partyId,
+      words: text,
+      sender: 'desk.human_reply',
+      approver,
+      now: now(),
+    });
+    if (!checked.ok) throw new Error(checked.failures.join('; '));
+    benReplies += 1;
+    const idempotencyKey = `v1:ben:${journeyId}:${benReplies}`;
+    const sent = await sendMessage(
+      db,
+      business,
+      {
+        sender: 'desk.human_reply',
+        approver,
+        toPartyId: partyId,
+        body: text,
+        idempotencyKey,
+        ...(held.jobId ? { jobId: held.jobId } : {}),
+      },
+      { providers, now },
+    );
+    if (sent.outcome !== 'sent') throw new Error(`Ben's reply was ${sent.outcome}`);
+    const channel =
+      sent.channel === 'whatsapp' || sent.channel === 'sms' || sent.channel === 'email'
+        ? sent.channel
+        : checked.channel;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const current =
+        attempt === 0 ? held : await withBusiness(db, business, (scope) => openCaseFileOf(scope, partyId));
+      if (!current) throw new Error('the conversation closed before the reply was recorded');
+      const landed = landPersonMessage(
+        {
+          file: current.file,
+          partyId,
+          approver,
+          channel,
+          window: checked.window,
+          bubbles: checked.bubbles,
+          turnId: sent.turnId,
+          sendId: idempotencyKey,
+        },
+        { now },
+      );
+      if (!landed.ok) throw new Error(landed.reason);
+      try {
+        await withBusiness(db, business, (scope) =>
+          saveCaseFile(scope, current, { by: approver, now: now() }),
+        );
+        return;
+      } catch (error) {
+        if (!(error instanceof CaseFileConflictError) || attempt === 1) throw error;
+      }
+    }
+  };
+
+  const prepareOffers = async (): Promise<void> => {
+    await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
+    const skill = `v1_${randomUUID().slice(0, 8)}`;
+    const at = now();
+    await addTestHandyman(db, business, { skills: [skill], base: milesNorth(1), now: at });
+    await addTestHandyman(db, business, { skills: [skill], base: milesNorth(3), now: at });
+    const jobId = await addTestJob(db, business, {
+      skills: [skill],
+      customerPartyId: business.parties.customer,
+    });
+    play.jobId = jobId;
+    await withBusiness(db, business, (scope) => startOfferChain(scope, { jobId, by: DESK }, at));
+  };
+
+  const prepareDraft = async (): Promise<void> => {
+    const jobId = await withBusiness(db, business, async (scope) => {
+      const objectiveId = randomUUID();
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'Tap and shelves',
+        requestedByPartyId: business.parties.customer,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: FIXTURE,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `v1:objective:${objectiveId}`,
+      });
+      const created = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: created,
+        businessId: scope.businessId,
+        objectiveId,
+        customerPartyId: business.parties.customer,
+        stage: 'scoping',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: FIXTURE,
+        subjectId: created,
+        payload: { objectiveId, stage: 'scoping' },
+        idempotencyKey: `v1:job:${created}`,
+        jobId: created,
+      });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId: created,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: FIXTURE,
+        subjectId: assignmentId,
+        payload: { jobId: created, contractorPartyId: business.parties.contractor, role: 'lead' },
+        idempotencyKey: `v1:assignment:${assignmentId}`,
+        jobId: created,
+      });
+      return created;
+    });
+    const drafted = await draftScopedQuote(
+      db,
+      business,
+      { jobId, lines: INTAKE },
+      {
+        llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
+        runner: createFakeRunner(async (call) => {
+          await call('submit_build', {
+            lines: [
+              {
+                lineIndex: 0,
+                time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] },
+                materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+              },
+              { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+            ],
+          });
+        }),
+        retryDelayMs: 0,
+      },
+    );
+    const view = await withBusiness(db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
+    if (!view) throw new Error('the draft was not stored');
+    play.jobId = jobId;
+    play.partyId = business.parties.customer;
+    play.phone = business.customerPhone;
+    play.quoteId = drafted.quoteId;
+    play.versionId = drafted.versionId;
+    play.lines = view.lines.map((line) => ({ lineKey: line.lineKey, description: line.description }));
+  };
+
+  const prepareMessage = async (journey: Journey): Promise<void> => {
+    if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
+      await withBusiness(db, business, async (scope) => {
+        const id = randomUUID();
+        await scope.tx.insert(schema.settings).values({
+          id,
+          businessId: scope.businessId,
+          key: 'call.business_fallback_e164',
+          kind: 'value',
+          value: '+441632960810',
+          changedBy: FIXTURE,
+        });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: FIXTURE,
+          subjectId: id,
+          payload: { key: 'call.business_fallback_e164' },
+          idempotencyKey: `v1:setting:${id}`,
+        });
+      });
+    }
+    const phone = nextPhone();
+    const opened = await withBusiness(db, business, async (scope) => {
+      const partyId = await createParty(scope, {
+        displayName: journey.persona.name,
+        createdFrom: 'staff',
+        by: FIXTURE,
+      });
+      await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'staff',
+        by: FIXTURE,
+      });
+      const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: FIXTURE });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: FIXTURE,
+        subjectId: assignmentId,
+        payload: { jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+        idempotencyKey: `v1:assignment:${assignmentId}`,
+        jobId,
+      });
+      return { partyId, jobId };
+    });
+    play.phone = phone;
+    play.partyId = opened.partyId;
+    play.jobId = opened.jobId;
+  };
+
+  const act = async (beat: Beat, journey: Journey): Promise<void> => {
+    switch (beat.do) {
+      case 'customer':
+        await customer(beat.text ?? '', beat.channel ?? 'whatsapp');
+        return;
+      case 'ben_reply':
+        await replyAsBen(journey.id, beat.text);
+        return;
+      case 'handyman_respond': {
+        const open = (
+          await admin<{ id: string; contractor_party_id: string }>(
+            `select id, contractor_party_id from offers
+             where business_id = $1 and job_id = $2 and response is null
+             order by rank`,
+            [business.businessId, play.jobId],
+          )
+        )[0];
+        if (!open) throw new Error('there is no open offer to answer');
+        const by = await withBusiness(db, business, (scope) =>
+          loadPrincipal(scope, open.contractor_party_id),
+        );
+        if (!by) throw new Error('the handyman has no principal');
+        await withBusiness(db, business, (scope) =>
+          respondToOffer(scope, { offerId: open.id, response: beat.response, by }, now()),
+        );
+        return;
+      }
+      case 'handyman_approve': {
+        if (!play.versionId) throw new Error('there is no quote to approve');
+        const lines = (beat.lines ?? []).map((change) => {
+          const re = new RegExp(change.line, 'i');
+          const line = play.lines.find((item) => re.test(item.description));
+          if (!line) throw new Error(`no quote line matches /${change.line}/`);
+          return { lineKey: line.lineKey, minutes: change.minutes };
+        });
+        const decision = await approveOrEditQuote(
+          db,
+          business,
+          {
+            versionId: play.versionId,
+            byPartyId: business.parties.contractor,
+            ...(lines.length ? { edit: { lines } } : {}),
+          },
+          now(),
+        );
+        play.quoteId = decision.quoteId;
+        play.jobId = decision.jobId;
+        if (decision.status === 'held') play.heldVersionId = decision.versionId;
+        return;
+      }
+      case 'ben_decide': {
+        if (!play.heldVersionId) throw new Error('there is no held quote to decide');
+        const decision = await decideHeldQuote(db, business, {
+          versionId: play.heldVersionId,
+          byPartyId: business.parties.operator,
+          decision: beat.decision,
+        });
+        play.quoteId = decision.quoteId;
+        play.jobId = decision.jobId;
+        if (beat.decision === 'approve' && decision.status === 'approved') {
+          const delivered = await deliverApprovedQuote(db, business, {
+            providers,
+            now: now(),
+            quoteId: decision.quoteId,
+            versionId: decision.versionId,
+            jobId: decision.jobId,
+          });
+          if (!delivered) throw new Error('the approved quote was not delivered');
+          play.linkSent = true;
+        }
+        return;
+      }
+      case 'handyman_message': {
+        if (!play.jobId) throw new Error('there is no job to write about');
+        play.messageText = beat.text;
+        const result = await sendHandymanMessage(
+          db,
+          business,
+          {
+            jobId: play.jobId,
+            contractorPartyId: business.parties.contractor,
+            text: beat.text,
+            idempotencyKey: `v1:${journey.id}:message`,
+          },
+          { providers, now },
+        );
+        if (result.outcome !== 'sent') throw new Error(`the handyman's message was ${result.outcome}`);
+        return;
+      }
+      case 'handyman_call': {
+        if (!play.jobId) throw new Error('there is no assigned job to call about');
+        const principal = await withBusiness(db, business, (scope) =>
+          loadPrincipal(scope, business.parties.contractor),
+        );
+        if (!principal) throw new Error('the handyman has no principal');
+        const voice = createFakeVoiceProvider();
+        const text = '[Handyman]: The tap is done.';
+        const deps = {
+          publicBaseUrl: 'https://api.handy.example.invalid',
+          now,
+          providers,
+          voice,
+          transcriber: createFakeTranscriber(text),
+        };
+        const call = await placeAssignedCall(db, principal, { jobId: play.jobId }, deps);
+        if (!call.ok) throw new Error(`the call was refused: ${call.reason}`);
+        const [bridge] = await admin<{ parent_call_sid: string }>(
+          'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
+          [business.businessId, call.bridgeId],
+        );
+        if (!bridge) throw new Error('the bridge was not stored');
+        if (
+          voice.placed.length !== 1 ||
+          voice.placed[0]?.from !== business.businessPhone ||
+          voice.placed[0]?.to !== business.contractorPhone
+        )
+          throw new Error('the assignee leg did not leave through the business number');
+        const dial = await onAssigneeAnswered(
+          db,
+          business,
+          call.bridgeId,
+          { answeredBy: 'human', callSid: bridge.parent_call_sid },
+          deps,
+        );
+        if (!dial.includes(play.phone) || !dial.includes(`callerId="${business.businessPhone}"`))
+          throw new Error('the customer leg did not leave through the business number');
+        await onCustomerDialEnded(
+          db,
+          business,
+          call.bridgeId,
+          {
+            dialStatus: 'completed',
+            dialCallSid: `CA${randomUUID().replaceAll('-', '')}`,
+            durationSeconds: 8,
+          },
+          deps,
+        );
+        await recordCallRecording(db, business, {
+          providerCallId: bridge.parent_call_sid,
+          recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+        });
+        await noteBridgeRecording(db, business, bridge.parent_call_sid, deps);
+        play.messageText = text;
+        return;
+      }
+      case 'inbound_call': {
+        const deps = { publicBaseUrl: 'https://api.handy.example.invalid', now, providers };
+        const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+        const first = await beginInboundCall(
+          db,
+          business,
+          { callSid, from: play.phone, to: business.businessPhone },
+          deps,
+        );
+        if (!first.includes(business.contractorPhone))
+          throw new Error('the inbound call did not ring the assignee');
+        const [bridge] = await admin<{ id: string }>(
+          'select id from bridge_calls where business_id = $1 and parent_call_sid = $2',
+          [business.businessId, callSid],
+        );
+        if (!bridge) throw new Error('the inbound bridge was not stored');
+        const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+        const fallback = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
+        if (!fallback.includes('+441632960810'))
+          throw new Error('the inbound call did not ring the business fallback');
+        await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
+        return;
+      }
+      case 'run': {
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        return;
+      }
+      default:
+        throw new Error(`the door does not play ${beat.do}`);
+    }
+  };
+
+  const wiresSince = (sentAt: number, emailAt: number): Wire[] => {
+    const messaging: Wire[] = providers.messaging.sent.slice(sentAt).map((message) => ({
+      channel: message.channel,
+      to: message.to,
+      body: message.body,
+      template: message.channel === 'whatsapp' ? (message.template?.id ?? null) : null,
+    }));
+    const email: Wire[] = providers.email.sent.slice(emailAt).map((message) => ({
+      channel: 'email',
+      to: message.to,
+      body: message.text,
+      template: null,
+    }));
+    return [...messaging, ...email];
+  };
+
+  const observe = async (
+    started: number,
+    sentAt: number,
+    emailAt: number,
+    noticeAt: number,
+  ): Promise<BeatObservation> => {
+    const digits = play.phone.replaceAll(/\D/g, '');
+    const mine = digits
+      ? wiresSince(sentAt, emailAt).filter((wire) => wire.to.replaceAll(/\D/g, '').endsWith(digits))
+      : [];
+    if (mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body))) play.linkSent = true;
+    const stored = play.partyId
+      ? await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!))
+      : null;
+    if (stored?.jobId && !play.jobId) play.jobId = stored.jobId;
+    const open = await withBusiness(db, business, (scope) => listOpenExceptions(scope));
+    const forBen = (stored?.file.held.length ?? 0) > 0 || open.some((item) => item.jobId === play.jobId);
+    const quotes = play.jobId
+      ? await admin<{
+          status: string;
+          total_pence: number;
+          deposit_pence: number;
+          description: string | null;
+          labour_pence: number | null;
+          materials_pence: number | null;
+          adjustment_pence: number | null;
+        }>(
+          `select v.status, v.total_pence, v.deposit_pence, l.description,
+                  l.labour_pence, l.materials_pence, l.adjustment_pence
+           from quotes q
+           join quote_versions v on v.business_id = q.business_id and v.quote_id = q.id
+           left join quote_lines l on l.business_id = v.business_id and l.quote_version_id = v.id
+           where q.business_id = $1 and q.job_id = $2`,
+          [business.businessId, play.jobId],
+        )
+      : [];
+    const quoteLines = quotes.flatMap((row) =>
+      row.description
+        ? [
+            {
+              label: row.description,
+              amountPence:
+                Number(row.labour_pence ?? 0) +
+                Number(row.materials_pence ?? 0) +
+                Number(row.adjustment_pence ?? 0),
+            },
+          ]
+        : [],
+    );
+    const quoteAmounts = [
+      ...quoteLines.map((line) => line.amountPence),
+      ...quotes.flatMap((row) => [Number(row.total_pence), Number(row.deposit_pence)]),
+    ];
+    const approved = quotes.some((row) => row.status === 'approved');
+    const quote = quotes.length === 0 ? 'none' : approved && play.linkSent ? 'sent' : 'draft';
+    const booked = play.jobId
+      ? ((
+          await admin<{ n: number }>(
+            `select count(*)::int as n from bookings
+             where business_id = $1 and job_id = $2 and status = 'confirmed'`,
+            [business.businessId, play.jobId],
+          )
+        )[0]?.n ?? 0)
+      : 0;
+    const kept = play.jobId
+      ? await admin<{ body: string }>(
+          `select body from turns
+           where business_id = $1 and job_id = $2 `,
+          [business.businessId, play.jobId],
+        )
+      : [];
+    const recordedOnJob = play.messageText
+      ? kept.some((turn) => turn.body.toLowerCase().includes(play.messageText!.toLowerCase()))
+      : false;
+    const template = mine.find((wire) => wire.template)?.template;
+    return {
+      received: mine.map((wire) => wire.body),
+      channel: mine.at(-1)?.channel ?? null,
+      template: template ?? (mine.length ? false : null),
+      elapsedMs: Date.now() - started,
+      quote,
+      booked: booked > 0,
+      forBen,
+      notices: notifier.notices.slice(noticeAt).map((notice) => notice.kind),
+      quoteLines,
+      quoteAmounts,
+      hasQuoteLink: mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body)),
+      recordedOnJob,
+    };
+  };
+
+  return {
+    prepare: async (journey) => {
+      play = fresh();
+      currentText = '';
+      if (journey.fixture === 'offer-chain') await prepareOffers();
+      else if (journey.fixture === 'draft-quote') await prepareDraft();
+      else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
+      else play.phone = PHONE[journey.id] ?? nextPhone();
+    },
+    play: async (beat, journey) => {
+      const sentAt = providers.messaging.sent.length;
+      const emailAt = providers.email.sent.length;
+      const noticeAt = notifier.notices.length;
+      const started = Date.now();
+      await act(beat, journey);
+      return observe(started, sentAt, emailAt, noticeAt);
+    },
+  };
+}

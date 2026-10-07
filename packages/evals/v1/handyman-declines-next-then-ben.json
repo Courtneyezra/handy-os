@@ -1,0 +1,33 @@
+{
+  "id": "handyman-declines-next-then-ben",
+  "title": "Two handymen decline, and the job is Ben's",
+  "kind": "regression",
+  "fixture": "offer-chain",
+  "persona": {
+    "name": "Priya Shah",
+    "about": "A homeowner in Nottingham whose job is offered to two handymen, neither of whom takes it.",
+    "style": "She does not write in this journey."
+  },
+  "note": "Each decline moves the offer to the next handyman. When both have declined, Ben is told the offers ran out.",
+  "stages": [
+    {
+      "id": "declines",
+      "title": "Both handymen decline, then Ben is told",
+      "beats": [
+        { "do": "handyman_respond", "response": "declined" },
+        { "do": "handyman_respond", "response": "declined" },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-told",
+              "title": "Ben is told the job has nobody, and it waits on his list",
+              "forBen": true,
+              "benNotified": "job_unassigned"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
