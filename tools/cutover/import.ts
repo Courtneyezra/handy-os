@@ -596,7 +596,7 @@ export async function importSnapshot(
       };
       const cutoverDay = ukDay(options.cutoverAt);
       const bookingDays = (r: SourceRow): string[] => {
-        const days = list(r.scheduled_dates);
+        const days = [...new Set(list(r.scheduled_dates))].sort();
         if (!days.length) {
           const first = ukDay(r.scheduled_date),
             n = whole(r.duration_days ?? 1);

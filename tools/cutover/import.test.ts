@@ -446,6 +446,30 @@ describe('synthetic old-schema cutover', () => {
     expect(reason('booking-past')).toMatch('before the cutover');
     expect(reason('quote-history')).toBe('quote is closed or expired');
   });
+  it('places a booking whose explicit dates are listed out of order', async () => {
+    const changed = structuredClone(snapshot);
+    changed.personalized_quotes.push({
+      id: 'quote-unsorted',
+      customer_name: 'Synthetic Customer',
+      phone: '+447700900717',
+      base_price: 5000,
+      expires_at: '2026-09-20',
+      pricing_line_items: [{ timeEstimateMinutes: 60 }],
+    });
+    changed.contractor_booking_requests.push({
+      id: 'booking-unsorted',
+      quote_id: 'quote-unsorted',
+      contractor_id: 'contractor-1',
+      customer_name: 'Synthetic',
+      status: 'accepted',
+      scheduled_dates: ['2026-10-28', '2026-10-27', '2026-10-28'],
+      scheduled_slot: 'full_day',
+    });
+    const preview = await importSnapshot(target.db, changed, options);
+    const row = preview.rows.find((r) => r.id === 'booking-unsorted');
+    expect(row?.reason).toBeUndefined();
+    expect(row?.outcome).toBe('imported');
+  });
   it('suppresses every identifier that parses, even when they belong to different parties', async () => {
     const changed = structuredClone(snapshot);
     changed.comms_opt_outs.push(
