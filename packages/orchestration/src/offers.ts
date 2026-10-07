@@ -168,7 +168,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> 
 
 async function liveLead(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [lead] = await scope.tx
-    .select({ id: assignments.id })
+    .select({ contractorPartyId: assignments.contractorPartyId })
     .from(assignments)
     .where(
       and(
@@ -178,7 +178,7 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
         isNull(assignments.releasedAt),
       ),
     );
-  return lead?.id ?? null;
+  return lead?.contractorPartyId ?? null;
 }
 
 const offersOf = (scope: BusinessScope, jobId: string) =>
@@ -337,6 +337,46 @@ export async function startOfferChain(
   return advance(scope, job, { now, by: input.by, match: options.match ?? routedDayMatch });
 }
 
+/**
+ * Durable draft handoff. Stale drafts need nothing; a draft that reached a job already placed goes
+ * to its lead for approval, so an accept that raced the draft still leaves him told.
+ */
+export async function startDraftOfferChain(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string },
+  now: Date,
+  options: OfferChainOptions = {},
+): Promise<ChainStep | null> {
+  const job = await lockJob(scope, input.jobId);
+  if (!isJobOpen(job)) return null;
+  const [draft] = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.id, input.versionId),
+        eq(schema.quoteVersions.status, 'draft'),
+        eq(schema.quotes.jobId, input.jobId),
+      ),
+    );
+  if (!draft) return null;
+  const lead = await liveLead(scope, job.id);
+  if (lead) {
+    await queueQuoteToApprove(scope, { jobId: job.id, contractorPartyId: lead, versionId: draft.id }, now);
+    return null;
+  }
+  if (job.escalatedToOperatorAt) return null;
+  return startOfferChain(scope, { jobId: job.id, by: systemActor('quote-draft') }, now, options);
+}
+
 /** Find an offer, take its job's lock, and read the offer again under it. */
 async function lockOffer(scope: BusinessScope, offerId: string): Promise<{ job: LockedJob; offer: Offer }> {
   if (!isUuid(offerId)) throw new OfferNotFoundError(offerId);
@@ -422,8 +462,52 @@ async function assign(
     },
     now,
   );
+  const drafts = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quotes.jobId, input.jobId),
+        eq(schema.quoteVersions.status, 'draft'),
+      ),
+    );
+  for (const draft of drafts) {
+    await queueQuoteToApprove(
+      scope,
+      { jobId: input.jobId, contractorPartyId: input.contractorPartyId, versionId: draft.id },
+      now,
+    );
+  }
   return assignmentId;
 }
+
+const queueQuoteToApprove = (
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; versionId: string },
+  now: Date,
+) =>
+  enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: {
+        jobId: input.jobId,
+        contractorPartyId: input.contractorPartyId,
+        kind: 'quote_to_approve',
+        subjectId: input.versionId,
+      },
+      dedupeKey: `handyman.quote_to_approve:${input.versionId}`,
+    },
+    now,
+  );
 
 /**
  * `changed` is false when this is the answer he had already given: nothing was written. `next` is

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -24,6 +25,8 @@ import {
   milesNorth,
   type FakeNotifier,
 } from '@handy-os/orchestration/testing';
+import { draftQuoteFromIntake, approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { queueHandlers } from './handlers';
 import { createWorker, type DeadJob } from './queue';
 
@@ -383,5 +386,105 @@ describe('two businesses on one queue', () => {
       ].sort(),
     );
     expect(dead).toEqual([]);
+  });
+});
+
+describe('automatic scoped draft handoff', () => {
+  it('matches without a manual start, survives replay, and gives the accepting handyman the draft', async () => {
+    const { jobId, near } = await twoHandymenAndAJob();
+    const input = {
+      jobId,
+      intakeLines: [{ lineId: 'tap', title: 'Repair tap', category: 'plumbing_minor' as const }],
+    };
+    const deps = {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes: 60, confidence: 'high' } }] });
+      }),
+      retryDelayMs: 0,
+    };
+    const draft = await draftQuoteFromIntake(t.db, seeded.first, input, deps);
+    expect((await draftQuoteFromIntake(t.db, seeded.first, input, deps)).versionId).toBe(draft.versionId);
+    const notifier = createFakeNotifier();
+    const at = { now: new Date() };
+    const { worker, dead } = process(notifier, at);
+    await worker.runDue();
+    expect(dead).toEqual([]);
+    expect(notifier.notices).toHaveLength(1);
+    const [offer] = await t.admin<{ id: string }>('select id from offers where job_id = $1', [jobId]);
+    expect(offer).toBeDefined();
+    await t.admin(
+      "update queue.jobs set status = 'pending' where type = 'offer.start' and payload->>'jobId' = $1",
+      [jobId],
+    );
+    await worker.runDue();
+    expect(notifier.notices).toHaveLength(1);
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toHaveLength(1);
+    await answer(offer!.id, near, 'accepted', at.now);
+    await answer(offer!.id, near, 'accepted', at.now);
+    const notices = await t.admin<{ payload: unknown }>(
+      "select payload from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1 and payload->>'kind' = 'quote_to_approve'",
+      [jobId],
+    );
+    expect(notices).toEqual([
+      { payload: { jobId, contractorPartyId: near, kind: 'quote_to_approve', subjectId: draft.versionId } },
+    ]);
+    const approved = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: near,
+    });
+    expect(approved).toMatchObject({ status: 'approved' });
+    const providers = createFakeProviders();
+    const delivery = {
+      providers,
+      now: new Date(Date.now() + 48 * 60 * 60 * 1000),
+      jobId,
+      quoteId: draft.quoteId,
+      versionId: approved.versionId,
+    };
+    expect(await deliverApprovedQuote(t.db, seeded.first, delivery)).toBe(true);
+    expect(await deliverApprovedQuote(t.db, seeded.first, delivery)).toBe(true);
+    expect(providers.email.sent).toHaveLength(1);
+    await t.admin(
+      "update queue.jobs set status = 'pending' where type = 'offer.start' and payload->>'jobId' = $1",
+      [jobId],
+    );
+    await worker.runDue();
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toHaveLength(1);
+  });
+
+  it('a draft that lands while its offer is being accepted still reaches the new lead', async () => {
+    const { jobId, near } = await twoHandymenAndAJob();
+    const deps = {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes: 60, confidence: 'high' } }] });
+      }),
+      retryDelayMs: 0,
+    };
+    const first = offerId(await start(jobId, T0));
+    // The draft is written with no lead yet, so it hands over to the chain.
+    const draft = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: [{ lineId: 'tap', title: 'Repair tap', category: 'plumbing_minor' }] },
+      deps,
+    );
+    await answer(first, near, 'accepted', after(1));
+    // The accept read the job's drafts before this one committed, so it queued no approval for it.
+    await t.admin(`delete from queue.jobs where dedupe_key = $1`, [
+      `handyman.quote_to_approve:${draft.versionId}`,
+    ]);
+    const { worker, dead } = process(createFakeNotifier(), { now: new Date() });
+    await worker.runDue();
+    expect(dead).toEqual([]);
+    expect(
+      await t.admin<{ payload: unknown }>(`select payload from queue.jobs where dedupe_key = $1`, [
+        `handyman.quote_to_approve:${draft.versionId}`,
+      ]),
+    ).toEqual([
+      { payload: { jobId, contractorPartyId: near, kind: 'quote_to_approve', subjectId: draft.versionId } },
+    ]);
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toHaveLength(1);
   });
 });
