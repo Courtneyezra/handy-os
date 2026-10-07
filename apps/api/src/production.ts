@@ -19,7 +19,10 @@ import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
 
-function storageConfig(config: ProductionConfig, fetchImpl: typeof fetch | undefined): S3Config {
+function storageConfig(
+  config: ProductionConfig,
+  fetchImpl: typeof fetch | undefined,
+): Parameters<typeof s3ObjectStore>[0] {
   return { ...config.objectStorage, ...(fetchImpl ? { fetch: fetchImpl } : {}) };
 }
 
