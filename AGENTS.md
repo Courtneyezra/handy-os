@@ -120,7 +120,7 @@ database in tests is an embedded Postgres (PGlite), one per test file, in memory
 
 ```
 pnpm install
-pnpm check          # everything CI runs, in order
+pnpm check          # everything CI's check job runs, in order
 pnpm lint           # ESLint, including the dependency-boundary rule
 pnpm format:check   # Prettier (pnpm format to fix)
 pnpm typecheck      # tsc, strict, the whole workspace
@@ -130,7 +130,8 @@ pnpm web:build      # the web app builds
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same on every pull request, and every one is a gate at zero:
-no baseline of known failures, no counted errors.
+no baseline of known failures, no counted errors. A second CI job runs the iPhone browser journeys
+(`pnpm e2e:iphone`, see `tools/e2e/README.md`).
 
 ## Running the evals
 
