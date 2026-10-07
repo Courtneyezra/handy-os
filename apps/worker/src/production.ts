@@ -23,7 +23,7 @@ import {
 } from '@handy-os/money';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
-import { queueHandlers } from './handlers';
+import { deadQueueHandlers, queueHandlers } from './handlers';
 import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { workDeskQueue } from './desk-worker';
@@ -100,6 +100,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const worker = createWorker({
     db: handle.db,
     handlers,
+    deadHandlers: deadQueueHandlers({ db: handle.db }),
     onError: (error) => reportFailure({ about: 'queue' }, error),
     onDead: (job) =>
       reportFailure(

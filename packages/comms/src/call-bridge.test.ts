@@ -36,8 +36,7 @@ import {
 } from './call-settings';
 import { setConversationControl } from './conversations';
 import { recordCallRecording, readCallRecording } from './inbound';
-import { storeCallRecording } from './recording-copy';
-import type { DocumentStore } from '@handy-os/money';
+import { storeCallRecording, type RecordingCopyStore } from './recording-copy';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
   createFakeTranscriber,
@@ -653,7 +652,7 @@ describe('a handyman calling the customer', () => {
     });
     if (attached.outcome !== 'recording_attached') throw new Error('recording not attached');
     const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();
-    const store: DocumentStore = {
+    const store: RecordingCopyStore = {
       durability: 'stored',
       put: async (key, bytes, contentType) => {
         objects.set(key, { bytes, contentType });

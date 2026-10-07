@@ -340,6 +340,31 @@ describe('work that fails', () => {
     expect(dead).toMatchObject([{ attempts: 3, error: 'Error: no worker survived an attempt at this job' }]);
   });
 
+  it("runs a type's dead handler once its job is given up on, however it died", async () => {
+    await drain();
+    const survived = await queue('offer.notify', { maxAttempts: 1 });
+    await t.admin(`update queue.jobs set attempts = 1, locked_until = $1 where dedupe_key = $2`, [
+      after(MINUTE),
+      survived.dedupeKey,
+    ]);
+    const failing = await queue('offer.notify', { maxAttempts: 1 });
+    const given: QueueWork[] = [];
+    const { handlers } = recording({
+      'offer.notify': (work) =>
+        work.payload.offerId === failing.offerId ? Promise.reject(new Error('no')) : Promise.resolve(),
+    });
+    const w = worker({
+      handlers,
+      deadHandlers: { 'offer.notify': async (work) => void given.push(work) },
+      clock: () => after(2 * MINUTE),
+    });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 2 });
+    expect(given.map((work) => work.payload)).toEqual(
+      expect.arrayContaining([{ offerId: survived.offerId }, { offerId: failing.offerId }]),
+    );
+    expect(given).toHaveLength(2);
+  });
+
   it('waits half a minute, then doubles, to an hour at most', () => {
     expect([1, 2, 3, 8, 20].map(defaultRetryDelayMs)).toEqual([
       30_000, 60_000, 120_000, 3_600_000, 3_600_000,

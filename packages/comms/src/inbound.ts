@@ -676,7 +676,6 @@ export interface CallRecordingReport {
   providerCallId: string;
   /** The provider's id for the recording. */
   recordingId: string;
-  recordingUrl?: string;
 }
 
 /**
@@ -709,7 +708,6 @@ export async function recordCallRecording(
       kind: 'call_recording',
       storageKey,
       durability: 'local_only',
-      providerUrl: report.recordingUrl ?? null,
       retentionClass: 'call_recording',
       partyId: call.partyId,
     });

@@ -3,6 +3,7 @@
  * handler does not compile.
  */
 import {
+  escalateCallRecording,
   storeCallRecording,
   notifyHandyman,
   type BridgeDeps,
@@ -19,7 +20,7 @@ import {
 } from '@handy-os/orchestration';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
-import type { QueueHandlers } from './queue';
+import type { DeadHandlers, QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
   db: Database;
@@ -55,13 +56,7 @@ export function queueHandlers({
   return {
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
-      await storeCallRecording(
-        db,
-        { businessId: work.businessId },
-        work.payload.documentId,
-        recordings,
-        work.attempt,
-      );
+      await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
     },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
@@ -115,5 +110,13 @@ export function queueHandlers({
         },
       );
     },
+  };
+}
+
+/** What the worker does once a job of these types is given up on. */
+export function deadQueueHandlers({ db }: Pick<HandlerDependencies, 'db'>): DeadHandlers {
+  return {
+    'call.recording.store': (work) =>
+      escalateCallRecording(db, { businessId: work.businessId }, work.payload.documentId),
   };
 }

@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type DocumentDurability } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database, type BusinessContext } from '@handy-os/db';
 import { raiseCallToReconcile } from '@handy-os/desk';
-import type { DocumentStore } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { noteBridgeRecording, type BridgeDeps } from './call-bridge';
+import type { RecordingStore } from './inbound';
+
+/** The durable store a recording is copied into and verified from. */
+export interface RecordingCopyStore extends RecordingStore {
+  readonly durability: DocumentDurability;
+  put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+}
 
 export interface RecordingProvider {
   read(recordingId: string): Promise<{ bytes: Uint8Array; contentType: string }>;
@@ -45,10 +51,9 @@ export async function storeCallRecording(
   db: Database,
   context: BusinessContext,
   documentId: string,
-  deps: { store: DocumentStore; provider: RecordingProvider; bridge: BridgeDeps },
-  attempt = 1,
+  deps: { store: RecordingCopyStore; provider: RecordingProvider; bridge: BridgeDeps },
 ): Promise<void> {
-  const { documents, calls, bridgeCalls, turns } = schema;
+  const { documents, calls } = schema;
   const doc = await withBusiness(db, context, async (scope) => {
     const [row] = await scope.tx
       .select()
@@ -63,75 +68,76 @@ export async function storeCallRecording(
     return row;
   });
   if (!doc) throw new Error('recording document not found');
-  try {
-    if (doc.durability !== 'stored') {
-      if (deps.store.durability !== 'stored') throw new Error('recordings require durable storage');
-      const recordingId = doc.storageKey.split('/').at(-1)!;
-      const audio = await deps.provider.read(recordingId);
-      if (!audio.bytes.length) throw new Error('recording is empty');
-      const key = doc.storageKey;
-      await deps.store.put(key, audio.bytes, audio.contentType);
-      const copied = await deps.store.get(key);
-      if (!copied || hash(copied.bytes) !== hash(audio.bytes))
-        throw new Error('recording copy verification failed');
-      await withBusiness(db, context, async (scope) => {
-        const [current] = await scope.tx
-          .select()
-          .from(documents)
-          .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)))
-          .for('update');
-        if (current?.durability === 'stored') return;
-        await scope.tx
-          .update(documents)
-          .set({ durability: 'stored', contentHash: hash(audio.bytes) })
-          .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
-        await appendEvent(scope, {
-          type: 'document.stored',
-          actor,
-          subjectId: documentId,
-          payload: { durability: 'stored' },
-          idempotencyKey: `document.stored:${documentId}`,
-        });
-      });
-    }
-    const call = await withBusiness(db, context, async (scope) => {
-      const [row] = await scope.tx
+  if (doc.durability !== 'stored') {
+    if (deps.store.durability !== 'stored') throw new Error('recordings require durable storage');
+    const recordingId = doc.storageKey.split('/').at(-1)!;
+    const audio = await deps.provider.read(recordingId);
+    if (!audio.bytes.length) throw new Error('recording is empty');
+    const key = doc.storageKey;
+    await deps.store.put(key, audio.bytes, audio.contentType);
+    const copied = await deps.store.get(key);
+    if (!copied || hash(copied.bytes) !== hash(audio.bytes))
+      throw new Error('recording copy verification failed');
+    await withBusiness(db, context, async (scope) => {
+      const [current] = await scope.tx
         .select()
-        .from(calls)
-        .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
-      return row;
-    });
-    if (call) await noteBridgeRecording(db, context, call.providerCallId!, deps.bridge);
-  } catch (error) {
-    if (attempt >= 8)
-      await withBusiness(db, context, async (scope) => {
-        const [bridge] = await scope.tx
-          .select()
-          .from(bridgeCalls)
-          .where(
-            and(
-              eq(bridgeCalls.businessId, scope.businessId),
-              eq(bridgeCalls.recordingDocumentId, documentId),
-            ),
-          );
-        const [call] = await scope.tx
-          .select()
-          .from(calls)
-          .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
-        const [turn] = call?.turnId
-          ? await scope.tx
-              .select()
-              .from(turns)
-              .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, call.turnId)))
-          : [];
-        if (call)
-          await raiseCallToReconcile(scope, {
-            callId: call.id,
-            jobId: bridge?.jobId ?? null,
-            conversationId: bridge?.conversationId ?? turn?.conversationId ?? null,
-            by: actor,
-          });
+        .from(documents)
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)))
+        .for('update');
+      if (current?.durability === 'stored') return;
+      await scope.tx
+        .update(documents)
+        .set({ durability: 'stored', contentHash: hash(audio.bytes) })
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
+      await appendEvent(scope, {
+        type: 'document.stored',
+        actor,
+        subjectId: documentId,
+        payload: { durability: 'stored' },
+        idempotencyKey: `document.stored:${documentId}`,
       });
-    throw error;
+    });
   }
+  const call = await withBusiness(db, context, async (scope) => {
+    const [row] = await scope.tx
+      .select()
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
+    return row;
+  });
+  if (call) await noteBridgeRecording(db, context, call.providerCallId!, deps.bridge);
+}
+
+/** A copy the queue has given up on: the call goes to the desk to reconcile. */
+export async function escalateCallRecording(
+  db: Database,
+  context: BusinessContext,
+  documentId: string,
+): Promise<void> {
+  const { calls, bridgeCalls, turns } = schema;
+  await withBusiness(db, context, async (scope) => {
+    const [bridge] = await scope.tx
+      .select()
+      .from(bridgeCalls)
+      .where(
+        and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.recordingDocumentId, documentId)),
+      );
+    const [call] = await scope.tx
+      .select()
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
+    const [turn] = call?.turnId
+      ? await scope.tx
+          .select()
+          .from(turns)
+          .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, call.turnId)))
+      : [];
+    if (call)
+      await raiseCallToReconcile(scope, {
+        callId: call.id,
+        jobId: bridge?.jobId ?? null,
+        conversationId: bridge?.conversationId ?? turn?.conversationId ?? null,
+        by: actor,
+      });
+  });
 }

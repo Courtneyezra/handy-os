@@ -401,11 +401,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (!providerCallId || !recordingId)
       return json(400, { error: 'a recording without a CallSid or a RecordingSid' });
     if (field(fields, 'RecordingStatus').toLowerCase() !== 'completed') return empty();
-    const result = await recordCallRecording(deps.db, context, {
-      providerCallId,
-      recordingId,
-      recordingUrl: field(fields, 'RecordingUrl'),
-    });
+    const result = await recordCallRecording(deps.db, context, { providerCallId, recordingId });
     // A recording for a call we have no record of: said plainly, so it shows in the provider's log.
     if (result.outcome === 'refused') return json(409, { error: result.reason });
     const bridge = bridgeDeps(businessId);
