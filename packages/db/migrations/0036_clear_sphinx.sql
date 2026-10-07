@@ -1,1 +1,0 @@
-ALTER TABLE "documents" ADD COLUMN "provider_url" text;
