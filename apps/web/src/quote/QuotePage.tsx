@@ -6,16 +6,28 @@
  * (`QuotePageView`); pressing pay asks the API to hold the date and start the payment, and sends
  * the customer where it says.
  *
- * The reference's trust line is not on this page. The quote view has no setting that carries it.
+ * A trust line is shown only when the view carries one from business settings. Nothing here invents
+ * "insured" or a rating. The page takes the deposit (today's rule) and does not offer pay later.
  */
 import type {
   DiarySlot,
-  PaymentOption,
   QuoteCheckoutRefusal,
   QuoteCheckoutRequest,
+  QuoteConcernRequest,
   QuotePageView,
 } from '@handy-os/contracts';
-import { Avatar, Body, Button, Card, CheckItem, KeyValue, QuotePrice, Screen, TopBar } from '@handy-os/ui';
+import {
+  Avatar,
+  Body,
+  Button,
+  Card,
+  CheckItem,
+  KeyValue,
+  Photos,
+  QuotePrice,
+  Screen,
+  TopBar,
+} from '@handy-os/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
@@ -28,13 +40,14 @@ import {
   durationLabel,
   pounds,
   SLOT_LABELS,
+  ukDayOf,
   whatsappLink,
 } from './format';
 
 type Quote = NonNullable<QuotePageView['quote']>;
 
-/** How many dates are shown before the customer asks for more. */
-const DATES_SHOWN = 10;
+/** How many dates are shown before the customer asks for more. The rest of the diary is one tap away. */
+const DATES_SHOWN = 3;
 /** How often the page asks whether a payment has landed, and for how long after coming back from paying. */
 const PAYMENT_POLL_MS = 3_000;
 const PAYMENT_POLL_FOR_MS = 2 * 60_000;
@@ -47,6 +60,7 @@ const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a moment.';
+const COULD_NOT_TELL = 'We could not send that. Please message us, or try again in a moment.';
 
 export interface QuotePageProps {
   client: QuoteClient;
@@ -130,7 +144,9 @@ export function QuotePage({ client, returnedFromPaying = false, onPay }: QuotePa
             onChanged={() => void page.refetch()}
           />
         )}
-        {view.handymanName && <Handyman name={view.handymanName} minutes={view.quote?.estimatedMinutes} />}
+        {view.handymanName && view.state !== 'open' && view.state !== 'accepted' && (
+          <Handyman name={view.handymanName} minutes={view.quote?.estimatedMinutes} trust={view.trust} />
+        )}
         {view.quote && view.quote.bullets.length > 0 && <Included bullets={view.quote.bullets} />}
       </main>
       <Footer business={view.business} />
@@ -250,7 +266,6 @@ function BookAndPay({
 }) {
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<DiarySlot | null>(null);
-  const [option, setOption] = useState<PaymentOption>('deposit_then_balance');
   const [showAll, setShowAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -284,8 +299,9 @@ function BookAndPay({
     setSlot(offered?.slots.length === 1 ? offered.slots[0]! : null);
     setProblem(null);
   };
-  const due = option === 'pay_in_full' ? quote.payInFull.duePence : quote.deposit.duePence;
   const shown = showAll ? view.dates : view.dates.slice(0, DATES_SHOWN);
+  const deposit = quote.deposit.duePence;
+  const booked = day && slot ? `Book ${dayLabel(day)} · pay ${pounds(deposit)} deposit` : null;
   const price = (
     <Price
       view={view}
@@ -313,6 +329,18 @@ function BookAndPay({
       {checking}
 
       <Step title="When suits you?">
+        {view.handymanName && (
+          <section aria-label="Your handyman" className="hs-row">
+            <Avatar initials={view.handymanName.charAt(0).toUpperCase()} size={34} />
+            <div>
+              <b>Pick a time with {view.handymanName}</b>
+              {trustWords(view.trust) && <div className="hs-tiny hs-mut">{trustWords(view.trust)}</div>}
+              <div className="hs-tiny hs-mut">
+                Looked over your job: {durationLabel(quote.estimatedMinutes)} on site.
+              </div>
+            </div>
+          </section>
+        )}
         {view.dates.length === 0 ? (
           <p>
             We have no dates to show online just now.
@@ -337,7 +365,7 @@ function BookAndPay({
             </ul>
             {!showAll && view.dates.length > DATES_SHOWN && (
               <Button variant="ghost" block={false} onClick={() => setShowAll(true)}>
-                Show more dates
+                More dates
               </Button>
             )}
             {chosen && (
@@ -363,28 +391,6 @@ function BookAndPay({
         )}
       </Step>
 
-      <Step title="How would you like to pay?">
-        <div role="radiogroup" aria-label="How would you like to pay?" className="hs-slots">
-          <PayChoice
-            checked={option === 'deposit_then_balance'}
-            onChoose={() => setOption('deposit_then_balance')}
-            title="I'll reserve it"
-            terms={`${pounds(quote.deposit.duePence)} now · ${pounds(quote.deposit.balancePence)} later`}
-          />
-          <PayChoice
-            checked={option === 'pay_in_full'}
-            onChoose={() => setOption('pay_in_full')}
-            title="I'll pay in full"
-            terms={`${pounds(quote.payInFull.duePence)} now · save ${pounds(quote.payInFull.discountPence)}`}
-          />
-        </div>
-        <p>
-          {option === 'pay_in_full'
-            ? 'Paid in full today: nothing more to pay when the job is done.'
-            : 'Your deposit covers your materials in full, plus part of the labour. The rest is due when the job is done.'}
-        </p>
-      </Step>
-
       <div className="hs-stack">
         {problem && (
           <p role="alert" className="hs-alert">
@@ -393,41 +399,41 @@ function BookAndPay({
         )}
         <Button
           variant="hy"
-          disabled={!day || !slot || pay.isPending}
+          disabled={!booked || pay.isPending}
           onClick={() => {
             if (!day || !slot) return;
             setProblem(null);
-            pay.mutate({ day, slot, paymentOption: option });
+            pay.mutate({ day, slot, paymentOption: 'deposit_then_balance' });
           }}
         >
-          {option === 'pay_in_full' ? `Pay ${pounds(due)} now` : `Pay ${pounds(due)} deposit`}
+          {booked ?? 'Book and pay the deposit'}
         </Button>
+        <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
+          Balance {pounds(quote.deposit.balancePence)} when the work is done.
+        </p>
         <p style={{ textAlign: 'center' }}>
           {day && slot
             ? `Books ${bookingLabel([day], slot)}. We keep it for you while you pay.`
-            : 'Pick a date to book and pay in one step.'}
+            : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
+        </p>
+        {view.business.whatsapp && (
+          <div className="hs-row">
+            <a href={whatsappLink(view.business.whatsapp)} className="hs-btn hs-btn-line hs-grow">
+              Ask a question
+            </a>
+            <a
+              href={whatsappLink(view.business.whatsapp, 'I would like to change something on my quote')}
+              className="hs-btn hs-btn-line hs-grow"
+            >
+              Change something
+            </a>
+          </div>
+        )}
+        <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
+          Guaranteed by {view.business.name}. Card payments are secure.
         </p>
       </div>
     </Panel>
-  );
-}
-
-function PayChoice({
-  checked,
-  onChoose,
-  title,
-  terms,
-}: {
-  checked: boolean;
-  onChoose: () => void;
-  title: string;
-  terms: string;
-}) {
-  return (
-    <button type="button" role="radio" aria-checked={checked} onClick={onChoose} className="hs-slot">
-      <b>{title}</b>
-      <div className="hs-tiny">{terms}</div>
-    </button>
   );
 }
 
@@ -538,62 +544,267 @@ function Accepted({
   onChanged: () => void;
 }) {
   const booking = view.booking;
-  const dated = booking && booking.slot && booking.days.length > 0;
+  const dated = Boolean(booking && booking.slot && booking.days.length > 0);
+  const extra = view.extraWork ? (
+    <ExtraWork view={view} client={client} onChanged={onChanged} />
+  ) : null;
+  if (view.visit === 'done' && booking)
+    return (
+      <Panel>
+        {extra}
+        <JobDone view={view} quote={quote} booking={booking} client={client} onChanged={onChanged} />
+      </Panel>
+    );
+  if (!dated || !booking?.slot)
+    return (
+      <Panel>
+        <section aria-label="Your booking" className="hs-stack">
+          <h2>We have your payment</h2>
+          <p>
+            The date you chose was taken while your payment went through. We will be in touch to arrange one
+            that suits you.
+          </p>
+          {booking && (
+            <KeyValue
+              rows={[
+                ['Paid', pounds(booking.paidPence)],
+                ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
+              ]}
+            />
+          )}
+          {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
+        </section>
+        {extra}
+        <Price view={view} quote={quote} />
+      </Panel>
+    );
   return (
     <Panel>
-      <section aria-label="Your booking" className="hs-stack">
-        <h2>
-          {dated
-            ? `You're booked in${view.customerFirstName ? `, ${view.customerFirstName}` : ''}`
-            : 'We have your payment'}
-        </h2>
-        <p>
-          {dated && booking.slot
-            ? `${bookingLabel(booking.days, booking.slot)}${view.handymanName ? `, with ${view.handymanName}` : ''}.`
-            : 'The date you chose was taken while your payment went through. We will be in touch to arrange one that suits you.'}
-        </p>
-        {booking && (
-          <KeyValue
-            rows={[
-              ['Paid', pounds(booking.paidPence)],
-              [
-                booking.balancePence > 0 ? 'Due when the job is done' : 'Left to pay',
-                booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing',
-              ],
-            ]}
-          />
-        )}
-        {booking?.invoiceUrl && (
-          <a href={booking.invoiceUrl} target="_blank" rel="noopener noreferrer">
-            Your invoice (PDF)
-          </a>
-        )}
-      </section>
-      {view.extraWork && (
-        <ExtraWork
-          extra={view.extraWork}
-          handymanName={view.handymanName}
-          client={client}
-          onChanged={onChanged}
-        />
-      )}
+      {extra}
+      <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} />
       <Price view={view} quote={quote} />
     </Panel>
   );
 }
 
-/** Extra work found on site: the job as it would stand, and the customer's answer before he starts it. */
-function ExtraWork({
-  extra,
-  handymanName,
+/** The booked job on the same link: who is coming, when, and how far the visit has got. */
+function Tracker({
+  view,
+  quote,
+  booking,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  booking: NonNullable<QuotePageView['booking']> & { slot: DiarySlot };
+}) {
+  const now = useNow(60_000);
+  const visit = view.visit ?? 'booked';
+  const rank = { booked: 1, on_the_way: 2, arrived: 3, done: 4 }[visit];
+  const name = view.handymanName;
+  const lastDay = booking.days.at(-1);
+  const datePassed = lastDay !== undefined && lastDay < ukDayOf(now) && visit === 'booked';
+  const when = `${bookingLabel(booking.days, booking.slot)}${name ? `, with ${name}` : ''}.`;
+  const steps: { title: string; note?: string; done: boolean }[] = [
+    {
+      title: 'Quote accepted',
+      note: `Deposit ${pounds(booking.paidPence)} paid`,
+      done: true,
+    },
+    {
+      title: 'Booked',
+      note: bookingLabel(booking.days, booking.slot),
+      done: true,
+    },
+    {
+      title: 'On the way',
+      note: datePassed
+        ? 'This date has passed and the job has not started.'
+        : rank >= 2
+          ? `${name ?? 'Your handyman'} has set off`
+          : `We'll message you when ${name ?? 'your handyman'} sets off`,
+      done: rank >= 2,
+    },
+    { title: 'Arrived', note: rank >= 3 ? 'At yours' : undefined, done: rank >= 3 },
+    {
+      title: 'Done',
+      note:
+        booking.balancePence > 0
+          ? `Photos of the finished work, then the ${pounds(booking.balancePence)} balance`
+          : 'Photos of the finished work',
+      done: rank >= 4,
+    },
+  ];
+  return (
+    <section aria-label="Your booking" className="hs-stack">
+      <h2>You're booked in{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</h2>
+      <p>{when}</p>
+      {name && (
+        <div className="hs-row">
+          <Avatar initials={name.charAt(0).toUpperCase()} size={42} />
+          <div>
+            <b>{name}</b> is doing your job
+            <div className="hs-tiny hs-mut">
+              {view.jobTitle} · {durationLabel(quote.estimatedMinutes)}
+            </div>
+            {trustWords(view.trust) && <div className="hs-tiny hs-mut">{trustWords(view.trust)}</div>}
+          </div>
+        </div>
+      )}
+      <div className="hs-stack" aria-label="Your job">
+        {steps.map((step) => (
+          <CheckItem key={step.title} done={step.done} title={step.title} note={step.note} />
+        ))}
+      </div>
+      {datePassed && (
+        <p role="status">This date has passed and the job has not started. Message us and we will sort a new one.</p>
+      )}
+      <Card tone="note">
+        <b>Two quick things for the day</b>
+        <div className="hs-tiny hs-mut">
+          Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
+        </div>
+      </Card>
+      <KeyValue
+        rows={[
+          ['Paid', pounds(booking.paidPence)],
+          [
+            booking.balancePence > 0 ? 'Due when the job is done' : 'Left to pay',
+            booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing',
+          ],
+        ]}
+      />
+      {view.business.whatsapp && (
+        <div className="hs-row">
+          <a
+            href={whatsappLink(view.business.whatsapp, 'I would like to change the date')}
+            className="hs-btn hs-btn-line hs-grow"
+          >
+            Change the date
+          </a>
+          <a href={whatsappLink(view.business.whatsapp)} className="hs-btn hs-btn-navy hs-grow">
+            Message us
+          </a>
+        </div>
+      )}
+      <p className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
+        Every job booked through {view.business.name} is guaranteed.
+      </p>
+    </section>
+  );
+}
+
+/** The same link once the work is finished: photos, what was done, then the balance. */
+function JobDone({
+  view,
+  quote,
+  booking,
   client,
   onChanged,
 }: {
-  extra: NonNullable<QuotePageView['extraWork']>;
-  handymanName: string | null;
+  view: QuotePageView;
+  quote: Quote;
+  booking: NonNullable<QuotePageView['booking']>;
   client: QuoteClient;
   onChanged: () => void;
 }) {
+  const photos = view.photos ?? [];
+  const [thanks, setThanks] = useState<string | null>(null);
+  const tell = useMutation({
+    mutationFn: (request: QuoteConcernRequest) => client.concern(request),
+    onSuccess: () => setThanks('We have told the office, and someone will be in touch.'),
+    onError: onChanged,
+  });
+  const canPay = photos.length > 0 && booking.balancePence > 0 && Boolean(booking.balancePayUrl);
+  return (
+    <section aria-label="The finished work" className="hs-stack">
+      <h2>All done{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</h2>
+      {photos.length === 0 ? (
+        <p>
+          We are closing your job. Photos of the finished work come here first, and we will not ask you to pay
+          until they are here.
+        </p>
+      ) : (
+        <Photos items={photos.map((photo) => ({ label: photo.label }))} />
+      )}
+      <div className="hs-stack" aria-label="What was done">
+        {quote.lines.map((line) => (
+          <CheckItem key={line.description} done title={line.description} />
+        ))}
+      </div>
+      <KeyValue
+        rows={[
+          ['Fixed price', pounds(quote.totalPence)],
+          ['Deposit paid', pounds(booking.paidPence)],
+          ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
+        ]}
+      />
+      {canPay && (
+        <a href={booking.balancePayUrl!} className="hs-btn hs-btn-hy hs-grow">
+          Pay the {pounds(booking.balancePence)} balance
+        </a>
+      )}
+      {photos.length > 0 && booking.balancePence > 0 && !booking.balancePayUrl && (
+        <p role="status">The balance is being prepared.</p>
+      )}
+      {booking.balancePence === 0 && <p>Nothing left to pay.</p>}
+      {booking.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
+      {thanks ? (
+        <p role="status">{thanks}</p>
+      ) : (
+        <div className="hs-stack" role="group" aria-label="How was the visit?">
+          <Button variant="line" onClick={() => setThanks('Thank you. Glad it went well.')}>
+            It was great
+          </Button>
+          <Button variant="line" onClick={() => setThanks('Thank you. That is useful to know.')}>
+            It was ok
+          </Button>
+          <Button variant="navy" disabled={tell.isPending} onClick={() => tell.mutate({ reason: 'not_happy' })}>
+            Not happy
+          </Button>
+          <Button variant="ghost" disabled={tell.isPending} onClick={() => tell.mutate({ reason: 'not_right' })}>
+            Something's not right
+          </Button>
+        </div>
+      )}
+      {tell.isError && (
+        <p role="alert" className="hs-alert">
+          {COULD_NOT_TELL}
+        </p>
+      )}
+      {view.bookAgainPath && (
+        <a href={view.bookAgainPath} className="hs-btn hs-btn-line hs-grow">
+          Book another job
+        </a>
+      )}
+      <p className="hs-tiny hs-mut">
+        If something is not right, tell us and {view.handymanName ?? 'your handyman'} comes back. Guaranteed by{' '}
+        {view.business.name}.
+      </p>
+    </section>
+  );
+}
+
+function InvoiceLink({ href }: { href: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      Your invoice (PDF)
+    </a>
+  );
+}
+
+/** Extra work found on site: the new price, and the customer's answer before he starts it. */
+function ExtraWork({
+  view,
+  client,
+  onChanged,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const extra = view.extraWork!;
+  const paid = view.booking?.paidPence ?? 0;
+  const balanceIfYes = Math.max(0, extra.totalPence - paid);
   const queries = useQueryClient();
   const answer = useMutation({
     mutationFn: (decision: 'accept' | 'decline') =>
@@ -603,31 +814,54 @@ function ExtraWork({
     onSuccess: (next) => queries.setQueryData(['quote'], next),
     onError: onChanged,
   });
+  const name = view.handymanName ?? 'Your handyman';
   return (
     <section aria-label="Extra work" className="hs-stack">
       <Card tone="decision" className="hs-stack">
         <h2>
-          Extra work: {extra.title}, {pounds(extra.pricePence)}
+          {name} has found something extra
         </h2>
         <p>
-          {handymanName ?? 'Your handyman'} found this on site and starts it only once you accept.
+          Extra work: {extra.title}, {pounds(extra.pricePence)}. He is at yours now. Nothing extra is done
+          until you say yes.
           {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+        </p>
+        <p>
+          <span className="hs-tiny hs-mut">New fixed price</span>{' '}
+          <b>{pounds(extra.totalPence)}</b>
+          {view.quote ? <span className="hs-tiny hs-mut"> was {pounds(view.quote.totalPence)}</span> : null}
+          <span className="hs-tiny"> extra {pounds(extra.pricePence)}</span>
         </p>
         <ul aria-label="The job with the extra work" className="hs-stack">
           {extra.lines.map((line, index) => (
             <li key={index} className="hs-row hs-sp">
-              <span>{line.description}</span>
+              <span>
+                {line.description === extra.title ? <b>New · </b> : null}
+                {line.description}
+              </span>
               <span>{pounds(line.pricePence)}</span>
             </li>
           ))}
         </ul>
         <p style={{ fontWeight: 700 }}>New job total {pounds(extra.totalPence)}</p>
+        <p className="hs-tiny hs-mut">
+          Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
+          {pounds(balanceIfYes)}.
+        </p>
         <Button variant="hy" disabled={answer.isPending} onClick={() => answer.mutate('accept')}>
-          Accept the extra work
+          Yes, do the extra · {pounds(extra.totalPence)} in all
         </Button>
         <Button variant="ghost" disabled={answer.isPending} onClick={() => answer.mutate('decline')}>
-          Decline it
+          No, just the original work
         </Button>
+        {view.business.whatsapp && (
+          <a
+            href={whatsappLink(view.business.whatsapp, `I have a question about the extra work: ${extra.title}`)}
+            className="hs-btn hs-btn-line hs-grow"
+          >
+            Ask a question
+          </a>
+        )}
         {answer.isError && (
           <p role="alert" className="hs-alert">
             {COULD_NOT_ANSWER}
@@ -638,7 +872,21 @@ function ExtraWork({
   );
 }
 
-function Handyman({ name, minutes }: { name: string; minutes?: number }) {
+function trustWords(trust: QuotePageView['trust']): string | null {
+  if (!trust) return null;
+  const parts = [trust.identity, trust.insured, trust.rating].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+function Handyman({
+  name,
+  minutes,
+  trust,
+}: {
+  name: string;
+  minutes?: number;
+  trust?: QuotePageView['trust'];
+}) {
   return (
     <section aria-label="Your handyman">
       <Card>
@@ -647,6 +895,7 @@ function Handyman({ name, minutes }: { name: string; minutes?: number }) {
           <div>
             <p className="hs-ey">Your handyman</p>
             <p className="hs-big">{name}</p>
+            {trustWords(trust) && <p className="hs-tiny hs-mut">{trustWords(trust)}</p>}
             {minutes !== undefined && minutes > 0 && (
               <p className="hs-tiny">Looked over your job: {durationLabel(minutes)} on site.</p>
             )}

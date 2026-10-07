@@ -369,6 +369,17 @@ export type DeskJobsView = z.infer<typeof DeskJobsView>;
 export const QUOTE_PAGE_STATES = ['open', 'expired', 'accepted', 'unavailable'] as const;
 export type QuotePageState = (typeof QUOTE_PAGE_STATES)[number];
 
+/**
+ * How far a booked visit has got, as the customer reads the same link:
+ * booked, then on the way, arrived, and done (photos, then the balance).
+ */
+export const CUSTOMER_VISITS = ['booked', 'on_the_way', 'arrived', 'done'] as const;
+export type CustomerVisit = (typeof CUSTOMER_VISITS)[number];
+
+/** Why the customer asked the office to look at a finished job. A word, never her sentence. */
+export const QUOTE_CONCERN_REASONS = ['not_happy', 'not_right'] as const;
+export type QuoteConcernReason = (typeof QUOTE_CONCERN_REASONS)[number];
+
 const pence = z.number().int().nonnegative();
 const day = z.iso.date();
 const slot = z.enum(DIARY_SLOTS);
@@ -448,8 +459,35 @@ export const QuotePageView = z.object({
       paidPence: pence,
       balancePence: pence,
       invoiceUrl: z.string().nullable(),
+      /** The provider's page for the balance, once it is presented and something is still due. */
+      balancePayUrl: z.string().nullable().optional(),
     })
     .nullable(),
+  /**
+   * Once accepted: how far the visit has got. `done` is the job-done page. Absent before acceptance.
+   */
+  visit: z.enum(CUSTOMER_VISITS).optional(),
+  /**
+   * Completion photos, as labels. No public file address is served yet, so the page shows the label
+   * in place of the picture. Absent before acceptance; empty when none have arrived.
+   */
+  photos: z.array(z.object({ label: z.string().min(1).max(40) })).optional(),
+  /**
+   * Claims the business has set for the customer to read. Each is absent until that setting is set.
+   * The page never invents one, and never prints a rating or "insured" that was not set.
+   */
+  trust: z
+    .object({
+      /** `invoice.dbs`, when set. */
+      identity: z.string().min(1).max(80).optional(),
+      /** `invoice.insured`, when set. */
+      insured: z.string().min(1).max(80).optional(),
+      /** `invoice.review_summary`, when set. */
+      rating: z.string().min(1).max(80).optional(),
+    })
+    .optional(),
+  /** Where "book another job" goes: the web enquiry form for this business. Set once the job is paid. */
+  bookAgainPath: z.string().min(1).optional(),
   /**
    * Extra work the handyman found on site, waiting for the customer to accept or decline before he
    * does it. `pricePence` is the new lines' own price; `otherWorkChanged` says he also changed the
@@ -473,6 +511,12 @@ export type QuotePageView = z.infer<typeof QuotePageView>;
 /** The customer's answer to the extra work the page showed them, named by its id. */
 export const QuoteExtraWorkAnswer = z.strictObject({ extraWorkId: z.uuid() });
 export type QuoteExtraWorkAnswer = z.infer<typeof QuoteExtraWorkAnswer>;
+
+/** The customer says a finished job is not right. Opens one complaint for Ben. */
+export const QuoteConcernRequest = z.strictObject({
+  reason: z.enum(QUOTE_CONCERN_REASONS),
+});
+export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
 
 /** Book and pay in one step: the date, the part of the day, and the deposit or all of it. */
 export const QuoteCheckoutRequest = z.strictObject({
@@ -521,6 +565,8 @@ export const QUOTE_PAGE_ROUTES = {
   acceptExtraWork: '/public/v1/quotes/:token/extra-work/accept',
   /** POST a `QuoteExtraWorkAnswer`: the customer declines the extra work the page showed. Answers the view. */
   declineExtraWork: '/public/v1/quotes/:token/extra-work/decline',
+  /** POST a `QuoteConcernRequest`: the customer says the finished job is not right. Answers the view. */
+  concern: '/public/v1/quotes/:token/concern',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
@@ -530,6 +576,28 @@ export const invoicePdfPath = (token: string): string =>
   `/public/v1/invoices/${encodeURIComponent(token)}.pdf`;
 /** Where the web app shows a quote. */
 export const quotePagePath = (token: string): string => `/quote/${encodeURIComponent(token)}`;
+
+/**
+ * The public web form. The business is the address, not a field. A phone or an email is how a reply
+ * can be sent; the route refuses a form that has neither.
+ */
+export const FormEnquiryRequest = z.strictObject({
+  submissionId: id,
+  name: z.string().max(120).optional(),
+  phone: z.string().max(40).optional(),
+  email: z.string().max(254).optional(),
+  message: z.string().trim().min(1).max(4000),
+  postcode: z.string().max(12).optional(),
+});
+export type FormEnquiryRequest = z.infer<typeof FormEnquiryRequest>;
+
+/** The form was recorded, or it was the same submission again. Either way the page says so. */
+export const FormEnquiryAccepted = z.object({ ok: z.literal(true) });
+export type FormEnquiryAccepted = z.infer<typeof FormEnquiryAccepted>;
+
+/** Where the web form posts. The business id is the whole of which business the enquiry joins. */
+export const formEnquiryPath = (businessId: string): string =>
+  `/v1/forms/${encodeURIComponent(businessId)}/enquiry`;
 
 // ---------------------------------------------------------------- the suggested day
 

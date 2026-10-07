@@ -59,7 +59,7 @@ import {
   type InboundMedia,
   type Providers,
 } from '@handy-os/comms';
-import { isUuid, systemActor, type CallStatus } from '@handy-os/contracts';
+import { FormEnquiryRequest, isUuid, systemActor, type CallStatus } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   applyClerkWebhook,
@@ -68,7 +68,6 @@ import {
   verifyClerkWebhook,
 } from '@handy-os/identity';
 import { noteBalanceNoticeUnreached } from '@handy-os/money';
-import { z } from 'zod';
 import type { Auth } from './auth';
 /** One business's provider secrets. Where they are kept is the host's concern; they are never in the database. */
 export interface ChannelSecrets {
@@ -91,6 +90,11 @@ export interface ChannelRouteDeps {
   transcriber?: CallTranscriber;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
+  /**
+   * The web app's origin, when the enquiry form is served somewhere else. Set, the form route
+   * answers that origin and a preflight. Unset, the form route adds no CORS headers.
+   */
+  webBaseUrl?: string;
 }
 
 /** A provider's webhook is small. Anything bigger is not one. */
@@ -155,15 +159,6 @@ function twilioMedia(fields: Fields, messageSid: string): InboundMedia[] {
   return media;
 }
 
-const FormBody = z.strictObject({
-  submissionId: z.uuid(),
-  name: z.string().max(120).optional(),
-  phone: z.string().max(40).optional(),
-  email: z.string().max(254).optional(),
-  message: z.string().trim().min(1).max(4000),
-  postcode: z.string().max(12).optional(),
-});
-
 type TwilioRoute = 'messages' | 'message-status' | 'voice-status' | 'recording-status';
 
 /**
@@ -173,6 +168,20 @@ type TwilioRoute = 'messages' | 'message-status' | 'voice-status' | 'recording-s
 export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) => Promise<Response> {
   const base = deps.publicBaseUrl.replace(/\/+$/, '');
   const inbound = { now: deps.now };
+  // The enquiry form may be on another origin. Unset, its answers carry no CORS headers.
+  const formCors: Record<string, string> = deps.webBaseUrl
+    ? {
+        'access-control-allow-origin': new URL(deps.webBaseUrl).origin,
+        'access-control-allow-methods': 'POST, OPTIONS',
+        'access-control-allow-headers': 'content-type, accept',
+        vary: 'origin',
+      }
+    : {};
+  const formJson = (status: number, body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', ...formCors },
+    });
 
   /** The signed form, or the refusal. Nothing in the body is read until the signature verifies. */
   async function twilioFields(businessId: string, request: Request, url: URL): Promise<Fields | Response> {
@@ -444,30 +453,30 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
 
   async function formEnquiry(businessId: string, request: Request): Promise<Response> {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
-      return json(415, { error: 'the form posts JSON' });
+      return formJson(415, { error: 'the form posts JSON' });
     const body = await rawBody(request, MAX_FORM_BYTES);
-    if (body === null) return json(413, { error: 'too large' });
+    if (body === null) return formJson(413, { error: 'too large' });
     let parsed;
     try {
-      parsed = FormBody.safeParse(JSON.parse(body));
+      parsed = FormEnquiryRequest.safeParse(JSON.parse(body));
     } catch {
-      return json(400, { error: 'not JSON' });
+      return formJson(400, { error: 'not JSON' });
     }
     if (!parsed.success)
-      return json(422, {
+      return formJson(422, {
         error: 'invalid',
         fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? 'form')))],
       });
     const result = await receiveForm(deps.db, { businessId }, parsed.data, inbound);
     if (result.outcome === 'refused') {
-      if (result.reason === 'unknown_business') return json(404, { error: 'not found' });
+      if (result.reason === 'unknown_business') return formJson(404, { error: 'not found' });
       const fields = { unparseable_phone: ['phone'], unparseable_email: ['email'] }[
         result.reason as string
       ] ?? ['phone', 'email'];
-      return json(422, { error: result.reason, fields });
+      return formJson(422, { error: result.reason, fields });
     }
     // The same answer whether or not the person was already on record: the form tells nobody that.
-    return json(result.outcome === 'duplicate' ? 200 : 201, { ok: true });
+    return formJson(result.outcome === 'duplicate' ? 200 : 201, { ok: true });
   }
 
   return async (request) => {
@@ -500,8 +509,10 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       /^\/webhooks\/(resend)\/([^/]+)\/(inbound-email)$/.exec(url.pathname) ??
       /^\/v1\/(forms)\/([^/]+)\/(enquiry)$/.exec(url.pathname);
     if (!match || !isUuid(match[2])) return json(404, { error: 'not found' });
-    if (request.method !== 'POST') return json(405, { error: 'POST only' });
     const [, provider, businessId, route] = match as unknown as [string, string, string, string];
+    if (provider === 'forms' && request.method === 'OPTIONS' && deps.webBaseUrl)
+      return new Response(null, { status: 204, headers: formCors });
+    if (request.method !== 'POST') return json(405, { error: 'POST only' });
     try {
       if (provider === 'twilio') return await twilio(route as TwilioRoute, businessId, request, url);
       if (provider === 'resend') return await resendInboundEmail(businessId, request);

@@ -85,6 +85,7 @@ function answering(page: View): QuoteClient {
     cancel: async () => page,
     acceptExtraWork: async () => page,
     declineExtraWork: async () => page,
+    concern: async () => page,
   };
 }
 
@@ -107,6 +108,7 @@ interface Harness {
   refreshes: number;
   cancels: number;
   answers: string[];
+  concerns: string[];
 }
 
 function renderQuote(
@@ -121,6 +123,7 @@ function renderQuote(
     refreshes: 0,
     cancels: 0,
     answers: [],
+    concerns: [],
   };
   let read = 0;
   const next = () => sequence[Math.min(read++, sequence.length - 1)]!;
@@ -152,6 +155,10 @@ function renderQuote(
     },
     declineExtraWork: async ({ extraWorkId }) => {
       harness.answers.push(`decline:${extraWorkId}`);
+      return next();
+    },
+    concern: async ({ reason }) => {
+      harness.concerns.push(reason);
       return next();
     },
   };
@@ -199,7 +206,7 @@ afterEach(() => {
   cleanup();
 });
 
-const payButton = () => screen.getByRole('button', { name: /Pay £/ });
+const payButton = () => screen.getByRole('button', { name: /book and pay the deposit|pay £\d/i });
 
 describe('the address', () => {
   it('is a quote page only when it carries a token', () => {
@@ -212,7 +219,7 @@ describe('the address', () => {
 });
 
 describe('the customer’s quote', () => {
-  it('shows the price, the jobs, the handyman and the two ways to pay', async () => {
+  it('shows the price, the jobs, the handyman and one deposit to pay', async () => {
     renderQuote([OPEN]);
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Taps Fixed, Shelves Up' }),
@@ -238,14 +245,21 @@ describe('the customer’s quote', () => {
       'Fixed price — no surprises',
     );
 
-    expect(screen.getByRole('radio', { name: /I'll reserve it/ })).toHaveTextContent('£69 now');
-    expect(screen.getByRole('radio', { name: /I'll reserve it/ })).toHaveTextContent('£135 later');
-    expect(screen.getByRole('radio', { name: /I'll pay in full/ })).toHaveTextContent('£197.88 now');
-    expect(screen.getByRole('radio', { name: /I'll pay in full/ })).toHaveTextContent('save £6.12');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
+    expect(screen.getByText(/no pay-later option/)).toBeInTheDocument();
+    expect(screen.getByText(/Guaranteed by Handy Services/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('You earn');
+    expect(document.body.textContent).not.toContain('paid after sign-off');
     expect(screen.getByRole('link', { name: 'Message us' })).toHaveAttribute(
       'href',
       'https://wa.me/447700900123',
     );
+    expect(screen.getByRole('link', { name: 'Change something' })).toHaveAttribute(
+      'href',
+      'https://wa.me/447700900123?text=I%20would%20like%20to%20change%20something%20on%20my%20quote',
+    );
+    expect(screen.queryByText(/Two quick things for the day/)).not.toBeInTheDocument();
     expect(screen.getByText(/VAT registration GB000000009/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('ID checked');
     expect(document.body.textContent).not.toContain('rated 4.9');
@@ -264,7 +278,7 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     expect(payButton()).toBeDisabled();
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    expect(payButton()).toHaveTextContent('Pay £69 deposit');
+    expect(payButton()).toHaveTextContent('Book Wed 7 Oct · pay £69 deposit');
     expect(
       screen.getByText('Books Wed 7 Oct, morning. We keep it for you while you pay.'),
     ).toBeInTheDocument();
@@ -276,20 +290,18 @@ describe('the customer’s quote', () => {
     expect(harness.paid).toEqual([PAY_URL]);
   });
 
-  it('needs no second tap when the day has one part, and pays it all when that is chosen', async () => {
+  it('needs no second tap when the day has one part, and pays the deposit', async () => {
     const user = userEvent.setup();
     const harness = renderQuote([OPEN]);
     await screen.findByRole('button', { name: 'Thu 8 Oct' });
     await user.click(screen.getByRole('button', { name: 'Thu 8 Oct' }));
     expect(screen.getByRole('button', { name: /All day/ })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('radio', { name: /I'll pay in full/ }));
-    expect(payButton()).toHaveTextContent('Pay £197.88 now');
-    expect(
-      screen.getByText('Paid in full today: nothing more to pay when the job is done.'),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /pay in full/i })).not.toBeInTheDocument();
+    expect(payButton()).toHaveTextContent('Book Thu 8 Oct · pay £69 deposit');
+    expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
     await user.click(payButton());
     expect(harness.checkouts).toEqual([
-      { day: '2026-10-08', slot: 'full_day', paymentOption: 'pay_in_full' },
+      { day: '2026-10-08', slot: 'full_day', paymentOption: 'deposit_then_balance' },
     ]);
   });
 
@@ -300,10 +312,10 @@ describe('the customer’s quote', () => {
         <QuotePage client={answering(view({ dates: datesFrom(12) }))} />
       </Holder>,
     );
-    expect(await screen.findByRole('button', { name: 'Fri 16 Oct' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sat 17 Oct' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Show more dates' }));
-    expect(screen.getByRole('button', { name: 'Sat 17 Oct' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Fri 9 Oct' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sat 10 Oct' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'More dates' }));
+    expect(screen.getByRole('button', { name: 'Sat 10 Oct' })).toBeInTheDocument();
     unmount();
 
     renderQuote([view({ dates: [], priceLockedUntil: null })]);
@@ -458,7 +470,10 @@ describe('the customer’s quote', () => {
     expect(extra).toHaveTextContent('Extra work: Board over the hole, £120');
     expect(extra).toHaveTextContent('The time for the other work has been updated too.');
     expect(extra).toHaveTextContent('New job total £400');
-    await user.click(screen.getByRole('button', { name: 'Accept the extra work' }));
+    expect(extra).toHaveTextContent('New · Board over the hole');
+    expect(extra).toHaveTextContent('Your £69 deposit stands');
+    expect(extra).toHaveTextContent('becomes £331');
+    await user.click(screen.getByRole('button', { name: 'Yes, do the extra · £400 in all' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Extra work' })).not.toBeInTheDocument());
     expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
   });
@@ -513,6 +528,9 @@ describe('the customer’s quote', () => {
       declineExtraWork: async () => {
         throw new Error('not answering');
       },
+      concern: async () => {
+        throw new Error('not telling');
+      },
     };
     render(
       <Holder>
@@ -545,6 +563,9 @@ describe('the customer’s quote', () => {
       },
       declineExtraWork: async () => {
         throw new Error('not answering');
+      },
+      concern: async () => {
+        throw new Error('not telling');
       },
     };
     render(
@@ -612,5 +633,192 @@ describe('the customer’s quote', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Checking your payment');
     expect(harness.opens).toBe(1);
     expect(harness.views).toBe(0);
+  });
+
+  const booked = (over: Partial<View> = {}): View =>
+    view({
+      state: 'accepted',
+      dates: [],
+      checkout: null,
+      priceLockedUntil: null,
+      booking: {
+        days: ['2026-10-07'],
+        slot: 'am',
+        paidPence: 6900,
+        balancePence: 13500,
+        invoiceUrl: null,
+      },
+      ...over,
+    });
+
+  it('tracks a booked job, and says so when the date has passed without him setting off', async () => {
+    const { unmount } = render(
+      <Holder>
+        <QuotePage client={answering(booked({ visit: 'on_the_way' }))} />
+      </Holder>,
+    );
+    const booking = await screen.findByRole('region', { name: 'Your booking' });
+    expect(screen.getByRole('heading', { name: "You're booked in, Test" })).toBeInTheDocument();
+    expect(booking).toHaveTextContent('Wed 7 Oct, morning, with Sam.');
+    expect(booking).toHaveTextContent('Sam has set off');
+    expect(booking).toHaveTextContent('Deposit £69 paid');
+    expect(booking).toHaveTextContent('Two quick things for the day');
+    expect(booking).toHaveTextContent('Reply on WhatsApp');
+    expect(booking).toHaveTextContent('Every job booked through Handy Services is guaranteed.');
+    expect(screen.getByRole('link', { name: 'Change the date' })).toHaveAttribute(
+      'href',
+      'https://wa.me/447700900123?text=I%20would%20like%20to%20change%20the%20date',
+    );
+    expect(booking).not.toHaveTextContent('£15');
+    expect(booking).not.toHaveTextContent('date has been changed');
+    expect(document.body.textContent).not.toContain('You earn');
+    expect(document.body.textContent).not.toContain('paid after sign-off');
+    unmount();
+
+    render(
+      <Holder>
+        <QuotePage
+          client={answering(
+            booked({
+              booking: {
+                days: ['2026-10-05'],
+                slot: 'am',
+                paidPence: 6900,
+                balancePence: 13500,
+                invoiceUrl: null,
+              },
+            }),
+          )}
+        />
+      </Holder>,
+    );
+    const passed = await screen.findByRole('region', { name: 'Your booking' });
+    expect(passed).toHaveTextContent('This date has passed and the job has not started.');
+    expect(screen.getByRole('status')).toHaveTextContent('Message us and we will sort a new one.');
+    expect(passed).not.toHaveTextContent('has set off');
+  });
+
+  it('shows the finished work, takes the balance only once the photos are here, and hears how it went', async () => {
+    const user = userEvent.setup();
+    const paid = {
+      days: ['2026-10-07'],
+      slot: 'am' as const,
+      paidPence: 6900,
+      balancePence: 13500,
+      invoiceUrl: 'https://api.example.invalid/public/v1/invoices/token.pdf',
+      balancePayUrl: 'https://pay.example.invalid/balance',
+    };
+    const { unmount } = render(
+      <Holder>
+        <QuotePage client={answering(booked({ visit: 'done', photos: [], booking: paid }))} />
+      </Holder>,
+    );
+    const closing = await screen.findByRole('region', { name: 'The finished work' });
+    expect(screen.getByRole('heading', { name: 'All done, Test' })).toBeInTheDocument();
+    expect(closing).toHaveTextContent('will not ask you to pay');
+    expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Finished work' })).not.toBeInTheDocument();
+    unmount();
+
+    const waiting = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      booking: { ...paid, balancePayUrl: null },
+    });
+    const { unmount: hideWaiting } = render(
+      <Holder>
+        <QuotePage client={answering(waiting)} />
+      </Holder>,
+    );
+    expect(await screen.findByRole('img', { name: 'Finished work' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('The balance is being prepared.');
+    expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
+    hideWaiting();
+
+    const settled = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work 1' }, { label: 'Finished work 2' }],
+      booking: { ...paid, balancePence: 0, balancePayUrl: null },
+      bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    });
+    const { unmount: hideSettled } = render(
+      <Holder>
+        <QuotePage client={answering(settled)} />
+      </Holder>,
+    );
+    expect(await screen.findByRole('img', { name: 'Finished work 1' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Finished work 2' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Book another job' })).toHaveAttribute(
+      'href',
+      '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    );
+    hideSettled();
+
+    const harness = renderQuote([
+      booked({
+        visit: 'done',
+        photos: [{ label: 'Finished work' }],
+        booking: paid,
+        bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+      }),
+    ]);
+    expect(await screen.findByRole('link', { name: 'Pay the £135 balance' })).toHaveAttribute(
+      'href',
+      'https://pay.example.invalid/balance',
+    );
+    expect(screen.getByRole('link', { name: 'Your invoice (PDF)' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'How was the visit?' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('You earn');
+
+    await user.click(screen.getByRole('button', { name: 'It was great' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Thank you. Glad it went well.');
+    expect(harness.concerns).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'It was ok' })).not.toBeInTheDocument();
+
+    cleanup();
+    const again = renderQuote([
+      booked({ visit: 'done', photos: [{ label: 'Finished work' }], booking: paid }),
+    ]);
+    await screen.findByRole('button', { name: "Something's not right" });
+    await user.click(screen.getByRole('button', { name: 'Not happy' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'We have told the office, and someone will be in touch.',
+    );
+    expect(again.concerns).toEqual(['not_happy']);
+
+    cleanup();
+    const right = renderQuote([
+      booked({ visit: 'done', photos: [{ label: 'Finished work' }], booking: paid }),
+    ]);
+    await screen.findByRole('button', { name: "Something's not right" });
+    await user.click(screen.getByRole('button', { name: "Something's not right" }));
+    expect(await screen.findByRole('status')).toHaveTextContent('someone will be in touch');
+    expect(right.concerns).toEqual(['not_right']);
+  });
+
+  it('shows a trust line only from what the business has set', async () => {
+    const trust = {
+      identity: 'Identity checked',
+      insured: 'Insured for the work',
+      rating: 'Customers say the work is careful',
+    };
+    const line = 'Identity checked · Insured for the work · Customers say the work is careful';
+    const { unmount } = render(
+      <Holder>
+        <QuotePage client={answering(view({ trust }))} />
+      </Holder>,
+    );
+    expect(await screen.findByRole('region', { name: 'Your handyman' })).toHaveTextContent(line);
+    expect(document.body.textContent).not.toContain('rated 4.9');
+    unmount();
+
+    render(
+      <Holder>
+        <QuotePage client={answering(booked({ visit: 'booked', trust }))} />
+      </Holder>,
+    );
+    expect(await screen.findByRole('region', { name: 'Your booking' })).toHaveTextContent(line);
   });
 });

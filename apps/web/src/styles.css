@@ -30,6 +30,14 @@ body {
   color: var(--slate-900);
 }
 
+/* A description is more than one line. The field itself is the design system's. */
+textarea.hs-field {
+  border-radius: var(--radius-inset);
+  min-height: 120px;
+  padding-top: 12px;
+  resize: vertical;
+}
+
 .hs-nav-wide {
   display: none;
 }

@@ -9,6 +9,7 @@
  *   POST /public/v1/quotes/:token/cancel     the customer cancels the payment in progress, to choose again
  *   POST /public/v1/quotes/:token/extra-work/accept   the customer accepts the extra work found on site
  *   POST /public/v1/quotes/:token/extra-work/decline  the customer declines it
+ *   POST /public/v1/quotes/:token/concern    the customer says a paid job is not right: one complaint
  *   POST /webhooks/payments/:businessId      the provider says what became of a payment
  *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
  *   GET  /q/:token/preview.png               the preview picture
@@ -46,18 +47,21 @@ import {
   partyActor,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
+  QuoteConcernRequest,
   QuoteExtraWorkAnswer,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
   systemActor,
   type Actor,
+  type CustomerVisit,
   type JobStage,
+  type ProgressStep,
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { raisePaidWithoutDate, resolveException } from '@handy-os/desk';
+import { raiseComplaint, raisePaidWithoutDate, resolveException } from '@handy-os/desk';
 import {
   hasAcceptedExtraWork,
   acceptExtraWork,
@@ -80,6 +84,7 @@ import {
   openCheckout,
   paymentPlan,
   pricedLinesOfQuote,
+  readMoneySetting,
   recordPaymentRequested,
   settleCheckout,
   TODAYS_PAYMENT_TERMS,
@@ -118,12 +123,13 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { commandFailure } from './commands';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
-const { assignments, businesses, jobs, objectives, parties, senderIdentities } = schema;
+const { assignments, businesses, documents, invoices, jobs, objectives, parties, senderIdentities } =
+  schema;
 
 export interface QuotePageDeps {
   db: Database;
@@ -303,6 +309,71 @@ async function quoteOnPage(scope: BusinessScope, version: QuoteVersionView): Pro
   };
 }
 
+/**
+ * The trust line, only from settings the business has set. An unset claim is left out, so the page
+ * cannot print "insured" or a rating that nobody recorded.
+ */
+async function trustOnPage(scope: BusinessScope): Promise<QuotePageView['trust']> {
+  const [identity, insured, rating] = await Promise.all([
+    readMoneySetting(scope, 'invoice.dbs'),
+    readMoneySetting(scope, 'invoice.insured'),
+    readMoneySetting(scope, 'invoice.review_summary'),
+  ]);
+  const trust = {
+    ...(identity ? { identity } : {}),
+    ...(insured ? { insured } : {}),
+    ...(rating ? { rating } : {}),
+  };
+  return identity || insured || rating ? trust : undefined;
+}
+
+/** Booked, on the way, arrived, or done, from the job's stage and the handyman's last tap. */
+function customerVisit(stage: JobStage, step: ProgressStep | null): CustomerVisit {
+  if (stage === 'done' || stage === 'closed' || step === 'complete') return 'done';
+  if (step === 'arrived') return 'arrived';
+  if (step === 'on_my_way' || stage === 'in_progress' || stage === 'verifying') return 'on_the_way';
+  return 'booked';
+}
+
+/** What the booked page needs and the open quote does not: the visit, the photos, the balance link. */
+async function visitOnPage(
+  scope: BusinessScope,
+  jobId: string,
+  stage: JobStage,
+): Promise<{
+  visit: CustomerVisit;
+  photos: NonNullable<QuotePageView['photos']>;
+  balancePayUrl: string | null;
+}> {
+  const [job] = await scope.tx
+    .select({ step: jobs.progressStep })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const pictures = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'after'),
+      ),
+    )
+    .orderBy(asc(documents.createdAt), asc(documents.id));
+  const billed = await scope.tx
+    .select({ status: invoices.status, payUrl: invoices.balancePayUrl })
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId)));
+  const invoice = billed.find((row) => row.status !== 'void');
+  return {
+    visit: customerVisit(stage, job?.step ?? null),
+    photos: pictures.map((_, index) => ({
+      label: pictures.length === 1 ? 'Finished work' : `Finished work ${index + 1}`,
+    })),
+    balancePayUrl: invoice?.payUrl ?? null,
+  };
+}
+
 /** The page as it stands. `opening` is the customer's own open, which starts the price lock. */
 async function pageOf(
   scope: BusinessScope,
@@ -311,6 +382,7 @@ async function pageOf(
   opening: boolean,
   apiBase: string,
 ): Promise<QuotePageView> {
+  const trust = await trustOnPage(scope);
   const base = {
     business: standing.business,
     customerFirstName: firstNameOf(standing.customerName),
@@ -322,6 +394,7 @@ async function pageOf(
     checkout: null,
     booking: null,
     extraWork: null,
+    ...(trust ? { trust } : {}),
   } satisfies Partial<QuotePageView>;
 
   const booking = await loadJobBooking(scope, standing.jobId);
@@ -335,6 +408,7 @@ async function pageOf(
     const agreed = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
+    const visit = await visitOnPage(scope, standing.jobId, standing.stage);
     return {
       ...base,
       state: 'accepted',
@@ -347,8 +421,12 @@ async function pageOf(
           ? Math.max(0, extended.totalPence - balance.paidPence)
           : balance.outstandingPence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
+        balancePayUrl: visit.balancePayUrl,
       },
       extraWork: await extraWorkOnPage(scope, standing.jobId),
+      visit: visit.visit,
+      photos: visit.photos,
+      bookAgainPath: `/enquire/${scope.businessId}`,
     };
   }
 
@@ -538,6 +616,7 @@ const ROUTES = {
   cancel: pattern(QUOTE_PAGE_ROUTES.cancel),
   acceptExtraWork: pattern(QUOTE_PAGE_ROUTES.acceptExtraWork),
   declineExtraWork: pattern(QUOTE_PAGE_ROUTES.declineExtraWork),
+  concern: pattern(QUOTE_PAGE_ROUTES.concern),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -824,6 +903,37 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
+  /**
+   * The customer says a paid job is not right. One complaint for the job, raised again as the same
+   * open row. Before she has paid there is nothing to complain about on this page.
+   */
+  async function concern(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteConcernRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+
+    const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
+    if (!standing) return json(404, NOT_FOUND, cors);
+    if (NOT_YET_ACCEPTED.includes(standing.stage)) return json(409, { error: 'not_ready' }, cors);
+    await inBusinessOf(token, (scope) =>
+      raiseComplaint(scope, {
+        jobId: standing.jobId,
+        subjectId: standing.jobId,
+        reason: parsed.data.reason,
+        by: partyActor(standing.customerPartyId),
+      }),
+    );
+    return view(token, false);
+  }
+
   /** What the link's preview says, or null for a link with no approved quote behind it. */
   const previewOf = (token: string): Promise<{ preview: QuotePreview; versionNo: number } | null> =>
     inBusinessOf(token, async (scope) => {
@@ -916,7 +1026,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.refresh)) ||
         (token = tokenOf(ROUTES.cancel)) ||
         (token = tokenOf(ROUTES.acceptExtraWork)) ||
-        (token = tokenOf(ROUTES.declineExtraWork))
+        (token = tokenOf(ROUTES.declineExtraWork)) ||
+        (token = tokenOf(ROUTES.concern))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -938,6 +1049,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           const decision = ROUTES.acceptExtraWork.test(pathname) ? 'accept' : 'decline';
           name = `quotes/extra-work/${decision}`;
           return await answerExtraWork(token, decision, request);
+        }
+        if (ROUTES.concern.test(pathname)) {
+          name = 'quotes/concern';
+          return await concern(token, request);
         }
         name = ROUTES.open.test(pathname) ? 'quotes/open' : 'quotes/checkout';
         return ROUTES.open.test(pathname) ? await view(token, true) : await checkout(token, request);

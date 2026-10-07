@@ -11,6 +11,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   type QuoteCheckoutRequest,
+  type QuoteConcernRequest,
   type QuoteExtraWorkAnswer,
 } from '@handy-os/contracts';
 
@@ -42,6 +43,8 @@ export interface QuoteClient {
   acceptExtraWork(answer: QuoteExtraWorkAnswer): Promise<QuotePageView>;
   /** Decline the extra work the handyman found on site: the one the page showed. */
   declineExtraWork(answer: QuoteExtraWorkAnswer): Promise<QuotePageView>;
+  /** Say a paid job is not right. Opens one complaint for the office. */
+  concern(request: QuoteConcernRequest): Promise<QuotePageView>;
 }
 
 export interface QuoteClientOptions {
@@ -96,5 +99,6 @@ export function createQuoteClient({
       ask('acceptExtraWork', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     declineExtraWork: (body) =>
       ask('declineExtraWork', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    concern: (body) => ask('concern', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
   };
 }
