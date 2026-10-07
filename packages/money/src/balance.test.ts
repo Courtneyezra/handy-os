@@ -1071,6 +1071,46 @@ describe('collecting opening invoices', () => {
     expect((await first((scope) => balanceInvoice(scope, invoiceId))).balancePence).toBe(0);
   });
 
+  it('escalates a linked opening invoice from day 7 after STOP and resumes after lifting it', async () => {
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider } = countingProvider();
+    const sent = recording();
+    await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { invoiceId, by: TEST, dryRun: false },
+      { provider, deliver: sent.deliver, at },
+    );
+    const consent = await first((scope) =>
+      recordOptOut(scope, {
+        partyId: seeded.first.parties.customer,
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        scope: 'marketing',
+        by: TEST,
+      }),
+    );
+    const exceptionsAt = (days: number) =>
+      first((scope) => balanceExceptions(scope, new Date(at.getTime() + days * DAY)));
+    expect((await exceptionsAt(6)).find((row) => row.invoiceId === invoiceId)).toBeUndefined();
+    expect((await exceptionsAt(7)).find((row) => row.invoiceId === invoiceId)).toMatchObject({
+      reason: 'do_not_contact',
+      daysSincePresented: 7,
+    });
+    const reminder = () =>
+      runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId, step: 7, now: new Date(at.getTime() + 7 * DAY) },
+        { deliver: sent.deliver },
+      );
+    expect(await reminder()).toMatchObject({ sent: 0, skipped: 'suppressed' });
+    await first((scope) => liftOptOut(scope, { consentId: consent.consentId, by: TEST }));
+    expect((await exceptionsAt(7)).find((row) => row.invoiceId === invoiceId)).toBeUndefined();
+    expect(await reminder()).toMatchObject({ sent: 2, skipped: null });
+    expect(sent.notices.at(-1)?.sender).toBe('system.opening_invoice');
+  });
+
   it('skips every live opt-out, including STOP, and suppresses later reminders', async () => {
     const prepared = await opening();
     const invoiceId = prepared.invoice.invoiceId;
