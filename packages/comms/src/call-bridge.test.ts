@@ -679,6 +679,15 @@ describe('a handyman calling the customer', () => {
     ]);
     expect(filled?.body).toBe('[Handyman]: The tap is done.');
     expect((await row(call.bridgeId)).recording).toBe('transcribed');
+    const [closed] = await t.admin<{ open: number; reconciled: number }>(
+      `select count(*) filter (where e.resolved_at is null)::int as open,
+              count(*) filter (where e.resolution = 'reconciled')::int as reconciled
+       from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile'`,
+      [call.bridgeId],
+    );
+    expect(closed).toEqual({ open: 0, reconciled: 1 });
     transcriber.text = '[Handyman]: On my way.';
   });
 

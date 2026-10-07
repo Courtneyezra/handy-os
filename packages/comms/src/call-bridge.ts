@@ -26,7 +26,13 @@
  * a phone number.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor, type BridgeRecording, type BridgeStatus, type CallStatus } from '@handy-os/contracts';
+import {
+  exceptionKey,
+  systemActor,
+  type BridgeRecording,
+  type BridgeStatus,
+  type CallStatus,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -44,7 +50,7 @@ import {
   partyArrivedFrom,
   type Principal,
 } from '@handy-os/identity';
-import { raiseException, raiseCallToReconcile } from '@handy-os/desk';
+import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
@@ -1112,6 +1118,13 @@ async function rememberTranscript(
       jobId: row.jobId,
       conversationId,
       callId: row.callId,
+      by: BRIDGE,
+      at: now,
+    });
+  if (recording === 'transcribed' && row.recording === 'untranscribed' && row.callId)
+    await resolveException(scope, {
+      key: exceptionKey.callToReconcile(row.callId),
+      resolution: 'reconciled',
       by: BRIDGE,
       at: now,
     });
