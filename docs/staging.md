@@ -1,30 +1,30 @@
 # Railway staging
 
-V1 is frozen. This is a separate, invented-data deployment for sign-off. Nothing here provisions accounts. API, worker and the static web server use `deploy/Dockerfile`, with three service commands. The browser talks to the API through the web server on the same origin; only web needs a public domain.
+V1 is frozen. This is a separate staging deployment with invented job data and allowlisted consenting tester identifiers for sign-off. Nothing here provisions accounts. API, worker and the static web server use `deploy/Dockerfile`, with three service commands. The browser talks to the API through the web server on the same origin; only web needs a public domain.
 
 ## Founder account checklist
 
 Create a Railway project with an environment named `staging`, and three services named `api`, `worker`, and `web`. Keep staging secrets separate from production and do not copy production data.
 
-| Account    | What the founder creates                                                                                                                                                                                          |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Neon       | A new, empty staging project/database (or an empty schema-only branch). Never branch production customer data. Use a direct, non-pooler connection with `sslmode=require`.                                        |
-| Stripe     | Test secret key `sk_test_…`, test webhook endpoint and its `whsec_…` signing secret. Use only Stripe test-mode Checkout and refunds; contractor payouts remain unavailable.                                       |
-| Twilio     | A separate staging account and number. Do not configure production inbound numbers to staging. Staging sends SMS and WhatsApp and rings call legs only to `STAGING_ALLOWED_PHONES`, regardless of credentials.    |
-| Clerk      | Development application, `pk_test_…` publishable key, JWT public key and development webhook secret. Create only invented demo users.                                                                             |
-| Resend     | Separate restricted staging key and webhook secret; use a test sender. Resend keys have no test/live prefix; the allowlist `STAGING_ALLOWED_EMAILS` supplies the safety boundary. Inbound email is read normally. |
-| OpenRouter | Separate key with a low provider-enforced spend limit, e.g. £5 equivalent; leave `COMMS_MODEL_GATEWAY` unset unless deliberately testing its cutover.                                                             |
-| Anthropic  | Separate key for the current default desk model route; enforce a low account budget too. The OpenRouter limit does not cap Anthropic.                                                                             |
-| Deepgram   | Separate staging key for transcription; do not supply real recordings.                                                                                                                                            |
-| R2/S3      | Empty bucket named `staging-handy` or another `staging-…` name, credentials restricted to that bucket, HTTPS endpoint and region. Allow only the staging web origin in bucket CORS.                               |
+| Account    | What the founder creates                                                                                                                                                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neon       | A new, empty staging project/database (or an empty schema-only branch). Never branch production customer data. Use a direct, non-pooler connection with `sslmode=require`.                                                                                            |
+| Stripe     | Test secret key `sk_test_…`, test webhook endpoint and its `whsec_…` signing secret. Use only Stripe test-mode Checkout and refunds; contractor payouts remain unavailable.                                                                                           |
+| Twilio     | A separate staging account and number. Do not configure production inbound numbers to staging. Staging sends SMS and WhatsApp and rings call legs only to `STAGING_ALLOWED_PHONES`, regardless of credentials.                                                        |
+| Clerk      | Development application, `pk_test_…` publishable key, JWT public key and development webhook secret. Create only invented demo users.                                                                                                                                 |
+| Resend     | Separate restricted staging key and webhook secret; use a test sender. Resend keys have no test/live prefix; the allowlist `STAGING_ALLOWED_EMAILS` supplies the safety boundary. Inbound email is read then refused before storage unless its sender is allowlisted. |
+| OpenRouter | Separate key with a low provider-enforced spend limit, e.g. £5 equivalent; leave `COMMS_MODEL_GATEWAY` unset unless deliberately testing its cutover.                                                                                                                 |
+| Anthropic  | Separate key for the current default desk model route; enforce a low account budget too. The OpenRouter limit does not cap Anthropic.                                                                                                                                 |
+| Deepgram   | Separate staging key for transcription; do not supply real recordings.                                                                                                                                                                                                |
+| R2/S3      | Empty bucket named `staging-handy` or another `staging-…` name, credentials restricted to that bucket, HTTPS endpoint and region. Allow only the staging web origin in bucket CORS.                                                                                   |
 
 Keys with no test/live distinction cannot be classified from their contents. Provider isolation and restricted credentials are required. Boot checks enforce the known Stripe and Clerk prefixes, the exact staging database hostname, a database hostname distinct from the production marker, and the staging bucket prefix. They do not prove ownership of those accounts. No real customer data is permitted in staging.
 
 ## Configure and deploy
 
 1. Copy the variable names from `deploy/.env.example`, with the staging overrides in `deploy/railway/.env.example`, into Railway shared variables for API and worker; fill every required value. Do not commit secrets. Set `HANDY_HOST=staging` explicitly (the image defaults to production). Set `HANDY_STAGING_DATABASE_HOST` to the complete hostname of the empty Neon staging endpoint. `HANDY_PRODUCTION_HOST_MARKER` remains the actual production endpoint marker, at least eight characters, and must not occur in the staging hostname. Set `DATABASE_URL` to the staging direct URL.
-2. Set `STAGING_ALLOWED_PHONES` (comma-separated E.164 numbers) and `STAGING_ALLOWED_EMAILS` (comma-separated addresses): the founder's and Ben's phones and the test handymen. Both are required on staging and boot refuses without them. Staging sends SMS, WhatsApp and email only to these, and refuses every other recipient before the provider is asked. A call leg is the same: a placed call or a `<Dial>` to a number not on the list is never made. On an inbound call a non-allowlisted assignee is skipped to the office handset, a non-allowlisted office handset is skipped to the missed-call text, and that text too reaches the caller only when they are on the list. A handyman-placed call to a customer not on the list is refused once he answers. Receiving SMS, WhatsApp, email and calls is not restricted.
-3. Choose a new staging business UUID, slug and trading name for `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, and `HANDY_BUSINESS_TRADING_NAME`. Use only invented data.
+2. Set `STAGING_ALLOWED_PHONES` (comma-separated E.164 numbers) and `STAGING_ALLOWED_EMAILS` (comma-separated addresses): the founder's and Ben's phones and the test handymen. Both are required on staging and boot refuses without them. Staging sends SMS, WhatsApp and email only to these, and refuses every other recipient before the provider is asked. A call leg is the same: a placed call or a `<Dial>` to a number not on the list is never made. On an inbound call a non-allowlisted assignee is skipped to the office handset, a non-allowlisted office handset is skipped to the missed-call text, and that text too reaches the caller only when they are on the list. A handyman-placed call to a customer not on the list is refused once he answers. Inbound SMS, WhatsApp, email, calls and web enquiries are refused before storage unless every supplied sender identifier is allowlisted. Add only consenting testers: the founder, Ben and named test handymen.
+3. Choose a new staging business UUID, slug and trading name for `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, and `HANDY_BUSINESS_TRADING_NAME`. Use invented job data; the only real data permitted is the phone, email and WhatsApp name identifiers of those allowlisted consenting testers.
 4. Generate the web service's Railway HTTPS domain. Put its bare hostname in `SITE_ADDRESS`, and its `https://` origin in `CLERK_AUTHORIZED_PARTIES`. Configure the Clerk development application for that origin.
 5. Use repository root `/` for each service. Set the service Config File Path to `/deploy/railway/api.json`, `/deploy/railway/worker.json`, and `/deploy/railway/web.json` respectively. Each selects the same Dockerfile. Set `VITE_CLERK_PUBLISHABLE_KEY` on all three builds to the same development publishable key as `CLERK_PUBLISHABLE_KEY`. This is public; secret keys are runtime variables only. Builds from the same commit and public build key have the same artifact contents; Railway may build each service separately.
 6. Set API `PORT=3000`, worker `PORT=3001`, and web `PORT=8080`. Web needs only `PORT`, `VITE_CLERK_PUBLISHABLE_KEY`, and `API_INTERNAL_URL=http://api.railway.internal:3000`; never give web provider secrets. API and worker use the shared variables above. Staging worker readiness uses `PORT` so Railway can probe it. Keep API and worker off public domains.
@@ -66,3 +66,28 @@ Open the web HTTPS domain in Safari on an iPhone. In macOS Xcode, launch Simulat
 Run `pnpm check` locally before a staging release; tests use fakes, embedded Postgres and at most two workers, without provider calls. The [browser test lane](../tools/e2e/README.md) and [V1 evals](../packages/evals/README.md) provide the V1 journey evidence. Use their documented commands and fixtures for end-to-end assertions; staging complements those checks with HTTPS, Clerk development sessions, deployment and mobile layout checks.
 
 This deployment delivers messages and rings call legs only to the contacts in `STAGING_ALLOWED_PHONES` and `STAGING_ALLOWED_EMAILS`; test end to end from those phones and mailboxes. Stripe test-mode Checkout and refunds use the existing payment adapter; contractor payouts remain unavailable. Configure the Stripe test webhook on the staging origin and use only test-mode payment methods for deposit, balance and refund sign-off. Automated checks continue to use the fake payment provider and mocked Stripe transport; a green automated run does not prove the externally configured Stripe test webhook. Verify unsafe key prefixes and a production database marker refuse boot, `/ready` succeeds, unauthenticated private routes refuse access, and each linked demo account receives only its role's access. Review the event record and exceptions queue after each invented enquiry.
+
+## Reset after sign-off
+
+Staging data is never copied anywhere: do not export, back up, branch or download its records. Use invented names, job details, addresses, message content and media; the only exception is identifiers of allowlisted consenting testers.
+
+When sign-off ends, stop API and worker and disable automatic deployments. In the API service shell with the staging environment, confirm `HANDY_HOST=staging` and that the database URL hostname exactly matches `HANDY_STAGING_DATABASE_HOST`, then wipe all application, queue and migration data:
+
+```sh
+node --input-type=module <<'JS'
+import pg from 'pg';
+if (process.env.HANDY_HOST !== 'staging' ||
+    new URL(process.env.DATABASE_URL).hostname !== process.env.HANDY_STAGING_DATABASE_HOST) {
+  throw new Error('refusing reset outside the staging database');
+}
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+try {
+  await client.query('DROP SCHEMA IF EXISTS public, queue, drizzle CASCADE; CREATE SCHEMA public');
+} finally {
+  await client.end();
+}
+JS
+```
+
+Keep services stopped after reset. A later staging sign-off starts again with migrations, bootstrap and the invented-account seed; do not restore prior staging data.

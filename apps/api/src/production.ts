@@ -116,6 +116,7 @@ export function createProductionApp(
       onError,
     },
     channels: {
+      ...(allow ? { stagingAllowlist: allow } : {}),
       publicBaseUrl: config.publicBaseUrl,
       webBaseUrl: config.webBaseUrl,
       secretsFor: (businessId) =>

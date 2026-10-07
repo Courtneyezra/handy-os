@@ -703,3 +703,95 @@ describe('the call bridge webhooks', () => {
     ]);
   });
 });
+
+describe('staging inbound allowlists', () => {
+  it('refuses unlisted messages, calls, status callbacks, forms and email without storing identities', async () => {
+    const original = routes;
+    const phone = '+447700900998';
+    const address = 'unlisted@example.invalid';
+    routes = createChannelRoutes({
+      db: t.db,
+      publicBaseUrl: BASE,
+      secretsFor: (businessId) => secrets.get(businessId) ?? null,
+      providersFor: () => providers,
+      now: () => NOW,
+      stagingAllowlist: { phones: ['+447700900997'], emails: ['tester@example.invalid'] },
+    });
+    const counts = () =>
+      t.admin(
+        'select (select count(*) from parties) as parties, (select count(*) from party_identifiers) as identifiers, (select count(*) from turns) as turns, (select count(*) from calls) as calls, (select count(*) from events) as events',
+      );
+    try {
+      const before = await counts();
+      for (const from of [phone, `whatsapp:${phone}`]) {
+        expect((await twilio('messages', { ...whatsappFields(phone), From: from })).status).toBe(403);
+      }
+      const call = { CallSid: sid('CA'), From: phone, To: seeded.first.businessPhone };
+      expect(await (await twilio('voice', call)).text()).toContain('<Hangup');
+      expect((await twilio('voice-status', { ...call, CallStatus: 'completed' })).status).toBe(403);
+      expect(
+        (
+          await twilio('voice-status', {
+            ...call,
+            From: seeded.first.businessPhone,
+            To: phone,
+            Direction: 'outbound-api',
+            CallStatus: 'completed',
+          })
+        ).status,
+      ).toBe(403);
+      for (const contact of [{ phone }, { email: address }, { phone: '+447700900997', email: address }]) {
+        const response = await routes(
+          new Request(`${BASE}/v1/forms/${seeded.first.businessId}/enquiry`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              submissionId: randomUUID(),
+              name: 'Invented tester',
+              message: 'Fix a tap',
+              ...contact,
+            }),
+          }),
+        );
+        expect(response.status).toBe(403);
+      }
+      for (const headers of [{}, { From: `Stranger <${address}>` }] as Record<string, string>[]) {
+        const id = randomUUID();
+        providers.email.inbox.set(id, {
+          id,
+          from: Object.keys(headers).length ? 'tester@example.invalid' : address,
+          to: [seeded.first.businessEmail],
+          subject: 'Test',
+          text: 'Fix a tap',
+          html: null,
+          headers,
+          messageId: null,
+          attachments: [],
+        });
+        const body = JSON.stringify({ type: 'email.received', data: { email_id: id } });
+        const timestamp = Math.floor(NOW.getTime() / 1000);
+        expect(
+          (
+            await routes(
+              new Request(`${BASE}/webhooks/resend/${seeded.first.businessId}/inbound-email`, {
+                method: 'POST',
+                body,
+                headers: {
+                  'svix-id': id,
+                  'svix-timestamp': String(timestamp),
+                  'svix-signature': signSvix(RESEND_SECRET, id, timestamp, body),
+                },
+              }),
+            )
+          ).status,
+        ).toBe(403);
+      }
+      expect(await counts()).toEqual(before);
+      const accepted = await twilio('messages', whatsappFields('+447700900997'));
+      expect(accepted.status).toBe(200);
+      expect(await turnsFrom('+447700900997')).toHaveLength(1);
+    } finally {
+      routes = original;
+    }
+  });
+});

@@ -48,6 +48,7 @@ import {
   onCustomerAnswered,
   onCustomerDialEnded,
   onInboundDialEnded,
+  parseMailbox,
   receiveEmail,
   receiveForm,
   receiveMessage,
@@ -59,9 +60,17 @@ import {
   type InboundMedia,
   type Providers,
 } from '@handy-os/comms';
-import { FormEnquiryRequest, isUuid, systemActor, type CallStatus } from '@handy-os/contracts';
+import {
+  FormEnquiryRequest,
+  isUuid,
+  systemActor,
+  type CallStatus,
+  type StagingAllowlist,
+} from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
+  parsePhone,
+  parseEmail,
   applyClerkWebhook,
   ClerkWebhookNotConfiguredError,
   ClerkWebhookVerificationError,
@@ -79,6 +88,7 @@ export interface ChannelSecrets {
 
 export interface ChannelRouteDeps {
   db: Database;
+  stagingAllowlist?: StagingAllowlist;
   /** The origin providers were told to call, e.g. `https://api.example.invalid`. */
   publicBaseUrl: string;
   /** The business's secrets, or null when it has none. */
@@ -170,6 +180,10 @@ type TwilioRoute = 'messages' | 'message-status' | 'voice-status' | 'recording-s
 export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) => Promise<Response> {
   const base = deps.publicBaseUrl.replace(/\/+$/, '');
   const inbound = { now: deps.now };
+  const phoneAllowed = (raw: string) =>
+    !deps.stagingAllowlist || deps.stagingAllowlist.phones.includes(parsePhone(raw) ?? '');
+  const emailAllowed = (raw: string) =>
+    !deps.stagingAllowlist || deps.stagingAllowlist.emails.includes(parseEmail(raw) ?? '');
   // The enquiry form may be on another origin. Unset, its answers carry no CORS headers.
   const formCors: Record<string, string> = deps.webBaseUrl
     ? {
@@ -229,6 +243,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     const context = { businessId };
     const callDeps = bridgeDeps(businessId);
     if (route === 'voice') {
+      if (!phoneAllowed(field(fields, 'From'))) return xml(HANGUP_TWIML);
       return xml(
         await beginInboundCall(
           deps.db,
@@ -330,6 +345,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       const messageSid = field(fields, 'MessageSid');
       if (!messageSid) return json(400, { error: 'a message without a MessageSid' });
       const from = field(fields, 'From');
+      if (!phoneAllowed(from)) return json(403, { error: 'sender not allowlisted' });
       const result = await receiveMessage(
         deps.db,
         context,
@@ -378,6 +394,9 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       return empty();
     }
     if (route === 'voice-status') {
+      const outbound = field(fields, 'Direction').toLowerCase().startsWith('outbound');
+      if (!phoneAllowed(field(fields, outbound ? 'To' : 'From')))
+        return json(403, { error: 'sender not allowlisted' });
       const status = TWILIO_CALL_STATUS[field(fields, 'CallStatus').toLowerCase()];
       const providerCallId = field(fields, 'CallSid');
       if (!status || !providerCallId)
@@ -441,12 +460,33 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     if (!emailId) return json(400, { error: 'email.received without an email_id' });
     let result;
     try {
-      result = await receiveEmail(
-        deps.db,
-        { businessId },
-        { emailId },
-        { email: deps.providersFor(businessId).email, now: deps.now },
-      );
+      let email = deps.providersFor(businessId).email;
+      if (deps.stagingAllowlist) {
+        const received = await email.fetchReceived(emailId);
+        const fromHeader = Object.entries(received.headers).find(
+          ([key]) => key.toLowerCase() === 'from',
+        )?.[1];
+        for (const raw of [received.from, ...(fromHeader === undefined ? [] : [fromHeader])]) {
+          if (!emailAllowed(parseMailbox(raw.replace(/\r?\n[ \t]+/g, ' ')).address ?? ''))
+            return json(403, { error: 'sender not allowlisted' });
+        }
+        email = {
+          ...email,
+          fetchReceived: async () => ({
+            ...received,
+            from: parseMailbox(received.from).address!,
+            headers: Object.fromEntries(
+              Object.entries(received.headers).map(([key, value]) => [
+                key,
+                key.toLowerCase() === 'from'
+                  ? parseMailbox(value.replace(/\r?\n[ \t]+/g, ' ')).address!
+                  : value,
+              ]),
+            ),
+          }),
+        };
+      }
+      result = await receiveEmail(deps.db, { businessId }, { emailId }, { email, now: deps.now });
     } catch (error) {
       // Nothing was recorded, so the provider's retry reads it again.
       deps.onError?.(error, 'resend/inbound-email');
@@ -473,6 +513,11 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         error: 'invalid',
         fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? 'form')))],
       });
+    if (
+      (parsed.data.phone && !phoneAllowed(parsed.data.phone)) ||
+      (parsed.data.email && !emailAllowed(parsed.data.email))
+    )
+      return formJson(403, { error: 'sender not allowlisted' });
     const result = await receiveForm(deps.db, { businessId }, parsed.data, inbound);
     if (result.outcome === 'refused') {
       if (result.reason === 'unknown_business') return formJson(404, { error: 'not found' });
