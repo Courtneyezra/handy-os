@@ -7,8 +7,10 @@
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { offerClockAt } from '@handy-os/orchestration';
+import { loadCurrentQuoteVersions, loadPricingSettings } from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
+import { payOf } from './quotes';
 
 const { assignments, jobs, offers } = schema;
 
@@ -102,10 +104,17 @@ export async function handymanWork(
     });
   const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 
+  const { settings } = open.length ? await loadPricingSettings(scope) : { settings: null };
+  const versions = await loadCurrentQuoteVersions(
+    scope,
+    open.map((offer) => offer.jobId),
+  );
   const view: HandymanWorkView = { offers: [], toApprove: [], quoted: [], booked: [] };
   for (const offer of open) {
     const record = records.get(offer.jobId);
     if (!record) continue;
+    const version = versions.get(offer.jobId);
+    const payPence = version && settings ? payOf(version, settings.handymanLabourSharePercent) : null;
     view.offers.push({
       offerId: offer.offerId,
       job: record.card,
@@ -114,6 +123,8 @@ export async function handymanWork(
       ...offerClockAt(offer.expiresAt, now),
       clockAt: now.toISOString(),
       ...reasons(offer.reasons),
+      payPence,
+      materialsBackPence: null,
     });
   }
   for (const assignment of held) {

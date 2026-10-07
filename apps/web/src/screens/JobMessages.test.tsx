@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+/** Messages through the Handy number: the thread, the quick messages, and a block he can fix. */
+import type { HandymanThreadView } from '@handy-os/contracts';
+import { cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { meAs, minutesAgo } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+const JOB = '00000000-0000-4000-8000-000000000004';
+const ME = answer('me', meAs('contractor', 'Test Handyman'));
+
+const thread = (over: Partial<HandymanThreadView> = {}): HandymanThreadView => ({
+  jobId: JOB,
+  customerName: 'Test Customer',
+  banner: 'She sees the business number, never yours. This thread is kept on the job.',
+  window: { state: 'open', channel: 'whatsapp', opensUntil: null, notice: null },
+  presets: [
+    { id: 'on_my_way', label: 'On my way', body: 'On my way.' },
+    { id: 'running_late', label: 'Running late', body: 'Running late. On my way.' },
+    { id: 'arrived', label: 'Arrived', body: "I've arrived." },
+    { id: 'need_access', label: 'Need access', body: 'Which door should I use?' },
+  ],
+  messages: [
+    {
+      id: '00000000-0000-4000-8000-000000000701',
+      at: minutesAgo(20),
+      direction: 'in',
+      from: 'customer',
+      body: 'The side gate is unlocked.',
+      status: 'received',
+    },
+  ],
+  ...over,
+});
+
+const sent = {
+  outcome: 'sent' as const,
+  turnId: '00000000-0000-4000-8000-000000000702',
+  channel: 'whatsapp' as const,
+  fellBackToSms: false,
+  body: 'On my way.',
+};
+
+describe('messages on the job', () => {
+  it('shows the thread and the banner, and sends a quick message', async () => {
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread(), { jobId: JOB }),
+        ...answer('handymanMessage', sent, { jobId: JOB }),
+      },
+    });
+    expect(await screen.findByRole('heading', { name: 'Messages' })).toBeInTheDocument();
+    expect(screen.getByText(thread().banner)).toBeInTheDocument();
+    expect(screen.getByText('The side gate is unlocked.')).toBeInTheDocument();
+    expect(screen.getByText('Test Customer')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/3 Example Road|\+44|07700/);
+    await userEvent.click(screen.getByRole('button', { name: 'On my way' }));
+    expect(await screen.findByText(/Sent/)).toBeInTheDocument();
+    const posted = calls.find((call) => call.method === 'POST' && call.path.endsWith('/messages'));
+    expect(posted?.body).toMatchObject({ preset: 'on_my_way' });
+    expect(posted?.body).toHaveProperty('idempotencyKey');
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', `/jobs/${JOB}`);
+  });
+
+  it('lets him type while the window is open, and only the quick messages once it is shut', async () => {
+    const open = renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+        ...answer('handymanMessage', { ...sent, body: 'On my way now.' }, { jobId: JOB }),
+      },
+    });
+    const box = await screen.findByRole('textbox', { name: 'Message Test Customer' });
+    expect(box).toBeEnabled();
+    await userEvent.type(box, 'On my way now.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const typed = open.calls.find((call) => call.method === 'POST');
+    expect(typed?.body).toMatchObject({ text: 'On my way now.' });
+
+    cleanup();
+    renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanThread',
+          thread({
+            messages: [],
+            window: {
+              state: 'shut',
+              channel: 'sms',
+              opensUntil: null,
+              notice: 'WhatsApp is closed until they message. Pick a quick message.',
+            },
+          }),
+          { jobId: JOB },
+        ),
+        ...answer('handymanMessage', sent, { jobId: JOB }),
+      },
+    });
+    expect(await screen.findByRole('textbox', { name: 'Message Test Customer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByText(/Pick a quick message/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Running late' })).toBeEnabled();
+  });
+
+  it('stops a blocked message, and lets him send it without the blocked part', async () => {
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+        ...answer(
+          'handymanMessage',
+          {
+            outcome: 'blocked',
+            explanations: ['Take out "07700900123".'],
+            presets: thread().presets,
+          },
+          { jobId: JOB },
+        ),
+      },
+    });
+    const box = await screen.findByRole('textbox', { name: 'Message Test Customer' });
+    await userEvent.type(box, 'I will ring 07700900123 when I arrive');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Take out "07700900123".')).toBeInTheDocument();
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox', { name: 'Message Test Customer' })).toHaveValue(
+      'I will ring 07700900123 when I arrive',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send without the blocked part' }));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts[1]?.body).toMatchObject({ text: 'I will ring when I arrive' });
+  });
+
+  it('keeps a message that failed, so he can send it again', async () => {
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+        ...answer(
+          'handymanMessage',
+          { outcome: 'failed', explanation: 'The message did not go.' },
+          { jobId: JOB },
+        ),
+      },
+    });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Message Test Customer' }),
+      'At the door.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The message did not go.');
+    expect(screen.getAllByText('At the door.')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body).toMatchObject({ text: 'At the door.' });
+    expect(posts[1]?.body).toMatchObject({ text: 'At the door.' });
+    expect((posts[0]?.body as { idempotencyKey: string }).idempotencyKey).not.toBe(
+      (posts[1]?.body as { idempotencyKey: string }).idempotencyKey,
+    );
+  });
+
+  it('sends a failed quick message again as that quick message, not an older typed one', async () => {
+    const answers: Record<string, unknown> = {
+      ...ME,
+      ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+      ...answer('handymanMessage', { ...sent, body: 'Earlier words.' }, { jobId: JOB }),
+    };
+    const { calls } = renderApp({ at: `/jobs/${JOB}/messages`, answers });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Message Test Customer' }),
+      'Earlier words.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Sent/)).toBeInTheDocument();
+    Object.assign(
+      answers,
+      answer(
+        'handymanMessage',
+        { outcome: 'failed', explanation: 'The message did not go.' },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The message did not go.');
+    expect(screen.getByText('Running late. On my way.')).toBeInTheDocument();
+    expect(screen.queryByText('Earlier words.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(3);
+    expect(posts[1]?.body).toEqual({ preset: 'running_late', idempotencyKey: expect.any(String) });
+    expect(posts[2]?.body).toEqual({ preset: 'running_late', idempotencyKey: expect.any(String) });
+    expect((posts[1]?.body as { idempotencyKey: string }).idempotencyKey).not.toBe(
+      (posts[2]?.body as { idempotencyKey: string }).idempotencyKey,
+    );
+  });
+
+  it('holds a blocked quick message as its own words, not an older typed one', async () => {
+    const answers: Record<string, unknown> = {
+      ...ME,
+      ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+      ...answer('handymanMessage', { ...sent, body: 'Earlier words.' }, { jobId: JOB }),
+    };
+    renderApp({ at: `/jobs/${JOB}/messages`, answers });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Message Test Customer' }),
+      'Earlier words.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Sent/)).toBeInTheDocument();
+    Object.assign(
+      answers,
+      answer(
+        'handymanMessage',
+        { outcome: 'blocked', explanations: ['Not now.'], presets: thread().presets },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Need access' }));
+    expect(await screen.findByText('Not now.')).toBeInTheDocument();
+    expect(screen.getByText('Which door should I use?')).toBeInTheDocument();
+    expect(screen.queryByText('Earlier words.')).not.toBeInTheDocument();
+  });
+});

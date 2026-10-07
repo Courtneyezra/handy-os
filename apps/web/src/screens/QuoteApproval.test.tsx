@@ -71,7 +71,7 @@ describe('checking a quote', () => {
     });
   });
 
-  it('adds a price-list material and a receipt, and goes back to his work', async () => {
+  it('adds from the price list and a receipt with what he paid, and goes back to his work', async () => {
     const quote = handymanQuote(JOB);
     const { path, calls } = renderApp({
       at: `/jobs/${JOB}/quote`,
@@ -86,36 +86,45 @@ describe('checking a quote', () => {
         ),
       },
     });
-    expect(await screen.findByText('Tap cartridge × 1')).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Price list' }), 'MAT-PTFE');
-    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(screen.getByText('PTFE tape × 1')).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Receipt name' }), 'Shop tape');
+    expect(await screen.findByText('Tap cartridge')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fewer Tap cartridge' })).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add PTFE tape' }));
+    expect(screen.getByRole('button', { name: 'Fewer PTFE tape' })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Material name' }), 'Shop tape');
     await userEvent.clear(screen.getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Quantity' }), '2');
-    await userEvent.type(screen.getByRole('textbox', { name: 'What you paid, in pounds' }), '4.50');
+    await userEvent.type(screen.getByRole('textbox', { name: 'What you paid for each, in pounds' }), '4.50');
     const file = new File([Uint8Array.from([1, 2, 3, 4])], 'receipt.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Receipt photo'), file);
     await userEvent.click(screen.getByRole('button', { name: 'Add the receipt' }));
-    expect(await screen.findByText(/Shop tape × 2/)).toBeInTheDocument();
+    expect(await screen.findByText('Shop tape × 2 receipt photo')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('£4.50');
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
-    const posted = calls.find((call) => call.method === 'POST');
-    const body = posted?.body as { lines: Array<{ materials: Array<Record<string, unknown>> }> } | undefined;
-    const materials = body?.lines[0]?.materials ?? [];
-    expect(materials).toEqual(
-      expect.arrayContaining([
-        { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
-        { skuCode: 'MAT-PTFE', quantity: 1 },
-      ]),
-    );
-    const receipt = materials.find((material) => material.name === 'Shop tape');
-    expect(receipt).toMatchObject({
-      quantity: 2,
-      receiptUnitPence: 450,
-      photo: { contentType: 'image/jpeg', byteLength: 4 },
+    const posted = calls.find((call) => call.method === 'POST' && call.path.endsWith('/quote'));
+    expect(posted?.body).toEqual({
+      versionId: quote.versionId,
+      lines: [
+        {
+          lineKey: 'line_1',
+          materials: [
+            { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+            { skuCode: 'MAT-PTFE', quantity: 1 },
+            {
+              name: 'Shop tape',
+              quantity: 2,
+              receiptUnitPence: 450,
+              photo: {
+                sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+                contentType: 'image/jpeg',
+                byteLength: 4,
+              },
+            },
+          ],
+        },
+      ],
     });
-    expect(receipt?.photo).toMatchObject({ sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
     await userEvent.click(screen.getByRole('link', { name: 'Back' }));
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');

@@ -8,6 +8,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   exceptionKey,
+  partyActor,
   systemActor,
   type ApiResponse,
   type ApiRouteKey,
@@ -46,6 +47,7 @@ import {
   type FakeVoiceProvider,
 } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { startOfferChain, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -157,11 +159,12 @@ async function read<K extends ApiRouteKey>(
 async function command<K extends ApiRouteKey>(
   key: K,
   body: unknown,
-  asking: Asking & { jobId?: string; versionId?: string },
+  asking: Asking & { jobId?: string; versionId?: string; offerId?: string },
 ): Promise<ApiResponse<K>> {
   const path = API_ROUTES[key].path
     .replace(':jobId', asking.jobId ?? '')
-    .replace(':versionId', asking.versionId ?? '');
+    .replace(':versionId', asking.versionId ?? '')
+    .replace(':offerId', asking.offerId ?? '');
   const response = await ask(path, { ...asking, method: 'POST', body });
   expect(response.status, `${key} as ${asking.as}`).toBe(200);
   return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
@@ -195,9 +198,17 @@ describe('every route under /v1', () => {
       ['jobDates', 'handyman'],
       ['handymanQuote', 'operator'],
       ['handymanQuote', 'customer'],
+      ['offerRespond', 'operator'],
+      ['offerRespond', 'customer'],
+      ['jobReceipt', 'operator'],
+      ['jobReceipt', 'customer'],
     ];
     for (const [key, as] of refused) {
-      const response = await ask(pathOf(key, seeded.first.jobId), { as });
+      const post = key === 'offerRespond' || key === 'jobReceipt';
+      const response = await ask(pathOf(key, seeded.first.jobId), {
+        as,
+        ...(post ? { method: 'POST' as const, body: {} } : {}),
+      });
       expect(response.status, `${key} as ${as}`).toBe(403);
       expect(await response.json()).toEqual({ error: 'forbidden' });
     }
@@ -278,6 +289,8 @@ describe('GET /v1/handyman/work', () => {
       workingSecondsLeft: 1200,
       workingSecondsTotal: 1800,
       clockAt: NOW.toISOString(),
+      payPence: null,
+      materialsBackPence: null,
     });
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
   });
@@ -1675,5 +1688,228 @@ describe('the handyman’s quote', () => {
     expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);
     expect(flagged[0]).toMatchObject({ kind: 'receipt_to_check' });
     expect(JSON.stringify(flagged)).not.toMatch(PRICE_LEAK);
+  });
+});
+
+describe('the pay on an offer', () => {
+  it('is the quote check’s pay, with a receipt paid back and nothing promised for materials', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const before = await read('handymanQuote', { as: 'handyman', jobId });
+    await command(
+      'handymanQuoteDecision',
+      {
+        versionId,
+        lines: [
+          {
+            lineKey: 'line_1',
+            materials: [
+              { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+              {
+                name: 'Shop tape',
+                quantity: 2,
+                receiptUnitPence: 450,
+                photo: { sha256: 'ef'.repeat(32), contentType: 'image/jpeg', byteLength: 4 },
+              },
+            ],
+          },
+        ],
+      },
+      { as: 'handyman', jobId },
+    );
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(quote.payPence).toBe(before.payPence + 2 * 450);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      const contractorPartyId = seeded.first.parties.contractor;
+      await scope.tx.insert(schema.offers).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        rank: 1,
+        offeredAt: NOW,
+        expiresAt: new Date(NOW.getTime() + 30 * 60_000),
+      });
+      await appendEvent(scope, {
+        type: 'offer.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId, rank: 1 },
+        idempotencyKey: `test:offer.made:${id}`,
+        jobId,
+      });
+    });
+    const work = await read('handymanWork', { as: 'handyman' });
+    const offer = work.offers.find((card) => card.job.jobId === jobId);
+    expect(offer).toMatchObject({ payPence: quote.payPence, materialsBackPence: null });
+  });
+});
+
+describe('a receipt he sends again from the day', () => {
+  const receipt = (sha256: string, receiptUnitPence: number) => ({
+    name: 'Wall plugs',
+    quantity: 3,
+    receiptUnitPence,
+    sha256,
+    contentType: 'image/jpeg',
+    byteLength: 4,
+  });
+  const contextChanges = (key: string) =>
+    t
+      .admin<{ n: number }>(
+        `select count(*)::int as n from events e join exceptions x on x.id = e.subject_id
+         where x.public_key = $1 and e.type = 'exception.context_changed'`,
+        [key],
+      )
+      .then((rows) => rows[0]!.n);
+
+  it('gives the open check the new cost, once for the same figures', async () => {
+    const { jobId } = await freshDraft();
+    const sha = 'b1'.repeat(32);
+    const first = await command('jobReceipt', receipt(sha, 120), { as: 'handyman', jobId });
+    const again = await command('jobReceipt', receipt(sha, 150), { as: 'handyman', jobId });
+    expect(again.documentId).toBe(first.documentId);
+    await command('jobReceipt', receipt(sha, 150), { as: 'handyman', jobId });
+    const key = `receipt_to_check:${first.documentId}`;
+    expect(await contextChanges(key)).toBe(1);
+    const queue = await read('deskExceptions', { as: 'operator' });
+    expect(queue.items.filter((item) => item.id === key)).toEqual([
+      expect.objectContaining({ material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 150 } }),
+    ]);
+  });
+
+  it('is refused once Ben has checked it, and the check stays closed', async () => {
+    const { jobId } = await freshDraft();
+    const sha = 'b2'.repeat(32);
+    const { documentId } = await command('jobReceipt', receipt(sha, 120), { as: 'handyman', jobId });
+    const key = `receipt_to_check:${documentId}`;
+    const checked = await ask(
+      API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(key)),
+      {
+        as: 'operator',
+        method: 'POST',
+        body: { resolution: 'checked' },
+      },
+    );
+    expect(checked.status).toBe(200);
+    const refused = await ask(pathOf('jobReceipt', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: receipt(sha, 150),
+    });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'already_checked' }]);
+    const rows = await t.admin<{ open: boolean; context: unknown }>(
+      `select resolved_at is null as open, context from exceptions where public_key = $1`,
+      [key],
+    );
+    expect(rows).toEqual([
+      {
+        open: false,
+        context: { documentId, material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 } },
+      },
+    ]);
+    expect(await contextChanges(key)).toBe(0);
+  });
+});
+
+describe('POST /v1/offers/:offerId/respond', () => {
+  const match: JobMatcher = async (_scope, query) => {
+    const contractor = seeded.first.parties.contractor;
+    if (query.exclude?.includes(contractor)) return [];
+    return [
+      {
+        contractorPartyId: contractor,
+        skills: ['general'],
+        distanceMiles: 1,
+        firstFreeDay: '2026-10-08',
+        freeDays: 4,
+      },
+    ];
+  };
+
+  async function offeredJob(at: Date = NOW): Promise<{ jobId: string; offerId: string }> {
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['general'],
+    });
+    const started = await withBusiness(t.db, seeded.first, (scope) =>
+      startOfferChain(scope, { jobId, by: partyActor(seeded.first.parties.owner) }, at, { match }),
+    );
+    expect(started.outcome).toBe('offered');
+    if (started.outcome !== 'offered') throw new Error('the chain did not offer the job');
+    return { jobId, offerId: started.offerId };
+  }
+
+  it('lets him accept his own offer, and decline another, without touching the fixture offer', async () => {
+    const accepted = await offeredJob();
+    const answer = await command(
+      'offerRespond',
+      { response: 'accepted' },
+      { as: 'handyman', offerId: accepted.offerId },
+    );
+    expect(answer).toMatchObject({ response: 'accepted', changed: true, jobId: accepted.jobId });
+
+    const declined = await offeredJob();
+    const no = await command(
+      'offerRespond',
+      { response: 'declined' },
+      { as: 'handyman', offerId: declined.offerId },
+    );
+    expect(no).toMatchObject({ response: 'declined', changed: true, jobId: declined.jobId });
+
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
+  });
+
+  it('refuses an accept once the offer’s clock has run out, and leaves it unanswered', async () => {
+    const late = await offeredJob(new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000));
+    const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', late.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'accepted' },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'closed' });
+
+    const [offer] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ response: schema.offers.response, expiresAt: schema.offers.expiresAt })
+        .from(schema.offers)
+        .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.id, late.offerId))),
+    );
+    expect(offer!.expiresAt.getTime()).toBeLessThanOrEqual(NOW.getTime());
+    expect(offer!.response).toBeNull();
+    const assigned = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ id: schema.assignments.id })
+        .from(schema.assignments)
+        .where(
+          and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, late.jobId)),
+        ),
+    );
+    expect(assigned).toEqual([]);
+  });
+
+  it('hides an offer that is not his, and refuses a body that is not an answer', async () => {
+    const missing = await ask(
+      API_ROUTES.offerRespond.path.replace(':offerId', '00000000-0000-4000-8000-000000009999'),
+      { as: 'handyman', method: 'POST', body: { response: 'accepted' } },
+    );
+    expect(missing.status).toBe(404);
+
+    const foreign = await ask(API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId), {
+      as: 'other',
+      method: 'POST',
+      body: { response: 'declined' },
+    });
+    expect(foreign.status).toBe(404);
+    const bad = await ask(API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'maybe' },
+    });
+    expect(bad.status).toBe(400);
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
   });
 });

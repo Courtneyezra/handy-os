@@ -9,11 +9,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
+  API_ROUTES,
+  BUSINESS_HEADER,
   invoicePdfPath,
   QUOTE_PAGE_ROUTES,
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuotePageView,
+  systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -32,6 +35,7 @@ import {
   type FakeDocumentStore,
   type FakePaymentProvider,
 } from '@handy-os/money';
+import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
@@ -1135,6 +1139,87 @@ describe('the quote link and its preview', () => {
     const html = await (await get(quoteLinkPath(token))).text();
     expect(html).toContain('Your quote from Handy Services: £215');
     expect(html).toContain(`/q/${token}/preview.png?v=2`);
+  });
+});
+
+describe('a receipt he adds on the day', () => {
+  it('goes to Ben with what he paid, and leaves the paid quote and the customer alone', async () => {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    expect((await webhook(reference)).status).toBe(200);
+    expect(await one(`select status from checkouts where job_id = $1`, [jobId])).toEqual({ status: 'paid' });
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
+    const versions = () =>
+      t.admin(
+        `select v.id, v.status from quote_versions v join quotes q on q.id = v.quote_id
+         where q.job_id = $1 order by v.version_no`,
+        [jobId],
+      );
+    const links = () =>
+      t.admin(`select l.id from quote_links l join quotes q on q.id = l.quote_id where q.job_id = $1`, [
+        jobId,
+      ]);
+    const versionsBefore = await versions();
+    const linksBefore = await links();
+    expect(versionsBefore.at(-1)).toMatchObject({ id: versionId });
+
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkLogin(scope, {
+        partyId: handyman,
+        provider: 'clerk',
+        subject: 'user_dayreceipt',
+        by: systemActor('test'),
+      }),
+    );
+    const providers = createFakeProviders();
+    const app = createApp({
+      auth: {
+        db: t.db,
+        provider: createStubAuthProvider({
+          dayreceipt: {
+            provider: 'clerk',
+            subject: 'user_dayreceipt',
+            expiresAt: new Date(NOW.getTime() + 24 * 3_600_000),
+          },
+        }),
+        clerkWebhookSigningSecret: null,
+        now: () => now,
+      },
+      delivery: { providers, now: () => now },
+    });
+    const response = await app.request(`${API}${API_ROUTES.jobReceipt.path.replace(':jobId', jobId)}`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer dayreceipt',
+        [BUSINESS_HEADER]: seeded.first.businessId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Wall plugs',
+        quantity: 3,
+        receiptUnitPence: 120,
+        sha256: 'ad'.repeat(32),
+        contentType: 'image/jpeg',
+        byteLength: 4,
+      }),
+    });
+    expect(response.status).toBe(200);
+    const { documentId } = API_ROUTES.jobReceipt.response.parse(await response.json());
+
+    expect(await versions()).toEqual(versionsBefore);
+    expect(await links()).toEqual(linksBefore);
+    expect(providers.messaging.sent).toEqual([]);
+    expect(providers.email.sent).toEqual([]);
+    const receipts = (await exceptionsOf(jobId)).filter((item) => item.kind === 'receipt_to_check');
+    expect(receipts).toEqual([
+      expect.objectContaining({
+        id: `receipt_to_check:${documentId}`,
+        material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 },
+      }),
+    ]);
   });
 });
 

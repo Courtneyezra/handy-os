@@ -6,12 +6,13 @@
  * row: filing it again finds it.
  */
 import { randomUUID } from 'node:crypto';
-import { partyActor } from '@handy-os/contracts';
+import { isUuid, partyActor, type JobReceiptRequest } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { raiseReceiptToCheck } from '@handy-os/desk';
 import type { Principal } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
-const { documents } = schema;
+const { assignments, documents } = schema;
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const IMAGE = /^image\/[a-z0-9.+-]+$/;
@@ -22,6 +23,14 @@ export class ReceiptPhotoError extends Error {
   constructor() {
     super('That receipt photo cannot be filed.');
     this.name = 'ReceiptPhotoError';
+  }
+}
+
+/** Ben has already checked this receipt: sending it again changes nothing. */
+export class ReceiptCheckedError extends Error {
+  constructor() {
+    super('Ben has already checked this receipt.');
+    this.name = 'ReceiptCheckedError';
   }
 }
 
@@ -86,6 +95,49 @@ async function fileReceipt(
     jobId,
   });
   return id;
+}
+
+/**
+ * File a receipt he added on the day, on a job he leads, and put it on Ben's queue with what he
+ * says he paid. The quote is not touched and nothing is added to his pay: Ben decides. The same
+ * photo twice is the same row. Null when the job is not his.
+ */
+export async function recordDayReceipt(
+  db: Database,
+  principal: Principal,
+  jobId: string,
+  receipt: JobReceiptRequest,
+): Promise<string | null> {
+  if (!isUuid(jobId)) return null;
+  const photo = readPhoto(receipt);
+  return withBusiness(db, principal, async (scope) => {
+    const [lead] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, jobId),
+          eq(assignments.contractorPartyId, principal.partyId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    if (!lead) return null;
+    const documentId = await fileReceipt(scope, jobId, principal.partyId, photo);
+    const raised = await raiseReceiptToCheck(scope, {
+      jobId,
+      documentId,
+      material: {
+        name: receipt.name,
+        quantity: receipt.quantity,
+        receiptUnitPence: receipt.receiptUnitPence,
+      },
+      by: partyActor(principal.partyId),
+    });
+    if (!raised) throw new ReceiptCheckedError();
+    return documentId;
+  });
 }
 
 /**

@@ -199,7 +199,7 @@ function toItem(
     case 'paid_without_date':
       return { ...shared, kind: 'paid_without_date' };
     case 'receipt_to_check':
-      return { ...shared, kind: 'receipt_to_check' };
+      return { ...shared, kind: 'receipt_to_check', material: row.context.material ?? null };
     case 'message_unsent':
       return { ...shared, kind: 'message_unsent', reason: row.context.refusal };
     case 'call_to_reconcile':

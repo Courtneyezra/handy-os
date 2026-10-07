@@ -14,9 +14,9 @@
  * itself refuses a second open offer on a job (`offers_open_key`).
  *
  * THE CLOCK. An offer lasts `DEFAULT_OFFER_TIMEOUT_MINUTES` (thirty) counted inside
- * `DEFAULT_OFFER_CLOCK`; out of hours the count waits for the next opening (08:00). Whoever answers
- * first wins: an acceptance that arrives after the time is up but before the clock has been applied
- * still stands, because a willing handyman is better than a punctual refusal.
+ * `DEFAULT_OFFER_CLOCK`; out of hours the count waits for the next opening (08:00). An acceptance
+ * that arrives once the time is up is refused, even before the clock has been applied, so the job
+ * still goes to the next handyman.
  *
  * DECLINING COSTS NOTHING. A decline is recorded on that offer and read by nothing but this job's
  * own chain, which does not put the same job to him twice. The matcher never sees it.
@@ -464,6 +464,7 @@ export async function respondToOffer(
 
   const himself = partyActor(by.partyId);
   if (response === 'accepted') {
+    if (now.getTime() >= offer.expiresAt.getTime()) throw new OfferClosedError(offer.id, 'timed_out');
     if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
     await close(scope, offer, 'accepted', himself, now);
     const assignmentId = await assign(

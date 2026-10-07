@@ -1,13 +1,22 @@
 # @handy-os/web
 
-The web app. Two dashboards are built, Ben works his queue from one of them, the handyman has his
-suggested day, and the customer has the quote page, the tracker and the web form:
+The web app. Two dashboards are built, Ben works his queue from one of them, the handyman answers
+offers, checks quotes and works his day, and the customer has the quote page, the tracker and the web
+form:
 
-- **The handyman's list** (`/work`), for a phone: offers still open to him, jobs with a draft quote
-  waiting for him to check, jobs quoted, jobs booked. Each opens the **job sheet** (`/jobs/:jobId`): scope, tasks, the
-  materials to bring, the photos, and, while the job is his and open, the customer and the address.
+- **The handyman's work** (`/work`), for a phone. An open offer fills the screen: the working-hours
+  clock, his pay, and accept or decline. With none open, it lists jobs with a draft quote waiting for
+  him to check (`/jobs/:jobId/quote`), jobs quoted and jobs booked. Each job opens the **job sheet**
+  (`/jobs/:jobId`): scope, tasks, the materials to bring, the photos, and, while the job is his and
+  open, his pay, the customer and the address, with directions, a call through the Handy number and
+  messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
+  work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
+  check and changes neither the quote nor his pay.
+- **The handyman's messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
+  with the quick messages, and only those outside the WhatsApp window.
 - **The handyman's suggested day** (`/day`): his jobs in visit order, the drive between them, and his
-  pay against the aim. It shows; it does not book, and the customer price is not on it.
+  pay against the aim. It books nothing itself and the customer price is not on it; he can accept the
+  open offers on it from there.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API. A message
@@ -54,7 +63,7 @@ Three rules hold it together:
 The screens are deliberately thin so the lanes that own the logic can add theirs without rebuilding
 them.
 
-- **Matching**: the offer card takes `actions` (accept, decline). The exceptions queue's `unassigned`
+- **Matching**: the offer screen answers through `offerRespond`. The exceptions queue's `unassigned`
   items already read the offer chain.
 - **Pricing**: the "to approve" list holds only jobs with a draft quote waiting for him, and no draft
   exists yet, so it is empty: hand `createApp` a `DraftQuoteSource` that names them, and put the

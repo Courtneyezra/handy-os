@@ -1,8 +1,10 @@
 /**
  * The handyman's quote: he approves it, or he changes a line's time by the steps and the materials
- * on it, and the engine prices the result. His pay is the only money on the screen.
+ * on it, and the engine prices the result. His pay is the only money on the screen. A material not
+ * on the price list goes on with what he paid and a photo of the receipt.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
+import { formatPence } from '@handy-os/domain';
 import { Button, Card, TimeStepper } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -10,24 +12,21 @@ import { usePost, useRoute } from '../api/hooks';
 import { minutesLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { CallButton } from './CallButton';
+import { materialRequest, ReceiptForm, type NewReceipt } from './ReceiptForm';
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
-
-const pounds = (pence: number): string => `£${(pence / 100).toFixed(2)}`;
-
-interface ReceiptPhoto {
-  sha256: string;
-  contentType: string;
-  byteLength: number;
-}
 
 interface DraftMaterial {
   key: string;
   skuCode: string | null;
   name: string;
   quantity: number;
-  receipt?: { receiptUnitPence: number; photo: ReceiptPhoto };
+  receipt: boolean;
+  receiptDocumentId?: string;
+  receiptUnitPence?: number;
+  photo?: NewReceipt['photo'];
 }
 
 interface DraftLine {
@@ -43,7 +42,7 @@ interface DraftLine {
 
 const materialKey = (material: DraftMaterial): string =>
   material.receipt
-    ? `receipt:${material.receipt.photo.sha256}:${material.quantity}:${material.receipt.receiptUnitPence}`
+    ? `receipt:${material.receiptDocumentId ?? material.photo?.sha256 ?? material.name}:${material.quantity}`
     : `sku:${material.skuCode}:${material.quantity}`;
 
 function toDraft(line: HandymanQuoteLine): DraftLine {
@@ -56,10 +55,15 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
     allowedLowMinutes: line.allowedLowMinutes,
     allowedHighMinutes: line.allowedHighMinutes,
     materials: line.materials.map((material) => ({
-      key: material.receipt ? `receipt:${material.name}:${material.quantity}` : `sku:${material.skuCode}`,
+      key: material.receipt
+        ? `receipt:${material.receiptDocumentId ?? material.name}`
+        : `sku:${material.skuCode}`,
       skuCode: material.skuCode,
       name: material.name,
       quantity: material.quantity,
+      receipt: material.receipt,
+      ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
+      ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
     })),
   };
 }
@@ -77,18 +81,6 @@ function sameMaterials(left: readonly DraftMaterial[], right: readonly DraftMate
   return left.every((material, index) => materialKey(material) === materialKey(right[index]!));
 }
 
-function requestOf(material: DraftMaterial): Record<string, unknown> {
-  if (material.receipt) {
-    return {
-      name: material.name,
-      quantity: material.quantity,
-      receiptUnitPence: material.receipt.receiptUnitPence,
-      photo: material.receipt.photo,
-    };
-  }
-  return { skuCode: material.skuCode, quantity: material.quantity };
-}
-
 /** The post body: the version alone when nothing changed, otherwise only the lines that did. */
 function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Record<string, unknown> {
   const lines = drafts.flatMap((line) => {
@@ -98,6 +90,9 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
       skuCode: material.skuCode,
       name: material.name,
       quantity: material.quantity,
+      receipt: material.receipt,
+      ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
+      ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
     }));
     const minutesChanged = line.minutes !== base?.minutes;
     const materialsChanged = !sameMaterials(baseMaterials, line.materials);
@@ -106,26 +101,11 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
       {
         lineKey: line.lineKey,
         ...(minutesChanged ? { minutes: line.minutes } : {}),
-        ...(materialsChanged ? { materials: line.materials.map(requestOf) } : {}),
+        ...(materialsChanged ? { materials: line.materials.map(materialRequest) } : {}),
       },
     ];
   });
   return lines.length ? { versionId: view.versionId, lines } : { versionId: view.versionId };
-}
-
-async function sha256Hex(file: File): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function poundsToPence(text: string): number | null {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
-  if (!match) return null;
-  const whole = Number(match[1]);
-  const fraction = (match[2] ?? '').padEnd(2, '0');
-  const pence = whole * 100 + (fraction ? Number(fraction) : 0);
-  if (!Number.isInteger(pence) || pence < 1 || pence > 100_000_000) return null;
-  return pence;
 }
 
 const back = (
@@ -133,87 +113,6 @@ const back = (
     Back
   </Link>
 );
-
-function ReceiptForm({ onAdd }: { onAdd: (material: DraftMaterial) => void }) {
-  const [name, setName] = useState('');
-  const [quantity, setQuantity] = useState('1');
-  const [paid, setPaid] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  return (
-    <form
-      className="hs-stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const qty = Number(quantity);
-        const receiptUnitPence = poundsToPence(paid);
-        if (!name.trim() || !Number.isInteger(qty) || qty < 1 || receiptUnitPence == null) {
-          setError('Give the item, how many, and what you paid.');
-          return;
-        }
-        if (!file || !file.type.startsWith('image/')) {
-          setError('Add a photo of the receipt.');
-          return;
-        }
-        void sha256Hex(file)
-          .then((sha256) => {
-            onAdd({
-              key: `receipt:${sha256}:${qty}`,
-              skuCode: null,
-              name: name.trim(),
-              quantity: qty,
-              receipt: {
-                receiptUnitPence,
-                photo: { sha256, contentType: file.type.toLowerCase(), byteLength: file.size },
-              },
-            });
-            setName('');
-            setPaid('');
-            setFile(null);
-            setError(null);
-          })
-          .catch(() => setError('That photo could not be read.'));
-      }}
-    >
-      <label className="hs-stack">
-        Receipt name
-        <input value={name} onChange={(event) => setName(event.target.value)} className="hs-field" />
-      </label>
-      <label className="hs-stack">
-        Quantity
-        <input
-          value={quantity}
-          onChange={(event) => setQuantity(event.target.value)}
-          inputMode="numeric"
-          className="hs-field"
-        />
-      </label>
-      <label className="hs-stack">
-        What you paid, in pounds
-        <input
-          value={paid}
-          onChange={(event) => setPaid(event.target.value)}
-          inputMode="decimal"
-          className="hs-field"
-        />
-      </label>
-      <label className="hs-stack">
-        Receipt photo
-        <input
-          type="file"
-          accept="image/*"
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          className="hs-field"
-        />
-      </label>
-      {error && <p style={{ color: 'var(--amber-700)' }}>{error}</p>}
-      <Button type="submit" variant="ghost">
-        Add the receipt
-      </Button>
-    </form>
-  );
-}
 
 function LineEditor({
   line,
@@ -228,12 +127,37 @@ function LineEditor({
   onChange: (line: DraftLine) => void;
   onAskBen: (line: DraftLine) => void;
 }) {
-  const [skuCode, setSkuCode] = useState('');
+  const [query, setQuery] = useState('');
   const step = line.stepMinutes;
   const ai = line.aiMinutes;
-  const available = catalogue.filter(
-    (item) => !line.materials.some((material) => material.skuCode === item.skuCode),
-  );
+  const needle = query.trim().toLowerCase();
+  const shown = catalogue.filter((item) => item.name.toLowerCase().includes(needle));
+
+  const setQuantity = (skuCode: string, quantity: number) => {
+    const current = line.materials.find((material) => material.skuCode === skuCode);
+    if (quantity < 1) {
+      onChange({ ...line, materials: line.materials.filter((material) => material.skuCode !== skuCode) });
+      return;
+    }
+    if (!current) {
+      const item = catalogue.find((candidate) => candidate.skuCode === skuCode);
+      if (!item) return;
+      onChange({
+        ...line,
+        materials: [
+          ...line.materials,
+          { key: `sku:${item.skuCode}`, skuCode: item.skuCode, name: item.name, quantity, receipt: false },
+        ],
+      });
+      return;
+    }
+    onChange({
+      ...line,
+      materials: line.materials.map((material) =>
+        material.skuCode === skuCode ? { ...material, quantity } : material,
+      ),
+    });
+  };
 
   return (
     <Card className="hs-stack">
@@ -257,65 +181,86 @@ function LineEditor({
           {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
         </div>
       )}
-      {line.materials.length > 0 && (
-        <ul className="hs-stack">
-          {line.materials.map((material) => (
-            <li key={material.key} className="hs-row hs-sp">
-              <span>
+      {locked ? (
+        line.materials.length > 0 && (
+          <ul className="hs-stack">
+            {line.materials.map((material) => (
+              <li key={material.key}>
                 {material.name} × {material.quantity}
-                {material.receipt ? ` · what you paid ${pounds(material.receipt.receiptUnitPence)}` : ''}
-              </span>
-              {!locked && (
-                <Button
-                  variant="ghost"
-                  onClick={() =>
-                    onChange({
-                      ...line,
-                      materials: line.materials.filter((item) => item.key !== material.key),
-                    })
-                  }
-                >
-                  Remove {material.name}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!locked && available.length > 0 && (
-        <div className="hs-row">
-          <label>
-            Price list
-            <select value={skuCode} onChange={(event) => setSkuCode(event.target.value)} className="hs-field">
-              <option value="">Choose</option>
-              {available.map((item) => (
-                <option key={item.skuCode} value={item.skuCode}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+                {material.receipt ? ' receipt photo' : ''}
+              </li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <div className="hs-stack">
+          <label className="hs-stack">
+            Search the price list
+            <input value={query} onChange={(event) => setQuery(event.target.value)} className="hs-field" />
           </label>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              const item = catalogue.find((candidate) => candidate.skuCode === skuCode);
-              if (!item) return;
+          {shown.length === 0 ? (
+            <p>Nothing on the list matches. Add it with a photo of the receipt.</p>
+          ) : (
+            <ul className="hs-stack">
+              {shown.map((item) => {
+                const onLine = line.materials.find((material) => material.skuCode === item.skuCode);
+                return (
+                  <li key={item.skuCode} className="hs-row hs-sp">
+                    <span>{item.name}</span>
+                    {onLine ? (
+                      <span className="hs-row">
+                        <Button
+                          variant="ghost"
+                          onClick={() => setQuantity(item.skuCode, onLine.quantity - 1)}
+                        >
+                          Fewer {item.name}
+                        </Button>
+                        <span>{onLine.quantity}</span>
+                        <Button
+                          variant="ghost"
+                          onClick={() => setQuantity(item.skuCode, onLine.quantity + 1)}
+                        >
+                          More {item.name}
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button variant="ghost" onClick={() => setQuantity(item.skuCode, 1)}>
+                        Add {item.name}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {line.materials.some((material) => material.receipt) && (
+            <ul className="hs-stack">
+              {line.materials
+                .filter((material) => material.receipt)
+                .map((material) => (
+                  <li key={material.key}>
+                    {material.name} × {material.quantity} receipt photo
+                  </li>
+                ))}
+            </ul>
+          )}
+          <ReceiptForm
+            onAdd={(receipt) =>
               onChange({
                 ...line,
                 materials: [
                   ...line.materials,
-                  { key: `sku:${item.skuCode}`, skuCode: item.skuCode, name: item.name, quantity: 1 },
+                  {
+                    key: `receipt:${receipt.photo.sha256}:${receipt.quantity}`,
+                    skuCode: null,
+                    receipt: true,
+                    ...receipt,
+                  },
                 ],
-              });
-              setSkuCode('');
-            }}
-          >
-            Add
-          </Button>
+              })
+            }
+          />
         </div>
-      )}
-      {!locked && (
-        <ReceiptForm onAdd={(material) => onChange({ ...line, materials: [...line.materials, material] })} />
       )}
     </Card>
   );
@@ -365,11 +310,17 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
         title="Check the quote"
         about="Change the time or the materials. Your pay updates when you approve."
       />
-      <p className="hs-big">Your pay {pounds(decide.data?.payPence ?? view.payPence)}</p>
+      <p className="hs-big">Your pay {formatPence(decide.data?.payPence ?? view.payPence)}</p>
+      <div className="hs-row">
+        <CallButton jobId={jobId} />
+        <Link href={`/jobs/${jobId}/messages`}>Message</Link>
+      </div>
       {view.pendingDecision && <p style={{ color: 'var(--amber-700)' }}>Ben is checking a change.</p>}
       {!view.editable && <Muted>This quote has gone to the customer.</Muted>}
       {decide.isError && (
-        <p style={{ color: 'var(--amber-700)' }}>That change was not saved. Reload and try again.</p>
+        <p role="alert" style={{ color: 'var(--amber-700)' }}>
+          That change was not saved. Reload and try again.
+        </p>
       )}
       {outcome}
       {view.lines.length ? (

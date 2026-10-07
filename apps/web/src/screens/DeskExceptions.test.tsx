@@ -278,6 +278,7 @@ describe('the exceptions queue', () => {
       since: minutesAgo(10),
       urgency: 10,
       assignee: 'desk',
+      material: null,
     };
     const { calls } = renderApp({
       answers: {
@@ -300,6 +301,23 @@ describe('the exceptions queue', () => {
     expect(receiptCard).toHaveTextContent('A receipt is waiting to be looked at.');
     expect(receiptCard).toHaveTextContent('It does not hold the job up.');
     expect(document.body).not.toHaveTextContent('£');
+  });
+
+  it('shows a receipt from the day with what the handyman says he paid', async () => {
+    const receipt: ExceptionItem = {
+      id: 'receipt_to_check:doc-2',
+      kind: 'receipt_to_check',
+      job: job(9, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 10,
+      assignee: 'desk',
+      material: { name: 'Wall plugs', quantity: 3, receiptUnitPence: 120 },
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [receipt] }) } });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(card).toHaveTextContent('A receipt for Wall plugs × 3 is waiting to be looked at.');
+    expect(card).toHaveTextContent('The handyman says he paid £1.20 each, £3.60 in all.');
   });
 
   it('opens the job from its card, with the whole record one step away', async () => {

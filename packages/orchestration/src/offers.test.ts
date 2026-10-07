@@ -243,15 +243,16 @@ describe('declined, or not answered', () => {
     expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(2);
   });
 
-  it('whoever answers first wins: a yes after the time is up, before the clock is applied, stands', async () => {
+  it('a yes after the time is up is refused, even before the clock is applied, and the job moves on', async () => {
     const { near, jobId } = await twoHandymenAndAJob();
     const first = offeredTo(await start(jobId));
-    expect(await answer(first.offerId, near, 'accepted', minutesAfter(NOW, 31))).toMatchObject({
-      response: 'accepted',
-      changed: true,
-    });
-    expect(await expire(first.offerId, minutesAfter(NOW, 32))).toEqual({ expired: false, next: null });
-    expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(1);
+    await expect(answer(first.offerId, near, 'accepted', first.expiresAt)).rejects.toThrow(OfferClosedError);
+    expect(await t.admin(`select response from offers where id = $1`, [first.offerId])).toEqual([
+      { response: null },
+    ]);
+    expect(await t.admin(`select 1 from assignments where job_id = $1`, [jobId])).toHaveLength(0);
+    expect(await expire(first.offerId, minutesAfter(NOW, 32))).toMatchObject({ expired: true });
+    expect(await t.admin(`select 1 from offers where job_id = $1`, [jobId])).toHaveLength(2);
   });
 
   it('a job nobody fits goes straight to the operator, once', async () => {

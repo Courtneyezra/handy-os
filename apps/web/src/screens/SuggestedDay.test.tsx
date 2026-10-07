@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The handyman's suggested day: his pay, the drive between jobs, and a clear day. */
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
@@ -10,6 +10,8 @@ const ME = answer('me', meAs('contractor', 'Test Handyman'));
 const DOORS = '11111111-1111-4111-8111-111111111111';
 const GROUT = '22222222-2222-4222-8222-222222222222';
 const OFFER = '33333333-3333-4333-8333-333333333333';
+const SHELVES = '44444444-4444-4444-8444-444444444444';
+const OTHER_OFFER = '55555555-5555-4555-8555-555555555555';
 
 const populated = {
   day: '2026-10-12',
@@ -60,6 +62,56 @@ describe('the suggested day', () => {
     expect(screen.getByText('Accepted')).toBeInTheDocument();
     expect(screen.getByText('Your pay £25.00')).toBeInTheDocument();
     expect(screen.queryByText(/customer/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/690|Yours for/)).not.toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: /Your pay £125.00 of £200.00/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open an offer on My work' })).toHaveAttribute('href', '/work');
+    expect(screen.getByText(/Declining costs nothing/)).toBeInTheDocument();
+  });
+
+  it('accepts the open offers together, and says when one does not go through', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanDay', populated),
+        ...answer('offerRespond', { response: 'accepted', changed: true, jobId: DOORS }, { offerId: OFFER }),
+      },
+      at: '/day',
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept the 1 open offer' }));
+    const posted = calls.find((call) => call.method === 'POST');
+    expect(posted?.path).toBe(`/v1/offers/${OFFER}/respond`);
+    expect(posted?.body).toEqual({ response: 'accepted' });
+
+    cleanup();
+    const twoOffers = {
+      ...populated,
+      stops: [
+        ...populated.stops,
+        { ...populated.stops[0]!, jobId: SHELVES, title: 'Put up three shelves', offerId: OTHER_OFFER },
+      ],
+    };
+    const second = renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanDay', twoOffers),
+        ...answer(
+          'offerRespond',
+          { response: 'accepted', changed: true, jobId: SHELVES },
+          { offerId: OTHER_OFFER },
+        ),
+      },
+      at: '/day',
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept the 2 open offers' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'One offer did not go through. The ones that went through still stand. Try again.',
+    );
+    await waitFor(() =>
+      expect(second.calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+        `/v1/offers/${OFFER}/respond`,
+        `/v1/offers/${OTHER_OFFER}/respond`,
+      ]),
+    );
   });
 
   it('says the day is clear, and the way back to his work', async () => {

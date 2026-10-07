@@ -106,6 +106,13 @@ export const OfferCard = z.object({
   /** Why him, as the matcher recorded it. */
   skills: z.array(z.string()),
   distanceMiles: z.number().nonnegative().nullable(),
+  /**
+   * His pay for the quote on this job, the same figure as his quote check, when one exists. Null
+   * when the quote is not drafted yet. Never the customer's price.
+   */
+  payPence: z.number().int().nonnegative().nullable(),
+  /** Always null: materials he buys are paid back against a receipt, not promised on the offer. */
+  materialsBackPence: z.number().int().nonnegative().nullable(),
 });
 export type OfferCard = z.infer<typeof OfferCard>;
 
@@ -292,6 +299,14 @@ export type PaidWithoutDateException = z.infer<typeof PaidWithoutDateException>;
 export const ReceiptToCheckException = z.object({
   ...exception,
   kind: z.literal('receipt_to_check'),
+  /** A receipt he added on the day, with what he says he paid. Null for a receipt on the quote. */
+  material: z
+    .object({
+      name: z.string(),
+      quantity: z.number().int().positive(),
+      receiptUnitPence: z.number().int().positive(),
+    })
+    .nullable(),
 });
 export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
 
@@ -732,6 +747,36 @@ export const HandymanThreadView = z.object({
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 
+/** His answer to one offer. Decline is free: the job moves on and nothing is held against him. */
+export const OfferRespondRequest = z.object({
+  response: z.enum(['accepted', 'declined']),
+});
+export type OfferRespondRequest = z.infer<typeof OfferRespondRequest>;
+
+export const OfferRespondResult = z.object({
+  response: z.enum(['accepted', 'declined']),
+  changed: z.boolean(),
+  jobId: id,
+});
+export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
+
+/**
+ * A receipt he added on the day: the material, how many, what he paid, and the photo's hash. It is
+ * for Ben to check. It does not change the quote, and it is not added to his pay.
+ */
+export const JobReceiptRequest = z.object({
+  name: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(1).max(1_000),
+  receiptUnitPence: z.number().int().min(1).max(100_000_000),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  contentType: z.string(),
+  byteLength: z.number().int().positive(),
+});
+export type JobReceiptRequest = z.infer<typeof JobReceiptRequest>;
+
+export const JobReceiptResult = z.object({ documentId: id });
+export type JobReceiptResult = z.infer<typeof JobReceiptResult>;
+
 /** What he sends. A preset wins when both are set: its signed words, not the text beside it. */
 export const HandymanMessageRequest = z.object({
   text: z.string().optional(),
@@ -807,6 +852,10 @@ export const HandymanMaterial = z.object({
   quantity: z.number().int().positive(),
   /** True when he added it from a receipt. The price list has no such row. */
   receipt: z.boolean(),
+  /** Set for a receipt already filed. He does not type it again. */
+  receiptDocumentId: id.optional(),
+  /** What the receipt cost him. Not shown as a field he can edit, and not the customer's price. */
+  receiptUnitPence: z.number().int().positive().optional(),
 });
 export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 
@@ -981,6 +1030,14 @@ export const API_ROUTES = {
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
   },
+  /** Accept or decline the offer that is in front of him. */
+  offerRespond: {
+    path: '/v1/offers/:offerId/respond',
+    method: 'POST',
+    anyOf: ['offers.respond'],
+    body: OfferRespondRequest,
+    response: OfferRespondResult,
+  },
   jobDates: {
     path: '/v1/jobs/:jobId/dates',
     anyOf: ['desk.view_all', 'quotes.accept'],
@@ -1088,6 +1145,14 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: PhotoResponse,
+  },
+  /** A receipt for a material he bought on the day, for Ben to check. The quote is not touched. */
+  jobReceipt: {
+    path: '/v1/jobs/:jobId/receipts',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails', 'jobs.report_progress'],
+    body: JobReceiptRequest,
+    response: JobReceiptResult,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

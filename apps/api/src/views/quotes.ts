@@ -117,6 +117,9 @@ export async function quoteForHandyman(
           name: material.name,
           quantity: material.quantity,
           receipt: material.receiptDocumentId != null,
+          ...(material.receiptDocumentId && material.unitCostPence > 0
+            ? { receiptDocumentId: material.receiptDocumentId, receiptUnitPence: material.unitCostPence }
+            : {}),
         })),
       };
     }),
