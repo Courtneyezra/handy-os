@@ -69,7 +69,7 @@ import { readMoneySetting } from './settings';
 import { recordCustomerPayment, type RecordedPayment } from './invoices';
 import { formatPounds } from './pence';
 import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
-import type { PaymentProvider } from './provider';
+import type { PaymentProvider, ProviderPayment } from './provider';
 import { jobStatementFor, loadIssuer } from './statements';
 
 const { documents, invoices, jobs, parties, properties, senderIdentities } = schema;
@@ -562,14 +562,14 @@ export type BalanceSettlement =
   | { outcome: 'cancelled' };
 
 /**
- * Record the balance if the provider has taken it. Pending, failed and cancelled payments are not
- * posted. A balance that was nothing (paid in full) has nothing to settle. The same success posted
- * twice changes nothing.
+ * Record the balance if the provider has taken it. `payment` is the provider's answer for the
+ * invoice's balance reference, asked for before the transaction. Pending, failed and cancelled
+ * payments are not posted. A balance that was nothing (paid in full) has nothing to settle. The same
+ * success posted twice changes nothing.
  */
 export async function settleBalancePayment(
   scope: BusinessScope,
-  provider: PaymentProvider,
-  input: { invoiceId: string; by: Actor },
+  input: { invoiceId: string; by: Actor; provider: string; payment: ProviderPayment | null },
 ): Promise<BalanceSettlement> {
   const [invoice] = await scope.tx
     .select()
@@ -582,11 +582,11 @@ export async function settleBalancePayment(
     if (view.balancePence === 0) return { outcome: 'nothing_due' };
     throw new BalanceNotRequestedError(invoice.id);
   }
-  if (invoice.balanceProvider !== provider.name) {
+  if (invoice.balanceProvider !== input.provider) {
     throw new MoneyRuleError(`invoice ${invoice.id} asked ${invoice.balanceProvider} for the balance`);
   }
-  const payment = await provider.getPayment(invoice.balanceProviderReference);
-  if (!payment) throw new BalanceNotRequestedError(invoice.id);
+  const { payment } = input;
+  if (payment?.reference !== invoice.balanceProviderReference) throw new BalanceNotRequestedError(invoice.id);
   if (payment.status === 'pending') return { outcome: 'pending' };
   if (payment.status === 'failed') return { outcome: 'failed' };
   if (payment.status === 'cancelled') return { outcome: 'cancelled' };

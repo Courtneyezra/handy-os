@@ -370,8 +370,14 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           case 'pay_balance': {
             expect(balanceReference).not.toBeNull();
             payments.settlePayment(balanceReference!, NOW);
+            const payment = await payments.getPayment(balanceReference!);
             const settled = await withBusiness(t.db, business, (scope) =>
-              settleBalancePayment(scope, payments, { invoiceId: invoiceId!, by: BY }),
+              settleBalancePayment(scope, {
+                invoiceId: invoiceId!,
+                by: BY,
+                provider: payments.name,
+                payment,
+              }),
             );
             expect(settled.outcome).toBe('recorded');
             break;
