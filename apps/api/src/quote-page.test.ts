@@ -41,7 +41,8 @@ import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
-import { eq } from 'drizzle-orm';
+import { recordImportedBooking } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -1906,5 +1907,42 @@ describe('customer date change — rulings 136, 230, 252', () => {
       booking: { days: ['2026-10-09'], slot: 'pm', balancePence: before.booking!.balancePence },
     });
     expect(errors).toEqual([]);
+  });
+
+  it('shows no picker for a booking brought over with no checkout', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const imported = await recordImportedBooking(
+        scope,
+        {
+          jobId: fixture.jobId,
+          contractorPartyId: fixture.handyman,
+          days: [THU],
+          slot: 'am',
+          minutes: 180,
+          by: TEST,
+        },
+        now,
+      );
+      expect(imported.created).toBe(true);
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: TEST,
+        subjectId: fixture.jobId,
+        payload: { from: job!.stage, to: 'scheduled' },
+        idempotencyKey: `test:scheduled:${fixture.jobId}`,
+        jobId: fixture.jobId,
+      });
+    });
+    const view = await page(fixture.token);
+    expect(view.dateChangeFeePence).toBeUndefined();
   });
 });

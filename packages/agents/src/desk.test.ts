@@ -1132,4 +1132,46 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
     expect(asked).toBe(0);
     expect(door.gate.sent).toHaveLength(sentBefore);
   });
+
+  it('sends nothing for a booked job its handyman holds when the lane has no picker for it', async () => {
+    let asked = 0;
+    const door = tapDoor(['Thanks, what is the postcode?'], {
+      dateChange: async () => {
+        asked += 1;
+        return null;
+      },
+      models: {
+        router: ({ n }) =>
+          n === 1
+            ? routerReading()
+            : routerReading({
+                intent: 'changing_booked_date',
+                exception: 'date_change',
+                asks: [{ intent: 'changing_booked_date', words: 'Can we move the booking?' }],
+              }),
+      },
+    });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const sentBefore = door.gate.sent.length;
+    const turn = appendTurn(
+      file,
+      {
+        at: new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: 'Can we move the booking to next week?',
+        media: [],
+        runId: null,
+        approver: null,
+      },
+      {},
+    );
+    if (!turn.ok) throw new Error(turn.reason);
+    const result = await door.desk.handleTurn(file, turn.value, { pickerOnly: true });
+    expect(asked).toBe(1);
+    expect(result.decision).toBe('none');
+    expect(door.gate.sent).toHaveLength(sentBefore);
+  });
 });
