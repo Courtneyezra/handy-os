@@ -494,13 +494,14 @@ export async function importSnapshot(
         }
         if (!addresses.length) throw new Skip('suppression has no valid identifier');
         if (await seen('comms_opt_outs', r.id)) return 'existing';
+        const unheld: Address[] = [];
+        for (const a of addresses) if (!(await findPartyByAddress(scope, a))) unheld.push(a);
+        if (unheld.length) await party(key('comms_opt_outs', r.id), null, unheld);
         let firstPartyId: string | null = null;
-        for (const [index, a] of addresses.entries()) {
-          const held = await findPartyByAddress(scope, a);
-          const partyId =
-            held?.partyId ?? (await party(key('comms_opt_outs', `${r.id}:${index}`), null, [a]));
-          const identifier = held ?? (await findPartyByAddress(scope, a));
+        for (const a of addresses) {
+          const identifier = await findPartyByAddress(scope, a);
           if (!identifier) throw new CutoverError('imported identifier missing');
+          const partyId = identifier.partyId;
           await recordOptOut(scope, {
             partyId,
             identifierId: identifier.identifierId,
@@ -593,9 +594,30 @@ export async function importSnapshot(
         });
         return jobId;
       };
+      const cutoverDay = ukDay(options.cutoverAt);
+      const bookingDays = (r: SourceRow): string[] => {
+        const days = list(r.scheduled_dates);
+        if (!days.length) {
+          const first = ukDay(r.scheduled_date),
+            n = whole(r.duration_days ?? 1);
+          if (n < 1 || n > 366) throw new Skip('invalid booking duration');
+          for (let i = 0; i < n; i++)
+            days.push(new Date(Date.parse(`${first}T12:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
+        }
+        return days;
+      };
+      const upcoming = (r: SourceRow): boolean => {
+        if (r.status !== 'accepted') return false;
+        try {
+          return bookingDays(r).some((day) => day >= cutoverDay);
+        } catch (error) {
+          if (error instanceof Skip) return false;
+          throw error;
+        }
+      };
       await run('personalized_quotes', async (r) => {
         const referenced =
-          snapshot.contractor_booking_requests.some((b) => b.quote_id === r.id && b.status === 'accepted') ||
+          snapshot.contractor_booking_requests.some((b) => b.quote_id === r.id && upcoming(b)) ||
           snapshot.invoices.some(
             (i) => i.quote_id === r.id && ['sent', 'overdue'].includes(string(i.status)),
           );
@@ -661,7 +683,6 @@ export async function importSnapshot(
         ids.set(key('personalized_quotes', r.id), jobId);
         return result.created ? 'imported' : 'existing';
       });
-      const cutoverDay = ukDay(options.cutoverAt);
       await run('contractor_booking_requests', async (r) => {
         if (r.status !== 'accepted') throw new Skip('booking is not accepted');
         const contractorPartyId = ids.get(
@@ -681,16 +702,8 @@ export async function importSnapshot(
                 r.description,
               ));
         if (!jobId) throw new Skip('linked quote was not imported');
-        const days = list(r.scheduled_dates);
-        if (!days.length) {
-          const first = ukDay(r.scheduled_date),
-            n = whole(r.duration_days ?? 1);
-          if (n < 1 || n > 366) throw new Skip('invalid booking duration');
-          for (let i = 0; i < n; i++)
-            days.push(new Date(Date.parse(`${first}T12:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
-        }
-        if (days.at(-1)! < cutoverDay)
-          throw new Skip('booking was before the cutover; history stays in the old app');
+        const days = bookingDays(r);
+        if (!upcoming(r)) throw new Skip('booking was before the cutover; history stays in the old app');
         if (!['am', 'pm', 'full_day'].includes(string(r.scheduled_slot)))
           throw new Skip('booking has no recognised slot');
         const slot = r.scheduled_slot as SlotType;

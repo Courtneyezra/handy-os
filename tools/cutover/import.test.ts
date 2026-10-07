@@ -399,6 +399,14 @@ describe('synthetic old-schema cutover', () => {
         completed_at: '2026-09-30T10:00:00Z',
         pricing_line_items: line,
       },
+      {
+        id: 'quote-history',
+        customer_name: 'Synthetic Customer',
+        phone: '+447700900715',
+        base_price: 5000,
+        expires_at: '2026-09-20',
+        pricing_line_items: line,
+      },
     );
     const booking = { contractor_id: 'contractor-1', customer_name: 'Synthetic', status: 'accepted' };
     changed.contractor_booking_requests.push(
@@ -423,12 +431,20 @@ describe('synthetic old-schema cutover', () => {
         scheduled_date: '2026-09-15',
         scheduled_slot: 'am',
       },
+      {
+        ...booking,
+        id: 'booking-history',
+        quote_id: 'quote-history',
+        scheduled_date: '2026-09-15',
+        scheduled_slot: 'pm',
+      },
     );
     const preview = await importSnapshot(target.db, changed, options);
     const reason = (id: string) => preview.rows.find((r) => r.id === id)?.reason;
     expect(reason('booking-draft')).toMatch('draft');
     expect(reason('booking-done')).toMatch('past scheduling');
     expect(reason('booking-past')).toMatch('before the cutover');
+    expect(reason('quote-history')).toBe('quote is closed or expired');
   });
   it('suppresses every identifier that parses, even when they belong to different parties', async () => {
     const changed = structuredClone(snapshot);
@@ -440,6 +456,7 @@ describe('synthetic old-schema cutover', () => {
         scope: 'marketing',
       },
       { id: 'stop-bad-email', e164: '+447700900717', email_key: 'not-an-email', scope: 'all' },
+      { id: 'stop-stranger', e164: '+447700900719', email_key: 'stranger@cutover.invalid', scope: 'all' },
     );
     const preview = await importSnapshot(target.db, changed, options);
     expect(preview.rows.find((r) => r.id === 'stop-split')?.outcome).toBe('imported');
@@ -465,6 +482,12 @@ describe('synthetic old-schema cutover', () => {
       { value: '+447700900717', scope: 'all' },
       { value: 'contractor@cutover.invalid', scope: 'marketing' },
     ]);
+    expect(
+      await target.admin(
+        `select count(distinct party_id)::int as n from party_identifiers
+         where value in ('+447700900719', 'stranger@cutover.invalid')`,
+      ),
+    ).toEqual([{ n: 1 }]);
   });
   it('puts an unpaid invoice with no due date in front of Ben', async () => {
     const changed = structuredClone(snapshot);
@@ -488,9 +511,12 @@ describe('synthetic old-schema cutover', () => {
       'select id, balance_due_on::text from invoices where total_gross_pence = 3000',
     );
     expect(invoice!.balance_due_on).toBe('2026-10-07');
-    const later = new Date(options.cutoverAt.getTime() + 30 * 86_400_000);
-    const exceptions = await withBusiness(target.db, options, (scope) => balanceExceptions(scope, later));
-    expect(exceptions.map((e) => e.invoiceId)).toContain(invoice!.id);
+    const exceptions = await withBusiness(target.db, options, (scope) =>
+      balanceExceptions(scope, options.cutoverAt),
+    );
+    expect(exceptions).toContainEqual(
+      expect.objectContaining({ invoiceId: invoice!.id, reason: 'no_payment_link', balancePence: 3000 }),
+    );
   });
   it('refunds a collected opening balance, and no more than was collected', async () => {
     const [invoice] = await target.admin<{ job_id: string }>(

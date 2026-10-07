@@ -74,8 +74,8 @@ books before switching channel webhooks or reopening payments.
   addresses join an existing party; conflicting addresses require manual identity reconciliation.
   Credentials, sessions, access codes, Stripe keys, payment methods and login grants are excluded.
 - Live `comms_opt_outs` become opt-outs on every address that parses (the phone key, the E.164
-  address and the email key), each under the party that already holds it or a new one: a suppression
-  never waits on identity reconciliation. An address that does not parse is named in the row's reason.
+  address and the email key), each under the party that already holds it; addresses nobody holds
+  share one new party. A suppression never waits on identity reconciliation. An address that does not parse is named in the row's reason.
   Revoked rows are excluded; no affirmative marketing consent is inferred. Suppression evidence text is not copied.
 - `personalized_quotes` become version 1 through the one price writer. Preserve `base_price`,
   materials-with-markup and deposit in pence, without repricing. Legacy discounts are kept in the
@@ -89,7 +89,8 @@ books before switching channel webhooks or reopening payments.
   expand consecutively from the UK scheduled date. AM/PM/full-day slots are preserved, with nominal
   capacity minutes of 240/240/480 per occupied day. Overlapping places are skipped and reported, as
   are bookings whose last day is before the cutover day (history stays in the old app), bookings on a
-  draft quote and bookings on a job already past scheduling. A job is moved to scheduled only from an
+  draft quote and bookings on a job already past scheduling. Only an accepted booking with a day on
+  or after the cutover day keeps a closed or expired quote open. A job is moved to scheduled only from an
   earlier stage.
   The separate V2 checkout tables, soft team plans and personal diary items are outside this mapping;
   reconcile those at cutover before approving the move.
@@ -105,8 +106,8 @@ books before switching channel webhooks or reopening payments.
   rather than recording the sale a second time, and a refund of it reverses the opening equity. The
   source invoice number stays in the source books; the report joins old ids to the migration outcome.
 - Every opening invoice is presented at the cutover instant, due on the source due date or else the
-  cutover day, so it enters Ben's balance exceptions on the usual cadence. No payment link is
-  requested and no customer reminder is queued: there is no live payment link yet, so Ben chases
+  cutover day. It has no payment link, so it is in Ben's balance exceptions from cutover as
+  `no_payment_link`. No payment link is requested and no customer reminder is queued: Ben chases
   opening invoices from his queue. Issuing payment links for them is follow-up work.
 
 The founder must approve the final freeze/switchover and authorise production access, and obtain the
