@@ -19,6 +19,7 @@ import {
   receiveMessage,
   recordCallStatus,
   setConversationControl,
+  REPEAT_WINDOW_MS,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { bookAgainMessage, partyActor } from '@handy-os/contracts';
@@ -935,6 +936,9 @@ describe('a "Book again" from a customer whose other work is going', () => {
     });
   }
 
+  const turnJob = async (turnId: string) =>
+    (await t.admin<{ job_id: string | null }>('select job_id from turns where id = $1', [turnId]))[0]!.job_id;
+
   /** The customer's first enquiry, answered, then its desk file closed. Returns its job. */
   async function enquiredAndClosed(partyId: string): Promise<string> {
     const opened = await storedFor(partyId);
@@ -958,20 +962,30 @@ describe('a "Book again" from a customer whose other work is going', () => {
       phone,
       `Book again: ${source}. I would like the same handyman for new work.`,
     );
+    later(2_000);
+    const work = await writesIn(phone, 'The bathroom tap is leaking too');
     later(QUIET_MS);
-    const { outcome } = only(
-      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
-        (turn) => turn.turnId === repeat.turnId,
-      ),
-    );
-    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [repeat.turnId] });
+    const pass = (await workDeskQueue(t.db, business, worker(client))).turns;
+    expect(pass.map((turn) => turn.outcome.outcome)).not.toContain('routed');
+    const { outcome } = only(pass.filter((turn) => turn.outcome.outcome === 'held_for_job'));
+    expect(outcome).toMatchObject({ outcome: 'held_for_job', turnIds: [repeat.turnId, work.turnId] });
     expect(outcome.outcome === 'held_for_job' && outcome.jobIds).toContain(liveJobId);
-    expect(await t.admin('select job_id from turns where id = $1', [repeat.turnId])).toEqual([
-      { job_id: null },
-    ]);
+    expect(await turnJob(repeat.turnId)).toBeNull();
+    expect(await turnJob(work.turnId)).toBeNull();
     const { file, jobId } = await storedFor(first.partyId);
     expect(jobId).toBe(liveJobId);
-    expect(file.turns.some((turn) => turn.id === repeat.turnId)).toBe(false);
+    expect(file.turns.some((turn) => turn.id === repeat.turnId || turn.id === work.turnId)).toBe(false);
+
+    // While Ben has it, what she adds is his too, not the live visit's handyman's.
+    later(60_000);
+    const more = await writesIn(phone, 'And the shower head drips');
+    later(QUIET_MS);
+    const { outcome: added } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === more.turnId,
+      ),
+    );
+    expect(added).toMatchObject({ outcome: 'held_for_job', turnIds: [more.turnId] });
   });
 
   it('reads an email whose subject is the request as a repeat, not as the live job’s', async () => {
@@ -1088,5 +1102,59 @@ describe('a "Book again" from a customer whose other work is going', () => {
       ),
     );
     expect(outcome.outcome).toBe('handled');
+
+    // A message that names the live job is that job's handyman's, even inside the window.
+    later(60_000);
+    const about = await writesIn(phone, `About job ${liveJobId}: is he still coming at 3?`);
+    expect(await jobOf(about.turnId)).toBe(liveJobId);
+    later(QUIET_MS);
+    const { outcome: named } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === about.turnId,
+      ),
+    );
+    expect(named).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+
+    // Two days on, her messages are read as before: her one live visit's.
+    later(REPEAT_WINDOW_MS);
+    const after = await writesIn(phone, 'He is running late');
+    expect(await jobOf(after.turnId)).toBe(liveJobId);
+    later(QUIET_MS);
+    const { outcome: expired } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === after.turnId,
+      ),
+    );
+    expect(expired).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+  });
+
+  it('never moves her real messages off a live visit for a web form that starts with the words', async () => {
+    const phone = mobile();
+    const client = tapModels(['Thanks. What would you like done this time?']);
+    const first = await writesIn(phone, 'My kitchen tap is leaking');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const liveJobId = await enquiredAndClosed(first.partyId);
+    await bookWithHandyman(liveJobId);
+    const source = await closedJobOf(first.partyId);
+
+    later(60_000);
+    const form = await receiveForm(
+      t.db,
+      business,
+      { submissionId: randomUUID(), phone, message: bookAgainMessage(source), postcode: 'NG1 1AA' },
+      { now },
+    );
+    if (form.outcome !== 'recorded') throw new Error(`the form was ${form.outcome}`);
+    later(60_000);
+    const late = await writesIn(phone, 'He is running late, can he come at 3?');
+    expect(await turnJob(late.turnId)).toBe(liveJobId);
+    later(QUIET_MS);
+    const { outcome } = only(
+      (await workDeskQueue(t.db, business, worker(client))).turns.filter(
+        (turn) => turn.turnId === late.turnId,
+      ),
+    );
+    expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
   });
 });

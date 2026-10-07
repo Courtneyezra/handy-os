@@ -24,7 +24,7 @@
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
-import { and, asc, desc, eq, ilike, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 
 const { assignments, documents, events, jobs, turns } = schema;
 
@@ -45,13 +45,16 @@ export function turnWords(turn: { channel: Channel; subject?: string | null; bod
   return subject && !/^(re|fwd?)\s*:/i.test(subject) ? `${subject}\n\n${turn.body}`.trim() : turn.body;
 }
 
-/** The channels a completed job's "Book again" button writes on. */
-const REPEAT_CHANNELS: readonly Channel[] = ['whatsapp', 'sms', 'email', 'form'];
+/**
+ * The channels whose sender's address proves who wrote a "Book again". A web form's typed address
+ * proves nothing (ruling 126): one that starts with the words is an ordinary enquiry, the reference a
+ * note for the desk to confirm.
+ */
+const REPEAT_CHANNELS: readonly Channel[] = ['whatsapp', 'sms', 'email'];
 
 /**
  * The completed job a "Book again" message names (`bookAgainMessage`, @handy-os/contracts), or null.
- * The id is only a hint: the enquiry it opens checks the sender owns that job (`openEnquiryJob`),
- * and a web form's typed address proves nothing (ruling 126), so the desk opens it with no reference.
+ * The id is only a hint: the enquiry it opens checks the sender owns that job (`openEnquiryJob`).
  */
 export function repeatJobIdOf(turn: {
   channel: Channel;
@@ -65,14 +68,20 @@ export function repeatJobIdOf(turn: {
 /** Stages in which a "Book again" enquiry is still being scoped, and so still takes her messages. */
 const REPEAT_SCOPING_STAGES = ['enquiry', 'scoping'] as const satisfies readonly JobStage[];
 
+/** How long after a "Book again" her messages stay with it, by default: two days. */
+export const REPEAT_WINDOW_MS = 48 * 60 * 60 * 1000;
+
 /**
- * The "Book again" her messages on this conversation belong to: her latest one, while it waits for
- * the desk (its job null) or its enquiry is still being scoped. Null when there is none, it is held
- * for Ben, or its enquiry has been quoted or has ended: her messages are then read as before.
+ * The "Book again" her messages on this conversation at `at` belong to: her latest one in the window
+ * before it, while it waits for the desk or is held for Ben (its job null), or its enquiry is still
+ * being scoped. Null when there is none, Ben has closed or placed its hold, or its enquiry has been
+ * quoted or has ended: her messages are then read as before.
  */
 export async function pendingRepeatOf(
   scope: BusinessScope,
   conversationId: string,
+  at: Date,
+  windowMs: number = REPEAT_WINDOW_MS,
 ): Promise<{ jobId: string | null } | null> {
   const rows = await scope.tx
     .select({
@@ -89,12 +98,17 @@ export async function pendingRepeatOf(
         eq(turns.conversationId, conversationId),
         eq(turns.direction, 'inbound'),
         or(ilike(turns.body, 'Book again:%'), ilike(turns.subject, 'Book again:%')),
+        gte(turns.occurredAt, new Date(at.getTime() - windowMs)),
+        lte(turns.occurredAt, at),
       ),
     )
     .orderBy(desc(turns.occurredAt));
   const latest = rows.find((row) => repeatJobIdOf(row));
   if (!latest) return null;
-  if (!latest.jobId) return (await heldForJob(scope, latest.id)) ? null : { jobId: null };
+  if (!latest.jobId) {
+    const hold = await holdOf(scope, latest.id);
+    return hold && (await holdDone(scope, hold.turnId)) ? null : { jobId: null };
+  }
   const [job] = await scope.tx
     .select({ id: jobs.id })
     .from(jobs)

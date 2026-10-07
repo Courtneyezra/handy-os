@@ -55,7 +55,7 @@ import {
 } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { ensureConversation, noteEmailThread } from './conversations';
-import { liveJobsOf, pendingRepeatOf, repeatJobIdOf, unendedJob } from './live-jobs';
+import { liveJobsOf, pendingRepeatOf, repeatJobIdOf, turnWords, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
@@ -101,6 +101,8 @@ export type InboundOutcome =
 
 export interface InboundDeps {
   now?: () => Date;
+  /** How long after a "Book again" her messages stay with its enquiry; `REPEAT_WINDOW_MS` by default. */
+  repeatWindowMs?: number;
 }
 
 const clock = (deps: InboundDeps) => (deps.now ?? (() => new Date()))();
@@ -183,25 +185,29 @@ interface NewInboundTurn {
 }
 
 /** Write the turn on the person's conversation, with its documents and its event. */
-async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
+async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn, deps: InboundDeps) {
   const conversation = await ensureConversation(scope, turn.from.partyId, INTAKE);
   // One live job: the turn and its photos are about that job. More than one: neither is guessed.
   // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
   const live = await liveJobsOf(scope, turn.from.partyId);
   // A completed-job repeat button starts new work at the desk, even if another visit is live, and
-  // what she sends after it is about that work until its enquiry is scoped.
-  const repeat =
-    repeatJobIdOf(turn) !== null
+  // what she sends after it is about that work until its enquiry is scoped, unless it names a live job.
+  const named = live.find((job) => turnWords(turn).toLowerCase().includes(job.jobId));
+  const repeat = named
+    ? null
+    : repeatJobIdOf(turn) !== null
       ? { jobId: null }
-      : await pendingRepeatOf(scope, conversation.conversationId);
-  const jobId = repeat ? repeat.jobId : live.length === 1 ? live[0]!.jobId : null;
+      : await pendingRepeatOf(scope, conversation.conversationId, turn.at, deps.repeatWindowMs);
+  const jobId = named ? named.jobId : repeat ? repeat.jobId : live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: repeat
-      ? repeat.jobId
-      : live.length > 1
-        ? null
-        : (jobId ?? (await unendedJob(scope, conversation.jobId))),
+    jobId: named
+      ? named.jobId
+      : repeat
+        ? repeat.jobId
+        : live.length > 1
+          ? null
+          : (jobId ?? (await unendedJob(scope, conversation.jobId))),
     media: turn.media ?? [],
   });
   const turnId = randomUUID();
@@ -306,15 +312,19 @@ export async function receiveMessage(
       at,
       by: INTAKE,
     });
-    const turn = await recordInboundTurn(scope, {
-      from,
-      channel: message.channel,
-      body: message.body.trim(),
-      deliveryId: message.providerMessageId,
-      // A UK long code cannot receive MMS: media reported on an SMS is counted, never kept.
-      media: message.channel === 'sms' ? [] : (message.media ?? []),
-      at,
-    });
+    const turn = await recordInboundTurn(
+      scope,
+      {
+        from,
+        channel: message.channel,
+        body: message.body.trim(),
+        deliveryId: message.providerMessageId,
+        // A UK long code cannot receive MMS: media reported on an SMS is counted, never kept.
+        media: message.channel === 'sms' ? [] : (message.media ?? []),
+        at,
+      },
+      deps,
+    );
     const optOut = await recordOptOutIfAsked(scope, {
       text: message.body,
       from,
@@ -440,15 +450,19 @@ export async function receiveEmail(
     });
     const body = emailText(email);
     const { media, skipped } = emailMedia(email);
-    const turn = await recordInboundTurn(scope, {
-      from,
-      channel: 'email',
-      subject: email.subject,
-      body,
-      deliveryId: email.id,
-      media,
-      at,
-    });
+    const turn = await recordInboundTurn(
+      scope,
+      {
+        from,
+        channel: 'email',
+        subject: email.subject,
+        body,
+        deliveryId: email.id,
+        media,
+        at,
+      },
+      deps,
+    );
     const references = (header(email, 'references') ?? '').split(/\s+/).filter(Boolean);
     await noteEmailThread(scope, {
       conversationId: turn.conversationId,
@@ -541,13 +555,17 @@ export async function receiveForm(
       }
     }
     const postcode = form.postcode?.trim();
-    const turn = await recordInboundTurn(scope, {
-      from: from!,
-      channel: 'form',
-      body: [form.message.trim(), postcode ? `Postcode: ${postcode}` : ''].filter(Boolean).join('\n\n'),
-      deliveryId: form.submissionId,
-      at,
-    });
+    const turn = await recordInboundTurn(
+      scope,
+      {
+        from: from!,
+        channel: 'form',
+        body: [form.message.trim(), postcode ? `Postcode: ${postcode}` : ''].filter(Boolean).join('\n\n'),
+        deliveryId: form.submissionId,
+        at,
+      },
+      deps,
+    );
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });
 }
@@ -644,13 +662,17 @@ export async function recordCallStatus(
           : null;
     const turn =
       from && report.direction === 'inbound'
-        ? await recordInboundTurn(scope, {
-            from,
-            channel: 'call',
-            body: '',
-            deliveryId: report.providerCallId,
-            at,
-          })
+        ? await recordInboundTurn(
+            scope,
+            {
+              from,
+              channel: 'call',
+              body: '',
+              deliveryId: report.providerCallId,
+              at,
+            },
+            deps,
+          )
         : null;
     const callId = randomUUID();
     await scope.tx.insert(calls).values({

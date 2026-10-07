@@ -23,6 +23,7 @@ export interface DeskWorkerDeps {
   desk?: Omit<DeskDeps, 'gate' | 'detectOptOut' | 'now'>;
   now?: () => Date;
   quietMs?: number;
+  repeatWindowMs?: number;
   onError?: QueueDeps['onError'];
   draining?: QueueDeps['draining'];
 }
@@ -53,6 +54,7 @@ export function workDeskQueue(
     desk: deskFor(db, context, deps),
     now: deps.now,
     quietMs: deps.quietMs,
+    repeatWindowMs: deps.repeatWindowMs,
     onError: deps.onError,
     draining: deps.draining,
   });

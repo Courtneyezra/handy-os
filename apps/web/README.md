@@ -122,9 +122,10 @@ WhatsApp number, or through the web form when the business has none, with the co
 at the start of the customer's editable message. On WhatsApp, SMS or email the desk checks that the
 sender owns that job before retaining property context and preferring the handyman; a web form proves
 nothing of who sent it, so it opens an ordinary enquiry with the reference as a note for the desk. What
-the customer sends next is about the new work until its enquiry is scoped, never the live visit's
-handyman's. While the customer's desk file is open on other work still going, the request is held for
-Ben instead. The previous handyman is preferred only among eligible matches; a replacement is explained
+the customer sends next is about the new work until its enquiry is scoped, for up to 48 hours
+(adjustable), never the live visit's handyman's unless the message names that job. While the
+customer's desk file is open on other work still going, the request and what follows it are held for
+Ben instead. A web form never changes where the customer's own messages go. The previous handyman is preferred only among eligible matches; a replacement is explained
 on the fresh quote before the customer chooses to book. Tracker and completion pages direct changes,
 problems and requests for a replacement to the same Handy desk. Capacity is checked normally.
 
