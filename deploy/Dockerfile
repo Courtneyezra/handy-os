@@ -1,5 +1,5 @@
-# One production image. The compose file picks the command: the API, the worker,
-# the migration, the business bootstrap, or the copy of the static web build.
+# One deployment image. Compose or Railway picks the command: API, worker,
+# migration, business bootstrap, staging seed, or serving/copying the static web build.
 # Secrets are not baked in. The publishable Clerk key is public and is read
 # while the web app is built.
 

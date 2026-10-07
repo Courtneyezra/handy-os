@@ -54,7 +54,7 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 
 A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
 
-No production database holds a real person's data except the live one this file is for. Automated tests use embedded databases; the separate staging database holds invented data plus identifiers of allowlisted consenting testers, as described in [staging.md](staging.md).
+Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.
 
 ## Deploy
 
