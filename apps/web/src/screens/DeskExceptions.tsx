@@ -7,7 +7,7 @@
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import {
-  BEN_REFUND_LIMIT_PENCE,
+  refundAssignee,
   type ExceptionItem,
   type ExceptionKind,
   type ExceptionResolution,
@@ -445,7 +445,10 @@ export function ExceptionCard({
                         .catch(() => setFailed(true));
                     }}
                   >
-                    {refundPence > BEN_REFUND_LIMIT_PENCE && !canManage ? 'Send to the founder' : 'Refund'}
+                    {refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
+                      'founder' && !canManage
+                      ? 'Send to the founder'
+                      : 'Refund'}
                   </Button>
                 )}
               </div>

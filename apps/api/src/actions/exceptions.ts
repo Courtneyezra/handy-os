@@ -19,17 +19,12 @@ import {
   reassignException,
   REFUND_PENDING,
   refundAttemptKey,
+  refundedOnJob,
   resolveException,
   type OpenException,
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
-import {
-  assertRefundable,
-  MoneyRuleError,
-  refundCustomer,
-  refundedOnJob,
-  type PaymentProvider,
-} from '@handy-os/money';
+import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import {
   assignByOperator,
@@ -195,7 +190,8 @@ export async function resolveDeskException(
  * Close a complaint or a refund card as refunded. Past £250 on the job (with what it has had back
  * already) and not the founder: a refund card moves to the founder, and a complaint becomes a
  * refund card of the founder's. Otherwise the provider is asked; only its confirmation is posted to
- * the ledger and closes the card. A refusal, or one still pending, stays on the card with its reason.
+ * the ledger and closes the card. A refusal, or one still pending or whose answer never came, stays
+ * on the card with its reason; a retry asks after the same refund unless the provider refused it.
  */
 async function refundThroughProvider(
   db: Database,
@@ -241,15 +237,12 @@ async function refundThroughProvider(
   );
   if ('outcome' in step) return { id: open.key, outcome: step.outcome };
 
-  const refund = await payments!.refundPayment({
-    idempotencyKey: step.attempt,
-    amountPence,
-    currency: 'GBP',
-    jobId,
-  });
-  if (refund.status !== 'succeeded') {
+  const refund = await payments!
+    .refundPayment({ idempotencyKey: step.attempt, amountPence, currency: 'GBP', jobId })
+    .catch(() => null);
+  if (refund?.status !== 'succeeded') {
     const reason =
-      refund.status !== 'failed'
+      refund?.status !== 'failed'
         ? REFUND_PENDING
         : refund.failure && EXCEPTION_REASON.test(refund.failure)
           ? refund.failure

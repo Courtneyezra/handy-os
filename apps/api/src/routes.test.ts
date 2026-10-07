@@ -16,7 +16,13 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { raiseComplaint, raisePaidVersionReplaced, raiseRefund, resolveException } from '@handy-os/desk';
+import {
+  raiseComplaint,
+  raiseConversationHolds,
+  raisePaidVersionReplaced,
+  raiseRefund,
+  resolveException,
+} from '@handy-os/desk';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -29,6 +35,7 @@ import {
   accountBalance,
   createFakePaymentProvider,
   issueInvoice,
+  type PaymentProvider,
   pricedLine,
   recordCustomerPayment,
 } from '@handy-os/money';
@@ -560,14 +567,14 @@ describe('POST /v1/desk/exceptions', () => {
     key: 'resolveException' | 'reassignException',
     exceptionId: string,
     body: unknown,
-    asking: Asking & { refunds?: boolean } = {},
+    asking: Asking & { refunds?: PaymentProvider | null } = {},
   ) => {
-    const { as, in: business = seeded.first, sources, refunds = true } = asking;
+    const { as, in: business = seeded.first, sources, refunds = payments } = asking;
     const path = API_ROUTES[key].path.replace(':exceptionId', encodeURIComponent(exceptionId));
     return createApp({
       auth,
       ...(sources ? { exceptionSources: sources } : {}),
-      ...(refunds ? { payments } : {}),
+      ...(refunds ? { payments: refunds } : {}),
     }).request(`${ORIGIN}${path}`, {
       method: 'POST',
       headers: {
@@ -808,7 +815,7 @@ describe('POST /v1/desk/exceptions', () => {
       'resolveException',
       key,
       { resolution: 'refunded' },
-      { as: 'operator', refunds: false },
+      { as: 'operator', refunds: null },
     );
     expect(unconfigured.status).toBe(503);
     payments.failRefunds('insufficient_funds');
@@ -831,6 +838,55 @@ describe('POST /v1/desk/exceptions', () => {
     expect((await read('deskExceptions', { as: 'operator' })).items.map((item) => item.id)).not.toContain(
       key,
     );
+  });
+
+  it('keeps the card open as pending when the provider’s answer never comes, and a retry asks after the same refund', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.refund(subjectId);
+    const jobId = fixtures.first.jobs.gutter;
+    await receive(jobId, 10_000, `refund-${subjectId}`);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, { jobId, subjectId, amountPence: 3_000, by: systemActor('test') }),
+    );
+    const before = await taken(jobId);
+    const asked: string[] = [];
+    const lost: PaymentProvider = {
+      ...payments,
+      refundPayment: (request) => {
+        asked.push(request.idempotencyKey);
+        return Promise.reject(new Error('the provider did not answer'));
+      },
+    };
+    const failed = await post(
+      'resolveException',
+      key,
+      { resolution: 'refunded' },
+      { as: 'operator', refunds: lost },
+    );
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toEqual({ error: 'refund_failed' });
+    expect(await taken(jobId)).toBe(before);
+    expect(
+      (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key),
+    ).toMatchObject({ refundFailed: 'refund_pending' });
+
+    const retried: PaymentProvider = {
+      ...payments,
+      refundPayment: (request) => {
+        asked.push(request.idempotencyKey);
+        return payments.refundPayment(request);
+      },
+    };
+    const resolved = await post(
+      'resolveException',
+      key,
+      { resolution: 'refunded' },
+      { as: 'operator', refunds: retried },
+    );
+    expect(resolved.status).toBe(200);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toBe(asked[0]);
+    expect(await taken(jobId)).toBe(before - 3_000);
   });
 
   it('counts every refund on a job towards Ben’s £250: one that would take it past is the founder’s', async () => {
@@ -863,6 +919,22 @@ describe('POST /v1/desk/exceptions', () => {
       assignee: 'founder',
     });
     await close(exceptionKey.refund(`raised:${jobId}:10000`));
+
+    const askedId = `held_${randomUUID()}`;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseConversationHolds(scope, {
+        jobId,
+        conversationId: seeded.first.conversationId,
+        held: [{ id: askedId, exception: 'refund', asked: 'Please refund £100' }],
+        by: systemActor('test'),
+      }),
+    );
+    expect(
+      (await read('deskExceptions', { as: 'operator' })).items.find(
+        (item) => item.id === exceptionKey.refund(askedId),
+      ),
+    ).toMatchObject({ assignee: 'founder', amountPence: 10_000 });
+    await close(exceptionKey.refund(askedId));
 
     const second = randomUUID();
     const secondKey = exceptionKey.refund(second);

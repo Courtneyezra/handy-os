@@ -485,6 +485,7 @@ describe('the exceptions queue', () => {
       since: minutesAgo(15),
       urgency: 90,
       assignee: 'desk',
+      refundedPence: 0,
     };
     const { calls } = renderApp({
       answers: {
@@ -510,6 +511,26 @@ describe('the exceptions queue', () => {
     expect(calls).toContainEqual(
       expect.objectContaining({ body: { resolution: 'refunded', amountPence: 30_000 } }),
     );
+  });
+
+  it('sends a refund that would take the job past £250 with what it has had back to the founder', async () => {
+    const item: ExceptionItem = {
+      id: 'complaint:complaint-2',
+      kind: 'complaint',
+      reason: 'complaint',
+      job: job(5, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(15),
+      urgency: 90,
+      assignee: 'desk',
+      refundedPence: 20_000,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    await userEvent.type(await screen.findByLabelText('Refund, in pounds'), '50');
+    expect(screen.getByRole('button', { name: 'Refund' })).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('Refund, in pounds'));
+    await userEvent.type(screen.getByLabelText('Refund, in pounds'), '100');
+    expect(screen.getByRole('button', { name: 'Send to the founder' })).toBeInTheDocument();
   });
 
   it('refunds or declines a refund that is Ben’s to decide', async () => {

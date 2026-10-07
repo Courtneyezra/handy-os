@@ -256,6 +256,8 @@ export const ComplaintException = z.object({
   ...exception,
   kind: z.literal('complaint'),
   reason: reasonWord,
+  /** What the job has had back already: a refund that takes it past £250 is the founder's. */
+  refundedPence: z.number().int().nonnegative(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
 });

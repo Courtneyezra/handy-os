@@ -6,13 +6,14 @@
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { customerRefundEntryKey } from '@handy-os/desk';
+import { and, eq } from 'drizzle-orm';
 import { ukDate } from './dates';
 import { MoneyRuleError } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
 import { pence, ratio } from './pence';
 
-const { events, ledgerPostings } = schema;
+const { events } = schema;
 
 export interface CustomerRefund {
   jobId: string;
@@ -23,32 +24,7 @@ export interface CustomerRefund {
   idempotencyKey: string;
 }
 
-const entryKey = (key: string) => `ledger.entry_posted:customer_refund:${key}`;
-
-/** What refunds have already given back to the customer on this job, in pence. */
-export async function refundedOnJob(scope: BusinessScope, jobId: string): Promise<number> {
-  const [row] = await scope.tx
-    .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
-    .from(ledgerPostings)
-    .innerJoin(
-      events,
-      and(
-        eq(events.businessId, ledgerPostings.businessId),
-        eq(events.subjectId, ledgerPostings.entryId),
-        eq(events.type, 'ledger.entry_posted'),
-        sql`starts_with(${events.idempotencyKey}, ${entryKey('')})`,
-      ),
-    )
-    .where(
-      and(
-        eq(ledgerPostings.businessId, scope.businessId),
-        eq(ledgerPostings.jobId, jobId),
-        eq(ledgerPostings.account, 'provider_clearing'),
-        eq(ledgerPostings.direction, 'credit'),
-      ),
-    );
-  return Number(row?.total ?? 0);
-}
+const entryKey = (key: string) => `ledger.entry_posted:${customerRefundEntryKey(key)}`;
 
 async function received(scope: BusinessScope, jobId: string) {
   const sales = Math.max(0, await accountBalance(scope, 'sales', { jobId }));
@@ -113,7 +89,7 @@ export async function refundCustomer(
       debit('unallocated_receipts', fromUnallocated),
     ],
     by: input.by,
-    idempotencyKey: `customer_refund:${input.idempotencyKey}`,
+    idempotencyKey: customerRefundEntryKey(input.idempotencyKey),
   });
   return { entryId, recorded: true };
 }

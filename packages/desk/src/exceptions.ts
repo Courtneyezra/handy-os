@@ -31,7 +31,38 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
-const { events, exceptions } = schema;
+const { events, exceptions, ledgerPostings } = schema;
+
+/** The ledger key a customer refund is posted under (`refundCustomer`, @handy-os/money). */
+export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
+
+/**
+ * What refunds have already given back to the customer on this job, in pence: what Ben's £250 is
+ * measured against. A read of the ledger, which only @handy-os/money writes.
+ */
+export async function refundedOnJob(scope: BusinessScope, jobId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
+    .from(ledgerPostings)
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, ledgerPostings.businessId),
+        eq(events.subjectId, ledgerPostings.entryId),
+        eq(events.type, 'ledger.entry_posted'),
+        sql`starts_with(${events.idempotencyKey}, ${`ledger.entry_posted:${customerRefundEntryKey('')}`})`,
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        eq(ledgerPostings.jobId, jobId),
+        eq(ledgerPostings.account, 'provider_clearing'),
+        eq(ledgerPostings.direction, 'credit'),
+      ),
+    );
+  return Number(row?.total ?? 0);
+}
 
 interface OpenExceptionOf<K extends ExceptionKind> {
   id: string;
@@ -597,6 +628,7 @@ export async function raiseConversationHolds(
         jobId: input.jobId,
         subjectId: item.id,
         amountPence: amount,
+        refundedPence: await refundedOnJob(scope, input.jobId),
         by: input.by,
         at: input.at,
       });

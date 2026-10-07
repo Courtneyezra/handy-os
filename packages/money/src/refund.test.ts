@@ -14,7 +14,8 @@ import { MoneyRuleError } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
 import { issueInvoice } from './invoices';
 import { createFakePaymentProvider } from './provider';
-import { refundCustomer, refundedOnJob } from './refund';
+import { refundedOnJob } from '@handy-os/desk';
+import { refundCustomer } from './refund';
 import { newJob, pay, REPAIR_LINES, TEST, useVat } from './test-support';
 
 let t: TestDatabase;

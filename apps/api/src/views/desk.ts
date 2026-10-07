@@ -24,7 +24,7 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { listOpenExceptions, type OpenException } from '@handy-os/desk';
+import { listOpenExceptions, refundedOnJob, type OpenException } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -96,6 +96,10 @@ export const storedExceptions: ExceptionSource = async (scope) => {
     scope,
     open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
   );
+  const refunded = new Map<string, number>();
+  for (const row of open)
+    if (row.kind === 'complaint' && row.jobId && !refunded.has(row.jobId))
+      refunded.set(row.jobId, await refundedOnJob(scope, row.jobId));
   const trails = await loadOfferTrails(
     scope,
     open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
@@ -115,11 +119,23 @@ export const storedExceptions: ExceptionSource = async (scope) => {
   return open.flatMap((row) => {
     if (!row.jobId) {
       const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
-      return customerName === undefined ? [] : [toItem(row, null, customerName, [], names, handymen)];
+      return customerName === undefined
+        ? []
+        : [toItem(row, null, customerName, [], names, handymen, refunded)];
     }
     const record = records.get(row.jobId);
     return record
-      ? [toItem(row, record.card, record.customerName, trails.get(row.jobId) ?? [], names, handymen)]
+      ? [
+          toItem(
+            row,
+            record.card,
+            record.customerName,
+            trails.get(row.jobId) ?? [],
+            names,
+            handymen,
+            refunded,
+          ),
+        ]
       : [];
   });
 };
@@ -131,6 +147,7 @@ function toItem(
   offers: OfferTrail[],
   names: ReadonlyMap<string, string>,
   handymen: Handyman[],
+  refunded: ReadonlyMap<string, number>,
 ): ExceptionItem {
   const shared = {
     id: row.key,
@@ -165,6 +182,7 @@ function toItem(
         ...shared,
         kind: 'complaint',
         reason: row.reason,
+        refundedPence: row.jobId ? (refunded.get(row.jobId) ?? 0) : 0,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
       };
     case 'refund':
