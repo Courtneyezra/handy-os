@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -74,8 +75,61 @@ function parseDockerfile(source: string): DockerfileStage[] {
   return stages;
 }
 
-function runs(stage: DockerfileStage): string[] {
-  return stage.instructions.filter((item) => item.op === 'RUN').map((item) => item.args);
+interface ShellCommand {
+  argv: string[];
+  /** The file a `>>` on this command appends to. */
+  appendTo: string | null;
+}
+
+/** Split shell text into words as sh does for these files: quotes join, `&&` and `>>` stand apart. */
+function shellWords(script: string): { text: string; operator: boolean }[] {
+  const words: { text: string; operator: boolean }[] = [];
+  let word: string | null = null;
+  let quoted = false;
+  const end = () => {
+    if (word !== null) words.push({ text: word, operator: !quoted && (word === '&&' || word === '>>') });
+    word = null;
+    quoted = false;
+  };
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i]!;
+    if (c === "'" || c === '"') {
+      const close = script.indexOf(c, i + 1);
+      if (close === -1) throw new Error(`unclosed quote in: ${script}`);
+      word = (word ?? '') + script.slice(i + 1, close);
+      quoted = true;
+      i = close;
+    } else if (/\s/.test(c)) end();
+    else word = (word ?? '') + c;
+  }
+  end();
+  return words;
+}
+
+/** The commands of a shell line joined by `&&`, each as its argv and where it appends. */
+function shellCommands(script: string): ShellCommand[] {
+  const commands: ShellCommand[] = [{ argv: [], appendTo: null }];
+  const words = shellWords(script);
+  for (let i = 0; i < words.length; i++) {
+    const { text, operator } = words[i]!;
+    const current = commands.at(-1)!;
+    if (operator && text === '&&') commands.push({ argv: [], appendTo: null });
+    else if (operator && text === '>>') current.appendTo = words[++i]?.text ?? null;
+    else current.argv.push(text);
+  }
+  return commands;
+}
+
+function runCommands(stage: DockerfileStage): ShellCommand[] {
+  return stage.instructions.filter((item) => item.op === 'RUN').flatMap((item) => shellCommands(item.args));
+}
+
+const isPnpmInstall = (command: ShellCommand) => command.argv[0] === 'pnpm' && command.argv[1] === 'install';
+
+/** The value given to `--name` in an argv, or null when it is not given. */
+function optionOf(argv: string[], name: string): string | null {
+  const at = argv.indexOf(name);
+  return at === -1 ? null : (argv[at + 1] ?? null);
 }
 
 function envOf(stage: DockerfileStage): Record<string, string> {
@@ -89,8 +143,26 @@ function envOf(stage: DockerfileStage): Record<string, string> {
   return found;
 }
 
-function copies(stage: DockerfileStage): string[] {
-  return stage.instructions.filter((item) => item.op === 'COPY').map((item) => item.args);
+interface Copy {
+  from: string | null;
+  sources: string[];
+  dest: string;
+}
+
+function copies(stage: DockerfileStage): Copy[] {
+  return stage.instructions
+    .filter((item) => item.op === 'COPY')
+    .map((item) => {
+      const words = shellWords(item.args).map((word) => word.text);
+      const flags = words.filter((word) => word.startsWith('--'));
+      const paths = words.filter((word) => !word.startsWith('--'));
+      const from = flags.find((flag) => flag.startsWith('--from='));
+      return {
+        from: from ? from.slice('--from='.length) : null,
+        sources: paths.slice(0, -1),
+        dest: paths.at(-1) ?? '',
+      };
+    });
 }
 
 function commandOf(service: ComposeService): string {
@@ -120,24 +192,41 @@ describe('production deploy stack', () => {
 
     const build = dockerfile[0]!;
     const runtime = dockerfile[1]!;
-    const buildInstall = runs(build).filter((run) => run.includes('pnpm install'));
-    expect(buildInstall).toEqual(['pnpm install --frozen-lockfile']);
-    expect(runs(build).some((run) => run.includes('test -n "$VITE_CLERK_PUBLISHABLE_KEY"'))).toBe(true);
+    const buildCommands = runCommands(build);
+    expect(buildCommands.filter(isPnpmInstall).map((command) => command.argv)).toEqual([
+      ['pnpm', 'install', '--frozen-lockfile'],
+    ]);
+    expect(buildCommands.map((command) => command.argv)).toContainEqual([
+      'test',
+      '-n',
+      '$VITE_CLERK_PUBLISHABLE_KEY',
+    ]);
     expect(
       build.instructions.some((item) => item.op === 'ARG' && item.args === 'VITE_CLERK_PUBLISHABLE_KEY'),
     ).toBe(true);
     expect(envOf(build).VITE_API_BASE_URL).toBe('');
 
-    const prodInstall = runs(runtime).find((run) => run.includes('pnpm install'));
-    expect(prodInstall).toContain('node-linker=hoisted');
-    expect(prodInstall).toContain('pnpm install --frozen-lockfile --prod');
-    expect(prodInstall?.indexOf('node-linker=hoisted')).toBeLessThan(prodInstall?.indexOf('--prod') ?? -1);
+    const runtimeCommands = runCommands(runtime);
+    const prodInstall = runtimeCommands.findIndex(isPnpmInstall);
+    expect(runtimeCommands[prodInstall]?.argv).toEqual(['pnpm', 'install', '--frozen-lockfile', '--prod']);
+    const npmrc = runtimeCommands.findIndex((command) => command.appendTo === '/app/.npmrc');
+    expect(npmrc).toBeGreaterThan(-1);
+    expect(npmrc).toBeLessThan(prodInstall);
+    const [program, ...args] = runtimeCommands[npmrc]!.argv;
+    expect(program).toBe('printf');
+    const appended = execFileSync(program!, args, { encoding: 'utf8' });
+    expect(appended.split('\n')).toContain('node-linker=hoisted');
     expect(runtime.instructions.filter((item) => item.op === 'USER').map((item) => item.args)).toEqual([
       'handy',
     ]);
-    expect(runs(runtime).some((run) => run.includes('--uid 10001') && run.includes('--gid handy'))).toBe(
-      true,
-    );
+    const group = runtimeCommands.find((command) => command.argv[0] === 'groupadd')?.argv ?? [];
+    expect([optionOf(group, '--gid'), group.at(-1)]).toEqual(['10001', 'handy']);
+    const user = runtimeCommands.find((command) => command.argv[0] === 'useradd')?.argv ?? [];
+    expect([optionOf(user, '--uid'), optionOf(user, '--gid'), user.at(-1)]).toEqual([
+      '10001',
+      'handy',
+      'handy',
+    ]);
     expect(envOf(runtime)).toMatchObject({
       NODE_ENV: 'production',
       HANDY_HOST: 'production',
@@ -145,11 +234,16 @@ describe('production deploy stack', () => {
     });
     const cmd = runtime.instructions.find((item) => item.op === 'CMD');
     expect(JSON.parse(cmd?.args ?? 'null')).toEqual(['node', 'dist/api.js']);
-    const copied = copies(runtime).join('\n');
-    expect(copied).toContain('packages/db/migrations /app/migrations');
-    expect(copied).toContain('/app/apps/web/dist /srv/web');
+    const copied = copies(runtime);
+    expect(copied).toContainEqual({ from: 'build', sources: ['/app/dist'], dest: '/app/dist' });
+    expect(copied).toContainEqual({
+      from: null,
+      sources: ['packages/db/migrations'],
+      dest: '/app/migrations',
+    });
+    expect(copied).toContainEqual({ from: 'build', sources: ['/app/apps/web/dist'], dest: '/srv/web' });
     for (const manifest of workspacePackageJsons()) {
-      expect(copied, manifest).toContain(manifest);
+      expect(copied, manifest).toContainEqual({ from: null, sources: [manifest], dest: manifest });
     }
   });
 
@@ -187,7 +281,12 @@ describe('production deploy stack', () => {
     expect(compose.services.bootstrap?.depends_on?.migrate?.condition).toBe('service_completed_successfully');
     expect(compose.services.web?.restart).toBe('no');
     expect(compose.services.web?.user).toBe('root');
-    expect(commandOf(compose.services.web!)).toContain('cp -a /srv/web/. /out/');
+    const [shell, flag, script] = compose.services.web?.command as string[];
+    expect([shell, flag]).toEqual(['sh', '-c']);
+    expect(shellCommands(script!).map((command) => command.argv)).toEqual([
+      ['find', '/out', '-mindepth', '1', '-maxdepth', '1', '-exec', 'rm', '-rf', '{}', '+'],
+      ['cp', '-a', '/srv/web/.', '/out/'],
+    ]);
     expect(compose.services.api?.restart).toBe('unless-stopped');
     expect(compose.services.worker?.restart).toBe('unless-stopped');
     expect(commandOf(compose.services.worker!)).toBe('node dist/worker.js');

@@ -1649,3 +1649,49 @@ describe('a concern about a paid job, and the trust line', () => {
     expect(lapsed.trust?.identity).toBe('Identity checked');
   });
 });
+
+describe('while no payment provider is configured', () => {
+  const unpaid = () =>
+    createQuotePageRoutes({
+      db: t.db,
+      payments: null,
+      documents,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+
+  it('offers no date to book and pay, and refuses a checkout before any date is held', async () => {
+    const { token, jobId } = await quoted();
+    const routes = unpaid();
+    const viewed = await routes(new Request(`${API}${path('view', token)}`));
+    expect(viewed.status).toBe(200);
+    const view = QuotePageView.parse(await viewed.json());
+    expect(view.state).toBe('open');
+    expect(view.dates).toEqual([]);
+
+    const refused = await routes(
+      new Request(`${API}${path('checkout', token)}`, {
+        method: 'POST',
+        body: JSON.stringify(DEPOSIT),
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect([refused.status, await refused.json()]).toEqual([503, { error: 'payments_not_configured' }]);
+    expect(await t.admin(`select 1 from checkouts where job_id = $1`, [jobId])).toEqual([]);
+    expect(await t.admin(`select 1 from bookings where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('answers the provider’s webhook that payments are not configured, not that its signature failed', async () => {
+    const rawBody = JSON.stringify({ id: 'evt_unconfigured', type: 'payment.succeeded' });
+    const response = await unpaid()(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: rawBody,
+        headers: { [PAYMENT_SIGNATURE_HEADER]: signFakeWebhook(SECRET, rawBody, now) },
+      }),
+    );
+    expect([response.status, await response.json()]).toEqual([503, { error: 'payments_not_configured' }]);
+  });
+});

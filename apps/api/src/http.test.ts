@@ -3,7 +3,6 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { listenHttp, MAX_HTTP_BYTES } from './http';
-import { publicMessage } from './public-error';
 
 describe('the HTTP listener', () => {
   it('serves a request, refuses an oversized body, and hides the error', async () => {
@@ -48,13 +47,5 @@ describe('the HTTP listener', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  });
-
-  it('redacts a database url from a printed error', () => {
-    const printed = publicMessage(
-      new Error('connect postgres://handy:secret@ep-prod-marker.example/handy failed'),
-    );
-    expect(printed).toContain('postgres://redacted');
-    expect(printed).not.toContain('secret');
   });
 });

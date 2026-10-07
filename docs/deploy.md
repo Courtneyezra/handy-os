@@ -44,7 +44,7 @@ The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public ke
 
 Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again.
 
-Stripe's keys are required at boot. The live charge adapter is not in this build. Taking a payment, refunding, and paying a handyman are refused, and a Stripe webhook is not accepted as a payment event. Create the Stripe account now. Card charging waits for that adapter.
+Stripe's keys are required at boot. The live charge adapter is not in this build. Until it is, the quote page offers no date to book and pay, a checkout answers 503 `payments_not_configured` before any date is held, the Stripe webhook answers 503 `payments_not_configured`, a refund Ben resolves is refused, and paying a handyman is refused. Create the Stripe account now. Card charging waits for that adapter.
 
 `OPENROUTER_API_KEY` is required at boot and is not used while `COMMS_MODEL_GATEWAY` is unset. Leave that variable unset. Turning it on is a later cutover. Until then, a desk model call uses the existing client, which reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on first use. `ANTHROPIC_API_KEY` is required by the same boot check, so the default route and gateway standby have credentials before the desk starts.
 

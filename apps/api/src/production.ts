@@ -1,7 +1,8 @@
 /**
- * The production API: one business, live channel providers, and a payment provider that refuses
- * to move money. Stripe's keys are checked before this runs. Nothing here calls a provider until
- * a request asks it to.
+ * The production API: one business and live channel providers. No payment provider is configured
+ * until a live one is built: the quote page offers no book-and-pay, and a refund Ben resolves is
+ * refused. Stripe's keys are checked before this runs. Nothing here calls a provider until a request
+ * asks it to.
  */
 import {
   createDeepgramCallTranscriber,
@@ -10,18 +11,15 @@ import {
   createTwilioVoiceProvider,
   type CallTranscriptRequest,
 } from '@handy-os/comms';
-import { loadProductionConfig, type ProductionConfig } from '@handy-os/contracts';
+import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import { schema, withBusiness, type Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
-import { createUnavailablePaymentProvider, type DocumentStore } from '@handy-os/money';
+import { type DocumentStore } from '@handy-os/money';
 import { documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
-import { publicMessage } from './public-error';
-
-export { publicMessage } from './public-error';
 
 function storageConfig(config: ProductionConfig, fetchImpl: typeof fetch | undefined): S3Config {
   return { ...config.objectStorage, ...(fetchImpl ? { fetch: fetchImpl } : {}) };
@@ -74,7 +72,6 @@ export function createProductionApp(
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
   const providers = { messaging, email };
-  const payments = createUnavailablePaymentProvider();
   const transcriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
@@ -87,10 +84,10 @@ export function createProductionApp(
     CLERK_WEBHOOK_SIGNING_SECRET: config.clerkWebhookSigningSecret,
   });
   const ours = (businessId: string) => businessId === config.businessId;
+  const onError = (error: unknown, route: string) => reportFailure({ route }, error);
   return createApp({
     auth,
     photos,
-    payments,
     providers,
     notices: { providers },
     delivery: { providers },
@@ -100,12 +97,13 @@ export function createProductionApp(
       transcriber,
     },
     quotePage: {
-      payments,
+      payments: null,
       documents,
       paymentWebhookSecretFor: (businessId) => (ours(businessId) ? config.stripeWebhookSecret : null),
       publicBaseUrl: config.publicBaseUrl,
       webBaseUrl: config.webBaseUrl,
       notices: { providers },
+      onError,
     },
     channels: {
       publicBaseUrl: config.publicBaseUrl,
@@ -119,6 +117,7 @@ export function createProductionApp(
         return providers;
       },
       transcriber,
+      onError,
     },
   });
 }
@@ -135,9 +134,4 @@ export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<vo
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
-}
-
-export function reportAndExit(error: unknown): never {
-  console.error(publicMessage(error));
-  process.exit(1);
 }

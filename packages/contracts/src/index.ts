@@ -14,6 +14,7 @@ export * from './host-marker';
 export * from './ids';
 export * from './money';
 export * from './production-env';
+export * from './public-error';
 export * from './queue';
 export * from './roles';
 export * from './send-lines';
