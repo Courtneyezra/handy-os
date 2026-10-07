@@ -5,7 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   failure,
@@ -17,6 +18,7 @@ import {
 import { sendMessage } from './gate';
 import {
   parseMailbox,
+  readCallRecording,
   receiveEmail,
   receiveForm,
   receiveMessage,
@@ -745,5 +747,89 @@ describe('calls', () => {
         recordingId: 'REtest0003',
       }),
     ).toEqual({ outcome: 'refused', reason: 'unknown_call' });
+  });
+
+  it('a recording the store does not hold yet, or will not give, reads as nothing and is marked on the call once', async () => {
+    const notStored = async (callId: string) =>
+      t.admin<{ payload: unknown }>(
+        `select payload from events where type = 'call.recording_not_stored' and subject_id = $1`,
+        [callId],
+      );
+    const told: unknown[] = [];
+    const tell = (about: { documentId: string; callId: string | null }, reason: unknown) =>
+      told.push({ ...about, reason: reason instanceof Error ? reason.message : reason });
+    let asked = 0;
+    const refusing = {
+      get: () => {
+        asked++;
+        return Promise.reject(new Error('the store refused'));
+      },
+    };
+
+    const call = ringing(mobile());
+    const recorded = await status(call);
+    const attached = await recordCallRecording(t.db, seeded.first, {
+      providerCallId: call.providerCallId,
+      recordingId: 'REtest0010',
+    });
+    if (attached.outcome !== 'recording_attached' || recorded.outcome !== 'recorded')
+      throw new Error('the recording was not attached');
+    // The provider's copy only: the store is not asked.
+    for (let i = 0; i < 2; i++)
+      expect(await readCallRecording(t.db, seeded.first, attached.documentId, refusing, tell)).toBeNull();
+    expect(asked).toBe(0);
+    expect(await notStored(attached.callId)).toEqual([{ payload: { documentId: attached.documentId } }]);
+    expect(told).toEqual([
+      { documentId: attached.documentId, callId: attached.callId, reason: 'recording not stored yet' },
+      { documentId: attached.documentId, callId: attached.callId, reason: 'recording not stored yet' },
+    ]);
+
+    // A recording the row says is stored, which the store will not give.
+    const storedId = randomUUID();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.documents).values({
+        id: storedId,
+        businessId: scope.businessId,
+        kind: 'call_recording',
+        storageKey: `recordings/${storedId}`,
+        durability: 'stored',
+        retentionClass: 'call_recording',
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: systemActor('test'),
+        subjectId: storedId,
+        payload: { kind: 'call_recording' },
+        idempotencyKey: `document.recorded:${storedId}`,
+      });
+      await scope.tx
+        .update(schema.calls)
+        .set({ recordingDocumentId: storedId })
+        .where(eq(schema.calls.id, attached.callId));
+      await appendEvent(scope, {
+        type: 'call.recording_attached',
+        actor: systemActor('test'),
+        subjectId: attached.callId,
+        payload: { documentId: storedId },
+        idempotencyKey: `call.recording_attached:${attached.callId}:${storedId}`,
+      });
+    });
+    told.length = 0;
+    expect(await readCallRecording(t.db, seeded.first, storedId, refusing, tell)).toBeNull();
+    expect(asked).toBe(1);
+    expect(told).toEqual([{ documentId: storedId, callId: attached.callId, reason: 'the store refused' }]);
+    expect(await notStored(attached.callId)).toHaveLength(2);
+
+    // Once the store gives the bytes, they are the recording, and nothing more is marked.
+    const audio = { bytes: new Uint8Array([1, 2, 3]), contentType: 'audio/wav' };
+    expect(await readCallRecording(t.db, seeded.first, storedId, { get: async () => audio }, tell)).toEqual(
+      audio,
+    );
+    expect(told).toHaveLength(1);
+    // Another business has no such document.
+    expect(
+      await readCallRecording(t.db, seeded.second, storedId, { get: async () => audio }, tell),
+    ).toBeNull();
+    expect(told).toHaveLength(1);
   });
 });

@@ -46,6 +46,8 @@ Migrations run once, as their own container, through the existing migration runn
 
 Stripe's keys are required at boot. The live charge adapter is not in this build. Until it is, the quote page offers no date to book and pay, a checkout answers 503 `payments_not_configured` before any date is held, the Stripe webhook answers 503 `payments_not_configured`, a refund Ben resolves is refused, and paying a handyman is refused. Create the Stripe account now. Card charging waits for that adapter.
 
+`DEEPGRAM_API_KEY` is required at boot, but call transcription is not live yet. A call's recording stays with Twilio, and nothing copies it into object storage. When a recorded call ends, the reader finds the recording not stored, marks the call `call.recording_not_stored`, logs it, and keeps the call untranscribed. Transcription goes live with the recording-storage follow-up.
+
 `OPENROUTER_API_KEY` is required at boot and is not used while `COMMS_MODEL_GATEWAY` is unset. Leave that variable unset. Turning it on is a later cutover. Until then, a desk model call uses the existing client, which reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on first use. `ANTHROPIC_API_KEY` is required by the same boot check, so the default route and gateway standby have credentials before the desk starts.
 
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history.

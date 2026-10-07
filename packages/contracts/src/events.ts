@@ -414,6 +414,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ from: z.enum(CALL_STATUSES), to: z.enum(CALL_STATUSES) }),
   },
   'call.recording_attached': { subject: 'calls', version: 1, payload: z.strictObject({ documentId: id }) },
+  /** The call's recording was asked for and the durable store does not hold it yet, or would not give it. */
+  'call.recording_not_stored': { subject: 'calls', version: 1, payload: z.strictObject({ documentId: id }) },
   /** The call's transcript was written onto its conversation turn. The words stay on the turn. */
   'call.transcript_attached': {
     subject: 'calls',
