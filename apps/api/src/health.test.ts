@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadProductionConfig } from '@handy-os/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BUSINESS_HEADER, loadProductionConfig } from '@handy-os/contracts';
 import { createTestDatabase, type TestDatabase } from '@handy-os/db/testing';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createApp } from './app';
@@ -75,6 +75,36 @@ describe('health and channel mounting', () => {
     expect(await (await closed.request('http://localhost/webhooks/twilio/nope')).json()).toEqual({
       error: 'not_found',
     });
+  });
+
+  it('logs a failure behind a route by its route and safe message, never the database detail', async () => {
+    const failure = Object.assign(new Error('duplicate key value violates unique constraint "phone"'), {
+      detail: 'Key (phone)=(+447700900123) already exists',
+    });
+    const app = createApp({
+      auth: {
+        db: t.db,
+        provider: { authenticate: () => Promise.reject(failure) },
+        clerkWebhookSigningSecret: null,
+      },
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await app.request('http://localhost/v1/me', {
+        headers: { authorization: 'Bearer token', [BUSINESS_HEADER]: BUSINESS },
+      });
+      expect([response.status, await response.json()]).toEqual([500, { error: 'internal' }]);
+      expect(logged.mock.calls.map((args) => args.map(String))).toEqual([
+        [
+          JSON.stringify({
+            route: '/v1/*',
+            error: 'Error: duplicate key value violates unique constraint "phone"',
+          }),
+        ],
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('the production app is healthy and does not call a provider to say so', async () => {

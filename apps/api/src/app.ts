@@ -37,6 +37,7 @@ import {
   type ApiResponse,
   type ApiRoute,
   type ApiRouteKey,
+  reportFailure,
 } from '@handy-os/contracts';
 import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
@@ -671,9 +672,9 @@ export function createApp({
   );
 
   app.notFound(() => refuse(404, 'not_found'));
-  app.onError((error) => {
+  app.onError((error, c) => {
     // The reason stays in the log; the answer says only that it was ours.
-    console.error(error);
+    reportFailure({ route: c.req.routePath }, error);
     return refuse(500, 'internal');
   });
   return app;

@@ -3,6 +3,7 @@
  * writes the answer back. A body over 32MB is refused before it is kept.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { reportFailure } from '@handy-os/contracts';
 
 export const MAX_HTTP_BYTES = 32 * 1024 * 1024;
 
@@ -58,7 +59,8 @@ export function listenHttp(app: FetchApp, port: number, host = '0.0.0.0'): Serve
       }
       const response = await app.fetch(await toRequest(req, body));
       await writeResponse(res, response);
-    })().catch(() => {
+    })().catch((error: unknown) => {
+      reportFailure({ route: 'http' }, error);
       if (res.headersSent) {
         res.destroy();
         return;
