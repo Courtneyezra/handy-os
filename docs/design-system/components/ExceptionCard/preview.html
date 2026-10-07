@@ -1,0 +1,17 @@
+<!-- @dsCard group="Desk" height=420 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ExceptionCard — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+var B=H.Button;mount(h("div",{style:{display:"grid",gap:12}},
+ h(H.ExceptionCard,{kind:"complaint",rank:1,waited:"waiting 2h 10m",title:"“The new grout is a different white”",detail:"Sandra K., West Bridgford · re-grout done Mon by Leon · asks for £60 back",actions:[h(B,{variant:"ghost",size:"sm",key:1},"Send Leon back"),h(B,{variant:"dark",size:"sm",key:2},"Refund £60")]},h("div",{style:{marginTop:6}},h(H.Chip,{tone:"g"},"Within your £250 limit"))),
+ h(H.ExceptionCard,{kind:"unassigned",rank:2,waited:"waiting 48m",title:"Fence panel repair · Arnold NG5",detail:"Leon declined. Dan did not answer in 30 min.",actions:[h(B,{variant:"ghost",size:"sm",key:1},"Offer again"),h(B,{variant:"dark",size:"sm",key:2},"Assign by hand")]}),
+ h(H.ExceptionCard,{kind:"quality",rank:3,waited:"3 jobs · oldest 5h",title:"Completion photos to check"},h("div",{style:{marginTop:8}},h(H.Photos,{size:56,items:[{label:"Tap"},{label:"Shelf"},{label:"Door"}]})))));
+</script>
+</body>
+</html>

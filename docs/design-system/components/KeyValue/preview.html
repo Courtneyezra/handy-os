@@ -1,0 +1,14 @@
+<!-- @dsCard group="Layout" height=130 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>KeyValue — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h(H.Card,null,h("b",null,"By channel"),h(H.KeyValue,{style:{marginTop:8},rows:[["WhatsApp","24 · 8 booked"],["Phone call","12 · 4 booked"],["Web form","8 · 1 booked"],["Email","2 · 0 booked"]]})));
+</script>
+</body>
+</html>

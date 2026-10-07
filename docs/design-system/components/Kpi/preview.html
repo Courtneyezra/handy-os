@@ -1,0 +1,14 @@
+<!-- @dsCard group="Desk" height=130 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Kpi — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h("div",{className:"hs-kpis"},h(H.Kpi,{hot:true,label:"Enquiries",value:"46",note:"8 more than last week"}),h(H.Kpi,{hot:true,label:"Quote to booking",value:"42%",note:"13 of 31 · up 5 points"}),h(H.Kpi,{label:"First reply (typical)",value:"1m 20s",note:"15s quicker than last week"}),h(H.Kpi,{label:"Enquiry to quote (typical)",value:"3h 10m",note:"20m slower than last week"})));
+</script>
+</body>
+</html>

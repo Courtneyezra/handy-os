@@ -27,6 +27,7 @@ allow.
 | `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity            | roles, logins, Clerk adapter, addresses                                                                                                                                                     |
 | `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                                      | spec and guard built; no runner                                                                                                                                                             |
 | `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                        | pricing rules, the envelope and the completion gate                                                                                                                                         |
+| `packages/ui`            | Design tokens and the React components for both surfaces: customer pages in navy and amber, the handyman app and the desk in slate and amber     | built                                                                                                                                                                                       |
 | `packages/quoting`       | Engine orchestration, estimator, quote versions, quote links. Owns the one price writer                                                          | built, with quote links; sends the approved quote link                                                                                                                                      |
 | `packages/scheduling`    | Owns the one availability resolver: standing week, typed days, bank holidays, working hours. Holds a slot while the customer pays, then books it | resolver, bookings and job notices built                                                                                                                                                    |
 | `packages/money`         | Double-entry ledger, invoices, payments, payouts. Owns the one ledger                                                                            | built; no live provider                                                                                                                                                                     |
@@ -46,7 +47,7 @@ The dependency rule:
 - `identity`, `quoting`, `scheduling`, `money`, `comms`, `desk` and `compliance` import `domain`, `db`,
   `contracts`, and each other.
 - `agents` imports the other packages' services, never `db`: an agent can never reach a table.
-- `apps/*` import packages, never each other. `apps/web` imports only `contracts` and `domain`.
+- `apps/*` import packages, never each other. `apps/web` imports only `contracts`, `domain` and `ui`.
 - Every cross-package import is the package's name (`@handy-os/db`) or a subpath its `package.json`
   exports (`@handy-os/db/testing`). Never a path into another package's `src`.
 

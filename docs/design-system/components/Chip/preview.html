@@ -1,0 +1,14 @@
+<!-- @dsCard group="Status" height=70 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Chip — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+var C=H.Chip;mount(h("div",{className:"hs-row",style:{flexWrap:"wrap",gap:6}},h(C,{tone:"r"},"Complaint"),h(C,{tone:"a"},"Unassigned"),h(C,{tone:"a"},"Quote out of range"),h(C,{tone:"g"},"Accepted"),h(C,{tone:"g"},"Within your £250 limit"),h(C,{tone:"s"},"Quality check"),h(C,{tone:"d"},"On my way"),h(C,{tone:"d"},"Need access")));
+</script>
+</body>
+</html>

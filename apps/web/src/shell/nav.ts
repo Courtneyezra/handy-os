@@ -1,20 +1,18 @@
 import { routeOpenTo, type ApiRouteKey, type Capability } from '@handy-os/contracts';
-import { Hammer, Inbox, ListChecks, Route, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   href: string;
   label: string;
   /** The route the screen reads. Whoever may ask that route sees the item; nobody else does. */
   route: ApiRouteKey;
-  icon: LucideIcon;
 }
 
 /** Every screen that can be navigated to, in the order they are offered. The first one a person may open is their home. */
 export const NAV: readonly NavItem[] = [
-  { href: '/work', label: 'My work', route: 'handymanWork', icon: Hammer },
-  { href: '/day', label: 'Suggested day', route: 'handymanDay', icon: Route },
-  { href: '/desk', label: 'Needs you', route: 'deskExceptions', icon: Inbox },
-  { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs', icon: ListChecks },
+  { href: '/work', label: 'My work', route: 'handymanWork' },
+  { href: '/day', label: 'Suggested day', route: 'handymanDay' },
+  { href: '/desk', label: 'Needs you', route: 'deskExceptions' },
+  { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },
 ];
 
 /**

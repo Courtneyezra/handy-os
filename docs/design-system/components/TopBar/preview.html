@@ -1,0 +1,16 @@
+<!-- @dsCard group="Layout" height=250 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>TopBar — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:0}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h("div",{style:{display:"grid",gap:12,maxWidth:390}},
+ h(H.Screen,{surface:"customer"},h(H.TopBar,{surface:"customer",logo:true,eyebrow:"Your quote · 7K2M",title:"Tap and shower grout",sub:"Fixed price. Labour and materials included.",right:h("div",{className:"hs-head-price"},"£244")})),
+ h(H.Screen,{surface:"internal"},h(H.TopBar,{eyebrow:"Tuesday 6 October",title:"4 things need you",sub:"37 jobs are running fine and are not shown"}))));
+</script>
+</body>
+</html>

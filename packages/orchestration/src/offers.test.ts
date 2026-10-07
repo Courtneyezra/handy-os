@@ -26,6 +26,7 @@ import {
   OfferNotDueError,
   OfferNotFoundError,
   OfferStillOpenError,
+  offerClockAt,
   respondToOffer,
   startOfferChain,
   unassignedJobs,
@@ -361,6 +362,33 @@ describe('the clock', () => {
     expect(offeredTo(await start(jobId, uk('2026-10-07T06:10:00'))).expiresAt).toEqual(
       uk('2026-10-07T08:30:00'),
     );
+  });
+
+  it('reads an overnight offer as paused with all thirty working minutes left', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId, uk('2026-10-06T22:15:00')));
+    expect(offerClockAt(first.expiresAt, uk('2026-10-06T22:15:00'))).toEqual({
+      paused: true,
+      workingSecondsLeft: 1800,
+      workingSecondsTotal: 1800,
+    });
+  });
+
+  it('reads an offer carried to the morning by its working minutes, running or paused', async () => {
+    const { jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId, uk('2026-10-06T19:50:00')));
+    expect(offerClockAt(first.expiresAt, uk('2026-10-06T19:55:00'))).toMatchObject({
+      paused: false,
+      workingSecondsLeft: 25 * 60,
+    });
+    expect(offerClockAt(first.expiresAt, uk('2026-10-06T21:00:00'))).toMatchObject({
+      paused: true,
+      workingSecondsLeft: 20 * 60,
+    });
+    expect(offerClockAt(first.expiresAt, uk('2026-10-07T08:10:00'))).toMatchObject({
+      paused: false,
+      workingSecondsLeft: 10 * 60,
+    });
   });
 });
 

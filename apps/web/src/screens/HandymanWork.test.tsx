@@ -34,8 +34,7 @@ describe('the handyman’s list', () => {
     const offer = within(section('Offers')).getByRole('listitem');
     expect(offer).toHaveTextContent('Hang three internal doors');
     // The clock stands at 11:00 in Nottingham; the offer runs out twenty minutes on.
-    expect(offer).toHaveTextContent('Answer by 11:20');
-    expect(offer).toHaveTextContent('20 min left');
+    expect(offer).toHaveTextContent('Yours for 20 more minutes');
     expect(offer).toHaveTextContent('Nottingham NG2');
     expect(offer).toHaveTextContent('4h');
     expect(offer).toHaveTextContent('2 photos');
@@ -75,6 +74,32 @@ describe('the handyman’s list', () => {
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign out']);
     expect(document.body).not.toHaveTextContent('£');
+  });
+
+  it('shows an out-of-hours offer as paused, with its working time left and not the hours until morning', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanWork', {
+          offers: [
+            offerCard(1, {
+              offeredAt: minutesAgo(0),
+              expiresAt: minutesAgo(-690),
+              paused: true,
+              workingSecondsLeft: 1800,
+            }),
+          ],
+          toApprove: [],
+          quoted: [],
+          booked: [],
+        }),
+      },
+    });
+    const offer = await within(await screen.findByRole('region', { name: 'Offers' })).findByRole('listitem');
+    expect(within(offer).getByRole('img', { name: 'Paused until 8am' })).toBeInTheDocument();
+    expect(offer).toHaveTextContent('30:00');
+    expect(offer).not.toHaveTextContent('690');
+    expect(offer).not.toHaveTextContent('Yours for');
   });
 
   it('says a list is empty rather than leaving a gap, and drops an offer that has run out', async () => {

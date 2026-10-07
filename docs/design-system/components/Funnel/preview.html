@@ -1,0 +1,14 @@
+<!-- @dsCard group="Desk" height=170 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Funnel — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h(H.Card,null,h("b",null,"Where enquiries went"),h("div",{style:{marginTop:10}},h(H.Funnel,{rows:[{label:"Enquiries",value:46},{label:"Scoped",value:38},{label:"Quoted",value:31},{label:"Accepted",value:14},{label:"Booked",value:13}]}))));
+</script>
+</body>
+</html>

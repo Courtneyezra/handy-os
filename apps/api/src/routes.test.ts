@@ -259,6 +259,12 @@ describe('GET /v1/handyman/work', () => {
       },
     });
     expect(new Date(offer!.expiresAt).getTime()).toBe(NOW.getTime() + 20 * 60_000);
+    expect(offer).toMatchObject({
+      paused: false,
+      workingSecondsLeft: 1200,
+      workingSecondsTotal: 1800,
+      clockAt: NOW.toISOString(),
+    });
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
   });
 

@@ -6,3 +6,5 @@ packages/evals/journeys/
 packages/db/migrations/meta/
 # The V1 screen board is a copied prototype. See README.md.
 docs/design/v1-screens.html
+# The design team's package, copied unchanged. See packages/ui/README.md.
+docs/design-system/

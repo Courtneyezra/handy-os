@@ -37,7 +37,7 @@ const ONE_LEDGER = {
 };
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', '**/dist/**', 'packages/db/migrations/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', 'packages/db/migrations/**', 'docs/design-system/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

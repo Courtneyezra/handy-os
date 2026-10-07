@@ -4,37 +4,34 @@
  * sheet. A quote waiting for him opens the screen where he approves or edits it.
  */
 import type { AssignedJobCard, OfferCard } from '@handy-os/contracts';
-import { Navigation, Timer } from 'lucide-react';
+import { OfferClock } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { plural, spanLabel, timeLabel } from '../lib/format';
-import { Badge } from '../ui/badge';
-import { CardLink, Section } from '../ui/card';
-import { Fact } from '../ui/fact';
+import { plural } from '../lib/format';
+import { CardLink, Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { Muted, PageTitle } from '../ui/text';
 import { JobFacts } from './JobFacts';
 
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
 
 export function OfferRow({ offer, now, actions }: { offer: OfferCard; now: Date; actions?: ReactNode }) {
+  const elapsed = offer.paused ? 0 : (now.getTime() - new Date(offer.clockAt).getTime()) / 1000;
   return (
-    <li className="flex flex-col gap-2">
-      <CardLink href={jobHref(offer.job.jobId)}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="amber">
-            <Timer aria-hidden className="h-3.5 w-3.5" />
-            Answer by {timeLabel(offer.expiresAt, now)}
-          </Badge>
-          <span className="text-xs text-slate-400">{spanLabel(now, new Date(offer.expiresAt))} left</span>
-        </div>
-        <h3 className="text-lg leading-snug font-bold text-white">{offer.job.title}</h3>
-        <JobFacts job={offer.job} />
-        {offer.distanceMiles !== null && (
-          <Fact icon={Navigation}>About {plural(offer.distanceMiles, 'mile')} from you</Fact>
-        )}
-      </CardLink>
+    <li className="hs-stack">
+      {/* The offer clock is drawn for a dark surface, as the design system shows it. */}
+      <div className="hs-dark">
+        <CardLink href={jobHref(offer.job.jobId)}>
+          <OfferClock
+            seconds={Math.max(0, offer.workingSecondsLeft - elapsed)}
+            total={offer.workingSecondsTotal}
+            paused={offer.paused}
+          />
+          <h3 className="hs-big">{offer.job.title}</h3>
+          <JobFacts job={offer.job} />
+          {offer.distanceMiles !== null && <p>About {plural(offer.distanceMiles, 'mile')} from you</p>}
+        </CardLink>
+      </div>
       {actions}
     </li>
   );
@@ -50,11 +47,11 @@ export function AssignedRow({
   href?: string;
 }) {
   return (
-    <li className="flex flex-col gap-2">
+    <li className="hs-stack">
       <CardLink href={href}>
         <div>
-          <h3 className="text-lg leading-snug font-bold text-white">{job.title}</h3>
-          <p className="text-sm text-slate-400">For {job.customerName}</p>
+          <h3 className="hs-big">{job.title}</h3>
+          <p className="hs-tiny hs-mut">For {job.customerName}</p>
         </div>
         <JobFacts job={job} />
       </CardLink>
@@ -79,7 +76,7 @@ function AssignedList({
   return (
     <Section title={title} count={jobs.length} about={about}>
       {jobs.length ? (
-        <ul className="flex flex-col gap-3">
+        <ul className="hs-stack">
           {jobs.map((job) => (
             <AssignedRow key={job.jobId} job={job} href={hrefFor(job)} />
           ))}
@@ -93,7 +90,7 @@ function AssignedList({
 
 export function HandymanWork() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const now = useNow();
+  const now = useNow(1_000);
 
   if (work.isPending) return <Loading label="Loading your work" />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
@@ -103,7 +100,7 @@ export function HandymanWork() {
   const nothing = !open.length && !toApprove.length && !quoted.length && !booked.length;
 
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-8">
+    <div className="hs-stack">
       <PageTitle
         title="My work"
         about={
@@ -116,7 +113,7 @@ export function HandymanWork() {
         <>
           <Section title="Offers" count={open.length} about="Yours to take or leave">
             {open.length ? (
-              <ul className="flex flex-col gap-3">
+              <ul className="hs-stack">
                 {open.map((offer) => (
                   <OfferRow key={offer.offerId} offer={offer} now={now} />
                 ))}

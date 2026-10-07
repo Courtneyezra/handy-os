@@ -7,32 +7,29 @@
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import type { ExceptionItem, ExceptionKind, ExceptionResolution } from '@handy-os/contracts';
-import { Hourglass } from 'lucide-react';
+import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from '../lib/format';
-import { Badge, type BadgeTone } from '../ui/badge';
-import { Button } from '../ui/button';
-import { Card } from '../ui/card';
+import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { Eyebrow, PageTitle } from '../ui/text';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 import { OfferChain } from './JobSheet';
 
-const KINDS: Record<ExceptionKind, { label: string; tone: BadgeTone }> = {
-  unassigned: { label: 'Unassigned', tone: 'amber' },
-  outside_guardrails: { label: 'Outside guardrails', tone: 'outline' },
-  complaint: { label: 'Complaint', tone: 'red' },
-  refund: { label: 'Refund', tone: 'red' },
-  unallocated_payment: { label: 'Money to place', tone: 'amber' },
-  paid_without_date: { label: 'Paid, no date', tone: 'amber' },
-  receipt_to_check: { label: 'Receipt to check', tone: 'slate' },
-  message_unsent: { label: 'Message not sent', tone: 'outline' },
-  call_to_reconcile: { label: 'Call to reconcile', tone: 'outline' },
-  held: { label: 'Held', tone: 'red' },
+const KINDS: Record<ExceptionKind, { label: string; edge: ExceptionCardProps['kind'] }> = {
+  unassigned: { label: 'Unassigned', edge: 'unassigned' },
+  outside_guardrails: { label: 'Outside guardrails', edge: 'range' },
+  complaint: { label: 'Complaint', edge: 'complaint' },
+  refund: { label: 'Refund', edge: 'complaint' },
+  unallocated_payment: { label: 'Money to place', edge: 'unassigned' },
+  paid_without_date: { label: 'Paid, no date', edge: 'unassigned' },
+  receipt_to_check: { label: 'Receipt to check', edge: 'quality' },
+  message_unsent: { label: 'Message not sent', edge: 'quality' },
+  call_to_reconcile: { label: 'Call to reconcile', edge: 'quality' },
+  held: { label: 'Held', edge: 'complaint' },
 };
 
 /** The context of one exception, in the three things a decision needs. */
@@ -160,37 +157,46 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
   if (held.isError) return <Failed what="her message" onRetry={() => void held.refetch()} />;
   return (
     <>
-      <ul aria-label="Her message" className="flex flex-col gap-1">
+      <ul aria-label="Her message" className="hs-stack">
         {held.data.messages.map((message) => (
           <li key={message.id}>
-            <p className="whitespace-pre-wrap">{message.body}</p>
-            <p className="text-xs text-slate-400">
+            <p style={{ whiteSpace: 'pre-wrap' }}>{message.body}</p>
+            <p className="hs-tiny hs-mut">
               {timeLabel(message.at, now)}
               {message.photos > 0 && `, ${plural(message.photos, 'photo')}`}
             </p>
           </li>
         ))}
       </ul>
-      <ul aria-label="Her jobs" className="flex flex-col gap-2">
+      <ul aria-label="Her jobs" className="hs-stack">
         {held.data.jobs.map((job) => (
-          <li key={job.jobId} className="flex flex-wrap items-center gap-2">
+          <li key={job.jobId} className="hs-row">
             <span>{job.title}</span>
             {held.data.routableJobIds.includes(job.jobId) ? (
-              <Button variant="quiet" disabled={busy} onClick={() => route.mutate({ jobId: job.jobId })}>
+              <Button
+                variant="ghost"
+                block={false}
+                disabled={busy}
+                onClick={() => route.mutate({ jobId: job.jobId })}
+              >
                 Put it on this job
               </Button>
             ) : (
-              <span className="text-xs text-slate-400">No longer live</span>
+              <span className="hs-tiny hs-mut">No longer live</span>
             )}
           </li>
         ))}
       </ul>
       <div>
-        <Button variant="quiet" disabled={busy} onClick={() => done.mutate({})}>
+        <Button variant="ghost" block={false} disabled={busy} onClick={() => done.mutate({})}>
           Done, I have answered her
         </Button>
       </div>
-      {(route.isError || done.isError) && <p className="text-red-300">That did not go through. Try again.</p>}
+      {(route.isError || done.isError) && (
+        <p role="alert" className="hs-alert">
+          That did not go through. Try again.
+        </p>
+      )}
     </>
   );
 }
@@ -278,122 +284,111 @@ export function ExceptionCard({
       : next.needs === 'handyman'
         ? { contractorPartyId: given.handyman }
         : next.body;
+  const label = item.kind === 'held' ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}` : kind.label;
   return (
     <li>
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            aria-label={`Number ${rank} in the queue`}
-            className="flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-800 px-2 text-xs font-bold text-white"
-          >
-            {rank}
-          </span>
-          <Badge tone={kind.tone}>
-            {kind.label}
-            {item.kind === 'held' && `: ${wordsOf(item.reason).toLowerCase()}`}
-          </Badge>
-          {item.assignee === 'founder' && <Badge tone="slate">With the founder</Badge>}
-          <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-            <Hourglass aria-hidden className="h-3.5 w-3.5 text-slate-500" />
-            Waiting {spanLabel(new Date(item.since), now)}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <h2 className="text-lg leading-snug font-bold text-white">
-            <Link href={jobHref(item.job.jobId)} className="hover:text-amber-300">
-              {item.job.title}
-            </Link>
+      <QueueCard
+        kind={kind.edge}
+        rank={rank}
+        waited={`Waiting ${spanLabel(new Date(item.since), now)}`}
+        label={label}
+        title={
+          <h2 className="hs-big">
+            <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link>
           </h2>
-          <p className="text-sm text-slate-400">For {item.customerName}</p>
-          <JobFacts job={item.job} />
-        </div>
-
-        <dl className="grid gap-4 border-t border-slate-800 pt-4 text-sm sm:grid-cols-3">
-          <div className="flex flex-col gap-1.5">
-            <dt>
-              <Eyebrow>What happened</Eyebrow>
-            </dt>
-            <dd className="flex flex-col gap-2 text-slate-200">{context.happened}</dd>
+        }
+        detail={
+          <>
+            For {item.customerName}
+            {item.assignee === 'founder' ? <Chip tone="s">With the founder</Chip> : null}
+          </>
+        }
+      >
+        <JobFacts job={item.job} />
+        <div className="hs-stack" style={{ marginTop: 12 }}>
+          <div>
+            <Eyebrow>What happened</Eyebrow>
+            <div className="hs-stack">{context.happened}</div>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <dt>
-              <Eyebrow>Why it stopped</Eyebrow>
-            </dt>
-            <dd className="text-slate-200">{context.stopped}</dd>
+          <div>
+            <Eyebrow>Why it stopped</Eyebrow>
+            <div>{context.stopped}</div>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <dt>
-              <Eyebrow>Your options</Eyebrow>
-            </dt>
-            <dd>
-              <ul className="flex list-disc flex-col gap-1 pl-4 text-slate-200">
-                {context.options.map((option) => (
-                  <li key={option}>{option}</li>
-                ))}
-              </ul>
-              {actions.some((next) => next.needs === 'note') && (
-                <label className="mt-3 flex flex-col gap-1.5 text-slate-300">
-                  How you settled it
-                  <textarea
-                    value={note}
-                    maxLength={500}
-                    rows={2}
-                    onChange={(event) => setNote(event.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100"
-                  />
-                </label>
-              )}
-              {item.kind === 'unassigned' && actions.some((next) => next.needs === 'handyman') && (
-                <label className="mt-3 flex flex-col gap-1.5 text-slate-300">
-                  Handyman
-                  <select
-                    value={handyman}
-                    onChange={(event) => setHandyman(event.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-slate-100"
-                  >
-                    <option value="">Choose a handyman</option>
-                    {item.handymen.map((person) => (
-                      <option key={person.partyId} value={person.partyId}>
-                        {person.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {actions.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {actions.map((next) => (
-                    <Button
-                      key={next.label}
-                      variant={
-                        next.label === 'Done' || next.label === 'Assign' || next.label.startsWith('Approve')
-                          ? 'primary'
-                          : 'quiet'
-                      }
-                      disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
-                      onClick={() => {
-                        setFailed(false);
-                        setNobodyNew(false);
-                        void action
-                          .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
-                          .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
-                          .catch(() => setFailed(true));
-                      }}
-                    >
-                      {next.label}
-                    </Button>
+          <div>
+            <Eyebrow>Your options</Eyebrow>
+            <ul>
+              {context.options.map((option) => (
+                <li key={option}>{option}</li>
+              ))}
+            </ul>
+            {actions.some((next) => next.needs === 'note') && (
+              <label className="hs-stack">
+                How you settled it
+                <textarea
+                  value={note}
+                  maxLength={500}
+                  rows={2}
+                  onChange={(event) => setNote(event.target.value)}
+                  className="hs-field"
+                />
+              </label>
+            )}
+            {item.kind === 'unassigned' && actions.some((next) => next.needs === 'handyman') && (
+              <label className="hs-stack">
+                Handyman
+                <select
+                  value={handyman}
+                  onChange={(event) => setHandyman(event.target.value)}
+                  className="hs-field"
+                >
+                  <option value="">Choose a handyman</option>
+                  {item.handymen.map((person) => (
+                    <option key={person.partyId} value={person.partyId}>
+                      {person.name}
+                    </option>
                   ))}
-                </div>
-              )}
-              {failed && <p className="mt-2 text-red-300">It did not save.</p>}
-              {nobodyNew && (
-                <p className="mt-2 text-amber-300">There was nobody new to offer it to. It is still yours.</p>
-              )}
-            </dd>
+                </select>
+              </label>
+            )}
+            {actions.length > 0 && (
+              <div className="hs-row">
+                {actions.map((next) => (
+                  <Button
+                    key={next.label}
+                    variant={
+                      next.label === 'Done' || next.label === 'Assign' || next.label.startsWith('Approve')
+                        ? 'dark'
+                        : 'ghost'
+                    }
+                    block={false}
+                    disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
+                    onClick={() => {
+                      setFailed(false);
+                      setNobodyNew(false);
+                      void action
+                        .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
+                        .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
+                        .catch(() => setFailed(true));
+                    }}
+                  >
+                    {next.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {failed && (
+              <p role="alert" className="hs-alert">
+                It did not save.
+              </p>
+            )}
+            {nobodyNew && (
+              <p role="alert" className="hs-alert">
+                There was nobody new to offer it to. It is still yours.
+              </p>
+            )}
           </div>
-        </dl>
-      </Card>
+        </div>
+      </QueueCard>
     </li>
   );
 }
@@ -409,7 +404,7 @@ export function DeskExceptions() {
   const { items } = queue.data;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="hs-stack">
       <PageTitle
         title="Needs you"
         about={
@@ -419,7 +414,7 @@ export function DeskExceptions() {
         }
       />
       {items.length ? (
-        <ol aria-label="What needs you, in order" className="flex flex-col gap-4">
+        <ol aria-label="What needs you, in order" className="hs-stack">
           {items.map((item, index) => (
             <ExceptionCard key={item.id} item={item} rank={index + 1} now={now} canManage={canManage} />
           ))}

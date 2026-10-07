@@ -1,0 +1,14 @@
+<!-- @dsCard group="Brand" height=80 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Wordmark — preview</title>
+<style>html,body{margin:0;background:var(--page-customer)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-cust"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+mount(h("div",{style:{display:"flex",gap:12}},h("div",{style:{background:"var(--navy)",padding:"16px 20px",borderRadius:14}},h(H.Wordmark)),h("div",{style:{background:"var(--white)",padding:"16px 20px",borderRadius:14,border:"1px solid var(--slate-200)"}},h(H.Wordmark,{onLight:true}))));
+</script>
+</body>
+</html>

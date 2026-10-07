@@ -6,6 +6,7 @@
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { offerClockAt } from '@handy-os/orchestration';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
 
@@ -110,6 +111,8 @@ export async function handymanWork(
       job: record.card,
       offeredAt: offer.offeredAt.toISOString(),
       expiresAt: offer.expiresAt.toISOString(),
+      ...offerClockAt(offer.expiresAt, now),
+      clockAt: now.toISOString(),
       ...reasons(offer.reasons),
     });
   }

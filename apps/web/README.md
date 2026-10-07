@@ -29,14 +29,15 @@ suggested day, and the customer's quote page books, pays and answers extra work:
 | `src/session/` | The session seam: who is signed in at the provider. Clerk behind it                                        |
 | `src/api/`     | The typed client: one call per route of `API_ROUTES` (@handy-os/contracts), each answer held to its schema |
 | `src/shell/`   | The frame and the navigation                                                                               |
-| `src/ui/`      | The design system's pieces                                                                                 |
+| `src/ui/`      | Page chrome the design system leaves to a screen: titles, sections, empty and loading states               |
 | `src/screens/` | The screens. Thin: they lay out what a route answered and decide nothing                                   |
 | `src/quote/`   | The customer's quote page, as its own small app: no session, no shell                                      |
 
 Three rules hold it together:
 
-- **The web app reaches data only through the API.** It imports `@handy-os/contracts` and nothing that
-  can reach a table (`boundaries.config.mjs`). The contract is the one place it and `apps/api` agree.
+- **The web app reaches data only through the API.** It imports `@handy-os/contracts`, `@handy-os/domain`
+  and `@handy-os/ui`, and nothing that can reach a table (`boundaries.config.mjs`). The contract is the
+  one place it and `apps/api` agree.
 - **Navigation follows capability, never a role's name.** `GET /v1/me` says what the person may do, as
   `can` answered it. A screen is offered, and its address is a screen at all, only to someone who may
   ask the route it reads (`routeOpenTo`). The API refuses the route regardless; this only keeps a
@@ -63,23 +64,14 @@ them.
 
 ## The design system
 
-The identity is carried from the current app's admin: slate surfaces, one amber accent, Poppins.
-No file was copied from the old repository: the identity is restated here as rules, and the pieces
-are written for this app.
+Screens are built from `@handy-os/ui`, which implements the reference in `docs/design-system/`.
+Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
+and the founder view use the internal surface (slate and amber). `/gallery` renders each component
+on invented data; it is not in the navigation.
 
-| Thing           | Rule                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------- |
-| Surfaces        | `slate-950` page, `slate-900` cards and header, `slate-800` borders and raised chips   |
-| Words           | white for what matters, `slate-200`/`300` for body, `slate-400`/`500` for secondary    |
-| Accent          | `amber-400`, as a solid block: the active tab, the thing to do next, what needs a look |
-| Something wrong | `red-500`, for a person's complaint or a read that failed. Never decoration            |
-| Shape           | `rounded-3xl` cards, `rounded-full` pills and buttons                                  |
-| Type            | Poppins; weight makes the hierarchy. Amber uppercase eyebrows name a block             |
-| Touch           | Anything tappable is at least 44px high                                                |
-
-A screen is built from the pieces in `src/ui/` (`Card`, `CardLink`, `Section`, `Badge`, `Button`,
-`Fact`, `Eyebrow`, `PageTitle`, `Empty`, `Failed`, `Loading`, `Notice`), not from colours. A new look
-is a new piece there, or a new variant of one.
+`src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`, `Eyebrow`, `Muted`,
+`CardLink`, `Empty`, `Failed`, `Loading`, `Notice`). The reference's customer line "ID checked ·
+insured · rated 4.9" is shown only from business settings when a screen has them.
 
 ## Configuration
 

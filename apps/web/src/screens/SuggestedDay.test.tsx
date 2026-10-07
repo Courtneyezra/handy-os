@@ -53,7 +53,7 @@ describe('the suggested day', () => {
     expect(await screen.findByRole('heading', { name: 'Suggested day' })).toBeInTheDocument();
     expect(screen.getByText(/£125.00 towards £200.00/)).toBeInTheDocument();
     expect(screen.getByText('Hang three internal doors')).toBeInTheDocument();
-    expect(screen.getByText('Nottingham NG2')).toBeInTheDocument();
+    expect(screen.getByText('4h · Nottingham NG2')).toBeInTheDocument();
     expect(screen.getByText('Offer')).toBeInTheDocument();
     expect(screen.getByText('Your pay £100.00')).toBeInTheDocument();
     expect(screen.getByText('10 min drive')).toBeInTheDocument();

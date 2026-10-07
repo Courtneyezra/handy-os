@@ -71,7 +71,7 @@ describe('the exceptions queue', () => {
       'Repair the garden fence',
       'Fit a new kitchen worktop',
     ]);
-    expect(cards().map((card) => within(card).getByLabelText(/in the queue/).textContent)).toEqual([
+    expect(cards().map((card) => within(card).getByLabelText(/^Rank /).textContent)).toEqual([
       '1',
       '2',
       '3',

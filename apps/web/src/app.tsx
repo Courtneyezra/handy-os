@@ -13,6 +13,7 @@ import { Redirect, Route, Switch } from 'wouter';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskExceptions } from './screens/DeskExceptions';
+import { Gallery } from './screens/Gallery';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanWork } from './screens/HandymanWork';
 import { QuoteApproval } from './screens/QuoteApproval';
@@ -21,7 +22,7 @@ import { JobSheet } from './screens/JobSheet';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { navFor } from './shell/nav';
-import { Button } from './ui/button';
+import { Button } from '@handy-os/ui';
 import { Empty, Loading, Notice } from './ui/states';
 
 export interface AppProps {
@@ -52,7 +53,7 @@ function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api']
 function Home({ onSignOut }: { onSignOut: () => void }) {
   const me = useRoute('me');
   const signOut = (
-    <Button variant="quiet" onClick={onSignOut}>
+    <Button variant="ghost" onClick={onSignOut}>
       Sign out
     </Button>
   );
@@ -68,7 +69,7 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
       <Notice
         title="Handy could not be reached"
         action={
-          <div className="flex gap-3">
+          <div className="hs-row">
             <Button onClick={() => void me.refetch()}>Try again</Button>
             {signOut}
           </div>
@@ -139,6 +140,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/desk/jobs">
         <Gate me={me} route="deskJobs">
           <DeskJobs />
+        </Gate>
+      </Route>
+      <Route path="/gallery">
+        <Gate me={me} route="deskExceptions">
+          <Gallery />
         </Gate>
       </Route>
       <Route>

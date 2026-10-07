@@ -1,0 +1,14 @@
+<!-- @dsCard group="Status" height=190 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>CheckItem — preview</title>
+<style>html,body{margin:0;background:var(--page-customer)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-cust"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+var I=H.CheckItem;mount(h(H.Card,null,h("div",{className:"hs-ey",style:{color:"var(--navy)"}},"Your job"),h("div",{style:{display:"grid",gap:10,marginTop:8}},h(I,{done:true,title:"Quote accepted",note:"Tue 6 Oct · deposit £61 paid"}),h(I,{done:true,title:"Booked",note:"Thu 8 Oct, 10:30 to 11:00"}),h(I,{title:"On the way",note:"We'll message you when Dan sets off"}),h(I,{title:"Done"}))));
+</script>
+</body>
+</html>

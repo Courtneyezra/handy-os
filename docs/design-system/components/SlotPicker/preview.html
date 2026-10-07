@@ -1,0 +1,16 @@
+<!-- @dsCard group="Customer" height=180 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>SlotPicker — preview</title>
+<style>html,body{margin:0;background:var(--page-customer)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-cust"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+function D(){var s=React.useState(0);return h(H.Card,null,h("div",{className:"hs-row",style:{marginBottom:10}},h(H.Avatar,{initials:"DH",size:34}),h("div",null,h("b",null,"Pick a time with Dan"),h("div",{className:"hs-tiny hs-mut"},"ID checked · insured · rated 4.9"))),
+ h(H.SlotPicker,{value:s[0],onChange:s[1],slots:[{day:"Thu 8 Oct",window:"arrives 10:30 to 11:00"},{day:"Fri 9 Oct",window:"arrives 8:00 to 8:30"},{day:"Mon 12 Oct",window:"arrives 13:00 to 13:30"},{day:"More dates",window:"next 3 weeks"}]}));}
+mount(h(D));
+</script>
+</body>
+</html>

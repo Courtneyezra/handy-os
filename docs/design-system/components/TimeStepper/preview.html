@@ -1,0 +1,15 @@
+<!-- @dsCard group="Handyman" height=470 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>TimeStepper — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+function D(p){var s=React.useState(p.start);return h(H.TimeStepper,{title:p.title,aiMinutes:p.ai,minutes:s[0],onChange:s[1],onAskBen:function(){}});}
+mount(h("div",{style:{display:"grid",gap:12}},h(D,{title:"1 · Replace kitchen mixer tap",ai:75,start:75}),h(D,{title:"2 · Re-grout shower, 3 rows",ai:105,start:120})));
+</script>
+</body>
+</html>

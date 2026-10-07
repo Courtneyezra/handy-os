@@ -1,0 +1,14 @@
+<!-- @dsCard group="Messages" height=330 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Message — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:16px}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+var M=H.Message;mount(h("div",{className:"hs-thread"},h(M,{from:"ai",meta:"Handy AI · Tue 10:02"},"Your quote is ready, Priya: £244 fixed for both jobs."),h(M,{from:"them",meta:"Priya · Tue 10:06"},"Booked for Thursday, thanks!"),h(M,{from:"me",meta:"You · Tue 17:48 · checked · sent"},"Hi Priya, Dan here. Is the tap on a mains feed or a tank?"),h(M,{from:"held",meta:"Not sent · it gives out a personal number",footer:h("div",{className:"hs-tiny",style:{marginTop:4}},h("b",{style:{textDecoration:"underline"}},"Edit")," · ",h("b",{style:{textDecoration:"underline"}},"Send without the number"))},"Any problems ring me direct on 07700 900461"),h("div",{className:"hs-row",style:{gap:6,flexWrap:"wrap"}},["On my way","Running late","Arrived","Need access"].map(function(t){return h(H.Chip,{tone:"d",key:t},t);}))));
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+<!-- @dsCard group="Actions" height=300 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Button — preview</title>
+<style>html,body{margin:0;background:var(--slate-50)} #root{padding:0}</style></head>
+<body>
+<div id="root" class="hs hs-int"></div>
+<script>
+var H=window.HandyOS,h=React.createElement;
+function mount(x){ReactDOM.createRoot(document.getElementById("root")).render(x);}
+var B=H.Button;
+mount(h("div",{style:{display:"grid",gap:12}},
+ h(H.Screen,{surface:"customer"},h(H.Body,null,h(B,{variant:"hy"},"Book Thu 8 Oct · pay £61 deposit"),h("div",{className:"hs-row"},h(B,{variant:"line",size:"sm"},"Ask a question"),h(B,{variant:"navy",size:"sm"},"Message us"),h(B,{variant:"red",size:"sm"},"Cancel")))),
+ h(H.Screen,{surface:"internal"},h(H.Body,null,h("div",{className:"hs-row"},h(B,{variant:"ghost",size:"sm"},"Send Leon back"),h(B,{variant:"dark",size:"sm"},"Refund £60"),h(B,{variant:"amber",size:"sm"},"Approve and send")))),
+ h(H.Screen,{surface:"dark"},h(H.Body,null,h(B,{variant:"amber",size:"lg"},"I’m on my way"),h("div",{className:"hs-row"},h(B,{variant:"ghost"},"Decline"),h(B,{variant:"slate"},"Running late"))))));
+</script>
+</body>
+</html>

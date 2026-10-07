@@ -8,8 +8,8 @@
  */
 import { ClerkProvider, SignIn, SignUp, useAuth, useUser } from '@clerk/react';
 import { CLERK_METADATA_KEY, isUuid } from '@handy-os/contracts';
+import { Screen, Wordmark } from '@handy-os/ui';
 import { useMemo, type ReactNode } from 'react';
-import { Brand } from '../ui/brand';
 import { SessionProvider, type Session } from './session';
 
 /** The parameter Clerk puts on the link in an invitation. */
@@ -32,10 +32,12 @@ export function businessOf(publicMetadata: unknown): string | null {
 function ClerkSignIn() {
   const invited = new URLSearchParams(window.location.search).has(TICKET);
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-8 p-6">
-      <Brand />
-      {invited ? <SignUp routing="hash" /> : <SignIn routing="hash" withSignUp={false} />}
-    </main>
+    <Screen surface="internal" style={{ minHeight: '100dvh' }}>
+      <div className="hs-body hs-stack">
+        <Wordmark />
+        {invited ? <SignUp routing="hash" /> : <SignIn routing="hash" withSignUp={false} />}
+      </div>
+    </Screen>
   );
 }
 
