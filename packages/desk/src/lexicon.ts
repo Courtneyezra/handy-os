@@ -1077,6 +1077,7 @@ export const RE_BUSINESS_CLAIM = new RegExp(
     `\\b(?:we|ben)(?:'ve| have) (?:been (?:doing|in|trading)|done (?:hundreds|thousands|loads|plenty))\\b`,
     `\\b(?:years? of experience|years in the trade|fully licensed)\\b`,
     // What we supply, provide, bring or stock, and who does: "usually it's supplied by the customer", "you'd need to get the key safe yourself".
+    // "I will bring the worktop" matches the bring alternative. For the composer that stays a supply claim (answer 140). A handyman bringing a thing to this job is read apart from it in guards.ts `ordinaryJobBring`.
     `\\b(?:we|i|ben)\\s+(?:usually |normally |generally |typically |always |never |only |also |can |can'?t |cannot |do |don'?t |do not |will |won'?t )?(?:supply|supplies|provide|provides|bring|brings|stock|stocks|source|sources|carry|carries|fit our own|use our own)\\b`,
     `\\b(?:supplied|provided|sourced|bought|purchased) by (?:me|us|ben|the customer|you|yourself|yourselves)\\b`,
     `(?<!\\b(?:do|would|will|could|can|should|did|if) )\\byou(?:['\u2019]d| would| will|['\u2019]ll| need to| have to| may need to| might need to| can) (?:need to |have to )?(?:supply|provide|get|buy|source|purchase|order|pick up) (?:the|a|an|your own|it|that|this|one)\\b`,

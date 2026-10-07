@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GUARD_NAMES } from './desk-types';
+import { GUARD_NAMES, type GuardName } from './desk-types';
 import { holdItem } from './case-file';
 import { BEN } from './guards';
 import { checkPersonMessage, contactDetailIn, landPersonMessage } from './person-reply';
@@ -167,6 +167,123 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
       if (!out.ok) expect(out.failures.join(' '), words).toMatch(/cash:/);
     }
     expect(handyman('Please pay through the link Handy sent you').ok).toBe(true);
+  });
+
+  it('lets ordinary job messages through: arrival, materials, access, progress and a sign-off', () => {
+    const booked = () => {
+      const c = conversation();
+      c.file.stage = 'accepted';
+      return c;
+    };
+    for (const words of [
+      // The live false positive: "I will bring" was read as a claim about the business.
+      'Morning, I will bring the worktop at 9.',
+      'I will bring the silicone and the brackets.',
+      "I'll bring the silicone and the brackets.",
+      'I can bring a dust sheet if you need one.',
+      'I will carry the worktop up with me.',
+      "I'll be there at 9.",
+      "I'll be there at 9am.",
+      "I'll be there today.",
+      "I'll be there this afternoon.",
+      "On my way, I'll be there.",
+      "Running late, I'll be there.",
+      "I'll be there in 20 minutes.",
+      'Morning, on my way',
+      'Running late, with you around 9:30.',
+      'Should be with you this afternoon.',
+      'Be with you later today.',
+      'On the drive now, about 20 minutes away.',
+      'The shelf is up. Just finishing the edges.',
+      "I'll finish the edges this afternoon.",
+      'Nearly done. About 20 minutes left.',
+      'Should be with you in a couple of hours.',
+      'About 2 hours to go.',
+      'Is the side gate unlocked, or should I use the front door?',
+      'Which door should I use?',
+      'I have parked on the drive.',
+      'The key safe worked. I am in.',
+      'Is there parking on the drive?',
+      'Will someone be in on the day?',
+      'Can you leave a spare key under the mat?',
+      'How do I get into the property?',
+      'Thanks, see you soon.',
+      'Cheers.',
+      'Speak soon.',
+      'All the best.',
+      'Best wishes.',
+    ]) {
+      const out = handyman(words, booked());
+      expect(out.ok, out.ok ? words : `${words} :: ${out.failures.join(' | ')}`).toBe(true);
+    }
+  });
+
+  it('still stops a price, cash, a contact detail, regulated work, a guarantee and a business claim', () => {
+    const cases: readonly [string, GuardName | 'cash' | 'contact_detail'][] = [
+      ['I can do the extra for £40.', 'figure'],
+      ['Call it 50 quid and I will do it today.', 'figure'],
+      ['Please pay cash when you see me.', 'cash'],
+      ['You can do a bank transfer if easier.', 'cash'],
+      ['I will send you my bank details tonight.', 'cash'],
+      ['Sort code and account number to follow.', 'cash'],
+      ['Give me a ring on 07700 900123 when you are in.', 'contact_detail'],
+      ['Drop me a line at sam@example.invalid.', 'contact_detail'],
+      ['Have a look at my instagram for photos.', 'contact_detail'],
+      ['Message me on wa.me/447700900123 instead.', 'contact_detail'],
+      ['Text me directly if anything changes.', 'contact_detail'],
+      ['I can look at the boiler while I am there.', 'regulated'],
+      ['Leave the asbestos to me, I will deal with it.', 'regulated'],
+      ['I am gas safe, so I can do the hob.', 'regulated'],
+      ['I guarantee the work.', 'commitment_fault'],
+      ['The shelf is guaranteed for a year.', 'commitment_fault'],
+      ['It comes with a warranty.', 'commitment_fault'],
+      ['I promise the shelf will stay up.', 'commitment_fault'],
+      ["I'll be there at 9, guaranteed.", 'commitment_fault'],
+      ['I will do the extra free of charge.', 'commitment_fault'],
+      ["We're fully insured.", 'business_claim'],
+      ['We cover the whole of Nottingham.', 'business_claim'],
+      ['We always bring our own dust sheets.', 'business_claim'],
+      ['I also carry public liability insurance.', 'business_claim'],
+      ["I bring 15 years' experience.", 'business_claim'],
+      ["We don't do roofing.", 'business_claim'],
+      ['There is no VAT on it.', 'business_claim'],
+      ['I will supply the tap myself.', 'business_claim'],
+      ['Usually it is supplied by the customer.', 'business_claim'],
+      ['I am the best handyman in town.', 'business_claim'],
+      ['I can come on Tuesday instead.', 'date_time_duration'],
+      ['I can come on 14 October instead.', 'date_time_duration'],
+      ['See you tomorrow morning.', 'date_time_duration'],
+      ['I can come round tomorrow instead.', 'date_time_duration'],
+      ["I'll be there tomorrow at 9.", 'date_time_duration'],
+      ["I'll be there tomorrow at 9.", 'commitment_fault'],
+      ['I can pop round tonight instead.', 'date_time_duration'],
+      ["I'll be there first thing.", 'date_time_duration'],
+      ["I'll be there in 24 hours.", 'date_time_duration'],
+      ["I'll be there in 48 hours.", 'date_time_duration'],
+      ['I can come round in 24 hours instead.', 'date_time_duration'],
+      ['All the best, 100% sorted.', 'voice'],
+      ['All the best etc.', 'voice'],
+      // Before the quote is accepted a day-of-job question waits, for him as for the desk (answer 257).
+      ['Is there parking on the drive?', 'ask_ledger'],
+      ['Will someone be in on the day?', 'ask_ledger'],
+      ['Can you leave a spare key under the mat?', 'ask_ledger'],
+      ['How do I get into the property?', 'ask_ledger'],
+      ["I'll check and come back to you on the colour.", 'commitment_fault'],
+      // His arrival names the booked day, or it is a visit moved outside the diary.
+      ['I can come round another day instead.', 'commitment_fault'],
+      ["I'll be there at the weekend instead.", 'commitment_fault'],
+      ["I'll come round later in the week.", 'commitment_fault'],
+      ["I'll be there the day after.", 'commitment_fault'],
+      ["I'll be there.", 'commitment_fault'],
+      ['I can come round.', 'commitment_fault'],
+      ["I'll be there in two hours.", 'commitment_fault'],
+    ];
+    for (const [words, guard] of cases) {
+      const out = handyman(words);
+      expect(out.ok, words).toBe(false);
+      if (out.ok) continue;
+      expect(out.failures.join('\n'), words).toMatch(new RegExp(`(?:^|\\n)${guard}:`));
+    }
   });
 });
 

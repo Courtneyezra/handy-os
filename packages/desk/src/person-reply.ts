@@ -11,10 +11,13 @@
  *                         the desk's full safety checks applied to them" (ruling 262, which
  *                         supersedes 101 for this system; the captain's choice of 5 Oct 2026 on the
  *                         plan's Q2: "FULL AI checks"). So every guard the desk's own reply passes
- *                         is run over his words: no figure that is not a line of the live quote, no
- *                         date the diary did not give, no promise or admission of fault, no claim
- *                         about the business a reviewed row does not carry, nothing regulated,
- *                         nothing about a part held for a person. Beside them, one check that is
+ *                         is run over his words. Bringing a thing to this job, a clock time or a
+ *                         same-day arrival, how the work is going, and a polite sign-off are his
+ *                         to say. Still refused: a figure that is not a line of the live quote, a
+ *                         day the diary did not give ("tomorrow" included), a guarantee or an
+ *                         admission of fault, a claim about the business a reviewed row does not
+ *                         carry, anything regulated, a day-of-job question before the quote is
+ *                         accepted, and a part held for a person. Beside them, one check that is
  *                         his alone: his message carries no phone number, no email address and no
  *                         offer to pay him directly (cash, a transfer, his bank details), because
  *                         every contact goes through the business number, the customer pays Handy,
@@ -223,6 +226,8 @@ export function checkPersonMessage(input: PersonMessageInput): PersonMessageChec
     proposedSubject: null,
     // A person acting on the thread is a fresh licence to speak, so the one-reply guard counts nothing against him.
     prompted: 'human_action',
+    // His own message: ordinary job speech is not the composer's invented claim (guards.ts `speaker`).
+    speaker: 'handyman',
     liveQuoteRefs,
     composed: words,
     // The length budget is the desk's own voice (ruling 160): his message has none, and every other guard still runs.

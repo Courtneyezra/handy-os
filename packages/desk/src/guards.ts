@@ -166,6 +166,15 @@ export interface GuardInput {
    * applies: a fixed-line-only reply is Ben's words, and a delivery he licensed carries a link.
    */
   shape?: ReplyShape | null;
+  /**
+   * Who wrote the words. Absent, the desk's composer, and every guard reads as it always has.
+   * `handyman` is the assigned handyman's own message (ruling 262, `checkPersonMessage`): the
+   * safety checks still run. Bringing a thing to this job, a clock time or a same-day arrival,
+   * how the work is going, and a polite sign-off are his to say. A price off the quote, another
+   * day than the booked one, a guarantee, a claim about the business, regulated work, a contact
+   * detail and a day-of-job question before the quote is accepted are still refused.
+   */
+  speaker?: 'handyman';
 }
 
 /**
@@ -375,6 +384,98 @@ function allOf(re: RegExp, text: string): string[] {
   return Array.from(text.matchAll(new RegExp(re.source, 'gi'))).map((m) => m[0]);
 }
 
+/**
+ * Bringing or carrying a thing to this job: "I will bring the worktop". A policy in the same
+ * sentence is still a claim about the business ("we always bring", "our own", "fully insured").
+ * The match is the lexicon's, which stops on the verb, so "always" never reaches this shape.
+ */
+function ordinaryJobBring(sentence: string, match: string): boolean {
+  if (!/^(?:i|we)\s+(?:(?:will|can|just|also)\s+)?(?:bring|brings|carry|carries)$/i.test(match.trim()))
+    return false;
+  return !/\b(?:usually|normally|generally|typically|always|never|our own|supplied|included|cover|covered|insurance|insured|liability|experience|years|trade|qualified|certified|registered|accredited|guarantee|warranty)\b/i.test(
+    sentence,
+  );
+}
+
+/** The first business-claim hit, skipping a handyman's ordinary bring. */
+function businessClaimHit(sentence: string, handyman: boolean): string | null {
+  if (!handyman) return RE_BUSINESS_CLAIM.exec(sentence)?.[0] ?? null;
+  for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi'))) {
+    if (!ordinaryJobBring(sentence, match[0])) return match[0];
+  }
+  return null;
+}
+
+/**
+ * A clock time or a same-day span. "at 9am", "around 9:30", "this afternoon", "20 minutes", "in
+ * two hours" (twelve at most). A weekday, a calendar date, "tomorrow", "tonight", "next week" or a
+ * longer lead time is not this: moving a visit goes through the diary.
+ */
+function handymanArrivalTime(match: string): boolean {
+  const text = match.trim();
+  return (
+    /^(?:(?:at|by|from|around|about)\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock)?$/i.test(text) ||
+    /^(?:later today|this (?:morning|afternoon|evening))$/i.test(text) ||
+    /^(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half a|couple of|few)\s+(?:mins?|minutes?)$/i.test(
+      text,
+    ) ||
+    /^(?:[1-9]|1[0-2]|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half a|couple of|few)\s+(?:hours?|hrs?)$/i.test(
+      text,
+    ) ||
+    /^(?:within|in)\s+(?:[1-9]|1[0-2]|a|an|one|two|three|four|five|six|seven|a couple of|a few)\s+hours?$/i.test(
+      text,
+    )
+  );
+}
+
+/** Saying this visit is nearly done. A guarantee, a fix or replace promise and "come back" are not this. */
+const RE_HANDYMAN_PROGRESS = /\b(?:finish|complete|have (?:it|this|that) done|get (?:it|this|that) done)\b/i;
+
+/** His arrival on the booked day: "I'll be there", "I can come round", "I will be out". */
+const RE_HANDYMAN_VISIT = /\bi(?:'ll| will| can) (?:be (?:there|round|out)|come (?:round|out))\b/i;
+
+/** A same-day marker: a clock time, today, this morning, on my way, running late, in a few minutes. */
+const RE_SAME_DAY =
+  /\b(?:(?:at|around|about|by) \d{1,2}(?::\d{2})?(?:\s*(?:am|pm|o'?clock))?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|today|this (?:morning|afternoon|evening)|on my way|running late|(?:in|within) (?:\d+|a|a few|a couple of|one|two|three|four|five|ten|fifteen|twenty|thirty) min(?:ute)?s?)\b/i;
+
+/** A time reference that names, or may name, another day. */
+const RE_OTHER_DAY = /\b(?:days?|weeks?|weekend|months?|tomorrow|tonight|hours?|hrs?|instead|first thing)\b/i;
+
+/** A visit sentence stays on the booked day: a same-day marker, and every time it names is one. */
+function sameDayVisit(sentence: string): boolean {
+  if (RE_OTHER_DAY.test(sentence) || !RE_SAME_DAY.test(sentence)) return false;
+  return [...allOf(RE_DATE_TIME_DURATION, sentence), ...ordinalDays(sentence)].every(
+    (match) => RE_SAME_DAY.test(match) || handymanArrivalTime(match),
+  );
+}
+
+/** The first commitment hit. His progress passes, and his arrival passes on the booked day only. */
+function commitmentHit(text: string, handyman: boolean): { words: string; visit: boolean } | null {
+  if (!handyman) {
+    const m = RE_COMMITMENT_OR_FAULT.exec(text);
+    return m ? { words: m[0], visit: false } : null;
+  }
+  for (const sentence of sentencesOf(text)) {
+    const visit = RE_HANDYMAN_VISIT.exec(sentence)?.[0];
+    if (visit && !sameDayVisit(sentence)) return { words: visit, visit: true };
+    for (const match of sentence.matchAll(new RegExp(RE_COMMITMENT_OR_FAULT.source, 'gi'))) {
+      if (RE_HANDYMAN_PROGRESS.test(match[0]) || RE_HANDYMAN_VISIT.test(match[0])) continue;
+      return { words: match[0], visit: false };
+    }
+  }
+  return null;
+}
+
+/** "All the best" and "Best wishes" are his sign-off. "We are the best" is not. */
+const RE_SIGN_OFF = /\b(?:all the best|(?:with )?best wishes|best regards)\b/gi;
+
+/** The first banned word, reading past a handyman's sign-off. */
+function voiceHit(sentence: string, handyman: boolean): string | null {
+  const banned = bannedWordMatch(sentence);
+  if (!banned || !handyman || !/^best\.?$/i.test(banned.trim())) return banned;
+  return bannedWordMatch(sentence.replace(RE_SIGN_OFF, ' '));
+}
+
 export function checkDate(input: GuardInput): GuardVerdict {
   const looked = new Set(input.lookedUp ?? []);
   // A bare ordinal is read as a day on its own words (lexicon.ts ordinalDays), not on whether the
@@ -386,7 +487,9 @@ export function checkDate(input: GuardInput): GuardVerdict {
   // Each sentence against its own source (`§drift` row 107): the diary, or the customer's CRM record (an
   // invoice's dates, a visit day), as this run read it and as it stands behind THAT sentence (`factsBehind`).
   for (const sentence of sentencesOf(reply)) {
-    const matches = [...allOf(RE_DATE_TIME_DURATION, sentence), ...ordinalDays(sentence)];
+    const matches = [...allOf(RE_DATE_TIME_DURATION, sentence), ...ordinalDays(sentence)].filter(
+      (match) => input.speaker !== 'handyman' || !handymanArrivalTime(match),
+    );
     if (!matches.length) continue;
     dated = true;
     const diary = factsBehind(input, sentence)
@@ -418,8 +521,10 @@ export function checkCommitment(input: GuardInput): GuardVerdict {
   const updated = input.fixedLines
     .filter((f) => f.kind === 'details_answer')
     .reduce((t, f) => t.split(verbatimKey(f.text)).join(' '), said);
-  const m = RE_COMMITMENT_OR_FAULT.exec(updated);
-  if (m) return fail(`a commitment or an admission of fault appears: "${m[0]}"`);
+  const hit = commitmentHit(updated, input.speaker === 'handyman');
+  if (hit?.visit)
+    return fail(`a visit not tied to a time today ("${hit.words}"): moving a visit goes through the diary`);
+  if (hit) return fail(`a commitment or an admission of fault appears: "${hit.words}"`);
   // Never a promise to come back (the captain's ruling, 18 Sep 2026: "remove that line entirely"):
   // nothing keeps it, so where the desk cannot answer it holds for Ben and says nothing. A fixed line
   // is Ben's own reviewed words and is read as it stands, so only the words around them are checked.
@@ -615,15 +720,15 @@ export function checkBusinessClaim(input: GuardInput): GuardVerdict {
       return fail(
         `the reply says something is included that the quote excludes ("${excluded.value}"): "${s}"`,
       );
-    const m = RE_BUSINESS_CLAIM.exec(s);
-    if (!m || sentenceCitesFact(s, factsBehind(input, s))) continue;
+    const claim = businessClaimHit(s, input.speaker === 'handyman');
+    if (!claim || sentenceCitesFact(s, factsBehind(input, s))) continue;
     // "That covers both jobs" is true or not by the quote's own lines, not by a row about the business: with the
     // live quote's lines cited under the sentence, one for each job it speaks of, it stands (the journey
     // catalogue of 4 Oct 2026, ranked fix 9, where a correct answer about their own quote was refused).
     if (RE_COVERS_THE_JOBS.test(s) && quoteLinesBehind(input, s) >= (RE_MORE_THAN_ONE.test(s) ? 2 : 1))
       continue;
     return fail(
-      `a claim about the business with no reviewed knowledge-base row or quote line behind it${underSentence(input)} ("${m[0]}"): "${s}"`,
+      `a claim about the business with no reviewed knowledge-base row or quote line behind it${underSentence(input)} ("${claim}"): "${s}"`,
     );
   }
   return pass();
@@ -998,7 +1103,7 @@ export function checkLength(input: GuardInput): GuardVerdict {
  */
 export function checkVoice(input: GuardInput): GuardVerdict {
   for (const sentence of ownSentences(input)) {
-    const banned = bannedWordMatch(sentence);
+    const banned = voiceHit(sentence, input.speaker === 'handyman');
     if (banned) return fail(`a word the desk never uses ("${banned}", in "${sentence}")`);
     const third = thirdPersonMatch(sentence);
     if (third)

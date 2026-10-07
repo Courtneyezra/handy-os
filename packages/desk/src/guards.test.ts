@@ -513,6 +513,53 @@ describe('guards', () => {
     );
     expect(wrongRow.guards.business_claim.result).toBe('fail');
   });
+  it('the handyman may bring a thing and name when he will arrive; the composer may not', () => {
+    const bringing = 'Morning, I will bring the worktop at 9.';
+    expect(runGuards(input(bringing)).guards.business_claim.result).toBe('fail');
+    const his = runGuards(input(bringing, { speaker: 'handyman' }));
+    expect(his.guards.business_claim.result).toBe('pass');
+    expect(his.ok).toBe(true);
+
+    const arriving = "I'll be there at 9am.";
+    expect(runGuards(input(arriving)).guards.commitment_fault.result).toBe('fail');
+    expect(runGuards(input(arriving)).guards.date_time_duration.result).toBe('fail');
+    const arrival = runGuards(input(arriving, { speaker: 'handyman' }));
+    expect(arrival.guards.commitment_fault.result).toBe('pass');
+    expect(arrival.guards.date_time_duration.result).toBe('pass');
+    expect(arrival.ok).toBe(true);
+
+    expect(
+      runGuards(input('We always bring our own dust sheets.', { speaker: 'handyman' })).guards.business_claim
+        .result,
+    ).toBe('fail');
+    expect(
+      runGuards(input('I guarantee the work.', { speaker: 'handyman' })).guards.commitment_fault.result,
+    ).toBe('fail');
+    expect(
+      runGuards(input('I can come on Tuesday instead.', { speaker: 'handyman' })).guards.date_time_duration
+        .result,
+    ).toBe('fail');
+    expect(runGuards(input('All the best.')).guards.voice.result).toBe('fail');
+    expect(runGuards(input('All the best.', { speaker: 'handyman' })).guards.voice.result).toBe('pass');
+    for (const words of ['All the best, 100% sorted.', 'All the best etc.'])
+      expect(runGuards(input(words, { speaker: 'handyman' })).guards.voice.result, words).toBe('fail');
+    for (const words of [
+      "I'll be there tomorrow at 9.",
+      'I can come round tomorrow instead.',
+      'See you tonight.',
+    ])
+      expect(runGuards(input(words, { speaker: 'handyman' })).guards.date_time_duration.result, words).toBe(
+        'fail',
+      );
+
+    const parking = 'Is there parking on the drive?';
+    expect(runGuards(input(parking)).guards.ask_ledger.result).toBe('fail');
+    const before = input(parking, { speaker: 'handyman' });
+    expect(before.file.stage).not.toBe('accepted');
+    expect(runGuards(before).guards.ask_ledger.result).toBe('fail');
+    before.file.stage = 'accepted';
+    expect(runGuards(before).guards.ask_ledger.result).toBe('pass');
+  });
   it('business claim: a superlative about us is a claim, and stands only on a reviewed row cited verbatim', () => {
     const superlative = 'We are the top rated handyman firm in Nottingham.';
     const insured = { id: 'kb-insured', approvedWords: "We're fully insured.", reviewed: true };

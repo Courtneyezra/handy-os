@@ -138,6 +138,11 @@ function explainOne(failure: string, message: string): string {
     case 'date_time_duration':
       return cantSend(quoted(failure), 'only a date or time from the diary can be sent - leave it out');
     case 'commitment_fault':
+      if (/moving a visit goes through the diary/.test(failure))
+        return cantSend(
+          quoted(failure),
+          'moving a visit goes through the diary - give a time today, or say you are on your way',
+        );
       return cantSend(quoted(failure), 'it reads as a promise, or as saying it was your fault');
     case 'business_claim':
       return explainClaim(failure);
