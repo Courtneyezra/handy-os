@@ -153,7 +153,15 @@ export function createWorker(options: WorkerOptions): Worker {
     const lastError = errorText(error);
     if (final || row.attempts >= row.maxAttempts) {
       const dead = work && (options.deadHandlers?.[work.type] as DeadHandler | undefined);
-      if (dead) await dead(work);
+      if (dead) {
+        try {
+          await dead(work);
+        } catch (failure) {
+          summary.retried++;
+          options.onError?.(failure);
+          return;
+        }
+      }
       await db
         .update(queueJobs)
         .set({ status: 'dead', finishedAt: now, lockedUntil: null, lastError })

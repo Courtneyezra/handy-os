@@ -369,28 +369,45 @@ describe('work that fails', () => {
     await drain();
     const job = await queue('offer.notify', { maxAttempts: 1 });
     if (exhausted) await t.admin('update queue.jobs set attempts = 1 where dedupe_key = $1', [job.dedupeKey]);
-    const { handlers } = recording({
+    const checkout = await queue('checkout.expire', { maxAttempts: 8, runAt: after(1) });
+    await t.admin('update queue.jobs set attempts = 7 where dedupe_key = $1', [checkout.dedupeKey]);
+    const { ran, handlers } = recording({
       'offer.notify': async () => {
         throw new Error('failed');
       },
     });
-    let now = T0;
+    let now = after(2);
     let attempts = 0;
+    const errors: unknown[] = [];
+    const dead: DeadJob[] = [];
     const w = worker({
       handlers,
       clock: () => now,
       leaseMs: MINUTE,
+      onError: (error) => void errors.push(error),
+      onDead: (job) => void dead.push(job),
       deadHandlers: {
         'offer.notify': async () => {
           if (++attempts === 1) throw new Error('desk unavailable');
         },
       },
     });
-    await expect(w.runDue()).rejects.toThrow('desk unavailable');
-    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'pending' });
+    expect(await w.runDue()).toEqual({ done: 1, retried: 1, dead: 0 });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ message: 'desk unavailable' });
+    expect(dead).toHaveLength(0);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({
+      status: 'pending',
+      locked_until: new Date(now.getTime() + MINUTE),
+      finished_at: null,
+    });
+    expect(ran).toMatchObject([{ type: 'checkout.expire', attempt: 8 }]);
+    expect(await stateOf(checkout.dedupeKey)).toMatchObject({ status: 'done', attempts: 8 });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
     now = after(2 * MINUTE);
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
     expect(attempts).toBe(2);
+    expect(dead).toHaveLength(1);
     expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'dead' });
   });
 
