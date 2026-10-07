@@ -43,6 +43,7 @@ change.
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
 | `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
+| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
 
 ## The rules
 
