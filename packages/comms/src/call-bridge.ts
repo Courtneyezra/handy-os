@@ -43,8 +43,8 @@ import {
   partyArrivedFrom,
   type Principal,
 } from '@handy-os/identity';
-import { raiseCallToReconcile } from '@handy-os/desk';
-import { and, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { raiseException, raiseCallToReconcile } from '@handy-os/desk';
+import { and, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
 import {
@@ -74,6 +74,7 @@ const {
   assignments,
   bridgeCalls,
   businesses,
+  conversations,
   calls,
   documents,
   jobs,
@@ -320,6 +321,23 @@ async function advance(
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
   const moved = { ...row, ...next };
+  if (
+    (to === 'assignee_missed' || to === 'failed' || to === 'missed') &&
+    (row.runId?.startsWith('ben:') || (row.direction === 'inbound' && !row.contractorPartyId)) &&
+    row.conversationId
+  ) {
+    await raiseException(scope, {
+      kind: 'held',
+      reason: 'call_back_now',
+      context: {},
+      key: `call_back_now:${row.id}`,
+      jobId: row.jobId,
+      conversationId: row.conversationId,
+      urgency: 95,
+      by: BRIDGE,
+      at: now,
+    });
+  }
   if (to === 'failed' && (moved.jobId || moved.conversationId)) {
     const callId = await ensureFailedCall(scope, moved, now);
     if (callId) {
@@ -605,7 +623,18 @@ export async function placeAssignedCall(
   }
   if (!prepared.ok || prepared.duplicate) return prepared;
 
-  const urls = bridgeUrls(deps.publicBaseUrl, principal.businessId, prepared.bridgeId);
+  return dialPrepared(db, principal, prepared, deps);
+}
+
+async function dialPrepared(
+  db: Database,
+  context: BusinessContext,
+  prepared: { bridgeId: string; to: string; from: string },
+  deps: BridgeDeps,
+): Promise<PlaceCallResult> {
+  const now = clock(deps);
+  if (!deps.voice) return { ok: false, reason: 'dial_failed' };
+  const urls = bridgeUrls(deps.publicBaseUrl, context.businessId, prepared.bridgeId);
   let sid: string;
   try {
     sid = (
@@ -619,18 +648,108 @@ export async function placeAssignedCall(
       })
     ).sid;
   } catch {
-    await withBusiness(db, principal, async (scope) => {
+    await withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, prepared.bridgeId);
       if (!row || row.parentCallSid || row.status !== 'ringing_assignee') return;
       await advance(scope, row, ['ringing_assignee'], 'failed', { error: 'dial_failed' }, now);
     });
     return { ok: false, reason: 'dial_failed' };
   }
-  await withBusiness(db, principal, async (scope) => {
+  await withBusiness(db, context, async (scope) => {
     const row = await lockBridge(scope, prepared.bridgeId);
     if (row) await attachParentCall(scope, row, sid, now);
   });
   return { ok: true, duplicate: false, bridgeId: prepared.bridgeId, status: 'ringing_assignee' };
+}
+
+/** The worker's call-first act. Ben answers before the customer is dialled. */
+export async function placeBenCall(
+  db: Database,
+  context: BusinessContext,
+  input: { conversationId: string; runId: string },
+  deps: BridgeDeps,
+): Promise<PlaceCallResult> {
+  if (!deps.voice) return { ok: false, reason: 'dial_failed' };
+  const now = clock(deps);
+  const runId = `ben:${input.runId}`;
+  const prepared = await withBusiness(db, context, async (scope) => {
+    // Serialize Ben's claims even though he is not a job's assigned contractor.
+    await scope.tx
+      .select({ id: businesses.id })
+      .from(businesses)
+      .where(eq(businesses.id, scope.businessId))
+      .for('update');
+    const prior = await bridgeByRun(scope, runId);
+    if (prior)
+      return { ok: true as const, duplicate: true as const, bridgeId: prior.id, status: prior.status };
+    const settings = await loadCallSettings(scope);
+    if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
+    const line = await businessLine(scope);
+    if (!line) return { ok: false as const, reason: 'no_business_number' as const };
+    if (!settings.benPhone || settings.benPhone === line.number)
+      return { ok: false as const, reason: 'no_assignee_phone' as const };
+    if (await benBusy(scope)) return { ok: false as const, reason: 'assignee_busy' as const };
+    const [conversation] = await scope.tx
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
+    if (!conversation) return { ok: false as const, reason: 'not_found' as const };
+    const customerPhone = await phoneOf(scope, conversation.partyId);
+    if (!customerPhone || customerPhone === line.number)
+      return { ok: false as const, reason: 'no_customer_phone' as const };
+    if (await optOutBarring(scope, conversation.partyId, 'service_reply'))
+      return { ok: false as const, reason: 'do_not_contact' as const };
+    const bridgeId = randomUUID();
+    await scope.tx
+      .insert(bridgeCalls)
+      .values({
+        id: bridgeId,
+        businessId: scope.businessId,
+        conversationId: conversation.id,
+        customerPartyId: conversation.partyId,
+        jobId: conversation.jobId,
+        direction: 'outbound',
+        status: 'ringing_assignee',
+        runId,
+        whisper: bridgeWhisper({ businessName: line.name, customerName: null, jobTitle: null }),
+        occurredAt: now,
+        updatedAt: now,
+      });
+    await appendEvent(scope, {
+      type: 'bridge.opened',
+      actor: BRIDGE,
+      subjectId: bridgeId,
+      payload: { direction: 'outbound', status: 'ringing_assignee' },
+      idempotencyKey: `bridge.opened:${bridgeId}`,
+      occurredAt: now,
+      channel: 'call',
+      partyId: conversation.partyId,
+    });
+    return {
+      ok: true as const,
+      duplicate: false as const,
+      bridgeId,
+      to: settings.benPhone,
+      from: line.number,
+    };
+  });
+  if (!prepared.ok || prepared.duplicate) return prepared;
+  return dialPrepared(db, context, prepared, deps);
+}
+
+export async function benBusy(scope: BusinessScope): Promise<boolean> {
+  const rows = await scope.tx
+    .select({ id: bridgeCalls.id })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, scope.businessId),
+        inArray(bridgeCalls.status, [...OPEN]),
+        or(like(bridgeCalls.runId, 'ben:%'), eq(bridgeCalls.status, 'ringing_business')),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 function recordingOn(row: Bridge): boolean {
@@ -669,7 +788,7 @@ export async function onAssigneeAnswered(
   deps: BridgeDeps,
 ): Promise<string> {
   const now = clock(deps);
-  return withBusiness(db, context, async (scope) => {
+  const twiml = await withBusiness(db, context, async (scope) => {
     let row = await lockBridge(scope, bridgeId);
     if (!row || row.direction !== 'outbound') return HANGUP_TWIML;
     if (answer.callSid) row = await attachParentCall(scope, row, answer.callSid, now);
@@ -701,6 +820,8 @@ export async function onAssigneeAnswered(
     const next = await advance(scope, row, ['ringing_assignee'], 'connecting', { recording }, now);
     return customerDial(settings, next, customerPhone, line.number, deps.publicBaseUrl, scope.businessId);
   });
+  await ensureMissedText(db, context, bridgeId, deps);
+  return twiml;
 }
 
 /**
@@ -734,6 +855,7 @@ export async function onAssigneeStatus(
     if (row.status === 'connected' && callStatus === 'completed') return 'finish' as const;
     return null;
   });
+  await ensureMissedText(db, context, bridgeId, deps);
   if (follow === 'finish')
     await finishConnected(db, context, bridgeId, ['connected'], status.durationSeconds, deps);
 }
@@ -1074,14 +1196,20 @@ async function ensureMissedText(
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { send: false as const, sent: false };
     if (row.missedTextTurnId) return { send: false as const, sent: true };
-    if ((row.status !== 'customer_missed' && row.status !== 'missed') || !row.customerPartyId || row.error)
+    const benMissed = row.runId?.startsWith('ben:') && row.status === 'assignee_missed';
+    if (
+      (!benMissed && row.status !== 'customer_missed' && row.status !== 'missed') ||
+      !row.customerPartyId ||
+      (row.error && !benMissed)
+    )
       return { send: false as const, sent: false };
     const settings = await loadCallSettings(scope);
     return {
       send: true as const,
       partyId: row.customerPartyId,
       jobId: row.jobId,
-      body: row.direction === 'outbound' ? settings.customerMissedText : settings.missedCallText,
+      body:
+        row.direction === 'outbound' && !benMissed ? settings.customerMissedText : settings.missedCallText,
     };
   });
   if (!cue.send) return cue.sent;
@@ -1165,7 +1293,9 @@ async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): 
   const to =
     leg === 'assignee' && row.contractorPartyId
       ? await phoneOf(scope, row.contractorPartyId)
-      : settings.businessFallback;
+      : row.contractorPartyId
+        ? settings.businessFallback
+        : settings.benPhone;
   if (!to) return HANGUP_TWIML;
   return (await inboundDial(scope, row, leg, to, deps)) ?? HANGUP_TWIML;
 }
@@ -1283,7 +1413,10 @@ export async function beginInboundCall(
       }
     }
     const leg = nextInboundLeg(
-      { assignee: assigneePhone, business: settings.businessFallback },
+      {
+        assignee: assigneePhone,
+        business: contractorPartyId ? settings.businessFallback : settings.benPhone,
+      },
       { assignee: false, business: false },
       line.number,
     );
@@ -1315,7 +1448,7 @@ export async function beginInboundCall(
     if (leg === 'text') return { kind: 'miss' as const, bridgeId };
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { kind: 'hangup' as const };
-    const dialTo = leg === 'assignee' ? assigneePhone : settings.businessFallback;
+    const dialTo = leg === 'assignee' ? assigneePhone : settings.benPhone;
     const twiml = dialTo ? await inboundDial(scope, row, leg, dialTo, deps) : null;
     if (twiml) return { kind: 'twiml' as const, twiml };
     if (row.status === 'ringing_assignee' || row.status === 'ringing_business') {

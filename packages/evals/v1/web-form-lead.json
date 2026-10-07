@@ -25,6 +25,34 @@
               "noPrice": true
             }
           ]
+        },
+        {
+          "do": "customer",
+          "channel": "sms",
+          "text": "It is the kitchen mixer tap, dripping even when closed.",
+          "checkpoints": [
+            {
+              "id": "call-offered",
+              "title": "A call is offered after he has described the job",
+              "replied": true,
+              "says": ["Would a quick call help?"],
+              "rulings": [250, 258]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "channel": "sms",
+          "text": "Now please",
+          "checkpoints": [
+            {
+              "id": "call-now",
+              "title": "Ben is rung from the business number before the customer",
+              "replied": true,
+              "says": ["give you a ring now"],
+              "rulings": [250]
+            }
+          ]
         }
       ]
     }

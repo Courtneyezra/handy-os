@@ -312,3 +312,11 @@ export function lateMediaAckLine(
     kbId: null,
   };
 }
+
+/** A direct question about automation is held for Ben; the desk never denies it. */
+export const REAL_PERSON_CALL_LINE = 'Would you like a call with Ben now?';
+export function asksIfRealPerson(body: string): boolean {
+  return /\b(?:are you (?:a |an )?(?:real (?:person|human)|human|person|bot|robot|ai|automated)|is this (?:a |an )?(?:real (?:person|human)|bot|robot|ai|automated)|am i (?:talking|speaking|chatting) (?:to|with) (?:a |an )?(?:real )?(?:person|human|bot|ai)|(?:are|is) (?:these|this) (?:messages? |replies? )?automated)\b/i.test(
+    body,
+  );
+}

@@ -40,6 +40,7 @@ void (true satisfies ReminderStepsMatch);
 
 export const QUEUE_REGISTRY = {
   /** A scoped draft is ready: start the existing matching and offer chain. */
+  'call.remind': { payload: z.strictObject({ exceptionId: id }) },
   'offer.start': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** Tell the handyman a job has been offered to him. */
   'offer.notify': { payload: z.strictObject({ offerId: id }) },

@@ -741,3 +741,39 @@ describe('the exceptions queue', () => {
     );
   });
 });
+
+it('shows overdue human contact and the first-contact time on Ben’s desk', async () => {
+  renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', {
+        items: [],
+        leads: [
+          {
+            conversationId: '00000000-0000-4000-8000-000000000901',
+            customerName: 'Test Waiting Lead',
+            firstInboundAt: '2026-10-06T10:00:00Z',
+            firstHumanContactAt: null,
+            elapsedMinutes: 6,
+            workingMinutes: 6,
+            overdue: true,
+          },
+          {
+            conversationId: '00000000-0000-4000-8000-000000000902',
+            customerName: 'Test Contacted Lead',
+            firstInboundAt: '2026-10-06T10:00:00Z',
+            firstHumanContactAt: '2026-10-06T10:03:00Z',
+            elapsedMinutes: 3,
+            workingMinutes: 3,
+            overdue: false,
+          },
+        ],
+      }),
+    },
+    at: '/desk',
+  });
+  const section = await screen.findByRole('region', { name: 'Speed to lead' });
+  expect(within(section).getByText('Human contact overdue.')).toBeInTheDocument();
+  expect(within(section).getByText('Waiting 6 working minutes for human contact')).toBeInTheDocument();
+  expect(within(section).getByText('First human contact after 3 minutes')).toBeInTheDocument();
+});

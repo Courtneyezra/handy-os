@@ -19,6 +19,8 @@ export {
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
+  placeBenCall,
+  benBusy,
   type AssigneeAnswer,
   type BridgeDeps,
   type BridgeLegStatus,

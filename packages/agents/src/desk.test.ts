@@ -921,3 +921,18 @@ describe('a conversation that is ready and waiting on a lane that is not built',
     expect(second.file.held).toHaveLength(0);
   });
 });
+
+describe('a customer asks whether the desk is a real person', () => {
+  it.each(['Are you a real person?', 'Is this a bot?', 'Am I speaking to a human?'])(
+    'offers Ben and holds the turn without a model reply: %s',
+    async (text) => {
+      const door = tapDoor(['Yes I am a person.']);
+      const { file, result, received } = await door.message({ from: DRAMA_PHONE, text });
+      expect(received.join(' ')).toBe('Would you like a call with Ben now?');
+      expect(result.decision).toBe('hold');
+      expect(result.calls).toEqual([]);
+      expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
+      expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
+    },
+  );
+});

@@ -5,8 +5,9 @@
  * ever send for the business whose queue it was built to work.
  */
 import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
-import { detectOptOut, type Providers } from '@handy-os/comms';
+import { detectOptOut, type Providers, type BridgeDeps } from '@handy-os/comms';
 import type { BusinessContext, Database } from '@handy-os/db';
+import { callFirst } from './call-first';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import { quotingLane } from './quote-draft';
@@ -14,6 +15,8 @@ import { quotingLane } from './quote-draft';
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
   providers: Providers;
+  /** The same voice and recording adapters used by the API bridge. */
+  bridge?: BridgeDeps;
   /**
    * What the desk is handed besides its gate: the model client (unset, the model layer's own, which
    * reads no key until a call is made and falls back to its standby by itself, ruling 198), the
@@ -34,6 +37,14 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,
+    callOffer:
+      deps.desk?.callOffer ??
+      callFirst(
+        db,
+        context,
+        deps.bridge ? { ...deps.bridge, providers: deps.providers } : undefined,
+        deps.now ?? (() => new Date()),
+      ),
     quoting: deps.desk?.quoting ?? quotingLane(db, context, client),
     gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
     detectOptOut: (body) => {

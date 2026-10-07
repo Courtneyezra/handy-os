@@ -11,6 +11,7 @@ import {
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
+import { remindCallback } from '@handy-os/scheduling';
 import { sendBalanceNotices } from './balance-notice';
 import type { QueueHandlers } from './queue';
 
@@ -41,6 +42,10 @@ export function queueHandlers({
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
+    'call.remind': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        remindCallback(scope, work.payload.exceptionId, now),
+      ),
     'offer.start': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         startDraftOfferChain(scope, work.payload, now, offerChain),

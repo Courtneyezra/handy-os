@@ -1,0 +1,139 @@
+/** Ben's callback diary. Reservations live on the desk's exception rows, with their event. */
+import { systemActor } from '@handy-os/contracts';
+import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { raiseException } from '@handy-os/desk';
+import { and, eq, isNull } from 'drizzle-orm';
+import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
+
+const { businesses, exceptions } = schema;
+const CALLBACK = systemActor('call_first');
+const HALF_HOUR = 30 * 60_000;
+export interface CallbackSlot {
+  startsAt: string;
+  endsAt: string;
+  label: string;
+}
+const day = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const time = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+async function reservations(scope: BusinessScope) {
+  return scope.tx
+    .select({ context: exceptions.context })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.kind, 'held'),
+        eq(exceptions.reason, 'callback_booked'),
+        isNull(exceptions.resolvedAt),
+      ),
+    );
+}
+function occupied(rows: Awaited<ReturnType<typeof reservations>>, start: number, end: number) {
+  return rows.some(({ context }) => {
+    const callback = (context as { callback?: { startsAt: string; endsAt: string } }).callback;
+    return callback && Date.parse(callback.startsAt) < end && Date.parse(callback.endsAt) > start;
+  });
+}
+/** The next three free half-hour callbacks, in Ben's working hours. */
+export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise<CallbackSlot[]> {
+  const rows = await reservations(scope);
+  let cursor = Math.ceil((at.getTime() + 1) / HALF_HOUR) * HALF_HOUR;
+  const slots: CallbackSlot[] = [];
+  for (let i = 0; i < 336 && slots.length < 3; i++) {
+    const start = nextWorkingSlot(new Date(cursor), OFFICE_HOURS);
+    const end = new Date(start.getTime() + HALF_HOUR);
+    if (
+      isWithinClock(new Date(end.getTime() - 1), OFFICE_HOURS) &&
+      !occupied(rows, start.getTime(), end.getTime())
+    )
+      slots.push({
+        startsAt: start.toISOString(),
+        endsAt: end.toISOString(),
+        label: `${day.format(start)}, ${time.format(start).replace(/\s/g, '').toLowerCase()}`,
+      });
+    cursor = end.getTime();
+  }
+  return slots;
+}
+/** Recheck under a business lock: two customers cannot reserve the same callback. */
+export async function bookCallback(
+  scope: BusinessScope,
+  conversationId: string,
+  slot: CallbackSlot,
+  at: Date,
+) {
+  await scope.tx
+    .select({ id: businesses.id })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId))
+    .for('update');
+  const key = `callback:${conversationId}:${slot.startsAt}`;
+  const [prior] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, key)));
+  if (prior) return { ok: true as const };
+  const available = await nextCallbackSlots(scope, at);
+  if (!available.some((s) => s.startsAt === slot.startsAt && s.endsAt === slot.endsAt))
+    return { ok: false as const, reason: 'taken' as const, message: 'That callback is no longer free.' };
+  const booked = await raiseException(scope, {
+    kind: 'held',
+    reason: 'callback_booked',
+    key,
+    conversationId,
+    jobId: null,
+    context: { callback: { startsAt: slot.startsAt, endsAt: slot.endsAt } },
+    by: CALLBACK,
+    at,
+  });
+  await enqueueJob(
+    scope,
+    {
+      type: 'call.remind',
+      payload: { exceptionId: booked.id },
+      dedupeKey: `call.remind:${booked.id}`,
+      runAt: new Date(slot.startsAt),
+    },
+    at,
+  );
+  return { ok: true as const };
+}
+/** The callback is due: put an urgent reminder on Ben's desk, once, unless he has closed it. */
+export async function remindCallback(scope: BusinessScope, exceptionId: string, at: Date) {
+  const [row] = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.id, exceptionId),
+        eq(exceptions.reason, 'callback_booked'),
+        isNull(exceptions.resolvedAt),
+      ),
+    );
+  if (!row || !row.conversationId) return;
+  const callback = (row.context as { callback?: { startsAt: string; endsAt: string } }).callback;
+  if (!callback || Date.parse(callback.startsAt) > at.getTime()) return;
+  await raiseException(scope, {
+    kind: 'held',
+    reason: 'call_back_now',
+    key: `call.remind:${row.id}`,
+    jobId: row.jobId,
+    conversationId: row.conversationId,
+    context: { callback },
+    urgency: 95,
+    by: CALLBACK,
+    at,
+  });
+}

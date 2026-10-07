@@ -65,6 +65,8 @@ import {
   asksProposed,
   bookedLineText,
   callOfferLine,
+  REAL_PERSON_CALL_LINE,
+  asksIfRealPerson,
   carriedAddressGuardOn,
   chooseChannel,
   complaintWithNewWorkReason,
@@ -889,6 +891,34 @@ export class Desk implements DeskLike {
     if (optedOut) {
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
+    }
+
+    if (asksIfRealPerson(turn.body)) {
+      this.holdFor(file, 'callback', 'real_person_question: offer a call with Ben now', { turn });
+      const held = this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'real person question held for Ben',
+        'hold',
+      );
+      const result = await this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        { kind: 'callback_to_ben', text: REAL_PERSON_CALL_LINE, kbId: null },
+        held,
+      );
+      if (result.delivered)
+        recordOffer(file, {
+          at: this.now(),
+          turnId: result.landedTurnId ?? null,
+          nowOffered: true,
+          slots: [],
+        });
+      return result;
     }
 
     // 1. Route. No quote is live until the Quoting lane exists, so no figure may be read from one.

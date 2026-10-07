@@ -49,6 +49,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     return Promise.resolve();
   };
   const handlers: QueueHandlers = {
+    'call.remind': note,
     'offer.start': note,
     'offer.notify': note,
     'offer.expire': note,
@@ -71,20 +72,27 @@ const queue = (
   return withBusiness(t.db, options.business ?? seeded.first, async (scope) => {
     await enqueueJob(
       scope,
-      type === 'escalation.notify'
-        ? { type, payload: { jobId: offerId, reason: 'no_match' }, dedupeKey, ...options }
-        : type === 'handyman.notify'
-          ? {
-              type,
-              payload: { jobId: offerId, contractorPartyId: offerId, kind: 'job_change', subjectId: offerId },
-              dedupeKey,
-              ...options,
-            }
-          : type === 'checkout.expire' || type === 'checkout.cancel_payment'
-            ? { type, payload: { checkoutId: offerId }, dedupeKey, ...options }
-            : type === 'invoice.remind'
-              ? { type, payload: { invoiceId: offerId, step: 7 }, dedupeKey, ...options }
-              : { type, payload: { offerId }, dedupeKey, ...options },
+      type === 'call.remind'
+        ? { type, payload: { exceptionId: offerId }, dedupeKey, ...options }
+        : type === 'escalation.notify'
+          ? { type, payload: { jobId: offerId, reason: 'no_match' }, dedupeKey, ...options }
+          : type === 'handyman.notify'
+            ? {
+                type,
+                payload: {
+                  jobId: offerId,
+                  contractorPartyId: offerId,
+                  kind: 'job_change',
+                  subjectId: offerId,
+                },
+                dedupeKey,
+                ...options,
+              }
+            : type === 'checkout.expire' || type === 'checkout.cancel_payment'
+              ? { type, payload: { checkoutId: offerId }, dedupeKey, ...options }
+              : type === 'invoice.remind'
+                ? { type, payload: { invoiceId: offerId, step: 7 }, dedupeKey, ...options }
+                : { type, payload: { offerId }, dedupeKey, ...options },
       T0,
     );
     return { offerId, dedupeKey };

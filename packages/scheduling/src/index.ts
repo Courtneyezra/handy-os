@@ -103,3 +103,5 @@ export {
   workingMillisBetween,
   type WorkingClock,
 } from './working-hours';
+
+export { nextCallbackSlots, bookCallback, remindCallback, type CallbackSlot } from './callbacks';
