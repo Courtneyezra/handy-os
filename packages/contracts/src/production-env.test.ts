@@ -115,4 +115,14 @@ describe('staging boot', () => {
   ])('refuses unsafe %s before opening connections', (key, value) => {
     expect(() => loadProductionConfig({ ...stagingEnv(), [key]: value })).toThrow(ProductionConfigError);
   });
+  it('applies the staging checks when HANDY_HOST carries surrounding whitespace', () => {
+    expect(() =>
+      loadProductionConfig({
+        ...stagingEnv(),
+        HANDY_HOST: 'staging \n',
+        STRIPE_SECRET_KEY: 'sk_live_invented',
+        HANDY_STAGING_DATABASE_HOST: 'other.example.invalid',
+      }),
+    ).toThrow(/DATABASE_URL.*STRIPE_SECRET_KEY/);
+  });
 });
