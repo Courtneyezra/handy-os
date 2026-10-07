@@ -4,13 +4,11 @@ import { pence } from './pence';
 
 /**
  * The payment provider seam. The business is the merchant: it takes the customer's whole payment and
- * later sends the handyman his payout. Stripe is the intended provider, behind this interface.
+ * later sends the handyman his payout. Stripe (`stripe.ts`) is the live provider, behind this interface.
  *
- * Nothing here is a live integration: no provider's library is adopted, no key is read and no
- * network call is made. The fake below is for tests. `createUnavailablePaymentProvider` is what the
- * production process holds until a live adapter exists: it refuses to move money. An adapter moves
- * no money in the books either: what it reports is recorded through `recordCustomerPayment`,
- * `refundCustomer` and `markPayoutPaid`, which post to the one ledger.
+ * The fake below and the Stripe adapter implement this seam. An adapter moves no money in the
+ * books either: what it reports is recorded through `recordCustomerPayment`, `refundCustomer` and
+ * `markPayoutPaid`, which post to the one ledger.
  */
 
 export const PROVIDER_STATUSES = ['pending', 'succeeded', 'failed', 'cancelled'] as const;
@@ -27,6 +25,8 @@ export interface PaymentRequest {
    * the invoice is issued when the money arrives.
    */
   invoiceId?: string;
+  businessId?: string;
+  checkoutId?: string;
   /** Where the customer is sent once they have paid. */
   returnUrl?: string;
   /** After this the provider takes no payment for it: the price it was asked for is no longer held. */
@@ -63,6 +63,11 @@ export interface ProviderTransfer {
 }
 
 export interface RefundRequest {
+  businessId?: string;
+  /** Persisted Checkout references for this job, supplied inside business scope. */
+  paymentReferences?: string[];
+  /** The exception id used by the existing refund ledger path. */
+  ledgerKey?: string;
   /** The same for a retry of the same refund: the provider answers with the first one. */
   idempotencyKey: string;
   amountPence: number;
@@ -85,7 +90,9 @@ export interface ProviderRefund {
 export interface PaymentEvent {
   /** The provider's id for this telling: the same event delivered twice has the same one. */
   id: string;
-  type: 'payment.succeeded' | 'payment.failed';
+  type: 'payment.succeeded' | 'payment.failed' | 'payment.expired' | 'payment.refunded';
+  businessId?: string;
+  refundRequest?: RefundRequest;
   /** The provider's reference for the payment. */
   reference: string;
   amountPence: number;
@@ -202,9 +209,9 @@ let sequence = 0;
 const LIVE_PAYMENT_REFUSAL = 'the live payment provider is not built; refusing to move money';
 
 /**
- * The payment provider the production process holds. Stripe's keys are checked at boot, and this
- * still refuses every movement of money: taking a payment, refunding one, and paying a handyman.
- * A webhook is not a payment event.
+ * The payment provider the production worker holds when Stripe is not configured. It refuses every
+ * movement of money: taking a payment, refunding one, and paying a handyman. A webhook is not a
+ * payment event.
  */
 export function createUnavailablePaymentProvider(): PaymentProvider {
   const refuse = (): Promise<never> => Promise.reject(new Error(LIVE_PAYMENT_REFUSAL));

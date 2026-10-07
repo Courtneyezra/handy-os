@@ -60,6 +60,18 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const settle = async (
+  scope: BusinessScope,
+  provider: PaymentProvider,
+  invoiceId: string,
+  reference: string | null,
+) =>
+  settleBalancePayment(scope, {
+    invoiceId,
+    by: TEST,
+    provider: provider.name,
+    payment: reference ? await provider.getPayment(reference) : null,
+  });
 const DAY = 86_400_000;
 const at = new Date('2026-10-12T10:00:00Z');
 const handyman = () => seeded.first.parties.contractor;
@@ -101,6 +113,42 @@ async function readyJob(
 }
 
 describe('presenting the balance', () => {
+  it('asks again for a changed balance when it moved while the provider was being asked', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const inner = createFakePaymentProvider();
+    const amounts = new Map<string, number>();
+    const asked: number[] = [];
+    let moveBalance = true;
+    const provider: PaymentProvider = {
+      ...inner,
+      requestPayment: async (request) => {
+        const before = amounts.get(request.idempotencyKey);
+        if (before !== undefined && before !== request.amountPence)
+          throw new Error('idempotency key reused with different parameters');
+        amounts.set(request.idempotencyKey, request.amountPence);
+        asked.push(request.amountPence);
+        if (moveBalance) {
+          moveBalance = false;
+          await first((scope) => pay(scope, prepared.invoice.invoiceId, 1000, at));
+        }
+        return inner.requestPayment(request);
+      },
+    };
+    const complete = () =>
+      completeJob(
+        t.db,
+        seeded.first,
+        { jobId: prepared.jobId, by: TEST },
+        { provider, pdf, deliver: recording().deliver, at },
+      );
+    await expect(complete()).rejects.toBeInstanceOf(MoneyRuleError);
+    const presented = await complete();
+    expect(asked).toEqual([6000, 5000]);
+    expect(presented).toMatchObject({ presented: true, balancePence: 5000 });
+    expect((await complete()).providerReference).toBe(presented.providerReference);
+    expect(asked).toEqual([6000, 5000]);
+  });
+
   it('invoices the outstanding amount, with the VAT inside it, and queues the cadence', async () => {
     const prepared = await first((scope) => readyJob(scope));
     expect(prepared.invoice).toMatchObject({
@@ -269,9 +317,7 @@ describe('presenting the balance', () => {
             row.payload.invoiceId === presented.invoiceId,
         ),
       ).toBe(false);
-      expect(
-        await settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
-      ).toEqual({
+      expect(await settle(scope, provider, presented.invoiceId, presented.providerReference)).toEqual({
         outcome: 'nothing_due',
       });
     });
@@ -368,16 +414,12 @@ describe('paying the balance and reminding', () => {
     if (!reference) throw new Error('the balance was not asked of the provider');
 
     expect(
-      await first((scope) =>
-        settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
-      ),
+      await first((scope) => settle(scope, provider, presented.invoiceId, presented.providerReference)),
     ).toEqual({ outcome: 'pending' });
 
     inner.failPayment(reference);
     expect(
-      await first((scope) =>
-        settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
-      ),
+      await first((scope) => settle(scope, provider, presented.invoiceId, presented.providerReference)),
     ).toEqual({ outcome: 'failed' });
   });
 
@@ -393,21 +435,19 @@ describe('paying the balance and reminding', () => {
     if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
     inner.settlePayment(presented.providerReference, new Date('2026-10-20T15:00:00Z'));
     const settled = await first((scope) =>
-      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+      settle(scope, provider, presented.invoiceId, presented.providerReference),
     );
     expect(settled).toMatchObject({
       outcome: 'recorded',
       payment: { recorded: true, vatPence: 1000, invoicePaid: true },
     });
     const replay = await first((scope) =>
-      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+      settle(scope, provider, presented.invoiceId, presented.providerReference),
     );
     expect(replay).toMatchObject({ outcome: 'recorded', payment: { recorded: false, invoicePaid: true } });
     const unpresented = await first((scope) => readyJob(scope));
     await expect(
-      first((scope) =>
-        settleBalancePayment(scope, provider, { invoiceId: unpresented.invoice.invoiceId, by: TEST }),
-      ),
+      first((scope) => settle(scope, provider, unpresented.invoice.invoiceId, null)),
     ).rejects.toBeInstanceOf(BalanceNotRequestedError);
   });
 
@@ -544,7 +584,7 @@ describe('sign-off', () => {
     const signedOffAt = new Date('2026-10-20T16:00:00Z');
     inner.settlePayment(presented.providerReference, signedOffAt);
     const signed = await first(async (scope) => {
-      await settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST });
+      await settle(scope, provider, presented.invoiceId, presented.providerReference);
       return sign(scope, prepared.jobId, signedOffAt);
     });
     expect(signed.closed).toBe(true);
@@ -578,7 +618,7 @@ describe('sign-off', () => {
     if (!presented.providerReference) throw new Error('the balance was not asked of the provider');
     inner.settlePayment(presented.providerReference, at);
     const signed = await first(async (scope) => {
-      await settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST });
+      await settle(scope, provider, presented.invoiceId, presented.providerReference);
       return sign(scope, prepared.jobId);
     });
     expect(signed.payout.cisInScope).toBe(false);
@@ -868,7 +908,7 @@ describe('accepted extra work on the invoice', () => {
 
     inner.settlePayment(presented.providerReference!, new Date('2026-10-20T15:00:00Z'));
     const settled = await first((scope) =>
-      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+      settle(scope, provider, presented.invoiceId, presented.providerReference),
     );
     expect(settled).toMatchObject({
       outcome: 'recorded',

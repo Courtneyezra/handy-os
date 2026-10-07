@@ -1,9 +1,4 @@
-/**
- * The production API: one business and live channel providers. No payment provider is configured
- * until a live one is built: the quote page offers no book-and-pay, and a refund Ben resolves is
- * refused. Stripe's keys are checked before this runs. Nothing here calls a provider until a request
- * asks it to.
- */
+/** Production API: one business, live channels, and Stripe card payments and refunds. */
 import {
   createDeepgramCallTranscriber,
   createResendProvider,
@@ -14,7 +9,7 @@ import {
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
-import { documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
+import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
@@ -54,6 +49,14 @@ export function createProductionApp(
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
   const providers = { messaging, email };
+  const payments =
+    config.stripeSecretKey && config.stripeWebhookSecret
+      ? createStripePaymentProvider({
+          secretKey: config.stripeSecretKey,
+          businessId: config.businessId,
+          returnUrl: config.webBaseUrl,
+        })
+      : null;
   const transcriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
@@ -87,6 +90,7 @@ export function createProductionApp(
   return createApp({
     auth,
     photos,
+    ...(payments ? { payments } : {}),
     providers,
     notices: { providers },
     delivery: { providers },
@@ -96,7 +100,7 @@ export function createProductionApp(
       transcriber,
     },
     quotePage: {
-      payments: null,
+      payments,
       documents,
       paymentWebhookSecretFor: (businessId) => (ours(businessId) ? config.stripeWebhookSecret : null),
       publicBaseUrl: config.publicBaseUrl,

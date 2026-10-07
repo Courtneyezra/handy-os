@@ -43,7 +43,8 @@ change.
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `object-store.ts`                                 | The S3-compatible file store for job files and invoice PDFs, its in-memory fake, and signed upload and read links                           |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
-| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, its in-memory fake, and the one production holds until Stripe is built  |
+| `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                  |
+| `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, verified webhooks and job-scoped refunds                         |
 | `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
 
 ## The rules
@@ -130,9 +131,8 @@ but not yet done are the accountant's.
 
 ## Not built
 
-- **No live payment provider.** `provider.ts` is an interface, a test fake and an unavailable-provider
-  adapter. Production refuses checkout until Stripe is configured; see [deploy.md](../../docs/deploy.md).
-  Stripe Connect is a later change.
+- **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
+  contractor payouts require a later Stripe Connect onboarding integration.
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
@@ -156,7 +156,8 @@ The customer has one invoice. When the work is finished, the balance is what tha
 outstanding: presented, not issued again.
 
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
-  after that date; the provider is not given an expiry.
+  after that date; the provider is not given an expiry. Stripe uses a Payment Link limited to one
+  completed payment, opening a fresh Checkout session when the customer returns.
 - Reminders go on days 7, 14 and 21. A reminder's opening words come from the UK date it is sent
   on (`reminderLead`): before the due date it is friendly, on it the balance is due today, and only
   after it is the balance overdue. Day 30 tells the operator and sends the customer nothing

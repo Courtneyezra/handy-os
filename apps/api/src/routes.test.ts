@@ -41,6 +41,7 @@ import {
   type PaymentProvider,
   pricedLine,
   recordCustomerPayment,
+  refundCustomer,
 } from '@handy-os/money';
 import { onAssigneeStatus } from '@handy-os/comms';
 import {
@@ -1039,6 +1040,41 @@ describe('POST /v1/desk/exceptions', () => {
     expect(asked).toHaveLength(2);
     expect(asked[1]).toBe(asked[0]);
     expect(await taken(jobId)).toBe(before - 3_000);
+  });
+
+  it('closes the card when the provider’s refund webhook has already posted the refund', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.refund(subjectId);
+    const jobId = fixtures.first.jobs.gutter;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, { jobId, subjectId, amountPence: 1_500, by: systemActor('test') }),
+    );
+    const before = await taken(jobId);
+    const webhookFirst: PaymentProvider = {
+      ...payments,
+      refundPayment: async (request) => {
+        const confirmed = await payments.refundPayment(request);
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          await refundCustomer(scope, {
+            jobId,
+            amountPence: confirmed.amountPence,
+            by: systemActor('payment-provider'),
+            at: new Date(),
+            idempotencyKey: request.ledgerKey!,
+          });
+          await resolveException(scope, { key, resolution: 'refunded', by: systemActor('payment-provider') });
+        });
+        return confirmed;
+      },
+    };
+    const resolved = await post(
+      'resolveException',
+      key,
+      { resolution: 'refunded' },
+      { as: 'operator', refunds: webhookFirst },
+    );
+    expect(resolved.status).toBe(200);
+    expect(await taken(jobId)).toBe(before - 1_500);
   });
 
   it('counts every refund on a job towards Ben’s £250: one that would take it past is the founder’s', async () => {

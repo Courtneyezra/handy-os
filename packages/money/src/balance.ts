@@ -69,7 +69,7 @@ import { readMoneySetting } from './settings';
 import { recordCustomerPayment, type RecordedPayment } from './invoices';
 import { formatPounds } from './pence';
 import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
-import type { PaymentProvider } from './provider';
+import type { PaymentProvider, ProviderPayment } from './provider';
 import { jobStatementFor, loadIssuer } from './statements';
 
 const { documents, invoices, jobs, parties, properties, senderIdentities } = schema;
@@ -361,19 +361,13 @@ export async function loadInvoicePdf(
   return (await store.get(storageKey))?.bytes ?? null;
 }
 
-async function presentBalance(
-  scope: BusinessScope,
-  input: { jobId: string; by: Actor },
-  provider: PaymentProvider,
-  pdfDelivery: InvoicePdfDelivery,
-  at: Date,
-): Promise<PresentedBalance> {
+async function completableInvoice(scope: BusinessScope, jobId: string) {
   const [job] = await scope.tx
     .select()
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
-  if (!job) throw new NotFoundError('job', input.jobId);
+  if (!job) throw new NotFoundError('job', jobId);
   if (!isReady(job.stage) && job.stage !== 'done' && job.stage !== 'closed') {
     throw new JobNotCompletableError(job.id, job.stage);
   }
@@ -399,7 +393,29 @@ async function presentBalance(
       and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, job.id), ne(invoices.status, 'void')),
     )
     .for('update');
-  if (!invoice) throw new NotFoundError('invoice', input.jobId);
+  if (!invoice) throw new NotFoundError('invoice', jobId);
+  return { job, invoice, propertyId: job.propertyId };
+}
+
+/** The balance the provider must be asked for before the job is presented, or null when none is. */
+async function balanceToRequest(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ invoiceId: string; jobId: string; amountPence: number } | null> {
+  const { job, invoice } = await completableInvoice(scope, jobId);
+  if (invoice.balancePresentedAt) return null;
+  const { balancePence } = await balanceInvoice(scope, invoice.id);
+  return balancePence > 0 ? { invoiceId: invoice.id, jobId: job.id, amountPence: balancePence } : null;
+}
+
+async function presentBalance(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  requested: { provider: string; amountPence: number; payment: ProviderPayment | null },
+  pdfDelivery: InvoicePdfDelivery,
+  at: Date,
+): Promise<PresentedBalance> {
+  const { job, invoice, propertyId } = await completableInvoice(scope, input.jobId);
 
   if (isReady(job.stage)) {
     await scope.tx
@@ -427,15 +443,11 @@ async function presentBalance(
       balancePayUrl: string | null;
     } = { balanceProvider: null, balanceProviderReference: null, balancePayUrl: null };
     if (before.balancePence > 0) {
-      const payment = await provider.requestPayment({
-        idempotencyKey: `balance:${invoice.id}`,
-        amountPence: before.balancePence,
-        currency: 'GBP',
-        invoiceId: invoice.id,
-        jobId: job.id,
-      });
+      const { payment } = requested;
+      if (!payment || requested.amountPence !== before.balancePence)
+        throw new MoneyRuleError(`the balance of invoice ${invoice.id} changed while the provider was asked`);
       providerFields = {
-        balanceProvider: provider.name,
+        balanceProvider: requested.provider,
         balanceProviderReference: payment.reference,
         balancePayUrl: payment.payUrl,
       };
@@ -448,7 +460,7 @@ async function presentBalance(
 
   const view = await balanceInvoice(scope, invoice.id);
   if (!view.presentedAt || !view.dueOn) throw new BalanceNotRequestedError(invoice.id);
-  const party = await loadParty(scope, invoice.customerPartyId, job.propertyId);
+  const party = await loadParty(scope, invoice.customerPartyId, propertyId);
   const pdf = await renderBalanceInvoicePdf({
     view,
     party,
@@ -546,8 +558,25 @@ export async function completeJob(
   deps: { provider: PaymentProvider; pdf: InvoicePdfDelivery; deliver: NoticeDelivery; at?: Date },
 ): Promise<PresentedBalance> {
   const at = deps.at ?? new Date();
+  const asking = await withBusiness(db, context, (scope) => balanceToRequest(scope, input.jobId));
+  const payment = asking
+    ? await deps.provider.requestPayment({
+        idempotencyKey: `balance:${asking.invoiceId}:${asking.amountPence}`,
+        businessId: context.businessId,
+        amountPence: asking.amountPence,
+        currency: 'GBP',
+        invoiceId: asking.invoiceId,
+        jobId: asking.jobId,
+      })
+    : null;
   const presented = await withBusiness(db, context, (scope) =>
-    presentBalance(scope, input, deps.provider, deps.pdf, at),
+    presentBalance(
+      scope,
+      input,
+      { provider: deps.provider.name, amountPence: asking?.amountPence ?? 0, payment },
+      deps.pdf,
+      at,
+    ),
   );
   await deps.deliver(presented.notices);
   return presented;
@@ -561,14 +590,14 @@ export type BalanceSettlement =
   | { outcome: 'cancelled' };
 
 /**
- * Record the balance if the provider has taken it. Pending, failed and cancelled payments are not
- * posted. A balance that was nothing (paid in full) has nothing to settle. The same success posted
- * twice changes nothing.
+ * Record the balance if the provider has taken it. `payment` is the provider's answer for the
+ * invoice's balance reference, asked for before the transaction. Pending, failed and cancelled
+ * payments are not posted. A balance that was nothing (paid in full) has nothing to settle. The same
+ * success posted twice changes nothing.
  */
 export async function settleBalancePayment(
   scope: BusinessScope,
-  provider: PaymentProvider,
-  input: { invoiceId: string; by: Actor },
+  input: { invoiceId: string; by: Actor; provider: string; payment: ProviderPayment | null },
 ): Promise<BalanceSettlement> {
   const [invoice] = await scope.tx
     .select()
@@ -581,11 +610,11 @@ export async function settleBalancePayment(
     if (view.balancePence === 0) return { outcome: 'nothing_due' };
     throw new BalanceNotRequestedError(invoice.id);
   }
-  if (invoice.balanceProvider !== provider.name) {
+  if (invoice.balanceProvider !== input.provider) {
     throw new MoneyRuleError(`invoice ${invoice.id} asked ${invoice.balanceProvider} for the balance`);
   }
-  const payment = await provider.getPayment(invoice.balanceProviderReference);
-  if (!payment) throw new BalanceNotRequestedError(invoice.id);
+  const { payment } = input;
+  if (payment?.reference !== invoice.balanceProviderReference) throw new BalanceNotRequestedError(invoice.id);
   if (payment.status === 'pending') return { outcome: 'pending' };
   if (payment.status === 'failed') return { outcome: 'failed' };
   if (payment.status === 'cancelled') return { outcome: 'cancelled' };
