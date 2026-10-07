@@ -37,6 +37,18 @@ These config paths and pre-deploy semantics follow [Railway config as code](http
 
 In the Clerk development dashboard create demo owner, operator and contractor users, using Clerk's supported test identities. Do not add a customer's email or phone. Record their development user ids as `STAGING_CLERK_OWNER_SUBJECT`, `STAGING_CLERK_OPERATOR_SUBJECT`, and `STAGING_CLERK_CONTRACTOR_SUBJECT` on API. The customer uses a quote link rather than a login.
 
+For each of the three demo users, open the user in the Clerk development dashboard and edit **Public metadata** to include:
+
+```json
+{
+  "handy_os": {
+    "businessId": "<HANDY_BUSINESS_ID>"
+  }
+}
+```
+
+Replace `<HANDY_BUSINESS_ID>` with the staging business UUID configured on API and worker. Save this for the owner, operator and contractor before signing in. The browser uses this metadata to select the business; authorization still requires the server-side linked login and role assignments created by the seed below.
+
 Run once in an API service shell, with its existing staging environment:
 
 ```sh

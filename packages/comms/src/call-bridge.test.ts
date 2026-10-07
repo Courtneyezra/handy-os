@@ -1123,6 +1123,61 @@ describe('an inbound call to the business number', () => {
     }
   });
 
+  it.each(['assignee', 'business'] as const)(
+    'refuses a removed %s recipient on inbound retries and stale callbacks',
+    async (leg) => {
+      const office = '+441632960012';
+      await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+      try {
+        const allowed = deps({
+          dialAllowed: stagingPhoneAllowed({
+            phones: [business().contractorPhone, office],
+            emails: [],
+          }),
+        });
+        const inbound = {
+          callSid: sid(),
+          from: business().customerPhone,
+          to: business().businessPhone,
+        };
+        const first = await beginInboundCall(t.db, business(), inbound, allowed);
+        expect(first).toContain(business().contractorPhone);
+        const [open] = await t.admin<{ id: string }>(
+          `select id from bridge_calls where parent_call_sid = $1`,
+          [inbound.callSid],
+        );
+        const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null };
+        if (leg === 'business') {
+          const next = await onInboundDialEnded(t.db, business(), open!.id, 'assignee', ended, allowed);
+          expect(next).toContain(office);
+        }
+        const restricted = deps({
+          dialAllowed: stagingPhoneAllowed({
+            phones: [leg === 'assignee' ? office : business().contractorPhone],
+            emails: [],
+          }),
+        });
+        const retry = await beginInboundCall(t.db, business(), inbound, restricted);
+        expect(retry).toContain('<Hangup/>');
+        expect(retry).not.toContain('<Dial');
+        const stale = await onInboundDialEnded(
+          t.db,
+          business(),
+          open!.id,
+          leg === 'assignee' ? 'business' : 'assignee',
+          ended,
+          restricted,
+        );
+        expect(stale).toContain('<Hangup/>');
+        expect(stale).not.toContain('<Dial');
+        expect((await row(open!.id)).status).toBe(`ringing_${leg}`);
+        await onInboundDialEnded(t.db, business(), open!.id, leg, ended, restricted);
+      } finally {
+        await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      }
+    },
+  );
+
   it('dials only allowlisted legs: a refused assignee is skipped to the office, a refused office to the text', async () => {
     const office = '+441632960012';
     await setSetting(business(), 'call.business_fallback_e164', office, 'value');

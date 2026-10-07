@@ -1305,7 +1305,7 @@ async function inboundDial(
 ): Promise<string | null> {
   const settings = await loadCallSettings(scope);
   const line = await businessLine(scope);
-  if (!line || to === line.number) return null;
+  if (!line || to === line.number || !dialAllowed(deps, to)) return null;
   const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
   const recorded = recordingOn(row);
   return dialTwiml({
