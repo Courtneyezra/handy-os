@@ -35,6 +35,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   Actor,
+  EXCEPTION_REASON,
   isUuid,
   SendLine,
   type MessageChannel,
@@ -59,6 +60,7 @@ import {
   optOutBarring,
   type PartyIdentifier,
 } from '@handy-os/identity';
+import { raiseMessageUnsent } from '@handy-os/desk';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { conversationOf, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
@@ -214,6 +216,8 @@ interface Plan {
   template: TemplateRef | null;
   /** The sender's registry row: what decides whether a failed WhatsApp goes by SMS. */
   entry: SenderEntry;
+  /** The sender key, so a notice to a handyman is not raised as a customer message that failed. */
+  sender: string;
   from: { whatsapp?: string; sms?: string; email?: string };
   /** Why WhatsApp is not being tried at all, when it was asked for. */
   whatsappFailure?: WhatsAppFailure;
@@ -442,6 +446,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       subject,
       template: message.template ?? null,
       entry,
+      sender: message.sender,
       from,
       ...(whatsappFailure ? { whatsappFailure } : {}),
       emailThread: opened.emailThread,
@@ -627,6 +632,30 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
 
 // ---------------------------------------------------------------- recording the outcome
 
+/**
+ * A message to a customer that the provider did not take. A guard refusal never reaches here: it is
+ * returned before a turn is sent. A notice to a handyman is his, and is not Ben's card.
+ */
+async function noteUndelivered(
+  scope: BusinessScope,
+  input: {
+    jobId: string | null;
+    sender: string | null;
+    turnId: string;
+    refusal?: string;
+    by: Actor;
+  },
+): Promise<void> {
+  if (!input.jobId || !input.sender || input.sender === 'system.handyman_notice') return;
+  const refusal = input.refusal && EXCEPTION_REASON.test(input.refusal) ? input.refusal : 'delivery_failed';
+  await raiseMessageUnsent(scope, {
+    jobId: input.jobId,
+    key: input.turnId,
+    refusal,
+    by: input.by,
+  });
+}
+
 const codesOf = (attempts: SendAttempt[]): number[] =>
   attempts.flatMap((a) => (!a.ok && typeof a.code === 'number' ? [a.code] : []));
 
@@ -649,6 +678,13 @@ async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Pro
       idempotencyKey: `turn.send_failed:${plan.turnId}:${delivery.attempts.length}`,
       channel,
       ...about,
+    });
+    await noteUndelivered(scope, {
+      jobId: plan.jobId,
+      sender: plan.sender,
+      turnId: plan.turnId,
+      refusal: delivery.whatsappFailure,
+      by: plan.approver,
     });
     return { outcome: 'failed', turnId: plan.turnId, ...failure, attempts: delivery.attempts };
   }
@@ -843,6 +879,13 @@ async function noteReport(
     channel,
   });
   if (plan && whatsappFailure) return { plan, whatsappFailure, recorded };
+  await noteUndelivered(scope, {
+    jobId: turn.jobId,
+    sender: recorded.sender,
+    turnId: turn.id,
+    refusal: whatsappFailure,
+    by: systemGate,
+  });
   return {
     outcome: 'failed',
     turnId: turn.id,
@@ -882,9 +925,10 @@ async function fallbackPlan(
     subject: null,
     template: null,
     entry,
+    sender: sender ?? '',
     from: { sms: sms.address },
     emailThread: null,
-    jobId: null,
+    jobId: turn.jobId,
     runId: turn.runId,
     approver: turn.approver as Actor,
   };

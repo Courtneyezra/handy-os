@@ -52,6 +52,8 @@ import {
 import { Hono } from 'hono';
 import {
   DeskActionError,
+  raiseJobComplaint,
+  raiseJobRefund,
   reassignDeskException,
   resolveDeskException,
   type ReassignBody,
@@ -375,9 +377,10 @@ export function createApp({
   };
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note } = body as {
+    const { resolution, note, amountPence } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
       note?: string;
+      amountPence?: number;
     };
     return resolveDeskException(
       auth.db,
@@ -388,8 +391,41 @@ export function createApp({
       note,
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
       delivery ?? null,
+      amountPence,
     );
   });
+  const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {
+    const route: ApiRoute = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (route.anyOf.length && !route.anyOf.some((capability) => can(principal, capability)))
+        return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId') ?? '';
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      const raw: unknown = await c.req.json().catch(() => null);
+      const parsed = route.body?.safeParse(raw);
+      if (!parsed?.success) return refuse(400, 'bad_request');
+      const now = auth.now?.() ?? new Date();
+      try {
+        const answer =
+          key === 'raiseJobComplaint'
+            ? await raiseJobComplaint(auth.db, principal, jobId, now)
+            : await raiseJobRefund(
+                auth.db,
+                principal,
+                jobId,
+                (parsed.data as { amountPence: number }).amountPence,
+                now,
+              );
+        return c.json(route.response.parse(answer));
+      } catch (error) {
+        if (error instanceof DeskActionError) return refuse(error.status, error.code);
+        throw error;
+      }
+    });
+  };
+  raiseOnJob('raiseJobComplaint');
+  raiseOnJob('raiseJobRefund');
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
   );

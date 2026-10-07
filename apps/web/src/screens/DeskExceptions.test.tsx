@@ -441,4 +441,67 @@ describe('the exceptions queue', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Take it' }));
   });
+
+  it('closes a complaint, or refunds it, and sends more than £250 to the founder', async () => {
+    const item: ExceptionItem = {
+      id: 'complaint:complaint-1',
+      kind: 'complaint',
+      reason: 'complaint',
+      job: job(4, { title: 'Fix the dripping kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(15),
+      urgency: 90,
+      assignee: 'desk',
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Close it' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Refund' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Refund, in pounds'), '40');
+    await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('resolveException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { resolution: 'refunded', amountPence: 4_000 },
+      }),
+    );
+    await userEvent.clear(screen.getByLabelText('Refund, in pounds'));
+    await userEvent.type(screen.getByLabelText('Refund, in pounds'), '300');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to the founder' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({ body: { resolution: 'refunded', amountPence: 30_000 } }),
+    );
+  });
+
+  it('refunds or declines a refund that is Ben’s to decide', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:refund-2',
+      kind: 'refund',
+      job: job(5, { title: 'Hang three internal doors' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 4_000,
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Refund it' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { resolution: 'refunded' },
+      { resolution: 'declined' },
+    ]);
+  });
 });

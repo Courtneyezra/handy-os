@@ -8,11 +8,19 @@
  * no address, so there is none here to show.
  */
 import type { JobSheet as Sheet, OfferTrail } from '@handy-os/contracts';
-import { Card, Chip, Photos } from '@handy-os/ui';
+import { Button, Card, Chip, Photos } from '@handy-os/ui';
+import { useState } from 'react';
 import { Link } from 'wouter';
-import { refusalOf, useRoute } from '../api/hooks';
+import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, OFFER_RESPONSE_LABELS, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import {
+  minutesLabel,
+  OFFER_RESPONSE_LABELS,
+  poundsToPence,
+  STAGE_LABELS,
+  timeLabel,
+  wordsOf,
+} from '../lib/format';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { JobFacts } from './JobFacts';
@@ -45,6 +53,71 @@ export function OfferChain({ offers, now }: { offers: OfferTrail[]; now: Date })
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Ben opens a complaint or asks for a refund. The handyman does not see this. */
+function ForBen({ jobId }: { jobId: string }) {
+  const complaint = usePost('raiseJobComplaint', { jobId }, ['deskExceptions']);
+  const refund = usePost('raiseJobRefund', { jobId }, ['deskExceptions']);
+  const [pounds, setPounds] = useState('');
+  const [said, setSaid] = useState<string | null>(null);
+  const amount = poundsToPence(pounds);
+  const busy = complaint.isPending || refund.isPending;
+  return (
+    <Section title="For Ben">
+      <Card className="hs-stack">
+        <div>
+          <Button
+            variant="ghost"
+            block={false}
+            disabled={busy}
+            onClick={() => {
+              setSaid(null);
+              void complaint
+                .mutateAsync({})
+                .then(() => setSaid('The complaint is on your queue.'))
+                .catch(() => setSaid('That did not go through. Try again.'));
+            }}
+          >
+            Open a complaint
+          </Button>
+        </div>
+        <label className="hs-stack">
+          Refund, in pounds
+          <input
+            value={pounds}
+            inputMode="decimal"
+            onChange={(event) => setPounds(event.target.value)}
+            className="hs-field"
+          />
+        </label>
+        <div>
+          <Button
+            variant="dark"
+            block={false}
+            disabled={busy || amount === null}
+            onClick={() => {
+              if (amount === null) return;
+              setSaid(null);
+              void refund
+                .mutateAsync({ amountPence: amount })
+                .then((answer) =>
+                  setSaid(
+                    answer.assignee === 'founder'
+                      ? 'Above £250, so it is with the founder.'
+                      : 'The refund is on your queue.',
+                  ),
+                )
+                .catch(() => setSaid('That did not go through. Try again.'));
+            }}
+          >
+            Ask for a refund
+          </Button>
+        </div>
+        {said && <Muted>{said}</Muted>}
+      </Card>
+    </Section>
   );
 }
 
@@ -185,6 +258,7 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
 
       {viewer === 'desk' && (
         <>
+          <ForBen jobId={job.jobId} />
           <Section title="Who holds it">
             <Card>
               {lead ? (

@@ -7,7 +7,9 @@
  * they raised without being a person at the desk.
  *
  * The checkout lane raises `unallocated_payment`, `paid_without_date`, and a `held` row when a
- * later quote replaces the version the customer paid for. Those helpers are the only way in.
+ * later quote replaces the version the customer paid for. Quote approval raises a receipt to check.
+ * A saved conversation raises a complaint or a refund. The call bridge and the outbound gate raise
+ * the call and the undelivered message. Those helpers are the only way in.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -438,3 +440,70 @@ export const raiseCallToReconcile = (
     by: input.by,
     at: input.at,
   });
+
+/** The first `£` figure in what was asked, in pence. `£250.5` is 25050. Nothing, or nothing positive, is null. */
+function poundsAsked(asked: string): number | null {
+  const match = /£\s*(\d+)(?:\.(\d{1,2}))?/.exec(asked);
+  if (!match?.[1]) return null;
+  const fraction = match[2] ?? '';
+  const amount = Number(match[1]) * 100 + (fraction ? Number(fraction.padEnd(2, '0')) : 0);
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
+
+async function alreadyResolved(scope: BusinessScope, key: string): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.publicKey, key),
+        isNotNull(exceptions.resolvedAt),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * Raise a card for each complaint or refund the conversation is still holding. A refund whose ask
+ * names a positive `£` figure is a refund card (above £250 it is the founder's). One with no figure
+ * is a complaint, so Ben can name the amount. A card he has already closed is not opened again by a
+ * later save of the same item. The customer's words stay on the conversation.
+ */
+export async function raiseConversationHolds(
+  scope: BusinessScope,
+  input: {
+    jobId: string | null;
+    held: readonly { id: string; exception: string | null; asked: string }[];
+    by: Actor;
+    at?: Date;
+  },
+): Promise<void> {
+  if (!input.jobId) return;
+  for (const item of input.held) {
+    if (item.exception !== 'complaint' && item.exception !== 'refund') continue;
+    const amount = item.exception === 'refund' ? poundsAsked(item.asked) : null;
+    if (amount) {
+      const key = exceptionKey.refund(item.id);
+      if (await alreadyResolved(scope, key)) continue;
+      await raiseRefund(scope, {
+        jobId: input.jobId,
+        subjectId: item.id,
+        amountPence: amount,
+        by: input.by,
+        at: input.at,
+      });
+      continue;
+    }
+    const key = exceptionKey.complaint(item.id);
+    if (await alreadyResolved(scope, key)) continue;
+    await raiseComplaint(scope, {
+      jobId: input.jobId,
+      subjectId: item.id,
+      reason: item.exception === 'refund' ? 'refund' : 'complaint',
+      by: input.by,
+      at: input.at,
+    });
+  }
+}

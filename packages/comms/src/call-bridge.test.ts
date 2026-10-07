@@ -436,6 +436,13 @@ describe('a handyman calling the customer', () => {
       [seeded.first.businessId],
     );
     expect(broken).toEqual({ status: 'failed', error: 'dial_failed' });
+    const [card] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.business_id = $1 and b.error = 'dial_failed' and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [seeded.first.businessId],
+    );
+    expect(card?.n).toBe(1);
 
     const runId = `run-${randomUUID()}`;
     const first = placed(
@@ -628,6 +635,13 @@ describe('a handyman calling the customer', () => {
       deps(),
     );
     expect(await row(call.bridgeId)).toMatchObject({ status: 'completed', recording: 'untranscribed' });
+    const [review] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from exceptions e
+       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+      [call.bridgeId],
+    );
+    expect(review?.n).toBe(1);
     const [empty] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
       `bridge:${call.bridgeId}`,
     ]);
@@ -959,6 +973,13 @@ describe('an inbound call to the business number', () => {
         [callSid],
       );
       expect(failed).toEqual({ status: 'failed', error: 'switched_off' });
+      const [cards] = await t.admin<{ n: number }>(
+        `select count(*)::int as n from exceptions e
+         join calls c on c.business_id = e.business_id and c.id = (e.context->>'callId')::uuid
+         where c.provider_call_id = $1`,
+        [callSid],
+      );
+      expect(cards?.n).toBe(0);
     } finally {
       await setSetting(business(), 'call.bridge_enabled', true, 'switch');
     }

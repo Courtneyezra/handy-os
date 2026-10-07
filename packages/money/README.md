@@ -135,8 +135,10 @@ but not yet done are the accountant's.
   `local_only`: a restart loses the bytes.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
-- No refunds, and no voiding or reissuing of an invoice. Money that arrives for a checkout already
-  closed is held unallocated and raised to the desk; deciding on it is a person's.
+- A refund Ben resolves, or the founder when it is above £250, is one ledger adjustment
+  (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
+  The invoice is not voided or reissued. Money that arrives for a checkout already closed is held
+  unallocated and raised to the desk; deciding on it is still a person's, and this refund is how.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.

@@ -6,13 +6,18 @@
  * through the API. A message held because it named none of her live jobs (`which_job`) is shown on
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
-import type { ExceptionItem, ExceptionKind, ExceptionResolution } from '@handy-os/contracts';
+import {
+  BEN_REFUND_LIMIT_PENCE,
+  type ExceptionItem,
+  type ExceptionKind,
+  type ExceptionResolution,
+} from '@handy-os/contracts';
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, plural, spanLabel, timeLabel, wordsOf } from '../lib/format';
+import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { jobHref } from './HandymanWork';
@@ -88,7 +93,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       return {
         happened: <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>,
         stopped: `It came to the desk ${timeLabel(item.since, now)}.`,
-        options: ['Look at the job and close it'],
+        options: ['Look at the job and close it', 'Refund up to £250, or send a larger one to the founder'],
       };
     case 'refund':
       return {
@@ -97,7 +102,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           item.assignee === 'founder'
             ? 'Above £250 it is the founder’s. You can see it, and you do not decide it.'
             : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 it is yours.`,
-        options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it'],
+        options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it', 'Decline it'],
       };
     case 'unallocated_payment':
       return {
@@ -119,7 +124,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       };
     case 'message_unsent':
       return {
-        happened: <p>A handyman’s message could not be sent ({wordsOf(item.reason).toLowerCase()}).</p>,
+        happened: <p>A message to the customer could not be sent ({wordsOf(item.reason).toLowerCase()}).</p>,
         stopped: 'The customer has not had it.',
         options: ['Send it another way'],
       };
@@ -224,6 +229,10 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
       { label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' },
       { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
     ];
+  if (item.kind === 'complaint')
+    return [{ label: 'Close it', key: 'resolveException', body: { resolution: 'cleared' } }];
+  if (item.kind === 'refund')
+    return [done(item), { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' } }];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
     return guardrailChoices(item);
@@ -255,7 +264,11 @@ function done(item: ExceptionItem): Action {
             : item.kind === 'outside_guardrails'
               ? 'approved'
               : 'cleared';
-  return { label: 'Done', key: 'resolveException', body: { resolution } };
+  return {
+    label: item.kind === 'refund' ? 'Refund it' : 'Done',
+    key: 'resolveException',
+    body: { resolution },
+  };
 }
 
 export function ExceptionCard({
@@ -277,6 +290,9 @@ export function ExceptionCard({
   const [nobodyNew, setNobodyNew] = useState(false);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
+  const [refundPounds, setRefundPounds] = useState('');
+  const refundPence = item.kind === 'complaint' ? poundsToPence(refundPounds) : null;
+  const canRefundComplaint = item.kind === 'complaint' && (item.assignee !== 'founder' || canManage);
   const given = { note: note.trim(), handyman };
   const bodyOf = (next: Action) =>
     next.needs === 'note'
@@ -350,13 +366,27 @@ export function ExceptionCard({
                 </select>
               </label>
             )}
-            {actions.length > 0 && (
+            {canRefundComplaint && (
+              <label className="hs-stack">
+                Refund, in pounds
+                <input
+                  value={refundPounds}
+                  inputMode="decimal"
+                  onChange={(event) => setRefundPounds(event.target.value)}
+                  className="hs-field"
+                />
+              </label>
+            )}
+            {(actions.length > 0 || (canRefundComplaint && refundPence !== null)) && (
               <div className="hs-row">
                 {actions.map((next) => (
                   <Button
                     key={next.label}
                     variant={
-                      next.label === 'Done' || next.label === 'Assign' || next.label.startsWith('Approve')
+                      next.label === 'Done' ||
+                      next.label === 'Refund it' ||
+                      next.label === 'Assign' ||
+                      next.label.startsWith('Approve')
                         ? 'dark'
                         : 'ghost'
                     }
@@ -374,6 +404,25 @@ export function ExceptionCard({
                     {next.label}
                   </Button>
                 ))}
+                {canRefundComplaint && refundPence !== null && (
+                  <Button
+                    variant="dark"
+                    block={false}
+                    disabled={action.isPending}
+                    onClick={() => {
+                      setFailed(false);
+                      void action
+                        .mutateAsync({
+                          key: 'resolveException',
+                          exceptionId: item.id,
+                          body: { resolution: 'refunded', amountPence: refundPence },
+                        })
+                        .catch(() => setFailed(true));
+                    }}
+                  >
+                    {refundPence > BEN_REFUND_LIMIT_PENCE && !canManage ? 'Send to the founder' : 'Refund'}
+                  </Button>
+                )}
               </div>
             )}
             {failed && (

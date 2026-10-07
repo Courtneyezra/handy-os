@@ -1,13 +1,23 @@
 /**
  * What Ben does with one exception: resolve it, hand it to the founder or take it back, or place
- * an unassigned job. The quote decision and the assignment stay with the packages that own them.
- * This file only chooses which, and says no when the person may not.
+ * an unassigned job. He also opens a complaint or a refund from the job. The quote decision and the
+ * assignment stay with the packages that own them. This file only chooses which, and says no when
+ * the person may not. A refund is posted only when someone allowed to decide closes it as refunded.
  */
+import { randomUUID } from 'node:crypto';
 import type { ExceptionActionResult, ExceptionAssignee, ExceptionResolution } from '@handy-os/contracts';
-import { partyActor } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
-import { openException, reassignException, resolveException } from '@handy-os/desk';
+import { BEN_REFUND_LIMIT_PENCE, isUuid, partyActor } from '@handy-os/contracts';
+import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  openException,
+  raiseComplaint,
+  raiseRefund,
+  reassignException,
+  resolveException,
+} from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import { MoneyRuleError, refundCustomer } from '@handy-os/money';
+import { and, eq } from 'drizzle-orm';
 import {
   assignByOperator,
   decideHeldExtraWork,
@@ -56,7 +66,20 @@ const badRequest = (error: unknown): DeskActionError | null => {
     return new DeskActionError(400, 'bad_request');
   }
   if (error instanceof PermissionDeniedError) return new DeskActionError(403, 'forbidden');
+  if (error instanceof MoneyRuleError || error instanceof DuplicateEventError)
+    return new DeskActionError(400, 'bad_request');
+  if (error instanceof DeskActionError) return error;
   return null;
+};
+
+const jobOnRecord = async (scope: BusinessScope, jobId: string) => {
+  if (!isUuid(jobId)) return false;
+  const [job] = await scope.tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+    .limit(1);
+  return Boolean(job);
 };
 
 /**
@@ -74,6 +97,7 @@ export async function resolveDeskException(
   note?: string,
   notices?: ExtraWorkNotices | null,
   delivery?: GateDeps | null,
+  amountPence?: number,
 ): Promise<ExceptionActionResult> {
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
@@ -122,17 +146,132 @@ export async function resolveDeskException(
     }
     return { id: exceptionId, outcome: 'resolved' };
   }
+  const by = partyActor(principal.partyId);
+  if (open.kind === 'complaint' && resolution === 'refunded') {
+    if (amountPence === undefined) throw new DeskActionError(400, 'bad_request');
+    try {
+      await withBusiness(db, principal, async (scope) => {
+        if (amountPence > BEN_REFUND_LIMIT_PENCE && !can(principal, 'business.manage')) {
+          await raiseRefund(scope, {
+            jobId: open.jobId,
+            subjectId: randomUUID(),
+            amountPence,
+            by,
+            at: now,
+          });
+          const cleared = await resolveException(scope, {
+            key: exceptionId,
+            resolution: 'cleared',
+            by,
+            at: now,
+            note,
+          });
+          if (!cleared) throw new DeskActionError(404, 'not_found');
+          return;
+        }
+        await refundCustomer(scope, {
+          jobId: open.jobId,
+          amountPence,
+          by,
+          at: now,
+          idempotencyKey: open.id,
+        });
+        const closed = await resolveException(scope, {
+          key: exceptionId,
+          resolution: 'refunded',
+          by,
+          at: now,
+          note,
+        });
+        if (!closed) throw new DeskActionError(404, 'not_found');
+      });
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+    return { id: exceptionId, outcome: 'resolved' };
+  }
+  if (open.kind === 'refund' && resolution === 'refunded') {
+    try {
+      await withBusiness(db, principal, async (scope) => {
+        await refundCustomer(scope, {
+          jobId: open.jobId,
+          amountPence: open.context.amountPence,
+          by,
+          at: now,
+          idempotencyKey: open.id,
+        });
+        const closed = await resolveException(scope, {
+          key: exceptionId,
+          resolution,
+          by,
+          at: now,
+          note,
+        });
+        if (!closed) throw new DeskActionError(404, 'not_found');
+      });
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+    return { id: exceptionId, outcome: 'resolved' };
+  }
   const closed = await withBusiness(db, principal, (scope) =>
     resolveException(scope, {
       key: exceptionId,
       resolution,
-      by: partyActor(principal.partyId),
+      by,
       at: now,
       note,
     }),
   );
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };
+}
+
+/** Open a complaint on a job. While that card is open, asking again returns it. */
+export async function raiseJobComplaint(
+  db: Database,
+  principal: Principal,
+  jobId: string,
+  now: Date,
+): Promise<{ id: string; assignee: ExceptionAssignee }> {
+  const raised = await withBusiness(db, principal, async (scope) => {
+    if (!(await jobOnRecord(scope, jobId))) return null;
+    return raiseComplaint(scope, {
+      jobId,
+      subjectId: `raised:${jobId}`,
+      by: partyActor(principal.partyId),
+      at: now,
+    });
+  });
+  if (!raised) throw new DeskActionError(404, 'not_found');
+  return { id: raised.key, assignee: raised.assignee };
+}
+
+/** Ask for a refund. Above £250 the card is the founder's. Nothing is posted until someone resolves it. */
+export async function raiseJobRefund(
+  db: Database,
+  principal: Principal,
+  jobId: string,
+  amountPence: number,
+  now: Date,
+): Promise<{ id: string; assignee: ExceptionAssignee }> {
+  if (!Number.isSafeInteger(amountPence) || amountPence <= 0) throw new DeskActionError(400, 'bad_request');
+  const raised = await withBusiness(db, principal, async (scope) => {
+    if (!(await jobOnRecord(scope, jobId))) return null;
+    return raiseRefund(scope, {
+      jobId,
+      subjectId: `raised:${jobId}:${amountPence}`,
+      amountPence,
+      by: partyActor(principal.partyId),
+      at: now,
+    });
+  });
+  if (!raised) throw new DeskActionError(404, 'not_found');
+  return { id: raised.key, assignee: raised.assignee };
 }
 
 export interface ReassignBody {

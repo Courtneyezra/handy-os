@@ -20,7 +20,7 @@ import { z } from 'zod';
  *   unallocated_payment  money arrived and is not on a job yet (the checkout lane raises it)
  *   paid_without_date    a job was paid and has no date (the checkout lane raises it)
  *   receipt_to_check     a receipt is waiting to be looked at; it does not hold the job up
- *   message_unsent       a handyman's message could not be sent
+ *   message_unsent       a message to the customer could not be delivered
  *   call_to_reconcile    a call is waiting to be reconciled
  *   held                 something else the desk held for a person
  */

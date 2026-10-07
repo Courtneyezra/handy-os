@@ -1279,6 +1279,11 @@ describe('a receipt', () => {
       edit: withReceipt(documentId),
     });
     expect(decision).toMatchObject({ status: 'approved', envelope: { check: 'inside', breaches: [] } });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.receiptToCheck(documentId)),
+      ),
+    ).toMatchObject({ kind: 'receipt_to_check', jobId, context: { documentId } });
     expect(await receiptRows(seeded.first, documentId)).toEqual([
       { needsCheck: true, source: 'receipt', name: 'Shop tape', quantity: 2, unitCostPence: 450 },
     ]);
@@ -1319,6 +1324,11 @@ describe('a receipt', () => {
       edit: withReceipt(documentId, 90),
     });
     expect(held.status).toBe('held');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.receiptToCheck(documentId)),
+      ),
+    ).toBeNull();
     expect(await receiptRows(seeded.first, documentId)).toEqual([
       { needsCheck: true, source: 'receipt', name: 'Shop tape', quantity: 2, unitCostPence: 450 },
     ]);
@@ -1328,6 +1338,11 @@ describe('a receipt', () => {
       decision: 'approve',
     });
     expect(decision).toMatchObject({ status: 'approved', versionId: held.versionId });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.receiptToCheck(documentId)),
+      ),
+    ).toMatchObject({ kind: 'receipt_to_check', jobId });
     expect((await version(seeded.first, held.versionId)).status).toBe('approved');
     expect(await receiptRows(seeded.first, documentId)).toEqual([
       { needsCheck: true, source: 'receipt', name: 'Shop tape', quantity: 2, unitCostPence: 450 },

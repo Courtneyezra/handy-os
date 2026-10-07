@@ -287,7 +287,7 @@ export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
 export const MessageUnsentException = z.object({
   ...exception,
   kind: z.literal('message_unsent'),
-  /** Why the gate refused it: a word, never the message. */
+  /** Why it did not arrive: a word, never the message. */
   reason: reasonWord,
 });
 export type MessageUnsentException = z.infer<typeof MessageUnsentException>;
@@ -922,6 +922,8 @@ export const API_ROUTES = {
       resolution: z.enum(EXCEPTION_RESOLUTIONS),
       /** How it was settled. Required to close a `held` card. */
       note: z.string().trim().min(1).max(500).optional(),
+      /** What to refund when a complaint is closed as a refund. */
+      amountPence: z.number().int().positive().optional(),
     }),
     response: ExceptionActionResult,
   },
@@ -1021,6 +1023,22 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['quotes.accept', 'approvals.decide'],
     response: ExtraDeclinedResponse,
+  },
+  /** Ben opens a complaint on a job. A second ask while it is open returns the same card. */
+  raiseJobComplaint: {
+    path: '/v1/jobs/:jobId/complaints',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
+  },
+  /** Ben asks for a refund. Above £250 the card is the founder's. Nothing is posted until it is resolved. */
+  raiseJobRefund: {
+    path: '/v1/jobs/:jobId/refunds',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ amountPence: z.number().int().positive() }),
+    response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
   },
 } as const satisfies Record<string, ApiRoute>;
 
