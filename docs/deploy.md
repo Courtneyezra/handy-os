@@ -79,6 +79,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec worker \
 
 Each command exits 0 only when the body says ready.
 
+## Stopping and redeploying
+
+`up -d` with a new image stops the old worker with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Compose waits up to `stop_grace_period` (5 minutes) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send.
+
 ## Rollback
 
 Migrations do not run backwards. Rolling back is the previous image, not a database restore.

@@ -60,12 +60,13 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   });
   worker.start();
   started = true;
-  const desk = startDeskLoop(() =>
+  const desk = startDeskLoop((draining) =>
     workDeskQueue(
       handle.db,
       { businessId: config.businessId },
       {
         providers,
+        draining,
         onError: (error, { turnId, attempts, gaveUp }) =>
           reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
       },

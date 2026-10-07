@@ -244,6 +244,29 @@ describe('a WhatsApp lead', () => {
   });
 });
 
+describe('a worker that is stopping', () => {
+  it('finishes the turn it is on, takes no further one, and leaves the rest due for the next worker', async () => {
+    const first = mobile();
+    const second = mobile();
+    const client = tapModels(["Thanks for getting in touch. What's the postcode for the job?"]);
+    const one = await writesIn(first, 'Hi, my kitchen tap is leaking');
+    const two = await writesIn(second, 'Hello, my kitchen tap drips');
+    later(QUIET_MS);
+
+    let asked = 0;
+    const draining = () => asked++ > 0;
+    const pass = await workDeskQueue(t.db, business, { ...worker(client), draining });
+    expect(pass.turns.map((turn) => [turn.turnId, turn.outcome.outcome])).toEqual([[one.turnId, 'handled']]);
+    expect(wiresTo(first)).toHaveLength(1);
+    expect(wiresTo(second)).toHaveLength(0);
+    expect(await queueRow(two.turnId)).toMatchObject({ status: 'pending', attempts: 0 });
+
+    const next = await workDeskQueue(t.db, business, worker(client));
+    expect(next.turns.map((turn) => [turn.turnId, turn.outcome.outcome])).toEqual([[two.turnId, 'handled']]);
+    expect(wiresTo(second)).toHaveLength(1);
+  });
+});
+
 describe('a worker that stops between the send and the record', () => {
   const SLOTS: CallSlot[] = [
     {

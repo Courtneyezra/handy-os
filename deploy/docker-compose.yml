@@ -67,6 +67,7 @@ services:
       - .env
     command: ['node', 'dist/worker.js']
     restart: unless-stopped
+    stop_grace_period: 5m
     depends_on:
       bootstrap:
         condition: service_completed_successfully

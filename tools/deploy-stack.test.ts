@@ -36,6 +36,7 @@ interface ComposeService {
   environment?: Record<string, string>;
   command?: string | string[];
   restart?: string | boolean;
+  stop_grace_period?: string;
   user?: string;
   depends_on?: Record<string, { condition?: string }>;
   healthcheck?: { test?: string | string[] };
@@ -178,6 +179,15 @@ function copies(stage: DockerfileStage): Copy[] {
 function commandOf(service: ComposeService): string {
   if (Array.isArray(service.command)) return service.command.join(' ');
   return service.command ?? '';
+}
+
+/** A Compose duration (`90s`, `5m`, `1m30s`) in milliseconds; unset is Docker's own default. */
+function durationMs(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const units: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1_000, ms: 1 };
+  const parts = [...value.matchAll(/(\d+)(ms|h|m|s)/g)];
+  if (parts.map((part) => part[0]).join('') !== value) throw new Error(`not a duration: ${value}`);
+  return parts.reduce((sum, [, amount, unit]) => sum + Number(amount) * units[unit!]!, 0);
 }
 
 function workspacePackageJsons(): string[] {
@@ -342,6 +352,8 @@ describe('production deploy stack', () => {
     ]);
     expect(compose.services.api?.restart).toBe('unless-stopped');
     expect(compose.services.worker?.restart).toBe('unless-stopped');
+    expect(durationMs(compose.services.worker?.stop_grace_period)).toBe(5 * 60_000);
+    expect(durationMs(compose.services.api?.stop_grace_period)).toBeUndefined();
     expect(commandOf(compose.services.worker!)).toBe('node dist/worker.js');
     expect(compose.services.api?.depends_on?.bootstrap?.condition).toBe('service_completed_successfully');
     expect(compose.services.worker?.depends_on?.bootstrap?.condition).toBe('service_completed_successfully');

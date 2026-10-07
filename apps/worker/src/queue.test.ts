@@ -352,6 +352,31 @@ describe('polling', () => {
     expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 0 });
   });
 
+  it('a stop lets the batch in hand finish and takes no further batch', async () => {
+    await drain();
+    let release = () => {};
+    const { ran, handlers } = recording();
+    const held: QueueHandlers = {
+      ...handlers,
+      'offer.notify': async (work, now) => {
+        await handlers['offer.notify'](work, now);
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+    };
+    const first = await queue('offer.notify', { runAt: after(1 * MINUTE) });
+    const second = await queue('offer.notify', { runAt: after(2 * MINUTE) });
+    const w = worker({ handlers: held, clock: () => after(5 * MINUTE), batchSize: 1 });
+    w.start(5);
+    await expect.poll(() => ran.length).toBe(1);
+    const stopped = w.stop();
+    release();
+    await stopped;
+
+    expect(ran.map((r) => 'offerId' in r.payload && r.payload.offerId)).toEqual([first.offerId]);
+    expect(await stateOf(first.dedupeKey)).toMatchObject({ status: 'done', attempts: 1 });
+    expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
   it('carries on when a poll fails, and says so', async () => {
     const errors: unknown[] = [];
     let polls = 0;
