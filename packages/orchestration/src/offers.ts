@@ -168,7 +168,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> 
 
 async function liveLead(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [lead] = await scope.tx
-    .select({ id: assignments.id })
+    .select({ contractorPartyId: assignments.contractorPartyId })
     .from(assignments)
     .where(
       and(
@@ -178,7 +178,7 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
         isNull(assignments.releasedAt),
       ),
     );
-  return lead?.id ?? null;
+  return lead?.contractorPartyId ?? null;
 }
 
 const offersOf = (scope: BusinessScope, jobId: string) =>
@@ -337,7 +337,10 @@ export async function startOfferChain(
   return advance(scope, job, { now, by: input.by, match: options.match ?? routedDayMatch });
 }
 
-/** Durable draft handoff. Stale drafts and jobs already placed need no new chain. */
+/**
+ * Durable draft handoff. Stale drafts need nothing; a draft that reached a job already placed goes
+ * to its lead for approval, so an accept that raced the draft still leaves him told.
+ */
 export async function startDraftOfferChain(
   scope: BusinessScope,
   input: { jobId: string; versionId: string },
@@ -345,7 +348,7 @@ export async function startDraftOfferChain(
   options: OfferChainOptions = {},
 ): Promise<ChainStep | null> {
   const job = await lockJob(scope, input.jobId);
-  if (!isJobOpen(job) || (await liveLead(scope, job.id)) || job.escalatedToOperatorAt) return null;
+  if (!isJobOpen(job)) return null;
   const [draft] = await scope.tx
     .select({ id: schema.quoteVersions.id })
     .from(schema.quoteVersions)
@@ -365,6 +368,12 @@ export async function startDraftOfferChain(
       ),
     );
   if (!draft) return null;
+  const lead = await liveLead(scope, job.id);
+  if (lead) {
+    await queueQuoteToApprove(scope, { jobId: job.id, contractorPartyId: lead, versionId: draft.id }, now);
+    return null;
+  }
+  if (job.escalatedToOperatorAt) return null;
   return startOfferChain(scope, { jobId: job.id, by: systemActor('quote-draft') }, now, options);
 }
 
@@ -471,23 +480,34 @@ async function assign(
       ),
     );
   for (const draft of drafts) {
-    await enqueueJob(
+    await queueQuoteToApprove(
       scope,
-      {
-        type: 'handyman.notify',
-        payload: {
-          jobId: input.jobId,
-          contractorPartyId: input.contractorPartyId,
-          kind: 'quote_to_approve',
-          subjectId: draft.id,
-        },
-        dedupeKey: `handyman.quote_to_approve:${draft.id}`,
-      },
+      { jobId: input.jobId, contractorPartyId: input.contractorPartyId, versionId: draft.id },
       now,
     );
   }
   return assignmentId;
 }
+
+const queueQuoteToApprove = (
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; versionId: string },
+  now: Date,
+) =>
+  enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: {
+        jobId: input.jobId,
+        contractorPartyId: input.contractorPartyId,
+        kind: 'quote_to_approve',
+        subjectId: input.versionId,
+      },
+      dedupeKey: `handyman.quote_to_approve:${input.versionId}`,
+    },
+    now,
+  );
 
 /**
  * `changed` is false when this is the answer he had already given: nothing was written. `next` is

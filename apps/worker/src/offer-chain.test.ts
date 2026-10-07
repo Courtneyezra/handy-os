@@ -452,4 +452,39 @@ describe('automatic scoped draft handoff', () => {
     await worker.runDue();
     expect(await t.admin('select id from offers where job_id = $1', [jobId])).toHaveLength(1);
   });
+
+  it('a draft that lands while its offer is being accepted still reaches the new lead', async () => {
+    const { jobId, near } = await twoHandymenAndAJob();
+    const deps = {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes: 60, confidence: 'high' } }] });
+      }),
+      retryDelayMs: 0,
+    };
+    const first = offerId(await start(jobId, T0));
+    // The draft is written with no lead yet, so it hands over to the chain.
+    const draft = await draftQuoteFromIntake(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: [{ lineId: 'tap', title: 'Repair tap', category: 'plumbing_minor' }] },
+      deps,
+    );
+    await answer(first, near, 'accepted', after(1));
+    // The accept read the job's drafts before this one committed, so it queued no approval for it.
+    await t.admin(`delete from queue.jobs where dedupe_key = $1`, [
+      `handyman.quote_to_approve:${draft.versionId}`,
+    ]);
+    const { worker, dead } = process(createFakeNotifier(), { now: new Date() });
+    await worker.runDue();
+    expect(dead).toEqual([]);
+    expect(
+      await t.admin<{ payload: unknown }>(`select payload from queue.jobs where dedupe_key = $1`, [
+        `handyman.quote_to_approve:${draft.versionId}`,
+      ]),
+    ).toEqual([
+      { payload: { jobId, contractorPartyId: near, kind: 'quote_to_approve', subjectId: draft.versionId } },
+    ]);
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toHaveLength(1);
+  });
 });
