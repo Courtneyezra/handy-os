@@ -850,6 +850,8 @@ export const documents = pgTable(
     storageKey: text('storage_key').notNull(),
     durability: text('durability', { enum: DOCUMENT_DURABILITIES }).notNull(),
     contentHash: text('content_hash'),
+    /** Provider location retained for retrying a recording copy. Never fetched as an arbitrary URL. */
+    providerUrl: text('provider_url'),
     describedByRunId: text('described_by_run_id'),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull(),
     jobId: uuid('job_id'),

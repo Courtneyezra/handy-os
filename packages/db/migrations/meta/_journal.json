@@ -253,6 +253,13 @@
       "when": 1791357757755,
       "tag": "0035_majestic_gauntlet",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1791371481658,
+      "tag": "0036_clear_sphinx",
+      "breakpoints": true
     }
   ]
 }

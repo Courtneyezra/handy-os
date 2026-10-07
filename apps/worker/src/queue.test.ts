@@ -59,6 +59,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'checkout.expire': note,
     'checkout.cancel_payment': note,
     'invoice.remind': note,
+    'call.recording.store': note,
     ...on,
   };
   return { ran, handlers };

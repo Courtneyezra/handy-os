@@ -43,6 +43,7 @@ export const QUEUE_REGISTRY = {
   'call.remind': { payload: z.strictObject({ exceptionId: id }) },
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
+  'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /** A scoped draft is ready: start the existing matching and offer chain. */
   'offer.start': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** Tell the handyman a job has been offered to him. */
