@@ -1,0 +1,43 @@
+{
+  "id": "quote-to-booking",
+  "title": "The customer gets her quote link, pays the deposit and books a day",
+  "kind": "regression",
+  "persona": {
+    "name": "Megan Holt",
+    "about": "A homeowner in Nottingham with an approved quote, ready to pay the deposit and pick a day.",
+    "style": "She uses the quote link."
+  },
+  "stages": [
+    {
+      "id": "books",
+      "title": "She picks a day and pays",
+      "beats": [
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "quote-sent",
+              "title": "The approved quote's link reaches her",
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

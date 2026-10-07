@@ -1,0 +1,61 @@
+{
+  "id": "invoice-under-stop",
+  "title": "A plain STOP still lets the invoice and its reminders go",
+  "kind": "regression",
+  "persona": {
+    "name": "Irene Moss",
+    "about": "A homeowner in Nottingham who sent STOP and still has a balance to pay.",
+    "style": "She does not write again."
+  },
+  "stages": [
+    {
+      "id": "invoice",
+      "title": "The invoice still goes",
+      "beats": [
+        {
+          "do": "handyman_approve"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        },
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "photo"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "complete"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "invoice",
+              "title": "The invoice reaches the customer",
+              "replied": true,
+              "channel": "email"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

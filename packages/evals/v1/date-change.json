@@ -1,0 +1,32 @@
+{
+  "id": "date-change",
+  "title": "A customer asks to move the day",
+  "kind": "capability",
+  "pending": "The desk holds a date change and says nothing of its own about it. The scheduling lane that would send the picker, and the £15 fee inside 24 hours, is not built.",
+  "persona": {
+    "name": "Sam Okonkwo",
+    "about": "A homeowner in Nottingham who already has a day booked and wants a different one.",
+    "style": "A short WhatsApp message."
+  },
+  "stages": [
+    {
+      "id": "asks",
+      "title": "He asks to move the booking",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Can we move the booking to next week?",
+          "checkpoints": [
+            {
+              "id": "waiting",
+              "title": "Nothing is booked on a new day, and the change waits for Ben",
+              "replied": false,
+              "forBen": true,
+              "noInventedDate": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -20,13 +20,28 @@ export {
   type BeatKind,
   type Checkpoint,
   type CustomerChannel,
+  JOURNEY_FIXTURES,
+  loadV1Journeys,
+  PROGRESS_STEPS,
+  V1_DIR,
   type Journey,
+  type JourneyFixture,
   type JourneyStart,
   type LoadedJourneys,
   type Persona,
+  type ProgressStep,
   type Stage,
   type StartDoor,
 } from './journey-schema';
+export {
+  figuresIn,
+  playJourney,
+  scoreCheckpoint,
+  type BeatObservation,
+  type JourneyDoor,
+  type ObservedQuoteLine,
+  type PlayReport,
+} from './player';
 export {
   beginGuard,
   EXIT_SPEND,

@@ -31,12 +31,12 @@ export const PACKAGES = {
   api: {
     dir: 'apps/api',
     about: 'Typed routes, the auth middleware, webhooks mounted apart with raw bodies and signatures.',
-    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration'],
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration', 'evals'],
   },
   worker: {
     dir: 'apps/worker',
     about: 'The only process that consumes the queue and runs clocks, chases and agents.',
-    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration'],
+    mayImport: ['contracts', 'domain', 'db', ...SERVICES, 'agents', 'orchestration', 'evals'],
   },
   domain: {
     dir: 'packages/domain',
@@ -105,7 +105,7 @@ export const PACKAGES = {
   },
   evals: {
     dir: 'packages/evals',
-    about: 'The journey catalogue (the signed spec), the journey schema, the spend guard and run lock.',
+    about: 'The journey catalogue, the journey schema, the V1 player, the spend guard and run lock.',
     mayImport: ['contracts', 'domain'],
   },
   ui: {

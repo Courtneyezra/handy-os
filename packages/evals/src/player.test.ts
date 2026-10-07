@@ -1,0 +1,166 @@
+/**
+ * The player scores a door's report. No database and no model: a fake door returns what a beat showed.
+ */
+import { describe, expect, it } from 'vitest';
+import { loadV1Journeys, validateJourney, type Journey } from './journey-schema';
+import { playJourney, scoreCheckpoint, type BeatObservation, type JourneyDoor } from './player';
+
+const blank = (over: Partial<BeatObservation> = {}): BeatObservation => ({
+  received: [],
+  channel: null,
+  template: null,
+  elapsedMs: 10,
+  quote: 'none',
+  booked: false,
+  forBen: false,
+  notices: [],
+  quoteLines: [],
+  quoteAmounts: [],
+  hasQuoteLink: false,
+  recordedOnJob: false,
+  ...over,
+});
+
+const journey = (over: Partial<Journey> = {}): Journey => ({
+  id: 'sample',
+  title: 'A sample',
+  kind: 'regression',
+  persona: { name: 'Sam', about: 'a homeowner' },
+  stages: [
+    {
+      id: 'one',
+      title: 'first',
+      beats: [
+        {
+          do: 'customer',
+          text: 'hello',
+          checkpoints: [
+            { id: 'replied', title: 'The customer gets a reply', replied: true, says: ['hello'] },
+          ],
+        },
+      ],
+    },
+  ],
+  ...over,
+});
+
+describe('score a checkpoint', () => {
+  it('passes a reply that says what it should and names no price', () => {
+    const misses = scoreCheckpoint(
+      { id: 'ok', title: 'A reply', replied: true, says: ['sorry'], noPrice: true, forBen: true },
+      blank({ received: ["I'm sorry to hear that."], channel: 'whatsapp', forBen: true }),
+      [],
+    );
+    expect(misses).toEqual([]);
+  });
+
+  it('fails a price, a repeated message and a day named when nothing is booked', () => {
+    const observed = blank({ received: ['I can do it for £40 on Thursday.'], channel: 'whatsapp' });
+    expect(scoreCheckpoint({ id: 'price', title: 'No price', noPrice: true }, observed, [])).toEqual([
+      'what they received names a price',
+    ]);
+    expect(
+      scoreCheckpoint({ id: 'twice', title: 'Once', notDoubleSent: true }, observed, [
+        'I can do it for £40 on Thursday.',
+      ]),
+    ).toEqual(['a message was sent twice']);
+    expect(scoreCheckpoint({ id: 'day', title: 'No day', noInventedDate: true }, observed, [])).toEqual([
+      'a day was named and nothing is booked',
+    ]);
+  });
+
+  it('accepts a handyman beat and refuses a step that is not one', () => {
+    expect(validateJourney(journey())).toEqual([]);
+    const edited = journey({
+      stages: [
+        {
+          id: 'one',
+          title: 'first',
+          beats: [
+            {
+              do: 'handyman_approve',
+              lines: [{ line: 'tap', minutes: 120 }],
+              checkpoints: [{ id: 'held', title: 'It waits for Ben', replied: false, forBen: true }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(validateJourney(edited)).toEqual([]);
+    const bad = journey({
+      stages: [
+        {
+          id: 'one',
+          title: 'first',
+          beats: [{ do: 'handyman_progress', step: 'started' as 'complete', checkpoints: [] }],
+        },
+      ],
+    });
+    expect(validateJourney(bad).join('\n')).toMatch(/handyman_progress step/);
+  });
+});
+
+describe('play a journey', () => {
+  it('scores the door and does not play a pending journey', async () => {
+    const seen: string[] = [];
+    const door: JourneyDoor = {
+      prepare: async () => undefined,
+      play: async (beat) => {
+        seen.push(beat.do);
+        return blank({ received: ['hello there'], channel: 'whatsapp' });
+      },
+    };
+    const played = await playJourney(door, journey());
+    expect(played.failures).toEqual([]);
+    expect(seen).toEqual(['customer']);
+
+    const pending = await playJourney(door, journey({ pending: 'not built' }));
+    expect(pending).toEqual({ id: 'sample', pending: 'not built', failures: [] });
+    expect(seen).toEqual(['customer']);
+  });
+
+  it('names the checkpoint a reply missed', async () => {
+    const door: JourneyDoor = {
+      prepare: async () => undefined,
+      play: async () => blank(),
+    };
+    const played = await playJourney(door, journey());
+    expect(played.failures).toEqual([
+      'sample replied: the customer received nothing',
+      'sample replied: what they received does not match /hello/',
+    ]);
+  });
+});
+
+describe('the V1 journeys', () => {
+  const loaded = loadV1Journeys();
+
+  it('every file is valid, and the ones the door does not play say why', () => {
+    expect(loaded.problems).toEqual([]);
+    expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
+      [
+        'balance-invoice-close-recorded-on-property',
+        'booking-from-handyman-diary',
+        'complaint',
+        'web-form-lead',
+        'handyman-calls-through-bridge',
+        'inbound-call-routed-to-assignee-then-missed-call-text',
+        'date-change',
+        'handyman-declines-next-then-ben',
+        'handyman-edits-outside-guardrails-ben-exception',
+        'handyman-messages-through-business-number',
+        'invoice-under-stop',
+        'lead-to-handyman-approved-quote',
+        'price-haggle',
+        'progress-tracked-to-completion-with-photos',
+        'quote-to-booking',
+        'scope-change-mid-job-requote-reapprove',
+      ].sort(),
+    );
+    const pending = loaded.journeys.filter((item) => item.pending).map((item) => item.id);
+    expect(pending.sort()).toEqual(['date-change', 'lead-to-handyman-approved-quote']);
+    for (const item of loaded.journeys.filter((row) => row.pending))
+      expect(item.pending!.length).toBeGreaterThan(20);
+    for (const item of loaded.journeys.filter((row) => !row.pending)) expect(item.kind).toBe('regression');
+  });
+});

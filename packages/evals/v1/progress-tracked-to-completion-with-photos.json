@@ -1,0 +1,50 @@
+{
+  "id": "progress-tracked-to-completion-with-photos",
+  "title": "A booked job is tracked to done, with photos",
+  "kind": "regression",
+  "persona": {
+    "name": "James Okonkwo",
+    "about": "A homeowner in Nottingham whose handyman is coming to finish a booked job.",
+    "style": "He waits for the visit."
+  },
+  "stages": [
+    {
+      "id": "visit",
+      "title": "He finishes the visit",
+      "beats": [
+        {
+          "do": "handyman_approve"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The deposit is paid and the day is booked",
+              "booked": true,
+              "quote": "accepted"
+            }
+          ]
+        },
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "photo"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "complete"
+        }
+      ]
+    }
+  ],
+  "fixture": "quote-page"
+}

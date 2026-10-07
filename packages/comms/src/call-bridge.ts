@@ -879,7 +879,7 @@ async function rememberTranscript(
     if (turn && !turn.body.trim()) {
       await scope.tx
         .update(turns)
-        .set({ body: said })
+        .set({ body: said, jobId: row.jobId })
         .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
       await appendEvent(scope, {
         type: 'turn.transcript_recorded',
@@ -906,6 +906,7 @@ async function rememberTranscript(
       status: 'received',
       body: said,
       deliveryId: `bridge:${row.id}`,
+      jobId: row.jobId,
       retentionClass: 'conversation',
       occurredAt: now,
     });
