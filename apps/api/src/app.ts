@@ -312,7 +312,9 @@ export function createApp({
   });
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
-  serve('deskBrief', ({ scope, principal, now }) => deskBrief(scope, now, principal.partyId));
+  serve('deskBrief', ({ scope, principal, now }) =>
+    deskBrief(scope, now, principal.partyId, exceptionSources),
+  );
   serve('deskHandymen', ({ scope }) => deskHandymen(scope));
   serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('deskHeldTurn', async ({ scope, params }) => {

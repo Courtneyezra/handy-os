@@ -1943,6 +1943,89 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(other.items.map((item) => item.id)).not.toEqual(brief.items.map((item) => item.id));
   });
 
+  it('counts a job as on today only on the days its booking takes, not the days between them', async () => {
+    const briefAt = async (now: string) => {
+      const response = await createApp({
+        auth: {
+          ...auth,
+          provider: createStubAuthProvider({
+            operator: {
+              ...identity(PEOPLE.operator),
+              expiresAt: new Date(new Date(now).getTime() + 3_600_000),
+            },
+          }),
+          now: () => new Date(now),
+        },
+      }).request(`${ORIGIN}${pathOf('deskBrief')}`, {
+        headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId },
+      });
+      expect(response.status).toBe(200);
+      return API_ROUTES.deskBrief.response.parse(await response.json()).today.jobs;
+    };
+    const saturday = '2026-10-10T09:00:00Z';
+    const monday = '2026-10-12T09:00:00Z';
+    const before = { saturday: await briefAt(saturday), monday: await briefAt(monday) };
+
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['plumbing'],
+    });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const bookingId = randomUUID();
+      const contractorPartyId = seeded.first.parties.contractor;
+      await scope.tx.insert(schema.bookings).values({
+        id: bookingId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        status: 'confirmed',
+        slot: 'full_day',
+        days: ['2026-10-09', '2026-10-12'],
+        firstDay: '2026-10-09',
+        lastDay: '2026-10-12',
+        minutes: 480,
+        heldBy: 'system:test',
+        heldAt: NOW,
+        holdExpiresAt: new Date(NOW.getTime() + 60 * 60_000),
+        confirmedAt: NOW,
+      });
+      await appendEvent(scope, {
+        type: 'booking.confirmed',
+        actor: 'system:test',
+        subjectId: bookingId,
+        payload: { contractorPartyId, day: '2026-10-09', slot: 'full_day', days: 2 },
+        idempotencyKey: `booking.confirmed:${bookingId}`,
+        occurredAt: NOW,
+        jobId,
+        partyId: contractorPartyId,
+      });
+    });
+
+    expect(await briefAt(saturday)).toBe(before.saturday);
+    expect(await briefAt(monday)).toBe(before.monday + 1);
+  });
+
+  it('carries what a lane adds to the queue, so the brief and the desk agree', async () => {
+    const { items: own } = await read('deskExceptions', { as: 'operator' });
+    const lane: ExceptionSource = async (_scope, now) => [
+      {
+        id: 'held:complaint-brief',
+        kind: 'held',
+        job: own[0]!.job,
+        customerName: 'Test Customer',
+        since: new Date(now.getTime() - 30 * 60_000).toISOString(),
+        urgency: 30,
+        assignee: 'desk',
+        reason: 'complaint',
+      },
+    ];
+    const queue = await read('deskExceptions', { as: 'operator', sources: [lane] });
+    const brief = await read('deskBrief', { as: 'operator', sources: [lane] });
+    expect(brief.items.map((item) => item.id)).toEqual(queue.items.map((item) => item.id));
+    expect(brief.items.map((item) => item.id)).toContain('held:complaint-brief');
+    expect(brief.needsYou).toBe(queue.items.filter((item) => item.assignee === 'desk').length);
+  });
+
   it('has not opened before 8am London, and the lines are empty', async () => {
     const response = await createApp({
       auth: { ...auth, now: () => new Date('2026-10-06T06:30:00Z') },

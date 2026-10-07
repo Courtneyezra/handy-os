@@ -4,8 +4,8 @@
  */
 import type { DeskBriefView, ExceptionKind } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
-import { exceptionsQueue } from './desk';
+import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
 
 const { assignments, bookings, jobs, parties } = schema;
@@ -49,9 +49,14 @@ function joinAnd(parts: string[]): string {
 }
 
 /** The brief for this morning. Before 08:00 London it has not opened. */
-export async function deskBrief(scope: BusinessScope, now: Date, partyId: string): Promise<DeskBriefView> {
+export async function deskBrief(
+  scope: BusinessScope,
+  now: Date,
+  partyId: string,
+  extras: readonly ExceptionSource[] = [],
+): Promise<DeskBriefView> {
   const window = briefWindow(now);
-  const queue = await exceptionsQueue(scope, now);
+  const queue = await exceptionsQueue(scope, now, extras);
   const items = queue.items.map((item) => ({
     id: item.id,
     kind: item.kind,
@@ -99,8 +104,7 @@ export async function deskBrief(scope: BusinessScope, now: Date, partyId: string
       and(
         eq(bookings.businessId, scope.businessId),
         eq(bookings.status, 'confirmed'),
-        lt(bookings.firstDay, addOneDay(window.day)),
-        gte(bookings.lastDay, window.day),
+        arrayContains(bookings.days, [window.day]),
       ),
     );
   const todayIds = [...new Set(booked.map((row) => row.jobId))];
@@ -130,13 +134,6 @@ export async function deskBrief(scope: BusinessScope, now: Date, partyId: string
     today,
     lines: linesOf({ name, now, needsYou: base.needsYou, items, overnight, today }),
   };
-}
-
-/** The day after an ISO date, for a date-column comparison that includes today. */
-function addOneDay(day: string): string {
-  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
-  const utc = new Date(Date.UTC(year, month - 1, date + 1));
-  return utc.toISOString().slice(0, 10);
 }
 
 function linesOf(input: {
