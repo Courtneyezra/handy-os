@@ -14,9 +14,10 @@ The specification, and the harness it is run under.
 | `src/sandbox-identity.ts`                  | The drama customer every signed journey is played as.                                                                                  |
 
 The conversation and call door lives in the worker. The payment and visit door lives in the API,
-where it drives the existing quote-page routes. Both suites run in `pnpm test` on every PR. It plays the V1 journeys with scripted customer, handyman and operator
-beats, and no model call. A journey marked `pending` is listed and not played. The AI-played customer
-and the live runners are not here. Nothing in this package calls a model.
+where it drives the existing quote-page routes. Both play the V1 journeys in `pnpm test` on every PR,
+with scripted customer, handyman and operator beats and no model call. A journey marked `pending` is
+listed and not played. The AI-played customer and the live runners are not here. Nothing in this
+package calls a model.
 
 ## Running it
 
