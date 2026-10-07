@@ -1729,8 +1729,9 @@ export async function onBridgeAccepted(
 }
 
 /**
- * A recording was stored against the provider leg. Copy it onto the bridge, and when the call has
- * already ended with an empty turn, fill that turn with the transcript.
+ * Attach the provider leg's recording document to the bridge. With a transcriber, require bridge
+ * completion before filling an empty turn; throw while waiting or on provider failure so the
+ * recording worker retries. The callback attaches without a transcriber, before storage completes.
  */
 export async function noteBridgeRecording(
   db: Database,

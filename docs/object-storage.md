@@ -1,14 +1,13 @@
 # Object storage
 
 Job photos, receipt photos, signatures, invoice PDFs and call recordings use the S3-compatible
-adapter in `packages/money`; the worker's recording copy is in `docs/deploy.md`. No new document kinds are introduced. The API grants uploads only to the job's
+adapter in `packages/money`; [deploy.md](deploy.md) owns the worker's recording-copy flow. No new document kinds are introduced. The API grants uploads only to the job's
 current lead, within their business; the desk and the assignee receive short-lived read links through
 the existing job record and receipt cards. A handyman only offered the job sees its photos, never a
 receipt or a signature.
 
-The production API and worker, including the worker that stores call recordings, read the
-`OBJECT_STORAGE_*` variables (`ENDPOINT`, `BUCKET`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`)
-through the production config; [deploy.md](deploy.md) owns their deployment settings. Outside the
+The production API and worker read the object-storage settings documented in
+[deploy.md](deploy.md). Outside the
 production entry points, `objectStoreFromEnv` and `documentStoreFromEnv` read the same settings
 under these names, the first four required together:
 

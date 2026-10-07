@@ -13,7 +13,8 @@
  *     through events with idempotency keys, and hand notices on with one).
  *   - A handler that throws is tried again later, backing off, up to the job's `max_attempts`; then
  *     the job is `dead` and `onDead` is told, because work that silently stops is the failure to
- *     avoid. A job type with a dead handler also has it run then, however the job died.
+ *     avoid. A job type with a dead handler must complete it before the terminal status is saved.
+ *     If it fails, the lease remains retryable and the rest of the claimed batch still runs.
  *
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
@@ -39,7 +40,7 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
 /** Runs one kind of queued work. It may be run more than once for the same job. */
 export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Date) => Promise<unknown>;
 export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
-/** Runs once when a job of its type is dead: after its last failed try, or when no worker survived one. */
+/** Runs before marking a job dead. Must be idempotent: failure or a lost commit can run it again. */
 export type DeadHandlers = { [T in QueueJobType]?: (work: QueueWork<T>) => Promise<unknown> };
 
 export interface DeadJob {
