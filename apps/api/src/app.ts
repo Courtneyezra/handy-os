@@ -97,8 +97,8 @@ import { handleClerkWebhook } from './webhooks';
 export interface AppOptions {
   auth: Auth;
   /**
-   * Extra cards merged into the exceptions table. Empty unless a test adds one. The table is always
-   * read; these do not replace it.
+   * Extra cards merged into the exceptions table, for the queue and the 8am brief alike. Empty unless
+   * a test adds one. The table is always read; these do not replace it.
    */
   exceptionSources?: readonly ExceptionSource[];
   /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
