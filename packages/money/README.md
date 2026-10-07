@@ -42,7 +42,7 @@ change.
 | `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
-| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, and its in-memory fake                                                  |
+| `provider.ts`                                     | The payment-provider seam (Stripe is intended), its signed webhook, its in-memory fake, and the one production holds until Stripe is built  |
 | `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
 
 ## The rules
@@ -129,11 +129,13 @@ but not yet done are the accountant's.
 
 ## Not built
 
-- **No live payment provider.** `provider.ts` is an interface and a fake: no library, no key, no
-  network call. Stripe Connect is a later change.
-- **No durable document store.** `document-store.ts` is an interface and an in-memory fake. Hosting
-  one is a later change. The invoice PDF's row records the store's own durability, so today it says
-  `local_only`: a restart loses the bytes.
+- **No live payment provider.** `provider.ts` is an interface, a fake for tests, and
+  `createUnavailablePaymentProvider`, which production holds and which refuses to move money: no
+  library, no network call. What production does meanwhile is in `docs/deploy.md`. Stripe Connect
+  is a later change.
+- **The durable document store is not here.** `document-store.ts` is the interface and an in-memory
+  fake. Production uses `createS3DocumentStore` in `@handy-os/orchestration`. The invoice PDF's row
+  records the store's own durability: `stored` there, `local_only` with the fake.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
 - A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
