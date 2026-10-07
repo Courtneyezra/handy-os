@@ -4,11 +4,12 @@
  * A desk is one business's. Its gate is bound to the business it sends for, so a desk can only
  * ever send for the business whose queue it was built to work.
  */
-import { Desk, type DeskDeps } from '@handy-os/agents';
+import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
 import { detectOptOut, type Providers } from '@handy-os/comms';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
+import { quotingLane } from './quote-draft';
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -16,7 +17,8 @@ export interface DeskWorkerDeps {
   /**
    * What the desk is handed besides its gate: the model client (unset, the model layer's own, which
    * reads no key until a call is made and falls back to its standby by itself, ruling 198), the
-   * knowledge base, the fixed lines, the call offer (rulings 250, 258, 259), and who is paged or told.
+   * knowledge base, the fixed lines, the call offer (rulings 250, 258, 259), who is paged or told,
+   * and the quoting lane (unset, the worker's own, which drafts through the one price writer).
    */
   desk?: Omit<DeskDeps, 'gate' | 'detectOptOut' | 'now'>;
   now?: () => Date;
@@ -26,9 +28,12 @@ export interface DeskWorkerDeps {
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
 export function deskFor(db: Database, context: BusinessContext, deps: DeskWorkerDeps): Desk {
+  const client = deps.desk?.client ?? modelLayer();
   return new Desk({
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
+    client,
+    quoting: deps.desk?.quoting ?? quotingLane(db, context, client),
     gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
     detectOptOut: (body) => {
       const match = detectOptOut(body);

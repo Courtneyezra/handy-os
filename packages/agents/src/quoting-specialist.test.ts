@@ -1,0 +1,601 @@
+/**
+ * The Quoting specialist: every job the thread named becomes a line, the draft waits for the
+ * assigned handyman, and a quiet turn never carries the job-list question. Scripted models and a
+ * fake drafter. No price is written here.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  JOB_LIST_QUESTION,
+  JOB_LIST_SUBJECT,
+  appendTurn,
+  ask,
+  open,
+  recordFact,
+  type CaseFile,
+  type Turn,
+} from '@handy-os/desk';
+import { DRAMA_PHONE } from '@handy-os/desk/testing';
+import { Desk } from './desk';
+import { FakeModelClient } from './models/clients';
+import {
+  JOB_LIST_QUIET_MS,
+  quote,
+  type DraftInput,
+  type QuotingLane,
+  type QuoteRoute,
+} from './quoting-specialist';
+import { StubDoor, composerWrites, routerReading, scopingReading } from './testing';
+
+const tapLine = {
+  title: 'Replace kitchen mixer tap',
+  category: 'plumbing_minor' as const,
+  qty: 1,
+  detail: 'leaking at the base',
+  assumptions: [] as string[],
+  notIncluded: [] as string[],
+};
+const gateLine = {
+  title: 'Repair side gate latch',
+  category: 'carpentry' as const,
+  qty: 1,
+  detail: 'snapped',
+  assumptions: [] as string[],
+  notIncluded: [] as string[],
+};
+const tapOnly = { lines: [tapLine], missing: [] as string[] };
+const tapAndGate = { ...tapOnly, lines: [tapLine, gateLine] };
+
+function fixture(text: string, jobType: string): CaseFile {
+  const opened = open({
+    identity: {
+      ok: true,
+      personId: 'p1',
+      customerId: null,
+      role: 'new_person',
+      isNew: true,
+      canonical: 'phone:+447700900942',
+      propertyId: null,
+      landlordId: null,
+      name: 'Sam',
+    },
+    channel: 'whatsapp',
+    address: '+447700900942',
+    firstTurn: { at: '2026-10-03T10:00:00.000Z', channel: 'whatsapp', kind: 'text', body: text, media: [] },
+  });
+  if (!opened.ok) throw new Error(opened.reason);
+  const file = opened.value;
+  const recorded = recordFact(file, {
+    key: 'job_type',
+    value: jobType,
+    source: { kind: 'thread', turnId: file.turns[0]!.id },
+    by: 'scoping',
+  });
+  if (!recorded.ok) throw new Error(recorded.reason);
+  const postcode = /[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}/.exec(text)?.[0];
+  if (postcode) {
+    const located = recordFact(file, {
+      key: 'location',
+      value: postcode,
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!located.ok) throw new Error(located.reason);
+  }
+  return file;
+}
+
+function later(file: CaseFile, body: string): Turn {
+  const at = new Date(Date.parse(file.turns.at(-1)!.at) + 60_000).toISOString();
+  const added = appendTurn(file, {
+    at,
+    channel: 'whatsapp',
+    direction: 'inbound',
+    partyId: file.parties[0]!.personId,
+    kind: 'text',
+    body,
+    media: [],
+    runId: null,
+    approver: null,
+  });
+  if (!added.ok) throw new Error(added.reason);
+  return added.value;
+}
+
+function lane(): { lane: QuotingLane; drafts: DraftInput[] } {
+  const drafts: DraftInput[] = [];
+  return {
+    drafts,
+    lane: {
+      jobIdOf: () => 'job-1',
+      draft: {
+        draft: async (input) => {
+          drafts.push(input);
+          return {
+            quoteId: 'quote-1',
+            versionId: 'version-1',
+            created: true,
+            estimatorFailed: null,
+            lines: [],
+          };
+        },
+      },
+    },
+  };
+}
+
+const routeOf = (over: Partial<QuoteRoute> = {}): QuoteRoute => ({
+  intent: 'quote_request',
+  turnKind: 'answer',
+  asks: [{ intent: 'quote_request' }],
+  ...over,
+});
+
+const intakes = (client: FakeModelClient) => client.calls.filter((c) => /lines of a quote/.test(c.system));
+
+describe('every job the thread named is a line of the quote', () => {
+  const twoJobFile = () =>
+    fixture(
+      'kitchen tap leaking and the side gate latch snapped, NG9 2AB',
+      'replace leaking kitchen mixer tap; fix side gate latch',
+    );
+  const draft = (file: CaseFile, client: FakeModelClient, quoting: QuotingLane) =>
+    quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
+
+  it('asks the model once more by name, and the draft carries the line it then adds', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({
+      specialist: ({ user }) =>
+        /none of your lines covers: "fix side gate latch"/.test(user) ? tapAndGate : tapOnly,
+    });
+    const file = twoJobFile();
+    await draft(file, client, quoting);
+    expect(file.job.quoteRef).toBe('quote-1');
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual([
+      'Replace kitchen mixer tap',
+      'Repair side gate latch',
+    ]);
+    expect(drafts[0]!.added).toBeUndefined();
+    expect(intakes(client)).toHaveLength(2);
+    expect(intakes(client).at(-1)!.user).toMatch(
+      /Work the customer named on this thread that none of your lines covers: "fix side gate latch"/,
+    );
+  });
+
+  it("a job still left out becomes a line in the customer's words, flagged for the handyman", async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = twoJobFile();
+    await draft(file, client, quoting);
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual([
+      'Replace kitchen mixer tap',
+      'Fix side gate latch',
+    ]);
+    expect(drafts[0]!.added).toEqual(['Fix side gate latch']);
+    expect(drafts[0]!.lines[1]).toMatchObject({ addedFromThread: true });
+    expect(intakes(client)).toHaveLength(2);
+  });
+
+  it('a job the model says was withdrawn is not forced into a line', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({
+      specialist: ({ user }) =>
+        /none of your lines covers/.test(user)
+          ? { ...tapOnly, missing: ['gate latch withdrawn by the customer'] }
+          : tapOnly,
+    });
+    const file = twoJobFile();
+    await draft(file, client, quoting);
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual(['Replace kitchen mixer tap']);
+    expect(drafts[0]!.added).toBeUndefined();
+  });
+
+  it('a job named in missing for a photo is still a line', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({
+      specialist: () => ({ ...tapOnly, missing: ['photo of the side gate latch'] }),
+    });
+    const file = twoJobFile();
+    await draft(file, client, quoting);
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual([
+      'Replace kitchen mixer tap',
+      'Fix side gate latch',
+    ]);
+    expect(drafts[0]!.added).toEqual(['Fix side gate latch']);
+  });
+
+  it('a line the first reading had and the second look left out is kept', async () => {
+    const { lane: quoting, drafts } = lane();
+    const shelf = {
+      title: 'Put up floating shelf',
+      category: 'shelving' as const,
+      qty: 1,
+      detail: null,
+      assumptions: [] as string[],
+      notIncluded: [] as string[],
+    };
+    const client = new FakeModelClient({
+      specialist: ({ user }) =>
+        /none of your lines covers/.test(user) ? tapAndGate : { ...tapOnly, lines: [shelf] },
+    });
+    const file = twoJobFile();
+    await draft(file, client, quoting);
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual([
+      'Replace kitchen mixer tap',
+      'Repair side gate latch',
+      'Put up floating shelf',
+    ]);
+    expect(drafts[0]!.added).toBeUndefined();
+  });
+
+  it('a job list that names no work, or a job the lines already cover, asks the model nothing more', async () => {
+    const { lane: quoting } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = fixture('Hi, my kitchen tap is leaking, NG9 2AB', 'a couple of jobs at home');
+    recordFact(file, {
+      key: 'job_type',
+      value: 'leaking kitchen mixer tap, to be replaced',
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    await quote(file, file.turns[0]!, file.parties[0]!, routeOf({ turnKind: 'enquiry' }), client, {
+      lane: quoting,
+      jobId: 'job-1',
+    });
+    expect(file.job.quoteRef).toBe('quote-1');
+    expect(intakes(client)).toHaveLength(1);
+  });
+
+  it('the intake reads the whole thread, including the first of twenty turns', async () => {
+    const { lane: quoting } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = fixture(
+      'Hi, my kitchen mixer tap is leaking at the base, NG9 2AB',
+      'leaking kitchen mixer tap',
+    );
+    for (let i = 0; i < 20; i++) later(file, `message ${i + 1} about parking and keys`);
+    const last = file.turns.at(-1)!;
+    await quote(file, last, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
+    const intake = intakes(client)[0]!;
+    expect(intake.user).toContain('customer: Hi, my kitchen mixer tap is leaking at the base, NG9 2AB');
+    expect(intake.user).toContain('customer: message 1 about parking and keys');
+  });
+});
+
+describe('when the draft does and does not run', () => {
+  const oneJob = () => fixture('Hi, my kitchen tap is leaking, NG9 2AB', 'leaking kitchen mixer tap');
+  const twoLines = {
+    ...tapOnly,
+    lines: [tapLine, { ...gateLine, title: 'Put up floating shelf', category: 'shelving' as const }],
+  };
+
+  it('asks once whether that is everything, and does not draft yet', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => twoLines });
+    const file = oneJob();
+    const out = await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+    });
+    expect(drafts).toEqual([]);
+    expect(file.job.quoteRef).toBeNull();
+    expect(out.notes).toEqual([{ kind: 'job_list_check' }]);
+    expect(out.proposal.nextQuestion).toEqual({ subject: JOB_LIST_SUBJECT, unknowns: [] });
+    expect(file.ledger.find((l) => l.subject === JOB_LIST_SUBJECT)?.askCount).toBe(1);
+    expect(intakes(client)).toHaveLength(1);
+  });
+
+  it('a quiet turn records the ask and puts no question in the reply', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = oneJob();
+    const out = await quote(
+      file,
+      file.turns[0]!,
+      file.parties[0]!,
+      routeOf({ turnKind: 'promise_of_more' }),
+      client,
+      { lane: quoting, jobId: 'job-1' },
+    );
+    expect(drafts).toEqual([]);
+    expect(out.notes).toEqual([]);
+    expect(out.proposal.nextQuestion).toBeNull();
+    expect(file.ledger.find((l) => l.subject === JOB_LIST_SUBJECT)?.askCount).toBe(1);
+  });
+
+  it('waits inside the quiet window, then drafts once it has passed, with no new question', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => twoLines });
+    const file = oneJob();
+    const askedAt = new Date('2026-10-03T10:05:00.000Z');
+    await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+      now: () => askedAt,
+    });
+    const waiting = await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+      now: () => new Date(askedAt.getTime() + 60_000),
+    });
+    expect(waiting.note).toMatch(/draft waits/);
+    expect(intakes(client)).toHaveLength(1);
+    expect(drafts).toEqual([]);
+
+    const aged = await quote(
+      file,
+      file.turns[0]!,
+      file.parties[0]!,
+      routeOf({ turnKind: 'acknowledgement' }),
+      client,
+      {
+        lane: quoting,
+        jobId: 'job-1',
+        now: () => new Date(askedAt.getTime() + JOB_LIST_QUIET_MS + 60_000),
+      },
+    );
+    expect(file.job.quoteRef).toBe('quote-1');
+    expect(drafts).toHaveLength(1);
+    expect(aged.notes).toEqual([{ kind: 'quote_unpriced', drafted: true }]);
+  });
+
+  it('a quote that has gone out is not read, and nothing is drafted', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = oneJob();
+    file.stage = 'quoted';
+    const out = await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+    });
+    expect(out.notes).toEqual([{ kind: 'quote_unreadable' }]);
+    expect(drafts).toEqual([]);
+    expect(client.calls).toEqual([]);
+  });
+
+  it('an existing draft is left with the handyman and not priced again', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = oneJob();
+    file.job.quoteRef = 'quote-existing';
+    const out = await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+    });
+    expect(out.notes).toEqual([{ kind: 'quote_unpriced', drafted: true }]);
+    expect(drafts).toEqual([]);
+    expect(client.calls).toEqual([]);
+    expect(file.job.quoteRef).toBe('quote-existing');
+  });
+
+  it('a job with no full postcode on the file is not drafted, and no model is asked', async () => {
+    const { lane: quoting, drafts } = lane();
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = fixture('Hi, my kitchen tap is leaking', 'leaking kitchen mixer tap');
+    await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
+    expect(drafts).toEqual([]);
+    expect(client.calls).toEqual([]);
+    expect(file.job.quoteRef).toBeNull();
+  });
+
+  it('holds before any model call when no job is open', async () => {
+    const { lane: quoting, drafts } = lane();
+    quoting.jobIdOf = () => null;
+    const client = new FakeModelClient({ specialist: () => tapOnly });
+    const file = oneJob();
+    const out = await quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting });
+    expect(out.proposal.holds).toEqual([
+      { reason: 'draft_failed', match: 'no job is open for this conversation' },
+    ]);
+    expect(drafts).toEqual([]);
+    expect(client.calls).toEqual([]);
+  });
+});
+
+describe('the desk drafts a scoped job', () => {
+  const intake = {
+    lines: [
+      {
+        title: 'Dripping kitchen mixer tap',
+        category: 'plumbing_minor' as const,
+        qty: 1,
+        detail: null,
+        assumptions: [] as string[],
+        notIncluded: [] as string[],
+      },
+    ],
+    missing: [] as string[],
+  };
+
+  it('drafts on the turn the conversation becomes ready, and the reply still goes', async () => {
+    const drafts: DraftInput[] = [];
+    const door = new StubDoor({
+      quoting: {
+        jobIdOf: () => 'job-1',
+        draft: {
+          draft: async (input) => {
+            drafts.push(input);
+            return {
+              quoteId: 'quote-1',
+              versionId: 'version-1',
+              created: true,
+              estimatorFailed: null,
+              lines: [],
+            };
+          },
+        },
+      },
+      models: {
+        router: () => routerReading(),
+        specialist: ({ system }) =>
+          system.includes('lines of a quote')
+            ? intake
+            : scopingReading({
+                facts: [
+                  { key: 'job_type', value: 'dripping kitchen mixer tap' },
+                  { key: 'location', value: 'NG7 2RD' },
+                ],
+                answeredSubjects: ['job', 'postcode'],
+              }),
+        composer: () => composerWrites('Thanks, that is all I need for now.'),
+      },
+    });
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Dripping kitchen mixer tap, NG7 2RD',
+    });
+    expect(result.decision).toBe('send');
+    expect(file.stage).toBe('ready');
+    expect(file.job.quoteRef).toBe('quote-1');
+    expect(drafts).toHaveLength(1);
+    expect(door.models.calls.filter((c) => c.system.includes('lines of a quote'))).toHaveLength(1);
+  });
+
+  it('asks the job-list question before it drafts, and the call is not offered on that turn', async () => {
+    const drafts: DraftInput[] = [];
+    const door = new StubDoor({
+      quoting: {
+        jobIdOf: () => 'job-1',
+        draft: {
+          draft: async (input) => {
+            drafts.push(input);
+            return {
+              quoteId: 'quote-1',
+              versionId: 'version-1',
+              created: true,
+              estimatorFailed: null,
+              lines: [],
+            };
+          },
+        },
+      },
+      models: {
+        router: () => routerReading(),
+        specialist: ({ system }) =>
+          system.includes('lines of a quote')
+            ? {
+                lines: [
+                  intake.lines[0],
+                  {
+                    title: 'Fix side gate latch',
+                    category: 'carpentry',
+                    qty: 1,
+                    detail: null,
+                    assumptions: [],
+                    notIncluded: [],
+                  },
+                ],
+                missing: [],
+              }
+            : scopingReading({
+                facts: [
+                  { key: 'job_type', value: 'dripping kitchen mixer tap; fix side gate latch' },
+                  { key: 'location', value: 'NG7 2RD' },
+                ],
+                answeredSubjects: ['job', 'postcode'],
+              }),
+        composer: () => composerWrites(JOB_LIST_QUESTION),
+      },
+    });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Dripping kitchen mixer tap and the side gate latch, NG7 2RD',
+    });
+    expect(result.decision).toBe('send');
+    expect(received.join(' ')).toContain(JOB_LIST_QUESTION);
+    expect(drafts).toEqual([]);
+    expect(file.job.quoteRef).toBeNull();
+    expect(file.ledger.find((l) => l.subject === JOB_LIST_SUBJECT)?.askCount).toBe(1);
+    expect(file.callOffer ?? null).toBeNull();
+  });
+
+  it('a customer saying "yes go ahead" while scoping drafts nothing, and is held for a person', async () => {
+    const drafts: DraftInput[] = [];
+    const door = new StubDoor({
+      quoting: {
+        jobIdOf: () => 'job-1',
+        draft: {
+          draft: async (input) => {
+            drafts.push(input);
+            return {
+              quoteId: 'quote-1',
+              versionId: 'version-1',
+              created: true,
+              estimatorFailed: null,
+              lines: [],
+            };
+          },
+        },
+      },
+      models: {
+        router: ({ user }) =>
+          /go ahead/.test(user)
+            ? routerReading({
+                intent: 'accepting_in_chat',
+                asks: [{ intent: 'accepting_in_chat', words: 'yes go ahead' }],
+                turnKind: 'answer',
+              })
+            : routerReading(),
+        specialist: ({ system }) =>
+          system.includes('lines of a quote')
+            ? intake
+            : scopingReading({
+                facts: [{ key: 'job_type', value: 'dripping kitchen mixer tap' }],
+                answeredSubjects: ['job'],
+              }),
+        composer: () => composerWrites("Thanks. What's the postcode for the job?"),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen mixer tap is dripping' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'yes go ahead' });
+    expect(file.stage).toBe('scoping');
+    expect(drafts).toEqual([]);
+    expect(file.job.quoteRef).toBeNull();
+    expect(door.models.calls.filter((c) => c.system.includes('lines of a quote'))).toEqual([]);
+    const held = file.held.find((i) => i.reason.startsWith('no_lane: the quoting lane'));
+    expect(held?.asked).toMatch(/go ahead/);
+  });
+
+  it('drafts on the clock two quiet hours later and sends nothing', async () => {
+    const file = fixture('Dripping kitchen mixer tap, NG7 2RD', 'dripping kitchen mixer tap');
+    file.job.type = 'dripping kitchen mixer tap';
+    file.job.location = 'NG7 2RD';
+    const askedAt = new Date('2026-10-03T10:05:00.000Z');
+    const asked = ask(file, JOB_LIST_SUBJECT, { now: () => askedAt });
+    if (!asked.ok) throw new Error(asked.reason);
+    const drafts: DraftInput[] = [];
+    let sends = 0;
+    const desk = new Desk({
+      now: () => new Date(askedAt.getTime() + JOB_LIST_QUIET_MS + 60_000),
+      gate: {
+        send: async () => {
+          sends += 1;
+          throw new Error('the clock must not send');
+        },
+      },
+      client: new FakeModelClient({ specialist: () => intake }),
+      quoting: {
+        jobIdOf: () => 'job-1',
+        draft: {
+          draft: async (input) => {
+            drafts.push(input);
+            return {
+              quoteId: 'quote-1',
+              versionId: 'version-1',
+              created: true,
+              estimatorFailed: null,
+              lines: [],
+            };
+          },
+        },
+      },
+    });
+    const result = await desk.clockPass(file);
+    expect(sends).toBe(0);
+    expect(result.decision).toBe('none');
+    expect(result.delivered).toBe(false);
+    expect(result.bubbles).toEqual([]);
+    expect(drafts).toHaveLength(1);
+    expect(file.job.quoteRef).toBe('quote-1');
+  });
+});

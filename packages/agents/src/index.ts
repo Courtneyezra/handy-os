@@ -2,7 +2,7 @@
  * @handy-os/agents
  *
  * Everything that calls a model, and the turn loop that puts it to work: the model layer (one call
- * shape, one provider layer), the router, the Scoping specialist and its tool servers, the composer
+ * shape, one provider layer), the router, the Scoping and Quoting specialists and their tool servers, the composer
  * and the desk. It imports the other packages' services, never their tables: the conversation is
  * handed in through the desk package's store, and a message leaves only through the outbound gate
  * (./gate.ts).
@@ -24,10 +24,14 @@ export { GatewayFirstClient, keepingRawText, type ModelLayerRoutes } from './mod
 export * from './models/spend-meter';
 export * from './models/traced';
 export * from './router';
+export * from './estimator-runner';
+export * from './job-coverage';
+export * from './quoting-specialist';
 export * from './scoping-specialist';
 export * from './scoping-tools';
 export * from './tools/connection';
 export * from './tools/knowledge';
+export * from './tools/quoting-server';
 export * from './tools/scoping-server';
 export {
   CONNECTORS,

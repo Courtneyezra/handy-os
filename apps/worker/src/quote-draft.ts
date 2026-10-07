@@ -1,0 +1,87 @@
+/**
+ * The worker's quoting lane: the job a conversation was opened for, and a draft of its quote.
+ *
+ * The draft is `draftQuoteFromIntake`. The price is written only by the quoting package's price
+ * writer. This file never writes a price of its own. The model is the desk's client, through the
+ * adapters in @handy-os/agents, or a fake a test hands in.
+ */
+import { and, eq } from 'drizzle-orm';
+import type { CaseFile } from '@handy-os/desk';
+import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import {
+  draftQuoteFromIntake,
+  loadQuoteVersion,
+  type DraftFromIntakeDeps,
+  type IntakeLine,
+} from '@handy-os/quoting';
+import {
+  asEstimatorRunner,
+  asQuotingModel,
+  type DraftedLines,
+  type ModelClient as DeskModel,
+  type QuotingLane,
+} from '@handy-os/agents';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The job this conversation was opened for, or null when it has none or the id is not a job row. */
+export async function jobIdOf(
+  db: Database,
+  context: BusinessContext,
+  caseFileId: string,
+): Promise<string | null> {
+  if (!UUID.test(caseFileId)) return null;
+  return withBusiness(db, context, async (scope) => {
+    const [row] = await scope.tx
+      .select({ jobId: schema.caseFiles.jobId })
+      .from(schema.caseFiles)
+      .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseFileId)));
+    return row?.jobId ?? null;
+  });
+}
+
+/** Estimate and price the intake, and read the draft back. Throws when the version was not stored. */
+export async function draftScopedQuote(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; lines: IntakeLine[] },
+  deps: DraftFromIntakeDeps,
+): Promise<DraftedLines> {
+  const drafted = await draftQuoteFromIntake(
+    db,
+    context,
+    { jobId: input.jobId, intakeLines: input.lines },
+    deps,
+  );
+  const view = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
+  if (!view) throw new Error('the draft was not stored');
+  return {
+    quoteId: drafted.quoteId,
+    versionId: drafted.versionId,
+    created: drafted.created,
+    estimatorFailed: drafted.estimatorFailed,
+    lines: view.lines.map((line) => ({
+      lineKey: line.lineKey,
+      description: line.description,
+      aiMinutes: line.aiMinutes,
+      minutes: line.minutes,
+      timeSource: line.timeSource,
+    })),
+  };
+}
+
+/** The lane the worker's desk runs: look the job up, then draft through the one price writer. */
+export function quotingLane(db: Database, context: BusinessContext, client: DeskModel): QuotingLane {
+  return {
+    jobIdOf: (file: CaseFile) => jobIdOf(db, context, file.id),
+    draft: {
+      draft: (input) =>
+        draftScopedQuote(
+          db,
+          context,
+          { jobId: input.jobId, lines: input.lines },
+          { llm: asQuotingModel(client), runner: asEstimatorRunner(client) },
+        ),
+    },
+  };
+}

@@ -102,6 +102,9 @@ describe('the shared read server carries the `§mcp` "Shared reads" rows (ruling
         ...(connector === 'scoping'
           ? { scoping: { file: (id: string) => (id === file.id ? structuredClone(file) : null) } }
           : {}),
+        ...(connector === 'quoting'
+          ? { quoting: { file: (id: string) => (id === file.id ? structuredClone(file) : null) } }
+          : {}),
       });
       const out = await read<{ rows: Array<{ id: string }> }>(conn, 'kb_lookup', {
         question: 'which areas do you cover?',

@@ -38,6 +38,10 @@ export interface IntakeLine {
   detail?: string | null;
   category?: string | null;
   assumptions?: string[];
+  /** What the line does not include, in the customer's or the intake's words. */
+  notIncluded?: string[];
+  /** The coverage belt added this line because the intake left the job out. */
+  addedFromThread?: boolean;
   sku?: LineSku;
 }
 
@@ -58,6 +62,15 @@ export interface EstimateLine {
   unresolved: string | null;
   procedure: string[];
   assumptions: string[];
+  /** What the line does not include. Empty when the intake named nothing. */
+  notIncluded: string[];
+  /**
+   * The model's own minutes for this line, kept even when history priced it, so a handyman's later
+   * change of the priced time can calibrate the estimate. Null when the model gave no usable time.
+   */
+  modelMinutes: number | null;
+  /** The coverage belt added this line from a job the intake left out. */
+  addedFromThread: boolean;
   sku?: LineSku;
 }
 
@@ -327,6 +340,7 @@ export function foldEstimateLines(
   return intakeLines.map((intake, i) => {
     const built = build?.lines.find((l) => l.lineIndex === i) ?? null;
     const past = history[i] ?? null;
+    const rawModel = Math.round(built?.time?.minutes ?? 0);
     const base = {
       lineId: intake.lineId,
       title: intake.title,
@@ -335,6 +349,10 @@ export function foldEstimateLines(
       flags: built?.flags ?? [],
       procedure: built?.procedure ?? [],
       assumptions: [...(intake.assumptions ?? []), ...(built?.assumptions ?? [])],
+      notIncluded: [...(intake.notIncluded ?? [])],
+      // The minutes the model gave, kept beside whichever source priced the line.
+      modelMinutes: rawModel > 0 ? rawModel : null,
+      addedFromThread: intake.addedFromThread === true,
       unresolved: built?.unresolved ?? null,
       ...(intake.sku ? { sku: intake.sku } : {}),
     };
@@ -428,6 +446,9 @@ export function fallbackEstimate(intakeLines: readonly IntakeLine[], error: stri
       unresolved: null,
       procedure: [],
       assumptions: l.assumptions ?? [],
+      notIncluded: [...(l.notIncluded ?? [])],
+      modelMinutes: null,
+      addedFromThread: l.addedFromThread === true,
       ...(l.sku ? { sku: l.sku } : {}),
     })),
     job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },
