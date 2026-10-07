@@ -310,7 +310,7 @@ export async function recordCustomerPayment(
       actor: input.by,
       subjectId: invoice.id,
       payload: {},
-      idempotencyKey: `invoice.paid:${invoice.id}`,
+      idempotencyKey: `invoice.paid:${invoice.id}:${input.provider}:${input.providerReference}`,
       occurredAt: input.receivedAt,
       jobId: invoice.jobId,
       partyId: invoice.customerPartyId,

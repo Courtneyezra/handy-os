@@ -833,7 +833,7 @@ describe('accepted extra work on the invoice', () => {
       dueOnAcceptancePence: 19_788,
       balancePence: 0,
     });
-    const { provider, amounts } = asking();
+    const { provider, inner, amounts } = asking();
     const extended = await first((scope) => extend(scope, prepared.jobId, randomUUID()));
     expect(extended).toMatchObject({
       extended: true,
@@ -860,6 +860,17 @@ describe('accepted extra work on the invoice', () => {
     expect(presented.balancePence).toBe(6_612);
     expect(amounts).toEqual([6_612]);
     expect(presented.payUrl).toMatch(/^https:\/\/pay\.example\.invalid\//);
+
+    inner.settlePayment(presented.providerReference!, new Date('2026-10-20T15:00:00Z'));
+    const settled = await first((scope) =>
+      settleBalancePayment(scope, provider, { invoiceId: presented.invoiceId, by: TEST }),
+    );
+    expect(settled).toMatchObject({
+      outcome: 'recorded',
+      payment: { recorded: true, kind: 'balance', invoicePaid: true },
+    });
+    const view = await first((scope) => balanceInvoice(scope, prepared.invoice.invoiceId));
+    expect(view).toMatchObject({ paidPence: 26_400, balancePence: 0 });
   });
 
   it('leaves a job with no invoice alone, and refuses a total the lines do not make', async () => {
