@@ -148,9 +148,9 @@ export async function optOutsOfParty(scope: BusinessScope, partyId: string): Pro
 export function optOutCovers(
   scope: ConsentScope,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean } = {},
+  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean } = {},
 ): boolean {
-  if (purpose === 'marketing') return true;
+  if (sender.respectsEveryOptOut || purpose === 'marketing') return true;
   return scope === 'all' && !sender.passesDoNotContact;
 }
 
@@ -159,7 +159,7 @@ export async function optOutBarring(
   scope: BusinessScope,
   partyId: string,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean } = {},
+  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean } = {},
 ): Promise<OptOut | null> {
   const live = await optOutsOfParty(scope, partyId);
   return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
