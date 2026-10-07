@@ -21,15 +21,17 @@ export function diallable(number: string | null, ...avoid: Array<string | null>)
 
 /**
  * The next leg. `tried` is a leg that was dialled or that had no number, so it is not tried again.
+ * A number `allowed` refuses is not a leg.
  */
 export function nextInboundLeg(
   numbers: InboundNumbers,
   tried: { assignee: boolean; business: boolean },
   businessCallerId: string,
+  allowed: (number: string) => boolean = () => true,
 ): InboundLeg {
   const assignee = diallable(numbers.assignee, businessCallerId);
   const business = diallable(numbers.business, businessCallerId, assignee);
-  if (!tried.assignee && assignee) return 'assignee';
-  if (!tried.business && business) return 'business';
+  if (!tried.assignee && assignee && allowed(assignee)) return 'assignee';
+  if (!tried.business && business && allowed(business)) return 'business';
   return 'text';
 }

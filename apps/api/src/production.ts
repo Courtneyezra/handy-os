@@ -1,11 +1,13 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
-import { stagingChannelFetch } from '@handy-os/contracts';
 import {
   createDeepgramCallTranscriber,
   createResendProvider,
   createTwilioProvider,
   createTwilioVoiceProvider,
   readCallRecording,
+  stagingPhoneAllowed,
+  stagingProviders,
+  stagingVoice,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
@@ -40,7 +42,6 @@ export function createProductionApp(
     accountSid: config.twilioAccountSid,
     authToken: config.twilioAuthToken,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -49,9 +50,11 @@ export function createProductionApp(
   const email = createResendProvider({
     apiKey: config.resendApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   });
-  const providers = { messaging, email };
+  const allow = config.stagingAllowlist;
+  const providers = allow ? stagingProviders({ messaging, email }, allow) : { messaging, email };
+  const voice = createTwilioVoiceProvider(twilio);
+  const dialAllowed = allow ? stagingPhoneAllowed(allow) : undefined;
   const payments =
     config.stripeSecretKey && config.stripeWebhookSecret
       ? createStripePaymentProvider({
@@ -98,9 +101,10 @@ export function createProductionApp(
     notices: { providers },
     delivery: { providers },
     calls: {
-      voice: createTwilioVoiceProvider(twilio),
+      voice: allow ? stagingVoice(voice, allow) : voice,
       publicBaseUrl: config.publicBaseUrl,
       transcriber,
+      ...(dialAllowed ? { dialAllowed } : {}),
     },
     quotePage: {
       payments,
@@ -123,6 +127,7 @@ export function createProductionApp(
         return providers;
       },
       transcriber,
+      ...(dialAllowed ? { dialAllowed } : {}),
       onError,
     },
   });

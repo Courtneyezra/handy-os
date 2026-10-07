@@ -88,6 +88,8 @@ export interface ChannelRouteDeps {
   now?: () => Date;
   /** Turns a stored recording into words on the job. Absent, the recording is kept without a transcript. */
   transcriber?: CallTranscriber;
+  /** Whether a call leg may dial a number. Absent, any number may. */
+  dialAllowed?: (phone: string) => boolean;
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
@@ -206,6 +208,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       ...(deps.now ? { now: deps.now } : {}),
       providers: deps.providersFor(businessId),
       ...(deps.transcriber ? { transcriber: deps.transcriber } : {}),
+      ...(deps.dialAllowed ? { dialAllowed: deps.dialAllowed } : {}),
     };
   }
 

@@ -122,6 +122,8 @@ export interface AppOptions {
     voice: VoiceProvider;
     publicBaseUrl: string;
     transcriber?: CallTranscriber;
+    /** Whether a number may be dialled. Absent, any number may. */
+    dialAllowed?: (phone: string) => boolean;
   };
   /**
    * The customer's quote page: its payment provider, the webhook's secrets and the two origins. Not
@@ -545,6 +547,7 @@ export function createApp({
         voice: calls.voice,
         publicBaseUrl: calls.publicBaseUrl,
         ...(calls.transcriber ? { transcriber: calls.transcriber } : {}),
+        ...(calls.dialAllowed ? { dialAllowed: calls.dialAllowed } : {}),
         ...(auth.now ? { now: auth.now } : {}),
       },
     );

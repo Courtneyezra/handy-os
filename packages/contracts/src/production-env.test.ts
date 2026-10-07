@@ -98,6 +98,8 @@ const stagingEnv = () =>
     HANDY_STAGING_DATABASE_HOST: 'ep-stage-marker.eu-central-1.aws.neon.tech',
     STRIPE_SECRET_KEY: 'sk_test_invented',
     OBJECT_STORAGE_BUCKET: 'staging-handy',
+    STAGING_ALLOWED_PHONES: '+447700900101, +447700900102',
+    STAGING_ALLOWED_EMAILS: 'Founder@example.invalid',
   });
 
 describe('staging boot', () => {
@@ -105,6 +107,10 @@ describe('staging boot', () => {
     const config = loadProductionConfig({ ...stagingEnv(), PORT: '4321' });
     expect(config.staging).toBe(true);
     expect(config.workerPort).toBe(4321);
+    expect(config.stagingAllowlist).toEqual({
+      phones: ['+447700900101', '+447700900102'],
+      emails: ['founder@example.invalid'],
+    });
   });
   it.each([
     ['STRIPE_SECRET_KEY', 'sk_live_invented'],
@@ -112,6 +118,10 @@ describe('staging boot', () => {
     ['OBJECT_STORAGE_BUCKET', 'production-handy'],
     ['HANDY_STAGING_DATABASE_HOST', 'other.example.invalid'],
     ['HANDY_PRODUCTION_HOST_MARKER', 'ep-stage-marker'],
+    ['STAGING_ALLOWED_PHONES', ''],
+    ['STAGING_ALLOWED_PHONES', '07700900101'],
+    ['STAGING_ALLOWED_EMAILS', ''],
+    ['STAGING_ALLOWED_EMAILS', 'not-an-email'],
   ])('refuses unsafe %s before opening connections', (key, value) => {
     expect(() => loadProductionConfig({ ...stagingEnv(), [key]: value })).toThrow(ProductionConfigError);
   });
