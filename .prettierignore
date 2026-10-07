@@ -8,3 +8,6 @@ packages/db/migrations/meta/
 docs/design/v1-screens.html
 # The design team's package, copied unchanged. See packages/ui/README.md.
 docs/design-system/
+
+playwright-report/
+test-results/

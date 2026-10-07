@@ -1,0 +1,140 @@
+import { test, expect, type Page, type TestInfo } from '@playwright/test';
+
+interface Fixture {
+  businessId: string;
+  quote: { token: string; jobId: string };
+  draft: { jobId: string };
+  dashboard: { jobs: { worktop: string } };
+}
+async function shot(page: Page, info: TestInfo, step: string) {
+  await info.attach(step, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+}
+async function person(page: Page, name: string) {
+  await page.goto('/');
+  await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
+}
+
+// Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
+test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.quote.token}`);
+  await expect(page.getByRole('button', { name: 'Book and pay the deposit' })).toBeVisible();
+  await shot(page, info, '01-customer-quote');
+  await page.locator('button.hs-slot').first().tap();
+  await page.getByRole('button', { name: /Morning/ }).tap();
+  await shot(page, info, '02-customer-date');
+  await page.getByRole('button', { name: /Book.*pay/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
+  await shot(page, info, '03-customer-deposit-booked');
+  await person(page, 'visit');
+  await page.goto('/day');
+  await expect(page.getByRole('heading', { name: /day/i }).first()).toBeVisible();
+  await shot(page, info, '04-handyman-day');
+  await page.goto(`/jobs/${fixture.quote.jobId}`);
+  await page.getByRole('button', { name: "I'm on my way" }).tap();
+  await shot(page, info, '05-handyman-on-way');
+  await page.getByRole('button', { name: "I've arrived" }).tap();
+  await shot(page, info, '06-handyman-arrived');
+  await page.getByLabel('What else is needed').fill('Fit an extra shelf');
+  await page.getByRole('button', { name: 'Send the extra work' }).tap();
+  await expect(page.getByText('Sent. She gets a fixed price to accept before you start.')).toBeVisible();
+  await shot(page, info, '07-handyman-extra-work');
+  await page.goto(`/quote/${fixture.quote.token}`);
+  await expect(page.getByText('At yours', { exact: true })).toBeVisible();
+  await shot(page, info, 'customer-track-arrival');
+  await page.getByRole('button', { name: /Yes, do the extra/ }).tap();
+  await expect(page.getByRole('region', { name: 'Extra work' })).toHaveCount(0);
+  await shot(page, info, '08-customer-extra-work-accepted');
+  await page.goto(`/jobs/${fixture.quote.jobId}`);
+  // Generated single-pixel PNG: no customer photograph or external image host.
+  const photo = {
+    name: 'synthetic.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  };
+  await page.getByLabel('Material name').fill('Synthetic fixings');
+  await page.getByLabel('Quantity', { exact: true }).fill('1');
+  await page.getByLabel('What you paid for each, in pounds').fill('2');
+  await page.getByLabel('Receipt photo').setInputFiles(photo);
+  await page.getByRole('button', { name: 'Add the receipt' }).tap();
+  await expect(page.getByLabel('Material name')).toHaveValue('');
+  await shot(page, info, '09-handyman-receipt');
+  const before = page.getByLabel(/^Before photo for/);
+  for (let index = 0; index < (await before.count()); index++) await before.nth(index).setInputFiles(photo);
+  const after = page.getByLabel(/^After photo for/);
+  for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
+  await page.getByLabel('She confirmed the work').check();
+  await shot(page, info, '10-handyman-photos');
+  await page.getByRole('button', { name: 'Finish job' }).tap();
+  await expect(
+    page.getByText('The customer and the address are not shown once the job is finished.'),
+  ).toBeVisible();
+  await shot(page, info, '11-handyman-finished');
+  const bill = await request.post('/__e2e/present-balance');
+  expect(bill.ok()).toBe(true);
+  await page.goto(`/quote/${fixture.quote.token}`);
+  await page.getByRole('link', { name: /Pay.*balance/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  await expect(page.getByText('Nothing left to pay.')).toBeVisible();
+  await shot(page, info, '12-customer-balance-paid');
+  await expect(page.getByRole('link', { name: 'Book again · ask for the same handyman' })).toHaveAttribute(
+    'href',
+    /^https:\/\/wa\.me\/.*Book%20again/,
+  );
+  await shot(page, info, '13-customer-book-again');
+});
+
+test('handyman accepts an offer and approves a quote', async ({ page, request }, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await person(page, 'handyman');
+  await page.goto('/work');
+  await page.getByRole('button', { name: 'Accept job' }).tap();
+  await expect(page.getByRole('button', { name: 'Accept job' })).toHaveCount(0);
+  await shot(page, info, 'handyman-offer-accepted');
+  await page.goto(`/jobs/${fixture.draft.jobId}/quote`);
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await shot(page, info, 'handyman-check-quote');
+  await page.getByRole('button', { name: 'Approve', exact: true }).tap();
+  await expect(page.getByText(/Approved\. The customer has the link/)).toBeVisible();
+  await shot(page, info, 'handyman-quote-approved');
+});
+
+test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await person(page, 'operator');
+  await page.goto('/desk');
+  await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+  await shot(page, info, 'ben-exceptions');
+  const fence = page.locator('.hs-ex').filter({ hasText: 'Repair the garden fence' });
+  await fence.getByRole('combobox', { name: /^Handyman/ }).selectOption({ label: 'Test Handyman' });
+  await fence.getByRole('button', { name: 'Assign', exact: true }).tap();
+  await expect(fence).toHaveCount(0);
+  await shot(page, info, 'ben-assigned');
+  await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
+  await page.getByRole('button', { name: 'Open a complaint' }).tap();
+  await expect(page.getByText('The complaint is on your queue.')).toBeVisible();
+  await page.goto('/desk');
+  const complaint = page
+    .locator('.hs-ex')
+    .filter({ has: page.getByLabel('What you did to put it right (include any refund or return visit)') });
+  await complaint
+    .getByLabel('What you did to put it right (include any refund or return visit)')
+    .fill('Synthetic check completed; arranged a return visit.');
+  await complaint.getByRole('button', { name: 'Close it', exact: true }).tap();
+  await expect(complaint).toHaveCount(0);
+  await shot(page, info, 'ben-complaint-resolved');
+  await page.goto('/desk/brief');
+  await expect(page.getByRole('heading', { name: '8am brief' })).toBeVisible();
+  await shot(page, info, 'ben-8am-brief');
+  await person(page, 'owner');
+  await page.goto('/founder');
+  await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();
+  await shot(page, info, 'founder-week');
+});
