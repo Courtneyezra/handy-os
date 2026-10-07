@@ -1,4 +1,5 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
+import { stagingChannelFetch } from '@handy-os/contracts';
 import {
   createDeepgramCallTranscriber,
   createResendProvider,
@@ -39,6 +40,7 @@ export function createProductionApp(
     accountSid: config.twilioAccountSid,
     authToken: config.twilioAuthToken,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -47,6 +49,7 @@ export function createProductionApp(
   const email = createResendProvider({
     apiKey: config.resendApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    ...(config.staging ? { fetch: stagingChannelFetch } : {}),
   });
   const providers = { messaging, email };
   const payments =

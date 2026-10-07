@@ -95,7 +95,7 @@ export const productionEnvSchema = z
   })
   .superRefine((value, ctx) => {
     const fail = (key: ProductionEnvKey) => ctx.addIssue({ code: 'custom', path: [key], message: key });
-    if (value.HANDY_HOST !== PRODUCTION_HOST) fail(HANDY_HOST_ENV);
+    if (![PRODUCTION_HOST, 'staging'].includes(value.HANDY_HOST)) fail(HANDY_HOST_ENV);
     if (value.HANDY_PRODUCTION_HOST_MARKER.length < PRODUCTION_HOST_MARKER_MIN) {
       fail(PRODUCTION_HOST_MARKER_ENV);
     }
@@ -112,6 +112,7 @@ export const productionEnvSchema = z
     if (
       host &&
       value.HANDY_PRODUCTION_HOST_MARKER.length >= PRODUCTION_HOST_MARKER_MIN &&
+      value.HANDY_HOST === PRODUCTION_HOST &&
       !host.includes(value.HANDY_PRODUCTION_HOST_MARKER)
     ) {
       fail(DATABASE_URL_ENV);
@@ -147,6 +148,7 @@ export interface ObjectStorageConfig {
 }
 
 export interface ProductionConfig {
+  staging?: boolean;
   databaseUrl: string;
   hostMarker: string;
   businessId: string;
@@ -203,6 +205,21 @@ export function loadProductionConfig(env: Env): ProductionConfig {
   const input = Object.fromEntries(PRODUCTION_ENV_KEYS.map((key) => [key, env[key]?.trim() ?? '']));
   const parsed = productionEnvSchema.safeParse(input);
   const problems = new Set<string>(parsed.success ? [] : namesOf(parsed.error.issues));
+  if (env.HANDY_HOST === 'staging') {
+    const host = databaseHost(env.DATABASE_URL ?? '');
+    const stagingHost = env.HANDY_STAGING_DATABASE_HOST?.trim();
+    if (
+      !stagingHost ||
+      host !== stagingHost ||
+      host?.includes(env.HANDY_PRODUCTION_HOST_MARKER?.trim() ?? '')
+    ) {
+      problems.add('DATABASE_URL');
+      problems.add('HANDY_STAGING_DATABASE_HOST');
+    }
+    if (!env.STRIPE_SECRET_KEY?.startsWith('sk_test_')) problems.add('STRIPE_SECRET_KEY');
+    if (!env.CLERK_PUBLISHABLE_KEY?.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
+    if (!env.OBJECT_STORAGE_BUCKET?.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
+  }
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);
   if (port === null) problems.add('PORT');
@@ -216,6 +233,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     .filter(Boolean);
   const origin = `https://${value.SITE_ADDRESS}`;
   return {
+    staging: value.HANDY_HOST === 'staging',
     databaseUrl: value.DATABASE_URL,
     hostMarker: value.HANDY_PRODUCTION_HOST_MARKER,
     businessId: value.HANDY_BUSINESS_ID,
@@ -246,6 +264,6 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       secretAccessKey: value.OBJECT_STORAGE_SECRET_ACCESS_KEY,
     },
     port,
-    workerPort,
+    workerPort: value.HANDY_HOST === 'staging' ? port : workerPort,
   };
 }

@@ -66,6 +66,7 @@ COPY --from=build /app/dist /app/dist
 COPY packages/db/migrations /app/migrations
 COPY --from=build /app/apps/web/dist /srv/web
 COPY deploy/healthcheck.mjs /app/deploy/healthcheck.mjs
+COPY deploy/railway/web.mjs /app/deploy/railway/web.mjs
 ENV NODE_ENV=production
 ENV HANDY_HOST=production
 ENV HANDY_MIGRATIONS_DIR=/app/migrations
