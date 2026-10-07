@@ -1291,7 +1291,8 @@ describe('extra work found on site, answered on the quote page', () => {
     );
     expect(stranger.status).toBe(404);
 
-    // The invoice still charges the quote less the deposit, so the larger balance shown has no pay link.
+    // A later edit is not on the invoice. The balance shown is that edited quote, which is more than
+    // the invoice charges, so the pay link stays hidden.
     await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
     const presented = await completeJob(
       t.db,
@@ -1307,6 +1308,12 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(done.booking?.balancePence).toBe(Math.max(0, edited.totalPence - done.booking!.paidPence));
     expect(done.booking?.balancePence).not.toBe(13_500);
     expect(done.booking?.balancePayUrl).toBeNull();
+    expect(
+      await one<{ total: number }>(
+        `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
+        [jobId],
+      ),
+    ).toEqual({ total: after.quote!.totalPence });
     expect(errors).toEqual([]);
   });
 
