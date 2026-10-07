@@ -27,6 +27,7 @@ describe('the handyman’s list', () => {
       },
     });
     const panel = await screen.findByRole('region', { name: 'New job offer' });
+    expect(panel).toHaveClass('hs-int', 'hs-dark');
     expect(panel).toHaveTextContent('1 of 2');
     expect(panel).toHaveTextContent('Hang three internal doors');
     expect(panel).toHaveTextContent('Yours for 20 more minutes');
@@ -132,6 +133,27 @@ describe('the handyman’s list', () => {
     expect(panel).toHaveTextContent('You check what you earn next.');
     expect(panel).not.toHaveTextContent('£');
     expect(panel).not.toHaveTextContent('1 of');
+  });
+
+  it('accepts an offer with no drafted quote into the job sheet, not a quote that is not there', async () => {
+    const body = sheet();
+    const offer = offerCard(1, { job: { ...job(1), jobId: body.job.jobId } });
+    const { path } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('handymanWork', { offers: [offer], toApprove: [], quoted: [], booked: [] }),
+        ...answer(
+          'offerRespond',
+          { response: 'accepted', changed: true, jobId: body.job.jobId },
+          { offerId: offer.offerId },
+        ),
+        ...answer('jobSheet', body, { jobId: body.job.jobId }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
+    expect(await screen.findByRole('heading', { level: 1, name: body.job.title })).toBeInTheDocument();
+    expect(path()).toBe(`/jobs/${body.job.jobId}`);
+    expect(screen.queryByText(/Could not load the quote/)).not.toBeInTheDocument();
   });
 
   it('shows an out-of-hours offer as paused, with its working time left and not the hours until morning', async () => {

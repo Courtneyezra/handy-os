@@ -32,14 +32,15 @@ export function OfferScreen({ offer, now, count }: { offer: OfferCard; now: Date
       { offerId: offer.offerId, response },
       {
         onSuccess: (result) => {
-          if (result.response === 'accepted') navigate(`/jobs/${result.jobId}/quote`);
+          if (result.response !== 'accepted') return;
+          navigate(offer.payPence === null ? jobHref(result.jobId) : `/jobs/${result.jobId}/quote`);
         },
       },
     );
   };
 
   return (
-    <section aria-label="New job offer" className="hs-dark hs-stack">
+    <section aria-label="New job offer" className="hs-int hs-dark hs-body">
       <div className="hs-row hs-sp">
         <p className="hs-ey">New job offer</p>
         {count > 1 && <p className="hs-tiny hs-mut">1 of {count}</p>}
