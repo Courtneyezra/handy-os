@@ -304,18 +304,19 @@ describe('the exceptions queue', () => {
 
   it('opens the job from its card, with the whole record one step away', async () => {
     const item = unassigned(6, 90, [trail(1)]);
+    const job = item.job!;
     const { path } = renderApp({
       answers: {
         ...ME,
         ...answer('deskExceptions', { items: [item] }),
-        ...answer('jobSheet', sheet({ viewer: 'desk', job: item.job, lead: null, offers: [trail(1)] }), {
-          jobId: item.job.jobId,
+        ...answer('jobSheet', sheet({ viewer: 'desk', job, lead: null, offers: [trail(1)] }), {
+          jobId: job.jobId,
         }),
       },
     });
     await userEvent.click(await screen.findByRole('link', { name: 'Repair the garden fence' }));
     expect(await screen.findByRole('region', { name: 'Who holds it' })).toBeInTheDocument();
-    expect(path()).toBe(`/jobs/${item.job.jobId}`);
+    expect(path()).toBe(`/jobs/${job.jobId}`);
   });
 
   it('approves a quote outside the guardrails from the card', async () => {
@@ -412,6 +413,38 @@ describe('the exceptions queue', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Keep the estimate' }));
     expect(await screen.findByText('It did not save.')).toBeInTheDocument();
+  });
+
+  it('shows a card with no job yet by its customer, and why the last refund did not go', async () => {
+    const unsent: ExceptionItem = {
+      id: 'message_unsent:turn-1',
+      kind: 'message_unsent',
+      job: null,
+      customerName: 'Test Enquirer',
+      since: minutesAgo(5),
+      urgency: 40,
+      assignee: 'desk',
+      reason: 'delivery_failed',
+    };
+    const refund: ExceptionItem = {
+      id: 'refund:refund-3',
+      kind: 'refund',
+      job: job(9, { title: 'Repaint the hall' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(20),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 4_000,
+      refundFailed: 'insufficient_funds',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [refund, unsent] }) } });
+    const [refundCard, unsentCard] = await screen
+      .findByRole('list', { name: 'What needs you, in order' })
+      .then(cards);
+    expect(refundCard).toHaveTextContent('The last refund did not go through (insufficient funds).');
+    expect(unsentCard).toHaveTextContent('No job yet');
+    expect(unsentCard).toHaveTextContent('For Test Enquirer');
+    expect(within(unsentCard!).queryByRole('link')).toBeNull();
   });
 
   it('shows a refund above £250 as the founder’s, and lets the owner take it', async () => {

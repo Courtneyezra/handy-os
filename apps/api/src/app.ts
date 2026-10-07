@@ -38,6 +38,7 @@ import {
 } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import type { PaymentProvider } from '@handy-os/money';
 import { assertRoutingConfigured, memoryObjectStore, type ObjectStore } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -116,6 +117,8 @@ export interface AppOptions {
    * sent: a caller with no providers sends nothing.
    */
   delivery?: { providers: Providers; now?: () => Date };
+  /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
+  payments?: PaymentProvider;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -204,6 +207,7 @@ export function createApp({
   notices = null,
   photos = memoryObjectStore(),
   delivery,
+  payments,
 }: AppOptions): Hono<Env> {
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -392,6 +396,7 @@ export function createApp({
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
       delivery ?? null,
       amountPence,
+      payments ?? null,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {

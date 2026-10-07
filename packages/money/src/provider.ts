@@ -7,8 +7,8 @@ import { pence } from './pence';
  *
  * Nothing here is a live integration: no provider's library is adopted, no key is read and no
  * network call is made. The only implementation is the fake below. An adapter moves no money in the
- * books either: what it reports is recorded through `recordCustomerPayment` and `markPayoutPaid`,
- * which post to the one ledger.
+ * books either: what it reports is recorded through `recordCustomerPayment`, `refundCustomer` and
+ * `markPayoutPaid`, which post to the one ledger.
  */
 
 export const PROVIDER_STATUSES = ['pending', 'succeeded', 'failed', 'cancelled'] as const;
@@ -60,6 +60,25 @@ export interface ProviderTransfer {
   succeededAt: Date | null;
 }
 
+export interface RefundRequest {
+  /** The same for a retry of the same refund: the provider answers with the first one. */
+  idempotencyKey: string;
+  amountPence: number;
+  currency: 'GBP';
+  /** The job whose payments it is taken back from. */
+  jobId: string;
+}
+
+export interface ProviderRefund {
+  reference: string;
+  /** Only `succeeded` is money that has gone back to the customer. */
+  status: ProviderStatus;
+  amountPence: number;
+  /** Why it did not go, as a word (`insufficient_funds`). Null unless it failed. */
+  failure: string | null;
+  succeededAt: Date | null;
+}
+
 /** What a provider's webhook says became of a payment. */
 export interface PaymentEvent {
   /** The provider's id for this telling: the same event delivered twice has the same one. */
@@ -99,6 +118,11 @@ export interface PaymentProvider {
    * nothing. A verified delivery about anything but a payment's outcome is `ignored`.
    */
   readWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | null;
+  /**
+   * Give a customer money back from what the job's payments brought in. Nothing has gone back until
+   * its status is `succeeded`; only then is it posted to the ledger.
+   */
+  refundPayment(request: RefundRequest): Promise<ProviderRefund>;
   /** Send a handyman his payout. */
   sendPayout(request: TransferRequest): Promise<ProviderTransfer>;
   getPayout(reference: string): Promise<ProviderTransfer | null>;
@@ -112,6 +136,8 @@ export interface FakePaymentProvider extends PaymentProvider {
   failPayment(reference: string): ProviderPayment;
   /** Make the next payouts fail, as a provider with no balance would. */
   failPayouts(fail: boolean): void;
+  /** Make the next refunds fail with this reason, or succeed again with null. */
+  failRefunds(reason: string | null): void;
   /** The webhook a real provider would post about a payment as it stands, signed with the business's secret. */
   webhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
 }
@@ -177,8 +203,10 @@ export function createFakePaymentProvider(
   const now = options.now ?? (() => new Date());
   const payments = new Map<string, ProviderPayment>();
   const transfers = new Map<string, ProviderTransfer>();
+  const refunds = new Map<string, ProviderRefund>();
   const byKey = new Map<string, string>();
   let payoutsFail = false;
+  let refundsFail: string | null = null;
 
   const amount = (value: number) => {
     if (pence(value, 'a provider amount') === 0) throw new RangeError('a provider moves more than nothing');
@@ -239,6 +267,21 @@ export function createFakePaymentProvider(
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
+    async refundPayment(request) {
+      const seen = byKey.get(`refund:${request.idempotencyKey}`);
+      if (seen) return { ...refunds.get(seen)! };
+      const reference = `fake_re_${++sequence}`;
+      const refund: ProviderRefund = {
+        reference,
+        status: refundsFail ? 'failed' : 'succeeded',
+        amountPence: amount(request.amountPence),
+        failure: refundsFail,
+        succeededAt: refundsFail ? null : now(),
+      };
+      refunds.set(reference, refund);
+      byKey.set(`refund:${request.idempotencyKey}`, reference);
+      return { ...refund };
+    },
     async sendPayout(request) {
       const seen = byKey.get(`payout:${request.idempotencyKey}`);
       if (seen) return { ...transfers.get(seen)! };
@@ -266,6 +309,9 @@ export function createFakePaymentProvider(
     failPayment: (reference) => update(reference, { status: 'failed' }),
     failPayouts(fail) {
       payoutsFail = fail;
+    },
+    failRefunds(reason) {
+      refundsFail = reason;
     },
   };
 }

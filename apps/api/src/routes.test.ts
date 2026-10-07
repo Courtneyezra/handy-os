@@ -25,7 +25,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
-import { accountBalance, issueInvoice, pricedLine, recordCustomerPayment } from '@handy-os/money';
+import {
+  accountBalance,
+  createFakePaymentProvider,
+  issueInvoice,
+  pricedLine,
+  recordCustomerPayment,
+} from '@handy-os/money';
 import { onAssigneeStatus } from '@handy-os/comms';
 import {
   createFakeProviders,
@@ -473,7 +479,7 @@ describe('GET /v1/jobs/:jobId', () => {
 describe('GET /v1/desk/exceptions', () => {
   it('lists the jobs nobody holds after the offer chain ran out, the longest wait first, with the chain', async () => {
     const { items } = await read('deskExceptions', { as: 'operator' });
-    expect(items.map((item) => [item.kind, item.job.title])).toEqual([
+    expect(items.map((item) => [item.kind, item.job?.title])).toEqual([
       ['unassigned', 'Replace a cracked window pane'],
       ['unassigned', 'Repair the garden fence'],
     ]);
@@ -495,7 +501,7 @@ describe('GET /v1/desk/exceptions', () => {
 
   it('holds no job that needs no decision: one still being offered round, one the desk has since assigned', async () => {
     const { items } = await read('deskExceptions', { as: 'owner' });
-    const waiting = items.map((item) => item.job.jobId);
+    const waiting = items.map((item) => item.job?.jobId);
     expect(waiting).not.toContain(fixtures.first.jobs.gutter);
     expect(waiting).not.toContain(fixtures.first.jobs.worktop);
     expect(waiting).not.toContain(fixtures.first.jobs.doors);
@@ -503,7 +509,7 @@ describe('GET /v1/desk/exceptions', () => {
 
   it('is one business’s queue only', async () => {
     const { items } = await read('deskExceptions', { as: 'operator', in: seeded.second });
-    expect(items.map((item) => item.job.jobId).sort()).toEqual(
+    expect(items.map((item) => item.job?.jobId).sort()).toEqual(
       [fixtures.second.jobs.window, fixtures.second.jobs.fence].sort(),
     );
   });
@@ -549,26 +555,28 @@ describe('GET /v1/desk/exceptions', () => {
 });
 
 describe('POST /v1/desk/exceptions', () => {
+  const payments = createFakePaymentProvider({ now: () => NOW });
   const post = (
     key: 'resolveException' | 'reassignException',
     exceptionId: string,
     body: unknown,
-    asking: Asking = {},
+    asking: Asking & { refunds?: boolean } = {},
   ) => {
-    const { as, in: business = seeded.first, sources } = asking;
+    const { as, in: business = seeded.first, sources, refunds = true } = asking;
     const path = API_ROUTES[key].path.replace(':exceptionId', encodeURIComponent(exceptionId));
-    return createApp({ auth, ...(sources ? { exceptionSources: sources } : {}) }).request(
-      `${ORIGIN}${path}`,
-      {
-        method: 'POST',
-        headers: {
-          ...(as ? { authorization: `Bearer ${as}` } : {}),
-          [BUSINESS_HEADER]: business.businessId,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify(body),
+    return createApp({
+      auth,
+      ...(sources ? { exceptionSources: sources } : {}),
+      ...(refunds ? { payments } : {}),
+    }).request(`${ORIGIN}${path}`, {
+      method: 'POST',
+      headers: {
+        ...(as ? { authorization: `Bearer ${as}` } : {}),
+        [BUSINESS_HEADER]: business.businessId,
+        'content-type': 'application/json',
       },
-    );
+      body: JSON.stringify(body),
+    });
   };
   const close = (key: string) =>
     withBusiness(t.db, seeded.first, (scope) =>
@@ -599,7 +607,7 @@ describe('POST /v1/desk/exceptions', () => {
       return sales + vat;
     });
 
-  it('a refund above £250 is the founder’s, and only the owner can hand it back for Ben to resolve', async () => {
+  it('a refund above £250 is the founder’s: handed back to Ben, it goes back to the founder to decide', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.refund(subjectId);
     await withBusiness(t.db, seeded.first, (scope) =>
@@ -628,7 +636,13 @@ describe('POST /v1/desk/exceptions', () => {
       const paid = await receive(fixtures.first.jobs.worktop, 36_000, `refund-${subjectId}`);
       const before = await taken(fixtures.first.jobs.worktop);
       expect(before).toBe(paid);
-      const resolved = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+      const marked = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+      expect(marked.status).toBe(200);
+      expect(await marked.json()).toEqual({ id: key, outcome: 'reassigned' });
+      expect(await taken(fixtures.first.jobs.worktop)).toBe(before);
+      const again = await read('deskExceptions', { as: 'operator' });
+      expect(again.items.find((item) => item.id === key)).toMatchObject({ assignee: 'founder' });
+      const resolved = await post('resolveException', key, { resolution: 'refunded' }, { as: 'owner' });
       expect(resolved.status).toBe(200);
       expect(await resolved.json()).toEqual({ id: key, outcome: 'resolved' });
       expect(await taken(fixtures.first.jobs.worktop)).toBe(before - 30_000);
@@ -781,6 +795,107 @@ describe('POST /v1/desk/exceptions', () => {
     expect(await taken(jobId)).toBe(before - 4_000);
   });
 
+  it('posts a refund only once the provider confirms it, and keeps the card and its reason when it does not', async () => {
+    const subjectId = randomUUID();
+    const key = exceptionKey.refund(subjectId);
+    const jobId = fixtures.first.jobs.grout;
+    await receive(jobId, 10_000, `refund-${subjectId}`);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, { jobId, subjectId, amountPence: 2_500, by: systemActor('test') }),
+    );
+    const before = await taken(jobId);
+    const unconfigured = await post(
+      'resolveException',
+      key,
+      { resolution: 'refunded' },
+      { as: 'operator', refunds: false },
+    );
+    expect(unconfigured.status).toBe(503);
+    payments.failRefunds('insufficient_funds');
+    try {
+      const failed = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+      expect(failed.status).toBe(502);
+      expect(await failed.json()).toEqual({ error: 'refund_failed' });
+    } finally {
+      payments.failRefunds(null);
+    }
+    expect(await taken(jobId)).toBe(before);
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(items.find((item) => item.id === key)).toMatchObject({
+      kind: 'refund',
+      refundFailed: 'insufficient_funds',
+    });
+    const resolved = await post('resolveException', key, { resolution: 'refunded' }, { as: 'operator' });
+    expect(resolved.status).toBe(200);
+    expect(await taken(jobId)).toBe(before - 2_500);
+    expect((await read('deskExceptions', { as: 'operator' })).items.map((item) => item.id)).not.toContain(
+      key,
+    );
+  });
+
+  it('counts every refund on a job towards Ben’s £250: one that would take it past is the founder’s', async () => {
+    const jobId = fixtures.first.jobs.shelves;
+    const first = randomUUID();
+    await receive(jobId, 40_000, `refund-${first}`);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, { jobId, subjectId: first, amountPence: 20_000, by: systemActor('test') }),
+    );
+    const before = await taken(jobId);
+    expect(
+      (
+        await post(
+          'resolveException',
+          exceptionKey.refund(first),
+          { resolution: 'refunded' },
+          { as: 'operator' },
+        )
+      ).status,
+    ).toBe(200);
+    expect(await taken(jobId)).toBe(before - 20_000);
+
+    const raised = await ask(pathOf('raiseJobRefund', jobId), {
+      method: 'POST',
+      as: 'operator',
+      body: { amountPence: 10_000 },
+    });
+    expect(await raised.json()).toEqual({
+      id: exceptionKey.refund(`raised:${jobId}:10000`),
+      assignee: 'founder',
+    });
+    await close(exceptionKey.refund(`raised:${jobId}:10000`));
+
+    const second = randomUUID();
+    const secondKey = exceptionKey.refund(second);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseRefund(scope, { jobId, subjectId: second, amountPence: 10_000, by: systemActor('test') }),
+    );
+    const marked = await post('resolveException', secondKey, { resolution: 'refunded' }, { as: 'operator' });
+    expect(await marked.json()).toEqual({ id: secondKey, outcome: 'reassigned' });
+    expect(await taken(jobId)).toBe(before - 20_000);
+
+    const complaint = randomUUID();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseComplaint(scope, { jobId, subjectId: complaint, by: systemActor('test') }),
+    );
+    const sent = await post(
+      'resolveException',
+      exceptionKey.complaint(complaint),
+      { resolution: 'refunded', amountPence: 6_000 },
+      { as: 'operator' },
+    );
+    expect(sent.status).toBe(200);
+    expect(await taken(jobId)).toBe(before - 20_000);
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(
+      items
+        .filter((item) => item.kind === 'refund' && item.job?.jobId === jobId)
+        .map((item) => item.assignee),
+    ).toEqual(['founder', 'founder']);
+    await close(secondKey);
+    for (const item of items)
+      if (item.kind === 'refund' && item.job?.jobId === jobId && item.id !== secondKey) await close(item.id);
+  });
+
   it('a complaint Ben refunds above £250 becomes the founder’s card, and nothing is posted', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.complaint(subjectId);
@@ -799,7 +914,7 @@ describe('POST /v1/desk/exceptions', () => {
     expect(await taken(jobId)).toBe(before);
     const { items } = await read('deskExceptions', { as: 'operator' });
     expect(items.map((item) => item.id)).not.toContain(key);
-    expect(items.find((item) => item.kind === 'refund' && item.job.jobId === jobId)).toMatchObject({
+    expect(items.find((item) => item.kind === 'refund' && item.job?.jobId === jobId)).toMatchObject({
       assignee: 'founder',
       amountPence: 30_000,
     });
@@ -1367,7 +1482,7 @@ describe('the handyman’s quote', () => {
     ]);
 
     const before = await read('deskExceptions', { as: 'operator' });
-    const waiting = before.items.filter((item) => item.job.jobId === jobId);
+    const waiting = before.items.filter((item) => item.job?.jobId === jobId);
     expect(waiting.map((item) => item.kind)).toEqual(['outside_guardrails']);
     expect(JSON.stringify(waiting)).not.toMatch(PRICE_LEAK);
     const providers = createFakeProviders();
@@ -1393,7 +1508,7 @@ describe('the handyman’s quote', () => {
     expect(providers.email.sent).toHaveLength(1);
     expect(providers.email.sent[0]).toMatchObject({ text: `Your quote is ready: ${quoteLink(link!.token)}` });
     const after = await read('deskExceptions', { as: 'operator' });
-    const flagged = after.items.filter((item) => item.job.jobId === jobId);
+    const flagged = after.items.filter((item) => item.job?.jobId === jobId);
     expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);
     expect(flagged[0]).toMatchObject({ kind: 'receipt_to_check' });
     expect(JSON.stringify(flagged)).not.toMatch(PRICE_LEAK);

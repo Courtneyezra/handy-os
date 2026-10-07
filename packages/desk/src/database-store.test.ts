@@ -264,4 +264,63 @@ describe('the durable store', () => {
       exceptionKey.complaint(complaintId),
     );
   });
+
+  it('reads thousands in a refund, leaves two different figures for Ben to name, and raises one with no job yet', async () => {
+    const second = seeded.second;
+    const stored = await kept(second.parties.admin, second);
+    const hold = (file: typeof stored.file, asked: string) => {
+      const held = holdItem(file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked,
+        reason: `A refund was asked for: ${asked}`,
+        missing: { kind: 'rule', name: 'refund' },
+        exception: 'refund',
+      });
+      if (!held.ok) throw new Error(held.reason);
+      return held.value.id;
+    };
+    const thousandId = hold(stored.file, 'Refund £1,000 please');
+    const twoId = hold(stored.file, 'I paid £300 deposit, please refund £50');
+    const sameId = hold(stored.file, 'Refund £50, that is £50.00 in all');
+    await inBusiness((scope) => saveCaseFile(scope, stored, { by: TEST }), second);
+    const open = await inBusiness(listOpenExceptions, second);
+    expect(open.find((row) => row.key === exceptionKey.refund(thousandId))).toMatchObject({
+      assignee: 'founder',
+      context: { amountPence: 100_000 },
+    });
+    expect(open.find((row) => row.key === exceptionKey.refund(twoId))).toBeUndefined();
+    expect(open.find((row) => row.key === exceptionKey.complaint(twoId))).toMatchObject({
+      kind: 'complaint',
+      reason: 'refund',
+    });
+    expect(open.find((row) => row.key === exceptionKey.refund(sameId))).toMatchObject({
+      context: { amountPence: 5_000 },
+    });
+
+    const { file } = openConversation(
+      { personId: second.parties.vatContractor, text: 'You never came' },
+      { newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+    );
+    const enquiry = await inBusiness(
+      (scope) =>
+        createCaseFile(scope, {
+          file,
+          conversationId: second.conversationId,
+          partyId: second.parties.vatContractor,
+          jobId: null,
+          by: TEST,
+        }),
+      second,
+    );
+    const joblessId = hold(enquiry.file, 'Refund £40 please');
+    await inBusiness((scope) => saveCaseFile(scope, enquiry, { by: TEST }), second);
+    const jobless = (await inBusiness(listOpenExceptions, second)).find(
+      (row) => row.key === exceptionKey.complaint(joblessId),
+    );
+    expect(jobless).toMatchObject({
+      kind: 'complaint',
+      jobId: null,
+      conversationId: second.conversationId,
+    });
+  });
 });

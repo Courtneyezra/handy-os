@@ -877,6 +877,21 @@ describe('what the provider reports afterwards', () => {
     expect(await cardFor(stayed.turnId)).toEqual([{ refusal: 'window_shut' }]);
   });
 
+  it('a message the provider did not take on an enquiry with no job yet reaches Ben, on its conversation', async () => {
+    const customer = await whatsappCustomer();
+    providers.messaging.failNext('whatsapp', customer.phone, 63007);
+    const failed = await send(reply(customer.partyId));
+    expect(failed.outcome).toBe('failed');
+    if (failed.outcome !== 'failed') return;
+    const cards = await t.admin<{ job_id: string | null; party_id: string; refusal: string }>(
+      `select e.job_id, c.party_id, e.context->>'refusal' as refusal from exceptions e
+       join conversations c on c.business_id = e.business_id and c.id = e.conversation_id
+       where e.public_key = $1`,
+      [`message_unsent:${failed.turnId}`],
+    );
+    expect(cards).toEqual([{ job_id: null, party_id: customer.partyId, refusal: 'sender_misconfigured' }]);
+  });
+
   it('a report about a message that is not ours, or another business’s, changes nothing', async () => {
     const sent = await sentTo();
     expect(await report('SMnotours', 'failed', 63003)).toEqual({ outcome: 'unknown' });

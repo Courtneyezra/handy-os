@@ -13,7 +13,8 @@ import {
 import { MoneyRuleError } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
 import { issueInvoice } from './invoices';
-import { refundCustomer } from './refund';
+import { createFakePaymentProvider } from './provider';
+import { refundCustomer, refundedOnJob } from './refund';
 import { newJob, pay, REPAIR_LINES, TEST, useVat } from './test-support';
 
 let t: TestDatabase;
@@ -63,10 +64,13 @@ describe('a customer refund', () => {
     expect(again.recorded).toBe(false);
     expect(await first((scope) => received(scope, jobId))).toBe(paid - half);
 
+    expect(await first((scope) => refundedOnJob(scope, jobId))).toBe(half);
+
     const left = paid - half;
     await first((scope) =>
       refundCustomer(scope, { jobId, amountPence: left, by: TEST, at, idempotencyKey: `rest:${jobId}` }),
     );
+    expect(await first((scope) => refundedOnJob(scope, jobId))).toBe(paid);
     expect(await first((scope) => accountBalance(scope, 'vat_control', { jobId }))).toBe(0);
     expect(await first((scope) => accountBalance(scope, 'sales', { jobId }))).toBe(0);
     expect(await first((scope) => received(scope, jobId))).toBe(0);
@@ -123,5 +127,22 @@ describe('a customer refund', () => {
       }),
     );
     expect(await first((scope) => received(scope, jobId))).toBe(0);
+  });
+});
+
+describe('the fake provider’s refund', () => {
+  it('answers a retry with the first refund, and a refusal carries its reason', async () => {
+    const provider = createFakePaymentProvider({ now: () => at });
+    const request = { idempotencyKey: 'r1', amountPence: 1_000, currency: 'GBP' as const, jobId: 'job' };
+    const sent = await provider.refundPayment(request);
+    expect(sent).toMatchObject({ status: 'succeeded', amountPence: 1_000, failure: null, succeededAt: at });
+    expect(await provider.refundPayment(request)).toEqual(sent);
+    provider.failRefunds('insufficient_funds');
+    expect(await provider.refundPayment(request)).toEqual(sent);
+    expect(await provider.refundPayment({ ...request, idempotencyKey: 'r2' })).toMatchObject({
+      status: 'failed',
+      failure: 'insufficient_funds',
+      succeededAt: null,
+    });
   });
 });

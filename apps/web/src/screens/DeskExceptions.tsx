@@ -91,17 +91,32 @@ function contextOf(item: ExceptionItem, now: Date): Context {
     }
     case 'complaint':
       return {
-        happened: <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>,
+        happened: (
+          <>
+            <p>A customer complained ({wordsOf(item.reason).toLowerCase()}).</p>
+            {item.refundFailed && <RefundFailed reason={item.refundFailed} />}
+          </>
+        ),
         stopped: `It came to the desk ${timeLabel(item.since, now)}.`,
-        options: ['Look at the job and close it', 'Refund up to £250, or send a larger one to the founder'],
+        options: item.job
+          ? [
+              'Look at the job and close it',
+              'Refund up to £250 on the job, or send a larger one to the founder',
+            ]
+          : ['Answer the customer and close it'],
       };
     case 'refund':
       return {
-        happened: <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>,
+        happened: (
+          <>
+            <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>
+            {item.refundFailed && <RefundFailed reason={item.refundFailed} />}
+          </>
+        ),
         stopped:
           item.assignee === 'founder'
-            ? 'Above £250 it is the founder’s. You can see it, and you do not decide it.'
-            : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 it is yours.`,
+            ? 'Past £250 on the job it is the founder’s. You can see it, and you do not decide it.'
+            : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 on the job it is yours.`,
         options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it', 'Decline it'],
       };
     case 'unallocated_payment':
@@ -150,6 +165,15 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Open the job and decide'],
       };
   }
+}
+
+/** Why the last refund tried on a card did not go back to the customer. */
+function RefundFailed({ reason }: { reason: string }) {
+  return (
+    <p className="text-red-300">
+      The last refund did not go through ({wordsOf(reason).toLowerCase()}). Nothing was refunded.
+    </p>
+  );
 }
 
 /** The held message, the jobs it was held between, the action that puts it on a live one, and Done. */
@@ -292,7 +316,8 @@ export function ExceptionCard({
   const [handyman, setHandyman] = useState('');
   const [refundPounds, setRefundPounds] = useState('');
   const refundPence = item.kind === 'complaint' ? poundsToPence(refundPounds) : null;
-  const canRefundComplaint = item.kind === 'complaint' && (item.assignee !== 'founder' || canManage);
+  const canRefundComplaint =
+    item.kind === 'complaint' && item.job !== null && (item.assignee !== 'founder' || canManage);
   const given = { note: note.trim(), handyman };
   const bodyOf = (next: Action) =>
     next.needs === 'note'
@@ -310,7 +335,7 @@ export function ExceptionCard({
         label={label}
         title={
           <h2 className="hs-big">
-            <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link>
+            {item.job ? <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link> : 'No job yet'}
           </h2>
         }
         detail={
@@ -320,7 +345,7 @@ export function ExceptionCard({
           </>
         }
       >
-        <JobFacts job={item.job} />
+        {item.job && <JobFacts job={item.job} />}
         <div className="hs-stack" style={{ marginTop: 12 }}>
           <div>
             <Eyebrow>What happened</Eyebrow>

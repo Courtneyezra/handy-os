@@ -216,7 +216,8 @@ const reasonWord = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const exception = {
   /** Stable for as long as the exception stands: its kind and the row it is about. */
   id: z.string().min(1),
-  job: JobCard,
+  /** Null when there is no job yet: a failed message or call on an enquiry. */
+  job: JobCard.nullable(),
   customerName: z.string(),
   since: at,
   urgency: z.number().int().min(0).max(100),
@@ -255,6 +256,8 @@ export const ComplaintException = z.object({
   ...exception,
   kind: z.literal('complaint'),
   reason: reasonWord,
+  /** Why the provider did not confirm the last refund tried on it. */
+  refundFailed: reasonWord.optional(),
 });
 export type ComplaintException = z.infer<typeof ComplaintException>;
 
@@ -262,6 +265,8 @@ export const RefundException = z.object({
   ...exception,
   kind: z.literal('refund'),
   amountPence: z.number().int().nonnegative(),
+  /** Why the provider did not confirm the last refund tried on it. */
+  refundFailed: reasonWord.optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 
@@ -1032,7 +1037,10 @@ export const API_ROUTES = {
     body: z.object({}),
     response: z.object({ id: z.string().min(1), assignee: z.enum(EXCEPTION_ASSIGNEES) }),
   },
-  /** Ben asks for a refund. Above £250 the card is the founder's. Nothing is posted until it is resolved. */
+  /**
+   * Ben asks for a refund. When it would take the job's refunds past £250, the card is the founder's.
+   * Nothing is posted until it is resolved.
+   */
   raiseJobRefund: {
     path: '/v1/jobs/:jobId/refunds',
     method: 'POST',

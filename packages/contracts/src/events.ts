@@ -646,7 +646,9 @@ export const EVENT_REGISTRY = {
     subject: 'exceptions',
     version: 1,
     payload: z.strictObject({
-      jobId: id,
+      /** The job it is about; absent before there is one, when it is about a conversation instead. */
+      jobId: id.optional(),
+      conversationId: id.optional(),
       kind: z.enum(EXCEPTION_KINDS),
       reason: z.string().regex(/^[a-z][a-z0-9_]*$/),
       urgency: z.number().int().min(0).max(100),
@@ -657,6 +659,12 @@ export const EVENT_REGISTRY = {
     subject: 'exceptions',
     version: 1,
     payload: z.strictObject({ resolution: z.enum(EXCEPTION_RESOLUTIONS) }),
+  },
+  /** The provider did not confirm a refund. The card stays open, carrying the reason. */
+  'exception.refund_failed': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({ reason: z.string().regex(/^[a-z][a-z0-9_]*$/) }),
   },
   'exception.reassigned': {
     subject: 'exceptions',

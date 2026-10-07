@@ -164,6 +164,7 @@ export async function saveCaseFile(
   });
   await raiseConversationHolds(scope, {
     jobId: held.jobId,
+    conversationId: held.conversationId,
     held: file.held,
     by: about.by,
     at: about.now,

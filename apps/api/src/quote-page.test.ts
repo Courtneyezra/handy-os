@@ -177,7 +177,7 @@ const queuedFor = (jobId: string, status: string) =>
 /** The desk's exceptions about a job. */
 const exceptionsOf = async (jobId: string) =>
   (await withBusiness(t.db, seeded.first, (scope) => exceptionsQueue(scope, now))).items.filter(
-    (item) => item.job.jobId === jobId,
+    (item) => item.job?.jobId === jobId,
   );
 const one = async <T extends Record<string, unknown>>(query: string, params: unknown[]) =>
   (await t.admin<T>(query, params))[0];

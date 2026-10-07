@@ -10,6 +10,9 @@
  * later quote replaces the version the customer paid for. Quote approval raises a receipt to check.
  * A saved conversation raises a complaint or a refund. The call bridge and the outbound gate raise
  * the call and the undelivered message. Those helpers are the only way in.
+ *
+ * A card is about a job or, before there is one, about the customer's conversation: an enquiry's
+ * message that did not arrive, or its call that failed, still reaches the queue.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -32,7 +35,9 @@ const { events, exceptions } = schema;
 
 interface OpenExceptionOf<K extends ExceptionKind> {
   id: string;
-  jobId: string;
+  /** Null before there is a job: then `conversationId` says what it is about. */
+  jobId: string | null;
+  conversationId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -48,8 +53,13 @@ export type OpenException<K extends ExceptionKind = ExceptionKind> = K extends u
   ? OpenExceptionOf<K>
   : never;
 
-export interface RaiseExceptionInput<K extends ExceptionKind = ExceptionKind> {
-  jobId: string;
+/** What a card is about: its job or, before there is one, the customer's conversation. */
+export interface ExceptionAbout {
+  jobId: string | null;
+  conversationId?: string | null;
+}
+
+export interface RaiseExceptionInput<K extends ExceptionKind = ExceptionKind> extends ExceptionAbout {
   kind: K;
   /** A word (`offers_ran_out`), never a sentence. */
   reason: string;
@@ -86,7 +96,8 @@ async function findOpen(scope: BusinessScope, key: string) {
 
 const toOpen = <K extends ExceptionKind>(row: {
   id: string;
-  jobId: string;
+  jobId: string | null;
+  conversationId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -98,6 +109,7 @@ const toOpen = <K extends ExceptionKind>(row: {
   ({
     id: row.id,
     jobId: row.jobId,
+    conversationId: row.conversationId,
     kind: row.kind,
     reason: row.reason,
     urgency: row.urgency,
@@ -118,6 +130,9 @@ export async function raiseException<K extends ExceptionKind>(
   if (!EXCEPTION_REASON.test(input.reason))
     throw new TypeError(`an exception reason is a word, not ${JSON.stringify(input.reason)}`);
   if (!input.key.trim()) throw new TypeError('an exception needs a key');
+  const jobId = input.jobId ?? null;
+  const conversationId = input.conversationId ?? null;
+  if (!jobId && !conversationId) throw new TypeError('an exception is about a job or a conversation');
   const context = EXCEPTION_CONTEXT[input.kind].parse(input.context) as ExceptionContext<K>;
   const urgency = urgencyOf(input.kind, input.urgency);
   const assignee = input.assignee ?? 'desk';
@@ -136,7 +151,8 @@ export async function raiseException<K extends ExceptionKind>(
     .values({
       id,
       businessId: scope.businessId,
-      jobId: input.jobId,
+      jobId,
+      conversationId,
       kind: input.kind,
       reason: input.reason,
       urgency,
@@ -160,15 +176,23 @@ export async function raiseException<K extends ExceptionKind>(
     type: 'exception.raised',
     actor: input.by,
     subjectId: id,
-    payload: { jobId: input.jobId, kind: input.kind, reason: input.reason, urgency, assignee },
+    payload: {
+      ...(jobId ? { jobId } : {}),
+      ...(conversationId ? { conversationId } : {}),
+      kind: input.kind,
+      reason: input.reason,
+      urgency,
+      assignee,
+    },
     idempotencyKey:
       raisedBefore === 0 ? `exception.raised:${input.key}` : `exception.raised:${input.key}:${raisedBefore}`,
     occurredAt: at,
-    jobId: input.jobId,
+    ...(jobId ? { jobId } : {}),
   });
   return {
     id,
-    jobId: input.jobId,
+    jobId,
+    conversationId,
     kind: input.kind,
     reason: input.reason,
     urgency,
@@ -206,7 +230,7 @@ export async function resolveException(
     payload: { resolution: input.resolution },
     idempotencyKey: `exception.resolved:${open.id}`,
     occurredAt: at,
-    jobId: open.jobId,
+    ...(open.jobId ? { jobId: open.jobId } : {}),
   });
   return toOpen(open);
 }
@@ -244,9 +268,70 @@ export async function reassignException(
     payload: { from: open.assignee, to: input.to },
     idempotencyKey: `exception.reassigned:${open.id}:${moves?.n ?? 0}`,
     occurredAt: at,
-    jobId: open.jobId,
+    ...(open.jobId ? { jobId: open.jobId } : {}),
   });
   return toOpen({ ...open, assignee: input.to });
+}
+
+/** A refund the provider may still confirm. Trying again asks after the same one, not a new one. */
+export const REFUND_PENDING = 'refund_pending';
+
+async function refundFailures(scope: BusinessScope, exceptionId: string) {
+  const [row] = await scope.tx
+    .select({
+      all: sql<number>`count(*)::int`,
+      failed: sql<number>`(count(*) filter (where ${events.payload}->>'reason' <> ${REFUND_PENDING}))::int`,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, exceptionId),
+        eq(events.type, 'exception.refund_failed'),
+      ),
+    );
+  return { all: row?.all ?? 0, failed: row?.failed ?? 0 };
+}
+
+/**
+ * The provider's idempotency key for the next refund tried on this card: a new one after each
+ * refund the provider refused, the same while one is pending, so money never goes back twice.
+ */
+export async function refundAttemptKey(scope: BusinessScope, exceptionId: string): Promise<string> {
+  return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
+}
+
+/**
+ * The provider did not confirm a refund tried on this open card. It stays open, carrying the
+ * reason, so Ben sees why and can try again. Missing is a no-op, answered as null.
+ */
+export async function noteRefundFailed(
+  scope: BusinessScope,
+  input: { key: string; reason: string; by: Actor; at?: Date },
+): Promise<OpenException | null> {
+  if (!EXCEPTION_REASON.test(input.reason))
+    throw new TypeError(`a refund failure is a word, not ${JSON.stringify(input.reason)}`);
+  const open = await findOpen(scope, input.key);
+  if (!open) return null;
+  if (open.kind !== 'refund' && open.kind !== 'complaint')
+    throw new TypeError(`a ${open.kind} card is not refunded`);
+  const at = input.at ?? new Date();
+  const tries = await refundFailures(scope, open.id);
+  const context = { ...(open.context as Record<string, unknown>), refundFailed: input.reason };
+  await scope.tx
+    .update(exceptions)
+    .set({ context })
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
+  await appendEvent(scope, {
+    type: 'exception.refund_failed',
+    actor: input.by,
+    subjectId: open.id,
+    payload: { reason: input.reason },
+    idempotencyKey: `exception.refund_failed:${open.id}:${tries.all}`,
+    occurredAt: at,
+    ...(open.jobId ? { jobId: open.jobId } : {}),
+  });
+  return toOpen({ ...open, context });
 }
 
 /** The open exception with this public key, or null. */
@@ -314,10 +399,11 @@ export const raiseOutsideGuardrails = (
 
 export const raiseComplaint = (
   scope: BusinessScope,
-  input: { jobId: string; subjectId: string; reason?: string; by: Actor; at?: Date },
+  input: ExceptionAbout & { subjectId: string; reason?: string; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
+    conversationId: input.conversationId,
     kind: 'complaint',
     reason: input.reason ?? 'complaint',
     context: {},
@@ -326,10 +412,21 @@ export const raiseComplaint = (
     at: input.at,
   });
 
-/** A refund. Above £250 the assignee is the founder; Ben sees it and does not decide it. */
+/**
+ * A refund. When it takes the job past £250 with `refundedPence` (what the job has had back already)
+ * the assignee is the founder; Ben sees it and does not decide it.
+ */
 export const raiseRefund = (
   scope: BusinessScope,
-  input: { jobId: string; subjectId: string; amountPence: number; reason?: string; by: Actor; at?: Date },
+  input: {
+    jobId: string;
+    subjectId: string;
+    amountPence: number;
+    refundedPence?: number;
+    reason?: string;
+    by: Actor;
+    at?: Date;
+  },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
@@ -337,7 +434,7 @@ export const raiseRefund = (
     reason: input.reason ?? 'refund',
     context: { amountPence: input.amountPence },
     key: exceptionKey.refund(input.subjectId),
-    assignee: refundAssignee(input.amountPence),
+    assignee: refundAssignee(input.amountPence, input.refundedPence),
     by: input.by,
     at: input.at,
   });
@@ -400,10 +497,11 @@ export async function raiseReceiptToCheck(
 
 export const raiseMessageUnsent = (
   scope: BusinessScope,
-  input: { jobId: string; key: string; refusal: string; by: Actor; at?: Date },
+  input: ExceptionAbout & { key: string; refusal: string; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
+    conversationId: input.conversationId,
     kind: 'message_unsent',
     reason: 'message_unsent',
     context: { refusal: input.refusal },
@@ -429,10 +527,11 @@ export const raisePaidVersionReplaced = (
 
 export const raiseCallToReconcile = (
   scope: BusinessScope,
-  input: { jobId: string; callId: string; by: Actor; at?: Date },
+  input: ExceptionAbout & { callId: string; by: Actor; at?: Date },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
+    conversationId: input.conversationId,
     kind: 'call_to_reconcile',
     reason: 'call_to_reconcile',
     context: { callId: input.callId },
@@ -441,13 +540,19 @@ export const raiseCallToReconcile = (
     at: input.at,
   });
 
-/** The first `£` figure in what was asked, in pence. `£250.5` is 25050. Nothing, or nothing positive, is null. */
+/**
+ * The one `£` figure in what was asked, in pence. `£250.5` is 25050 and `£1,000` is 100000. No
+ * figure, more than one different figure, or nothing positive is null: Ben names the amount.
+ */
 function poundsAsked(asked: string): number | null {
-  const match = /£\s*(\d+)(?:\.(\d{1,2}))?/.exec(asked);
-  if (!match?.[1]) return null;
-  const fraction = match[2] ?? '';
-  const amount = Number(match[1]) * 100 + (fraction ? Number(fraction.padEnd(2, '0')) : 0);
-  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+  const named = new Set<number>();
+  for (const match of asked.matchAll(/£\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![\d,.]*\d)/g)) {
+    const fraction = match[2] ?? '';
+    named.add(Number(match[1]!.replaceAll(',', '')) * 100 + (fraction ? Number(fraction.padEnd(2, '0')) : 0));
+  }
+  if (named.size !== 1) return null;
+  const [amount] = named;
+  return amount !== undefined && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
 async function alreadyResolved(scope: BusinessScope, key: string): Promise<boolean> {
@@ -466,25 +571,26 @@ async function alreadyResolved(scope: BusinessScope, key: string): Promise<boole
 }
 
 /**
- * Raise a card for each complaint or refund the conversation is still holding. A refund whose ask
- * names a positive `£` figure is a refund card (above £250 it is the founder's). One with no figure
- * is a complaint, so Ben can name the amount. A card he has already closed is not opened again by a
- * later save of the same item. The customer's words stay on the conversation.
+ * Raise a card for each complaint or refund the conversation is still holding. A refund on a job
+ * whose ask names one positive `£` figure is a refund card (above £250 it is the founder's). One
+ * with no figure, or more than one, or before there is a job, is a complaint, so Ben can name the
+ * amount. A card he has already closed is not opened again by a later save of the same item. The
+ * customer's words stay on the conversation.
  */
 export async function raiseConversationHolds(
   scope: BusinessScope,
   input: {
     jobId: string | null;
+    conversationId: string;
     held: readonly { id: string; exception: string | null; asked: string }[];
     by: Actor;
     at?: Date;
   },
 ): Promise<void> {
-  if (!input.jobId) return;
   for (const item of input.held) {
     if (item.exception !== 'complaint' && item.exception !== 'refund') continue;
-    const amount = item.exception === 'refund' ? poundsAsked(item.asked) : null;
-    if (amount) {
+    const amount = item.exception === 'refund' && input.jobId ? poundsAsked(item.asked) : null;
+    if (amount && input.jobId) {
       const key = exceptionKey.refund(item.id);
       if (await alreadyResolved(scope, key)) continue;
       await raiseRefund(scope, {
@@ -500,6 +606,7 @@ export async function raiseConversationHolds(
     if (await alreadyResolved(scope, key)) continue;
     await raiseComplaint(scope, {
       jobId: input.jobId,
+      conversationId: input.conversationId,
       subjectId: item.id,
       reason: item.exception === 'refund' ? 'refund' : 'complaint',
       by: input.by,

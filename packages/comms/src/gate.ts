@@ -223,6 +223,8 @@ interface Plan {
   whatsappFailure?: WhatsAppFailure;
   emailThread: EmailThread | null;
   jobId: string | null;
+  /** What a card is about when the message did not arrive and there is no job yet. */
+  conversationId: string;
   runId: string | null;
   approver: Actor;
 }
@@ -451,6 +453,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       ...(whatsappFailure ? { whatsappFailure } : {}),
       emailThread: opened.emailThread,
       jobId,
+      conversationId: opened.conversationId,
       runId: message.runId ?? null,
       approver: who,
     },
@@ -640,16 +643,18 @@ async function noteUndelivered(
   scope: BusinessScope,
   input: {
     jobId: string | null;
+    conversationId: string;
     sender: string | null;
     turnId: string;
     refusal?: string;
     by: Actor;
   },
 ): Promise<void> {
-  if (!input.jobId || !input.sender || input.sender === 'system.handyman_notice') return;
+  if (!input.sender || input.sender === 'system.handyman_notice') return;
   const refusal = input.refusal && EXCEPTION_REASON.test(input.refusal) ? input.refusal : 'delivery_failed';
   await raiseMessageUnsent(scope, {
     jobId: input.jobId,
+    conversationId: input.conversationId,
     key: input.turnId,
     refusal,
     by: input.by,
@@ -681,6 +686,7 @@ async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Pro
     });
     await noteUndelivered(scope, {
       jobId: plan.jobId,
+      conversationId: plan.conversationId,
       sender: plan.sender,
       turnId: plan.turnId,
       refusal: delivery.whatsappFailure,
@@ -881,6 +887,7 @@ async function noteReport(
   if (plan && whatsappFailure) return { plan, whatsappFailure, recorded };
   await noteUndelivered(scope, {
     jobId: turn.jobId,
+    conversationId: turn.conversationId,
     sender: recorded.sender,
     turnId: turn.id,
     refusal: whatsappFailure,
@@ -929,6 +936,7 @@ async function fallbackPlan(
     from: { sms: sms.address },
     emailThread: null,
     jobId: turn.jobId,
+    conversationId: turn.conversationId,
     runId: turn.runId,
     approver: turn.approver as Actor,
   };

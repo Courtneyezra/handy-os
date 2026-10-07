@@ -320,10 +320,16 @@ async function advance(
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
   const moved = { ...row, ...next };
-  if (to === 'failed' && moved.jobId) {
+  if (to === 'failed' && (moved.jobId || moved.conversationId)) {
     const callId = await ensureFailedCall(scope, moved, now);
     if (callId) {
-      await raiseCallToReconcile(scope, { jobId: moved.jobId, callId, by: BRIDGE, at: now });
+      await raiseCallToReconcile(scope, {
+        jobId: moved.jobId,
+        conversationId: moved.conversationId,
+        callId,
+        by: BRIDGE,
+        at: now,
+      });
       return { ...moved, callId };
     }
   }
@@ -944,8 +950,19 @@ async function rememberTranscript(
     ...(row.jobId ? { jobId: row.jobId } : {}),
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
-  if (recording === 'untranscribed' && row.recording !== 'untranscribed' && row.jobId && row.callId)
-    await raiseCallToReconcile(scope, { jobId: row.jobId, callId: row.callId, by: BRIDGE, at: now });
+  if (
+    recording === 'untranscribed' &&
+    row.recording !== 'untranscribed' &&
+    (row.jobId || conversationId) &&
+    row.callId
+  )
+    await raiseCallToReconcile(scope, {
+      jobId: row.jobId,
+      conversationId,
+      callId: row.callId,
+      by: BRIDGE,
+      at: now,
+    });
 }
 
 async function pointCallAtTurn(
@@ -1405,9 +1422,10 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
     ...(open.jobId ? { jobId: open.jobId } : {}),
     ...(open.customerPartyId ? { partyId: open.customerPartyId } : {}),
   });
-  if (open.status === 'failed' && open.jobId)
+  if (open.status === 'failed' && (open.jobId || open.conversationId))
     await raiseCallToReconcile(scope, {
       jobId: open.jobId,
+      conversationId: open.conversationId,
       callId: recordedCallId,
       by: BRIDGE,
       at: open.now,
