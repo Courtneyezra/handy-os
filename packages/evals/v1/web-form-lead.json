@@ -50,7 +50,8 @@
               "title": "Ben is rung from the business number before the customer",
               "replied": true,
               "says": ["give you a ring now"],
-              "rulings": [250]
+              "rulings": [250],
+              "channel": "sms"
             }
           ]
         }

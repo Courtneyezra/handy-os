@@ -530,7 +530,6 @@ export function createV1Door(
           loadPrincipal(scope, business.parties.contractor),
         );
         if (!principal) throw new Error('the handyman has no principal');
-        const voice = createFakeVoiceProvider();
         const text = '[Handyman]: The tap is done.';
         const deps = {
           publicBaseUrl: 'https://api.handy.example.invalid',
@@ -756,9 +755,10 @@ export function createV1Door(
       const emailAt = providers.email.sent.length;
       const noticeAt = notifier.notices.length;
       const started = Date.now();
+      const voiceAt = voice.placed.length;
       await act(beat, journey);
       if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
-        const call = voice.placed.at(-1);
+        const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== business.businessPhone)
           throw new Error('the accepted call offer did not ring Ben from the business number');
       }

@@ -700,21 +700,19 @@ export async function placeBenCall(
     if (await optOutBarring(scope, conversation.partyId, 'service_reply'))
       return { ok: false as const, reason: 'do_not_contact' as const };
     const bridgeId = randomUUID();
-    await scope.tx
-      .insert(bridgeCalls)
-      .values({
-        id: bridgeId,
-        businessId: scope.businessId,
-        conversationId: conversation.id,
-        customerPartyId: conversation.partyId,
-        jobId: conversation.jobId,
-        direction: 'outbound',
-        status: 'ringing_assignee',
-        runId,
-        whisper: bridgeWhisper({ businessName: line.name, customerName: null, jobTitle: null }),
-        occurredAt: now,
-        updatedAt: now,
-      });
+    await scope.tx.insert(bridgeCalls).values({
+      id: bridgeId,
+      businessId: scope.businessId,
+      conversationId: conversation.id,
+      customerPartyId: conversation.partyId,
+      jobId: conversation.jobId,
+      direction: 'outbound',
+      status: 'ringing_assignee',
+      runId,
+      whisper: bridgeWhisper({ businessName: line.name, customerName: null, jobTitle: null }),
+      occurredAt: now,
+      updatedAt: now,
+    });
     await appendEvent(scope, {
       type: 'bridge.opened',
       actor: BRIDGE,
@@ -745,7 +743,10 @@ export async function benBusy(scope: BusinessScope): Promise<boolean> {
       and(
         eq(bridgeCalls.businessId, scope.businessId),
         inArray(bridgeCalls.status, [...OPEN]),
-        or(like(bridgeCalls.runId, 'ben:%'), eq(bridgeCalls.status, 'ringing_business')),
+        or(
+          like(bridgeCalls.runId, 'ben:%'),
+          and(eq(bridgeCalls.direction, 'inbound'), isNull(bridgeCalls.contractorPartyId)),
+        ),
       ),
     )
     .limit(1);

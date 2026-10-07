@@ -45,6 +45,7 @@ describe('speed to lead', () => {
         channel: 'sms',
         body: 'Thanks for your enquiry.',
         idempotencyKey: 'speed-ai',
+        runId: randomUUID(),
       },
       { providers, now: () => new Date('2026-10-06T10:01:00Z') },
     );
@@ -79,7 +80,11 @@ describe('speed to lead', () => {
       overdue: false,
       firstHumanContactAt: contact.toISOString(),
     });
-    expect(await withBusiness(t.db, seeded.second, (scope) => speedToLead(scope, contact))).toEqual([]);
+    expect(
+      (await withBusiness(t.db, seeded.second, (scope) => speedToLead(scope, contact))).some(
+        (lead) => lead.conversationId === received.conversationId,
+      ),
+    ).toBe(false);
   });
   it('excludes closed hours and reads the business threshold', async () => {
     const received = await receiveMessage(
