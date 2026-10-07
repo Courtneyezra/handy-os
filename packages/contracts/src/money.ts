@@ -112,6 +112,8 @@ export const LEDGER_ACCOUNT_TYPE = {
   /** Money held for the business by the payment provider. */
   provider_clearing: 'asset',
   bank: 'asset',
+  /** What a customer still owes for work the previous books handed over at cutover. */
+  accounts_receivable: 'asset',
   /** VAT owed to HMRC. */
   vat_control: 'liability',
   /** Scheme deductions withheld from handymen and owed to HMRC. */

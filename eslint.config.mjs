@@ -26,7 +26,7 @@ const ONE_GATE = {
 const ONE_PRICE_WRITER = {
   selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials|estimateAdjustments'),
   message:
-    'A price is written only by the one price writer (packages/quoting/src/price-writer.ts). Call draftQuote, approveOrEditQuote or decideHeldQuote instead of writing a quote row.',
+    'A price is written only by the one price writer (packages/quoting/src/price-writer.ts). Call draftQuote, approveOrEditQuote, decideHeldQuote or recordImportedQuote instead of writing a quote row.',
 };
 
 // The one ledger: only postEntry writes a ledger entry or a posting.

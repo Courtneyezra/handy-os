@@ -7,7 +7,9 @@ writer.
 
 - **The engine sets the price.** Nobody types one. The engine's request has no field for a price,
   an edit that carries one is refused before anything else is read, and no table has a column a
-  typed price could go in.
+  typed price could go in through the normal quote commands. The cutover-only
+  `recordImportedQuote` preserves the old app's charged price as version 1 through the same writer;
+  it does not reprice it, and an operator stands behind a price already sent.
 - **One engine.** `price(request, { settings, skuLookup, llm })` in `src/engine.ts`. It reads nothing
   and writes nothing: the settings, the price list and the model are handed to it. `reprice` is the
   same arithmetic for a quote a person has edited; it takes no model, so it cannot call one.

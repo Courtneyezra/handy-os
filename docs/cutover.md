@@ -1,0 +1,114 @@
+# Cutover from Handy Services
+
+The cutover importer is a one-business, offline operation. It has not been run against the old
+production database or a replica. Running it for real requires the founder's approval on the cutover
+date. Never place a source connection string, source export or report containing production row
+references in this repository. Keep reports in the restricted operations directory outside the repo.
+
+## Preparation
+
+Deploy the Handy OS migrations first. Create the destination business and its operator party before
+importing. Obtain a dedicated source database role with SELECT access only to the tables listed in
+`tools/cutover/source.ts`; the importer additionally opens `BEGIN READ ONLY`, sets repeatable-read
+isolation, and closes the snapshot with ROLLBACK. The destination uses `withBusiness`, the application
+role and row-level security. The two connection URLs must point to different databases.
+
+Freeze old-app writes, bookings and payments for the final preview/apply pair. Set the two URLs through
+the deployment's secret environment, never command-line arguments or a committed dotenv file:
+`SOURCE_DATABASE_URL` for the old app and `DATABASE_URL` for Handy OS. Do not use production source
+data for development or tests.
+
+## Preview and apply
+
+From the repository root, with Node 24 and the pinned pnpm installed, run
+`pnpm install --frozen-lockfile` to install the maintenance tool dependencies, then:
+
+```sh
+pnpm exec tsx tools/cutover/cli.ts \
+  --business "$CUTOVER_BUSINESS_ID" --approver "$CUTOVER_OPERATOR_PARTY_ID" \
+  --cutover-at "$CUTOVER_INSTANT" --report "$CUTOVER_PREVIEW_REPORT"
+```
+
+`CUTOVER_INSTANT` is the fixed UTC cutover instant, reused unchanged on every rerun. The operator
+stands behind prices already sent by the old app. The default is dry run: it executes the complete
+write path, including events and opening postings, then rolls back the destination transaction.
+Neither rows nor outbox messages survive. The JSON printed and saved includes every source row's id,
+its outcome, destination id where available, and every skip reason; no contact details or customer words are printed. Report paths
+must be new: the command never overwrites a report.
+
+Review each table's `source = imported + existing + skipped` counts. For unpaid invoices,
+`sourcePence = importedPence + existingPence + skippedPence` must hold exactly, and `unquantifiedRows` must be zero. An invalid source balance is
+reported by row and blocks apply. Resolve all unexpected
+skips before approval, especially identity conflicts, missing contractors, overlapping bookings,
+unknown slots and balances that do not reconcile. Closed/expired quotes, staff logins, revoked
+suppressions and invoices that are not issued and unpaid are expected exclusions. SKU/category rows
+are reference inputs, reported as existing; skill rows are incorporated into the contractor profile.
+The report's unpaid totals include issued sent/overdue invoices, including rejected balances.
+
+After founder approval, use the preview's fingerprint and the same frozen source and options:
+
+```sh
+pnpm exec tsx tools/cutover/cli.ts --apply \
+  --business "$CUTOVER_BUSINESS_ID" --approver "$CUTOVER_OPERATOR_PARTY_ID" \
+  --cutover-at "$CUTOVER_INSTANT" --expected-fingerprint "$CUTOVER_FINGERPRINT" \
+  --report "$CUTOVER_APPLY_REPORT"
+```
+
+A changed snapshot, business, approver or instant fails the fingerprint check. Apply commits all
+accepted rows in one transaction; a database error rolls everything back. Individual validation
+skips roll back their row's related writes. A rerun identifies source rows through scoped stable ids
+and event idempotency keys; it preserves rows already imported. A per-business advisory lock
+serialises importer runs. Do not allow normal destination traffic until reconciliation is complete.
+Keep the final reports with the cutover record; compare counts and opening receivables with the old
+books before switching channel webhooks or reopening payments.
+
+## Mapping and limitations requiring cutover review
+
+- Properties retain the service property address, postcode, access notes and owner link. A job with
+  an unimportable linked property is skipped; an unlinked quote/invoice can retain its own address.
+- Parties come from active service clients, active contractor users, open jobs and active
+  suppressions. Phones and emails use the destination's canonical identity parser. Matching contact
+  addresses join an existing party; conflicting addresses require manual identity reconciliation.
+  Credentials, sessions, access codes, Stripe keys, payment methods and login grants are excluded.
+- Live `comms_opt_outs` become opt-outs on both known addresses. Revoked rows are excluded; no
+  affirmative marketing consent is inferred. Suppression evidence text is not copied.
+- `personalized_quotes` become version 1 through the one price writer. Preserve `base_price`,
+  materials-with-markup and deposit in pence, without repricing. Legacy discounts are kept in the
+  aggregate price. Work minutes preserve verified/scheduled/estimated duration from the legacy lines;
+  open quotes missing a trustworthy duration and split scopes with deferred lines require manual
+  reconciliation and are reported as skipped. Detailed legacy line prices are not reinterpreted. Already sent prices are approved
+  by the specified destination operator. Existing URL tokens, delivery tracking and price-lock clocks
+  are not copied: review and reissue links through normal quote services before customer use.
+- The active booking engine reads accepted `contractor_booking_requests`; these become confirmed
+  bookings and lead assignments. Explicit `scheduled_dates` take precedence; legacy multi-day spans
+  expand consecutively from the UK scheduled date. AM/PM/full-day slots are preserved, with nominal
+  capacity minutes of 240/240/480 per occupied day. Overlapping places are skipped and reported.
+  The separate V2 checkout tables, soft team plans and personal diary items are outside this mapping;
+  reconcile those at cutover before approving the move.
+- Skills use category slugs (or a linked SKU's category), plus contractor base and travel radius.
+  Standing availability is stored without a new vouch and must be confirmed before it can be offered.
+  Explicit typed dates are imported. Existing destination profiles and typed dates are preserved and reported
+  for manual reconciliation. No contractor accreditation or payment authorisation is inferred.
+- Issued sent/overdue invoices import their **unpaid balance only**, as a new numbered opening invoice,
+  with a debit to accounts receivable and credit to opening owner equity through `postEntry`. The old
+  invoice remains the original tax document. Deposits already received are not charged again. The
+  opening invoice carries no new VAT charge or CIS determination; these must be reconciled by the
+  accountant against the previous books before launch. Receiving payment clears the receivable
+  rather than recording the sale a second time. The source invoice number stays in the source books;
+  the report joins old ids to the migration outcome.
+
+The founder must approve the final freeze/switchover and authorise production access, and obtain the
+accountant's opening balance/VAT reconciliation. The appointed operator reviews already sent prices,
+resolves mapping exceptions, reissues links and arranges contractor availability confirmation. This
+lane installs no provider keys and changes no infrastructure.
+
+## Source classification and test provenance
+
+The mapping was authored from a read-only inspection of `shared/schema.ts` and the booking engine in
+`handyservices-app` at commit `7efed659009e6d181852a2ecc3658931e847d440`. No source file was copied.
+The schema includes example personal names, contact/address fields, message/evidence text, photos,
+credentials and bearer-token fields. Those examples and standalone credential/media/message fields were omitted
+from the field allowlist and this document. Only duration is interpreted from quote-line JSON. Necessary contact details remain only runtime inputs to
+the destination's erasable party rows, never event payloads. The synthetic source test uses an independent synthetic SQL schema with relevant
+columns from that schema and invents every row, using `.invalid` email addresses and Ofcom drama
+numbers. Tests use embedded Postgres for both databases and never connect to the old database.

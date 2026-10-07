@@ -21,7 +21,7 @@ import {
   PaymentMismatchError,
   TotalBelowPaidError,
 } from './errors';
-import { credit, debit, postEntry } from './ledger';
+import { accountBalance, credit, debit, postEntry } from './ledger';
 import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentTerms } from './payment-terms';
 import { pence, sumPence } from './pence';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
@@ -258,16 +258,31 @@ export async function recordCustomerPayment(
   const invoicePaid = amountPence === outstandingPence;
   const kind: PaymentKind = paidBeforePence > 0 ? 'balance' : invoicePaid ? 'full' : 'deposit';
 
+  // A cutover job already has its unpaid balance on accounts receivable, recognised against equity.
+  // Collecting it clears that balance, and the VAT in the receipt moves from equity to what is owed
+  // to HMRC. Sales stay untouched: the opening entry already recognised the amount. A job with no
+  // opening balance is recognised as a sale when the money arrives, as before.
+  const receivable = await accountBalance(scope, 'accounts_receivable', { jobId: invoice.jobId });
+  if (receivable > 0 && receivable < amountPence)
+    throw new MoneyRuleError('the opening balance does not cover this payment');
   const { entryId } = await postEntry(scope, {
     kind: 'customer_payment',
     jobId: invoice.jobId,
     occurredAt: input.receivedAt,
     taxPoint,
-    postings: [
-      debit('provider_clearing', amountPence),
-      credit('vat_control', vatDuePence),
-      credit('sales', amountPence - vatDuePence),
-    ],
+    postings:
+      receivable > 0
+        ? [
+            debit('provider_clearing', amountPence),
+            credit('accounts_receivable', amountPence),
+            debit('owner_equity', vatDuePence),
+            credit('vat_control', vatDuePence),
+          ]
+        : [
+            debit('provider_clearing', amountPence),
+            credit('vat_control', vatDuePence),
+            credit('sales', amountPence - vatDuePence),
+          ],
     by: input.by,
     idempotencyKey: `customer_payment:${input.provider}:${input.providerReference}`,
   });
