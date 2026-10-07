@@ -34,6 +34,8 @@ const PHOTO_LABELS: Partial<Record<Sheet['photos'][number]['kind'], string>> = {
   customer_photo: 'From the customer',
   before: 'Before',
   after: 'After',
+  receipt: 'Receipt',
+  signature: 'Signature',
 };
 
 const ACTOR_LABELS: Record<Sheet['timeline'][number]['actor'], string> = {

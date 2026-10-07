@@ -8,6 +8,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
+import { uploadJobFile, type UploadKind } from '../lib/files';
 import { ApiFailure, type ApiClient } from './client';
 
 const ApiContext = createContext<ApiClient | null>(null);
@@ -57,6 +58,17 @@ export function usePost<K extends ApiRouteKey>(
     onSuccess: () =>
       Promise.all(changes.map((changed) => queries.invalidateQueries({ queryKey: [changed] }))),
   });
+}
+
+/** Upload a job file and read the job sheet again, so the new photo is on it. */
+export function useJobFileUpload(jobId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return async (file: File, kind: UploadKind, taskId?: string) => {
+    const stored = await uploadJobFile(client, jobId, file, kind, taskId);
+    await queries.invalidateQueries({ queryKey: ['jobSheet'] });
+    return stored;
+  };
 }
 
 /** The API's word for why a read failed, when it failed by refusal. */

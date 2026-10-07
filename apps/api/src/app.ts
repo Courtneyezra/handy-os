@@ -44,9 +44,10 @@ import type { PaymentProvider } from '@handy-os/money';
 import {
   assertRoutingConfigured,
   JobNotOpenError,
-  memoryObjectStore,
+  objectStoreFromEnv,
   OfferClosedError,
   OfferNotFoundError,
+  requireJobFileLead,
   respondToOffer,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -70,7 +71,13 @@ import {
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
-import { ReceiptCheckedError, ReceiptPhotoError, attachReceipts, recordDayReceipt } from './receipts';
+import {
+  ReceiptCheckedError,
+  ReceiptNotUploadedError,
+  ReceiptPhotoError,
+  recordDayReceipt,
+  requireReceiptObjects,
+} from './receipts';
 import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
@@ -78,14 +85,16 @@ import {
   postExtraAccept,
   postExtraDecline,
   postExtraWork,
-  postPhoto,
+  postJobFile,
+  postJobFileStored,
   postProgress,
   type CommandDeps,
 } from './commands';
 import { deskBrief } from './views/brief';
-import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
+import { mountObjectRoutes } from './object-routes';
+import { deskJobs, exceptionsQueue, heldTurn, withReceiptPhotos, type ExceptionSource } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
@@ -141,6 +150,8 @@ interface Ask {
   scope: BusinessScope;
   params: Record<string, string>;
   now: Date;
+  /** This request's URL, so a memory-store path can be handed to the browser as an absolute URL. */
+  requestUrl: string;
 }
 
 type Env = { Variables: { principal: Principal } };
@@ -178,6 +189,7 @@ function refusalOf(error: unknown): Response | null {
   if (error instanceof RouteRefusal) return refuse(error.status, error.code);
   if (error instanceof QuoteEditRejectedError || error instanceof ReceiptPhotoError)
     return refuse(400, 'rejected');
+  if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');
   if (error instanceof StaleQuoteVersionError) return refuse(409, 'stale');
   if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
   if (error instanceof QuoteVersionNotFoundError || error instanceof JobNotFoundError)
@@ -220,7 +232,7 @@ export function createApp({
   quotePage,
   providers,
   notices = null,
-  photos = memoryObjectStore(),
+  photos = objectStoreFromEnv(),
   delivery,
   payments,
 }: AppOptions): Hono<Env> {
@@ -242,6 +254,8 @@ export function createApp({
       app.all(path, (c) => quotes(c.req.raw));
   }
 
+  mountObjectRoutes(app, photos);
+
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
     const principal = await authenticateRequest(auth, c.req.raw);
     if (!principal) return unauthenticated();
@@ -261,7 +275,7 @@ export function createApp({
         return refuse(403, 'forbidden');
       const now = auth.now?.() ?? new Date();
       const answer = await withBusiness(auth.db, principal, (scope) =>
-        read({ principal, scope, params: c.req.param(), now }),
+        read({ principal, scope, params: c.req.param(), now, requestUrl: c.req.url }),
       );
       if (answer === null) return refuse(404, 'not_found');
       return c.json(route.response.parse(answer));
@@ -310,7 +324,11 @@ export function createApp({
     const { jobId } = params;
     return isUuid(jobId) ? jobDates(scope, principal, jobId, now) : null;
   });
-  serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
+  serve('deskExceptions', ({ scope, now, requestUrl }) =>
+    exceptionsQueue(scope, now, exceptionSources).then((view) =>
+      withReceiptPhotos(scope, view, (storageKey) => photos.signRead(storageKey), requestUrl),
+    ),
+  );
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
@@ -321,9 +339,9 @@ export function createApp({
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;
   });
-  serve('jobSheet', async ({ scope, principal, params, now }) => {
+  serve('jobSheet', async ({ scope, principal, params, now, requestUrl }) => {
     const { jobId } = params;
-    return isUuid(jobId) ? jobSheet(scope, principal, jobId, now, photos) : null;
+    return isUuid(jobId) ? jobSheet(scope, principal, jobId, now, photos, requestUrl) : null;
   });
   serve('handymanThread', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
@@ -357,7 +375,7 @@ export function createApp({
       if (gate.state === 'missing') return refuse(404, 'not_found');
       if (gate.state === 'stale')
         throw new StaleQuoteVersionError(parsed.versionId, gate.status, 'the version that stands');
-      await attachReceipts(auth.db, principal, jobId, body);
+      await requireReceiptObjects(auth.db, principal, jobId, parsed.edit, photos);
       const decision = await approveOrEditQuote(auth.db, principal, {
         versionId: parsed.versionId,
         byPartyId: principal.partyId,
@@ -551,13 +569,7 @@ export function createApp({
       : null,
   };
   const command = (
-    key:
-      | 'jobProgress'
-      | 'jobPhoto'
-      | 'jobComplete'
-      | 'jobExtraWork'
-      | 'jobExtraWorkAccept'
-      | 'jobExtraWorkDecline',
+    key: 'jobProgress' | 'jobComplete' | 'jobExtraWork' | 'jobExtraWorkAccept' | 'jobExtraWorkDecline',
     run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,
   ) => {
     const route: ApiRoute = API_ROUTES[key];
@@ -577,21 +589,54 @@ export function createApp({
     });
   };
   command('jobProgress', (principal, jobId, request) => postProgress(commands, principal, jobId, request));
-  command('jobPhoto', (principal, jobId, request) => postPhoto(commands, principal, jobId, request));
+
+  const upload = API_ROUTES.jobFileUpload;
+  app.post(upload.path, async (c) => {
+    const principal = c.get('principal');
+    if (!upload.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    try {
+      const answer = await postJobFile(commands, principal, c.req.param('jobId') ?? '', c.req.raw);
+      return c.json(upload.response.parse(answer));
+    } catch (error) {
+      const refused = commandFailure(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
+  const stored = API_ROUTES.jobFileStored;
+  app.post(stored.path, async (c) => {
+    const principal = c.get('principal');
+    if (!stored.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    try {
+      const answer = await postJobFileStored(
+        commands,
+        principal,
+        c.req.param('jobId') ?? '',
+        c.req.param('documentId') ?? '',
+        c.req.raw,
+      );
+      return c.json(stored.response.parse(answer));
+    } catch (error) {
+      const refused = commandFailure(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
 
   const receipt = API_ROUTES.jobReceipt;
   app.post(receipt.path, async (c) => {
     const principal = c.get('principal');
     if (!receipt.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
     const { jobId } = c.req.param();
-    const body = JobReceiptRequest.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return refuse(400, 'rejected');
     try {
-      const documentId = await recordDayReceipt(auth.db, principal, jobId ?? '', body.data);
+      await requireJobFileLead(auth.db, principal, jobId ?? '', principal.partyId);
+      const body = JobReceiptRequest.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return refuse(400, 'rejected');
+      const documentId = await recordDayReceipt(auth.db, principal, jobId ?? '', body.data, photos);
       if (!documentId) return refuse(404, 'not_found');
       return c.json(receipt.response.parse({ documentId }));
     } catch (error) {
-      const refused = refusalOf(error);
+      const refused = commandFailure(error) ?? refusalOf(error);
       if (refused) return refused;
       throw error;
     }

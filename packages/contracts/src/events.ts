@@ -290,6 +290,12 @@ export const EVENT_REGISTRY = {
   },
   /** A document that came in on a turn naming no job is put on the job the turn was put on. */
   'document.job_attributed': { subject: 'documents', version: 1, payload: z.strictObject({ jobId: id }) },
+  /** The object is in the durable store, so the row may say `stored`. Idempotent once it already does. */
+  'document.stored': {
+    subject: 'documents',
+    version: 1,
+    payload: z.strictObject({ durability: z.literal('stored') }),
+  },
   'conversation.opened': { subject: 'conversations', version: 1, payload: z.strictObject({ partyId: id }) },
   'conversation.control_changed': {
     subject: 'conversations',

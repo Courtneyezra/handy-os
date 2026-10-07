@@ -1,5 +1,5 @@
 /**
- * The job commands: progress, photos, completion, extra work. Each one is a POST under /v1.
+ * The job commands: progress, file upload, completion, extra work. Each one is a POST under /v1.
  * A refusal is a status and a code. The words of a person's message stay off the error.
  */
 import type { GateDeps } from '@handy-os/comms';
@@ -8,27 +8,29 @@ import {
   ExtraWorkRequest,
   isUuid,
   JobCompleteRequest,
-  JobPhotoRequest,
+  JobFileStoredRequest,
+  JobFileUploadRequest,
   JobProgressRequest,
 } from '@handy-os/contracts';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
+import { TotalBelowPaidError } from '@handy-os/money';
 import {
   acceptExtraWork,
   completeJob,
+  confirmJobFile,
   declineExtraWork,
   JobCommandError,
+  prepareJobFile,
   proposeExtraWork,
   raiseExtraWorkBelowPaid,
-  recordTaskPhoto,
   reportProgress,
+  requireJobFileLead,
   type ObjectStore,
 } from '@handy-os/orchestration';
-import { TotalBelowPaidError } from '@handy-os/money';
 import { QuoteEditRejectedError, StaleQuoteVersionError } from '@handy-os/quoting';
 import { ZodError } from 'zod';
-
-const IMAGE_TYPE = /^image\/(jpeg|png|webp|gif)$/;
+import { absoluteObjectUrl } from './object-url';
 
 export interface CommandDeps {
   db: Database;
@@ -59,17 +61,6 @@ export function commandFailure(error: unknown): Response | null {
   return null;
 }
 
-/** Image bytes from a request. A data-URL prefix is stripped. Empty or not an image is invalid. */
-export function decodeImage(contentType: string, bytesBase64: string): Uint8Array {
-  if (!IMAGE_TYPE.test(contentType)) throw new JobCommandError('invalid');
-  const raw = bytesBase64.replace(/^data:[^,]+,/, '').replace(/\s/g, '');
-  if (!raw || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) throw new JobCommandError('invalid');
-  const bytes = Buffer.from(raw, 'base64');
-  if (bytes.byteLength === 0) throw new JobCommandError('invalid');
-  if (bytes.byteLength > 8 * 1024 * 1024) throw new JobCommandError('too_large');
-  return new Uint8Array(bytes);
-}
-
 async function body(request: Request): Promise<unknown> {
   try {
     return await request.json();
@@ -93,32 +84,64 @@ export async function postProgress(deps: CommandDeps, principal: Principal, jobI
   );
 }
 
-export async function postPhoto(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
-  const parsed = JobPhotoRequest.parse(await body(request));
-  const bytes = decodeImage(parsed.contentType, parsed.bytesBase64);
-  return recordTaskPhoto(
+/** The assignee is checked before the body, so a handyman who does not lead the job cannot probe it. */
+export async function postJobFile(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
+  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId);
+  const parsed = JobFileUploadRequest.parse(await body(request));
+  const prepared = await prepareJobFile(
     deps.db,
     principal,
     {
       jobId: jobOf(jobId),
       byPartyId: principal.partyId,
+      kind: parsed.kind,
       taskId: parsed.taskId ?? null,
-      phase: parsed.phase,
       contentType: parsed.contentType,
-      bytes,
+      byteLength: parsed.byteLength,
+      sha256: parsed.sha256,
     },
     deps.photos,
   );
+  return {
+    documentId: prepared.documentId,
+    uploadUrl: absoluteObjectUrl(request.url, prepared.url),
+    headers: prepared.headers,
+  };
+}
+
+export async function postJobFileStored(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  documentId: string,
+  request: Request,
+) {
+  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId);
+  const text = await request.text();
+  let raw: unknown = {};
+  if (text.trim()) {
+    try {
+      raw = JSON.parse(text) as unknown;
+    } catch {
+      throw new JobCommandError('invalid');
+    }
+  }
+  JobFileStoredRequest.parse(raw);
+  const stored = await confirmJobFile(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, documentId },
+    deps.photos,
+  );
+  return {
+    ...stored,
+    url: stored.url ? absoluteObjectUrl(request.url, stored.url) : null,
+  };
 }
 
 export async function postComplete(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
   const parsed = JobCompleteRequest.parse(await body(request));
-  const signature = parsed.signature
-    ? {
-        contentType: parsed.signature.contentType,
-        bytes: decodeImage(parsed.signature.contentType, parsed.signature.bytesBase64),
-      }
-    : null;
+  const signature = parsed.signatureDocumentId ? { documentId: parsed.signatureDocumentId } : null;
   return completeJob(
     deps.db,
     principal,

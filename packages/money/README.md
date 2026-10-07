@@ -131,9 +131,11 @@ but not yet done are the accountant's.
 
 - **No live payment provider.** `provider.ts` is an interface and a fake: no library, no key, no
   network call. Stripe Connect is a later change.
-- **No durable document store.** `document-store.ts` is an interface and an in-memory fake. Hosting
-  one is a later change. The invoice PDF's row records the store's own durability, so today it says
-  `local_only`: a restart loses the bytes.
+- **The durable file store is optional at boot.** `object-store.ts` is the one S3-compatible
+  adapter (Hetzner Object Storage or Cloudflare R2). With `FILE_STORE_ENDPOINT`, `FILE_STORE_BUCKET`,
+  `FILE_STORE_ACCESS_KEY_ID` and `FILE_STORE_SECRET_ACCESS_KEY` set, `documentStoreFromEnv` keeps
+  invoice PDFs there and the row says `stored`. Without them the in-memory fake remains, and the row
+  says `local_only`: a restart loses the bytes.
 - **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
   figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
 - A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through

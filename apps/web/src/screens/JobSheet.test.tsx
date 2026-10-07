@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The job sheet, for each of the three people who can open one. */
+import { webcrypto } from 'node:crypto';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +8,10 @@ import { pathOf } from '../api/client';
 import { handymanQuote, job, meAs, minutesAgo, sheet, trail } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
+if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+
 const JOB_ID = sheet().job.jobId;
+const RECEIPT_DOC = '00000000-0000-4000-8000-000000000891';
 const at = `/jobs/${JOB_ID}`;
 const section = (name: string) => screen.getByRole('region', { name });
 const open = (role: 'contractor' | 'operator', body = sheet()) =>
@@ -37,7 +41,7 @@ describe('the job sheet', () => {
         .map((item) => item.textContent),
     ).toEqual(['Grout, white2 kg', 'Sanitary silicone1 tube']);
 
-    // On record, but the file store is not wired: each photo says it cannot be viewed yet.
+    // On record, and this fixture has no file address: each photo says it cannot be viewed yet.
     expect(
       within(section('Photos'))
         .getAllByRole('img')
@@ -253,13 +257,13 @@ describe('the job sheet', () => {
       {
         documentId: `00000000-0000-4000-8000-${String(410 + index * 2).padStart(12, '0')}`,
         kind: 'before' as const,
-        url: null,
+        url: 'https://files.example.invalid/photo.jpg',
         taskId: task.taskId,
       },
       {
         documentId: `00000000-0000-4000-8000-${String(411 + index * 2).padStart(12, '0')}`,
         kind: 'after' as const,
-        url: null,
+        url: 'https://files.example.invalid/photo.jpg',
         taskId: task.taskId,
       },
     ]);
@@ -363,6 +367,20 @@ describe('the job sheet', () => {
         sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) }),
         { jobId: JOB_ID },
       ),
+      ...answer(
+        'jobFileUpload',
+        {
+          documentId: RECEIPT_DOC,
+          uploadUrl: 'https://files.example.invalid/upload',
+          headers: { 'content-type': 'image/png' },
+        },
+        { jobId: JOB_ID },
+      ),
+      ...answer(
+        'jobFileStored',
+        { documentId: RECEIPT_DOC, durability: 'stored', url: null },
+        { jobId: JOB_ID, documentId: RECEIPT_DOC },
+      ),
     };
     const { calls } = renderApp({ at, answers });
     const day = await screen.findByRole('region', { name: 'On the day' });
@@ -397,18 +415,25 @@ describe('the job sheet', () => {
     await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
     expect(await within(day).findByText('Receipt sent. Ben will check it.')).toBeInTheDocument();
     const posts = calls.filter((call) => call.method === 'POST');
+    const uploadPath = `/v1/jobs/${JOB_ID}/files`;
+    const storedPath = `/v1/jobs/${JOB_ID}/files/${RECEIPT_DOC}`;
+    const receiptPath = `/v1/jobs/${JOB_ID}/receipts`;
     expect(posts.map((call) => call.path)).toEqual([
-      `/v1/jobs/${JOB_ID}/receipts`,
-      `/v1/jobs/${JOB_ID}/receipts`,
-      `/v1/jobs/${JOB_ID}/receipts`,
+      uploadPath,
+      storedPath,
+      receiptPath,
+      uploadPath,
+      storedPath,
+      receiptPath,
+      uploadPath,
+      storedPath,
+      receiptPath,
     ]);
-    expect(posts[2]?.body).toEqual({
+    expect(posts[8]?.body).toEqual({
       name: 'Wall plugs',
       quantity: 3,
       receiptUnitPence: 120,
-      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-      contentType: 'image/png',
-      byteLength: 3,
+      documentId: RECEIPT_DOC,
     });
     expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('');
   });

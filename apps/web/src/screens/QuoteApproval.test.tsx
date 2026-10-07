@@ -10,6 +10,7 @@ import { answer, renderApp } from '../test/harness';
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
 const JOB = '00000000-0000-4000-8000-000000000002';
+const RECEIPT_DOC = '00000000-0000-4000-8000-000000000777';
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
 
 describe('checking a quote', () => {
@@ -84,6 +85,20 @@ describe('checking a quote', () => {
           { status: 'approved', payPence: 7950, sent: true },
           { jobId: JOB },
         ),
+        ...answer(
+          'jobFileUpload',
+          {
+            documentId: RECEIPT_DOC,
+            uploadUrl: 'https://files.example.invalid/upload',
+            headers: { 'content-type': 'image/jpeg' },
+          },
+          { jobId: JOB },
+        ),
+        ...answer(
+          'jobFileStored',
+          { documentId: RECEIPT_DOC, durability: 'stored', url: 'https://files.example.invalid/receipt.jpg' },
+          { jobId: JOB, documentId: RECEIPT_DOC },
+        ),
       },
     });
     expect(await screen.findByText('Tap cartridge')).toBeInTheDocument();
@@ -115,11 +130,7 @@ describe('checking a quote', () => {
               name: 'Shop tape',
               quantity: 2,
               receiptUnitPence: 450,
-              photo: {
-                sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-                contentType: 'image/jpeg',
-                byteLength: 4,
-              },
+              receiptDocumentId: RECEIPT_DOC,
             },
           ],
         },

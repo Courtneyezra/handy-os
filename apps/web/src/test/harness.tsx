@@ -53,7 +53,15 @@ export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] 
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? 'GET';
-    const raw = init?.body == null ? undefined : JSON.parse(String(init.body));
+    const rawBody = init?.body;
+    const raw =
+      rawBody == null
+        ? undefined
+        : typeof rawBody === 'string'
+          ? (JSON.parse(rawBody) as unknown)
+          : rawBody instanceof Blob
+            ? { byteLength: rawBody.size, type: rawBody.type }
+            : undefined;
     calls.push({
       path,
       method,
@@ -62,6 +70,8 @@ export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] 
     });
     const found = answers[method === 'GET' ? path : `${method} ${path}`] ?? answers[path];
     if (found instanceof Response) return found.clone();
+    // A PUT is the signed upload, not an API route. An unlisted one succeeds empty.
+    if (found === undefined && method === 'PUT') return new Response(null, { status: 204 });
     if (found === undefined) return refusal(404, 'not_found');
     return new Response(JSON.stringify(found), { status: 200 });
   }) as typeof fetch;

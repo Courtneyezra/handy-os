@@ -313,7 +313,7 @@ describe('from booked to done', () => {
     const [first, second] = tasks;
     if (!first || !second) throw new Error('missing tasks');
     const before = await photo(jobId, first.id, 'before');
-    expect(before.url).toMatch(/^memory:\/\//);
+    expect(before.url).toMatch(/^\/object-reads\//);
     expect((await photo(jobId, first.id, 'before')).documentId).toBe(before.documentId);
     await photo(jobId, first.id, 'after');
     await expect(completeJob(t.db, seeded.first, signedOff(jobId), photos, notices())).rejects.toMatchObject({
@@ -604,6 +604,18 @@ describe('from booked to done', () => {
     const again = await extra(jobId, { title: 'Fill the crack', category: 'general_fixing', minutes: 20 });
     expect(again).toMatchObject({ status: 'proposed' });
     expect(again.extraWorkId).not.toBe(proposed.extraWorkId);
+  });
+
+  it('requires the photo bytes as well as document rows before completion', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2026-12-21', 'am', 90);
+    await arrive(jobId);
+    await photographAll(jobId);
+    await expect(
+      completeJob(t.db, seeded.first, signedOff(jobId), memoryObjectStore(), notices()),
+    ).rejects.toMatchObject({ code: 'not_ready' });
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
   });
 
   it('withdraws unanswered extra work when the job is completed, and the booking does not move', async () => {

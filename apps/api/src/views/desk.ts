@@ -10,6 +10,7 @@ import { readHeldTurn, whichJobHolds } from '@handy-os/comms';
 import {
   ENVELOPE_BREACH_KINDS,
   EXCEPTION_URGENCY,
+  isUuid,
   ROLES,
   roleGrants,
   UNASSIGNED_REASONS,
@@ -26,10 +27,11 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { listOpenExceptions, refundedOnJob, type OpenException } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, conversations, jobs, parties, roleAssignments } = schema;
+const { assignments, conversations, documents, jobs, parties, roleAssignments } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -300,6 +302,43 @@ export async function exceptionsQueue(
       new Set(items.flatMap((item) => (item.job ? [item.job.jobId] : []))),
     ),
   };
+}
+
+const RECEIPT_PREFIX = 'receipt_to_check:';
+
+/**
+ * A signed read URL for each receipt card, minted now. The URL expires, so it is not stored on the
+ * exception. Null when the store does not hold the object.
+ */
+export async function withReceiptPhotos(
+  scope: BusinessScope,
+  view: ExceptionsView,
+  signRead: (storageKey: string) => Promise<string | null>,
+  requestUrl: string,
+): Promise<ExceptionsView> {
+  const ids = view.items.flatMap((item) => {
+    if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
+    const id = item.id.slice(RECEIPT_PREFIX.length);
+    return isUuid(id) ? [id] : [];
+  });
+  const keys = new Map<string, string>();
+  if (ids.length) {
+    const rows = await scope.tx
+      .select({ id: documents.id, storageKey: documents.storageKey })
+      .from(documents)
+      .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, ids)));
+    for (const row of rows) keys.set(row.id, row.storageKey);
+  }
+  const items = await Promise.all(
+    view.items.map(async (item) => {
+      if (item.kind !== 'receipt_to_check') return item;
+      const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
+      const storageKey = isUuid(id) ? keys.get(id) : undefined;
+      const signed = storageKey ? await signRead(storageKey) : null;
+      return { ...item, photoUrl: signed ? absoluteObjectUrl(requestUrl, signed) : null };
+    }),
+  );
+  return { ...view, items };
 }
 
 /** How many jobs the desk's list carries at most. It is a list to look through, not a report. */

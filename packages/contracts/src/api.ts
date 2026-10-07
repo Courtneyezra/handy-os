@@ -11,6 +11,7 @@ import {
   BRIDGE_STATUSES,
   CHANNELS,
   DIARY_SLOTS,
+  DOCUMENT_DURABILITIES,
   DOCUMENT_KINDS,
   ENVELOPE_BREACH_KINDS,
   JOB_CATEGORIES,
@@ -313,6 +314,11 @@ export const ReceiptToCheckException = z.object({
       receiptUnitPence: z.number().int().positive(),
     })
     .nullable(),
+  /**
+   * A signed URL for the receipt photo, minted when the queue is read. Null when the store does not
+   * hold the object. Omitted by a client that has not learnt the field.
+   */
+  photoUrl: z.string().nullable().optional(),
 });
 export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
 
@@ -929,16 +935,14 @@ export const OfferRespondResult = z.object({
 export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
 
 /**
- * A receipt he added on the day: the material, how many, what he paid, and the photo's hash. It is
- * for Ben to check. It does not change the quote, and it is not added to his pay.
+ * A receipt he added on the day: the material, how many, what he paid, and the receipt photo already
+ * stored on the job. It is for Ben to check. It does not change the quote, and it is not added to his pay.
  */
 export const JobReceiptRequest = z.object({
   name: z.string().trim().min(1).max(80),
   quantity: z.number().int().min(1).max(1_000),
   receiptUnitPence: z.number().int().min(1).max(100_000_000),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  contentType: z.string(),
-  byteLength: z.number().int().positive(),
+  documentId: id,
 });
 export type JobReceiptRequest = z.infer<typeof JobReceiptRequest>;
 
@@ -1090,31 +1094,52 @@ export const PlaceCallView = z.object({
 });
 export type PlaceCallView = z.infer<typeof PlaceCallView>;
 
-/** A photo the handyman took, as base64. Images only; the API refuses anything over 8MB decoded. */
-export const JobPhotoRequest = z.strictObject({
-  taskId: id.nullable().optional(),
-  phase: z.enum(['before', 'after']),
-  contentType: z.string(),
-  bytesBase64: z.string(),
-});
-export type JobPhotoRequest = z.infer<typeof JobPhotoRequest>;
-
 /** On my way, or arrived. Complete is its own request: it carries the sign-off. */
 export const JobProgressRequest = z.strictObject({
   step: z.enum(['on_my_way', 'arrived']),
 });
 export type JobProgressRequest = z.infer<typeof JobProgressRequest>;
 
-/** The completion gate: a signature or a verdict, the leftover report, and the photos already stored. */
+/** A file the assignee will PUT to a signed URL. Photos and a signature are images; so is a receipt. */
+const JOB_FILE_KINDS = ['before', 'after', 'receipt', 'signature'] as const;
+
+export const JobFileUploadRequest = z.strictObject({
+  kind: z.enum(JOB_FILE_KINDS),
+  taskId: id.optional(),
+  contentType: z.string(),
+  byteLength: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type JobFileUploadRequest = z.infer<typeof JobFileUploadRequest>;
+
+export const JobFileUploadResult = z.object({
+  documentId: id,
+  /** Where the phone PUTs the bytes. Absolute. The URL is the credential. */
+  uploadUrl: z.string().min(1),
+  headers: z.record(z.string(), z.string()),
+});
+export type JobFileUploadResult = z.infer<typeof JobFileUploadResult>;
+
+/** Confirm the object is in the store. An empty body: the document id is in the path. */
+export const JobFileStoredRequest = z.strictObject({});
+export type JobFileStoredRequest = z.infer<typeof JobFileStoredRequest>;
+
+export const JobFileStoredResult = z.object({
+  documentId: id,
+  durability: z.enum(DOCUMENT_DURABILITIES),
+  /** A signed read URL, or null when the store does not hold the object. */
+  url: z.string().nullable(),
+});
+export type JobFileStoredResult = z.infer<typeof JobFileStoredResult>;
+
+/**
+ * The completion gate: a signature already stored, or a verdict, the leftover report, and the photos
+ * already stored. The signature's bytes were uploaded through `jobFileUpload`, not on this body.
+ */
 export const JobCompleteRequest = z.strictObject({
   verdict: z.enum(SIGN_OFF_VERDICTS).nullable().optional(),
   reason: z.string().max(2000).nullable().optional(),
-  signature: z
-    .strictObject({
-      contentType: z.string(),
-      bytesBase64: z.string(),
-    })
-    .optional(),
+  signatureDocumentId: id.optional(),
   nothingToReport: z.boolean(),
   snags: z.string().max(2000).nullable().optional(),
   extras: z.string().max(2000).nullable().optional(),
@@ -1159,7 +1184,6 @@ const ProgressResponse = z.object({
   step: z.enum(['on_my_way', 'arrived']),
   words: z.string(),
 });
-const PhotoResponse = z.object({ documentId: id, url: z.string().nullable() });
 const CompleteResponse = z.object({ step: z.literal('complete'), words: z.string() });
 const ExtraProposedResponse = z.object({
   extraWorkId: id,
@@ -1314,11 +1338,24 @@ export const API_ROUTES = {
     anyOf: ['jobs.report_progress'],
     response: ProgressResponse,
   },
-  jobPhoto: {
-    path: '/v1/jobs/:jobId/photos',
+  /**
+   * Ask for a signed upload URL for a photo, a receipt or a signature. The assignee PUTs the bytes
+   * to `uploadUrl`, then `jobFileStored` records that the object is there.
+   */
+  jobFileUpload: {
+    path: '/v1/jobs/:jobId/files',
     method: 'POST',
-    anyOf: ['jobs.report_progress'],
-    response: PhotoResponse,
+    anyOf: ['jobs.report_progress', 'quotes.approve_within_guardrails'],
+    body: JobFileUploadRequest,
+    response: JobFileUploadResult,
+  },
+  /** The object named by `jobFileUpload` is in the store. Idempotent. */
+  jobFileStored: {
+    path: '/v1/jobs/:jobId/files/:documentId',
+    method: 'POST',
+    anyOf: ['jobs.report_progress', 'quotes.approve_within_guardrails'],
+    body: JobFileStoredRequest,
+    response: JobFileStoredResult,
   },
   /** A receipt for a material he bought on the day, for Ben to check. The quote is not touched. */
   jobReceipt: {

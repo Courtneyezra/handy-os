@@ -4,7 +4,7 @@
  * refresh of a lapsed quote, a payment for a checkout that no longer stands, and the link's preview. An embedded Postgres, a fake model and the fake payment provider: no keys, no
  * network.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -30,6 +30,7 @@ import {
   completeJob,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  memoryObjectStore,
   setMoneySetting,
   signFakeWebhook,
   type FakeDocumentStore,
@@ -1175,6 +1176,7 @@ describe('a receipt he adds on the day', () => {
       }),
     );
     const providers = createFakeProviders();
+    const photos = memoryObjectStore({ durability: 'stored' });
     const app = createApp({
       auth: {
         db: t.db,
@@ -1189,21 +1191,45 @@ describe('a receipt he adds on the day', () => {
         now: () => now,
       },
       delivery: { providers, now: () => now },
+      photos,
     });
+    const bytes = Uint8Array.from([1, 2, 3, 4]);
+    const headers = {
+      authorization: 'Bearer dayreceipt',
+      [BUSINESS_HEADER]: seeded.first.businessId,
+      'content-type': 'application/json',
+    };
+    const granted = await app.request(`${API}${API_ROUTES.jobFileUpload.path.replace(':jobId', jobId)}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        kind: 'receipt',
+        contentType: 'image/jpeg',
+        byteLength: bytes.byteLength,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      }),
+    });
+    expect(granted.status).toBe(200);
+    const upload = API_ROUTES.jobFileUpload.response.parse(await granted.json());
+    const put = await app.request(upload.uploadUrl, {
+      method: 'PUT',
+      headers: upload.headers,
+      body: bytes,
+    });
+    expect(put.status).toBe(204);
+    const confirmed = await app.request(
+      `${API}${API_ROUTES.jobFileStored.path.replace(':jobId', jobId).replace(':documentId', upload.documentId)}`,
+      { method: 'POST', headers, body: '{}' },
+    );
+    expect(confirmed.status).toBe(200);
     const response = await app.request(`${API}${API_ROUTES.jobReceipt.path.replace(':jobId', jobId)}`, {
       method: 'POST',
-      headers: {
-        authorization: 'Bearer dayreceipt',
-        [BUSINESS_HEADER]: seeded.first.businessId,
-        'content-type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         name: 'Wall plugs',
         quantity: 3,
         receiptUnitPence: 120,
-        sha256: 'ad'.repeat(32),
-        contentType: 'image/jpeg',
-        byteLength: 4,
+        documentId: upload.documentId,
       }),
     });
     expect(response.status).toBe(200);

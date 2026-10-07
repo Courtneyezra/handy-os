@@ -1,23 +1,17 @@
 /**
- * File a receipt photo onto the job before a quote edit is priced.
- *
- * The screen sends the photo's hash, not the file. The row says the file is not in the durable
- * store yet. The same photo filed twice is the same row. A later refusal of the edit leaves the
- * row: filing it again finds it.
+ * A receipt the handyman already uploaded. The quote edit and the day receipt both name its
+ * document. The bytes are in the object store; this only checks they are, and on the day puts the
+ * receipt on Ben's queue with what the handyman says he paid.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { isUuid, partyActor, type JobReceiptRequest } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseReceiptToCheck } from '@handy-os/desk';
 import type { Principal } from '@handy-os/identity';
-import { and, eq, isNull } from 'drizzle-orm';
+import type { ObjectStore } from '@handy-os/orchestration';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 const { assignments, documents } = schema;
-
-const SHA256 = /^[a-f0-9]{64}$/;
-const IMAGE = /^image\/[a-z0-9.+-]+$/;
-/** A phone photo, not an archive. The bytes themselves are not stored. */
-const MAX_BYTES = 15_000_000;
 
 export class ReceiptPhotoError extends Error {
   constructor() {
@@ -34,82 +28,93 @@ export class ReceiptCheckedError extends Error {
   }
 }
 
-interface Photo {
-  sha256: string;
-  contentType: string;
-  byteLength: number;
-}
-
-function readPhoto(value: unknown): Photo {
-  if (!value || typeof value !== 'object') throw new ReceiptPhotoError();
-  const photo = value as Record<string, unknown>;
-  const sha256 = typeof photo.sha256 === 'string' ? photo.sha256.toLowerCase() : '';
-  const contentType = typeof photo.contentType === 'string' ? photo.contentType.toLowerCase() : '';
-  const { byteLength } = photo;
-  if (
-    !SHA256.test(sha256) ||
-    !IMAGE.test(contentType) ||
-    typeof byteLength !== 'number' ||
-    !Number.isInteger(byteLength) ||
-    byteLength < 1 ||
-    byteLength > MAX_BYTES
-  ) {
-    throw new ReceiptPhotoError();
+/** The document was named, and the store does not hold its bytes yet. */
+export class ReceiptNotUploadedError extends Error {
+  constructor() {
+    super('That receipt photo has not been uploaded.');
+    this.name = 'ReceiptNotUploadedError';
   }
-  return { sha256, contentType, byteLength };
 }
 
-async function fileReceipt(
+function receiptDocumentIds(body: unknown): string[] {
+  if (!body || typeof body !== 'object') return [];
+  const lines = (body as { lines?: unknown }).lines;
+  if (!Array.isArray(lines)) return [];
+  const ids: string[] = [];
+  for (const line of lines) {
+    if (!line || typeof line !== 'object') continue;
+    const materials = (line as { materials?: unknown }).materials;
+    if (!Array.isArray(materials)) continue;
+    for (const material of materials) {
+      if (!material || typeof material !== 'object') continue;
+      const id = (material as { receiptDocumentId?: unknown }).receiptDocumentId;
+      if (typeof id === 'string') ids.push(id);
+    }
+  }
+  return ids;
+}
+
+async function receiptsOnJob(
   scope: BusinessScope,
   jobId: string,
-  partyId: string,
-  photo: Photo,
-): Promise<string> {
-  const storageKey = `receipt/${photo.sha256}`;
-  const [existing] = await scope.tx
-    .select({ id: documents.id, kind: documents.kind, jobId: documents.jobId })
+  ids: readonly string[],
+): Promise<Map<string, { storageKey: string; contentHash: string | null }>> {
+  if (!ids.length) return new Map();
+  const rows = await scope.tx
+    .select({
+      id: documents.id,
+      storageKey: documents.storageKey,
+      contentHash: documents.contentHash,
+      kind: documents.kind,
+      jobId: documents.jobId,
+    })
     .from(documents)
-    .where(and(eq(documents.businessId, scope.businessId), eq(documents.storageKey, storageKey)));
-  if (existing) {
-    if (existing.kind === 'receipt' && existing.jobId === jobId) return existing.id;
-    throw new ReceiptPhotoError();
+    .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, [...ids])));
+  const found = new Map<string, { storageKey: string; contentHash: string | null }>();
+  for (const row of rows) {
+    if (row.kind !== 'receipt' || row.jobId !== jobId) continue;
+    found.set(row.id, { storageKey: row.storageKey, contentHash: row.contentHash });
   }
-  const id = randomUUID();
-  await scope.tx.insert(documents).values({
-    id,
-    businessId: scope.businessId,
-    kind: 'receipt',
-    storageKey,
-    durability: 'local_only',
-    contentHash: photo.sha256,
-    retentionClass: 'job_record',
-    jobId,
-    partyId,
-  });
-  await appendEvent(scope, {
-    type: 'document.recorded',
-    actor: partyActor(partyId),
-    subjectId: id,
-    payload: { kind: 'receipt' },
-    idempotencyKey: `document.recorded:${id}`,
-    jobId,
-  });
-  return id;
+  return found;
+}
+
+/**
+ * Every receipt a quote edit names is a receipt document on this job, and the store holds the
+ * bytes. Does nothing when the edit names none.
+ */
+export async function requireReceiptObjects(
+  db: Database,
+  principal: Principal,
+  jobId: string,
+  body: unknown,
+  store: ObjectStore,
+): Promise<void> {
+  const ids = receiptDocumentIds(body);
+  if (!ids.length) return;
+  const keys = await withBusiness(db, principal, (scope) => receiptsOnJob(scope, jobId, ids));
+  for (const id of ids) {
+    const document = keys.get(id);
+    if (!document) throw new ReceiptPhotoError();
+    const object = await store.get(document.storageKey);
+    if (!object || createHash('sha256').update(object.bytes).digest('hex') !== document.contentHash)
+      throw new ReceiptNotUploadedError();
+  }
 }
 
 /**
  * File a receipt he added on the day, on a job he leads, and put it on Ben's queue with what he
  * says he paid. The quote is not touched and nothing is added to his pay: Ben decides. The same
- * photo twice is the same row. Null when the job is not his.
+ * document twice updates the open check. Null when the job is not his, or the document is not a
+ * receipt on it.
  */
 export async function recordDayReceipt(
   db: Database,
   principal: Principal,
   jobId: string,
   receipt: JobReceiptRequest,
+  store: ObjectStore,
 ): Promise<string | null> {
-  if (!isUuid(jobId)) return null;
-  const photo = readPhoto(receipt);
+  if (!isUuid(jobId) || !isUuid(receipt.documentId)) return null;
   return withBusiness(db, principal, async (scope) => {
     const [lead] = await scope.tx
       .select({ id: assignments.id })
@@ -124,10 +129,15 @@ export async function recordDayReceipt(
         ),
       );
     if (!lead) return null;
-    const documentId = await fileReceipt(scope, jobId, principal.partyId, photo);
+    const keys = await receiptsOnJob(scope, jobId, [receipt.documentId]);
+    const document = keys.get(receipt.documentId);
+    if (!document) return null;
+    const object = await store.get(document.storageKey);
+    if (!object || createHash('sha256').update(object.bytes).digest('hex') !== document.contentHash)
+      throw new ReceiptNotUploadedError();
     const raised = await raiseReceiptToCheck(scope, {
       jobId,
-      documentId,
+      documentId: receipt.documentId,
       material: {
         name: receipt.name,
         quantity: receipt.quantity,
@@ -136,39 +146,6 @@ export async function recordDayReceipt(
       by: partyActor(principal.partyId),
     });
     if (!raised) throw new ReceiptCheckedError();
-    return documentId;
-  });
-}
-
-/**
- * Rewrite each `photo` on a receipt material into the document's id. Does nothing when the body
- * carries no photo. Validates every photo before it files the first, so a bad one files none.
- */
-export async function attachReceipts(
-  db: Database,
-  principal: Principal,
-  jobId: string,
-  body: unknown,
-): Promise<void> {
-  if (!body || typeof body !== 'object') return;
-  const lines = (body as { lines?: unknown }).lines;
-  if (!Array.isArray(lines)) return;
-  const pending: Array<{ material: Record<string, unknown>; photo: Photo }> = [];
-  for (const line of lines) {
-    if (!line || typeof line !== 'object') continue;
-    const materials = (line as { materials?: unknown }).materials;
-    if (!Array.isArray(materials)) continue;
-    for (const material of materials) {
-      if (!material || typeof material !== 'object' || !('photo' in material)) continue;
-      const row = material as Record<string, unknown>;
-      pending.push({ material: row, photo: readPhoto(row.photo) });
-    }
-  }
-  if (!pending.length) return;
-  await withBusiness(db, principal, async (scope) => {
-    for (const item of pending) {
-      item.material.receiptDocumentId = await fileReceipt(scope, jobId, principal.partyId, item.photo);
-      delete item.material.photo;
-    }
+    return receipt.documentId;
   });
 }
