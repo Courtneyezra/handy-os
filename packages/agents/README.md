@@ -12,6 +12,8 @@ packages' services and never a table.
 | `src/models/clients.ts`                             | Which model each role runs on, and the scripted clients the tests use                                                                               |
 | `src/router.ts`                                     | Reads a turn into an intent, at most two lanes and its exceptions, with the deterministic belts under the reading                                   |
 | `src/scoping-specialist.ts`, `src/scoping-tools.ts` | The Scoping lane: facts and a proposal, never prose                                                                                                 |
+| `src/quoting-specialist.ts`, `src/job-coverage.ts`  | The Quoting lane: the intake's quote lines with no figure, and the belt that keeps every job the customer described on one                          |
+| `src/estimator-runner.ts`                           | The adapters that hand the desk's model client to the quoting package's estimator and engine. Nothing in it prices                                  |
 | `src/tools/`                                        | The tool servers a lane reads through: one per lane and one shared, read-only, in process                                                           |
 | `src/composer.ts`                                   | Writes the one reply from what the lanes handed it                                                                                                  |
 | `src/desk.ts`                                       | The turn loop: route, hold, gather, compose, guard, send, record                                                                                    |
@@ -29,9 +31,12 @@ fixed lines and hands them back on a retry, so a turn handed over again records 
 `gate.ts` says the same. Nothing hosts the worker yet, so nothing runs outside a test.
 
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
-for the lane). The Quoting lane drafts a quote when a drafter is handed in; without one, a quoting
-subject is still held. Also not built here: the providers behind a photo description and a
-transcription (handed to the layer as routes), and the call bridge, which is `packages/comms`'s.
+for the lane). The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
+its own, `apps/worker/src/quote-draft.ts`) and the file is ready: the job confirmed, with its type
+and a full postcode. Without a drafter, or before the file is ready, a quoting subject is still
+held, and so is a question about a quote that has already gone out. Also not built here: the
+providers behind a photo description and a transcription (handed to the layer as routes), and the
+call bridge, which is `packages/comms`'s.
 
 ## No model is called by a check
 
