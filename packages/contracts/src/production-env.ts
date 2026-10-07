@@ -202,23 +202,23 @@ function portProblem(raw: string | undefined, fallback: number): number | null {
  * invalid variable. Nothing here opens a connection or calls a provider.
  */
 export function loadProductionConfig(env: Env): ProductionConfig {
-  const input = Object.fromEntries(PRODUCTION_ENV_KEYS.map((key) => [key, env[key]?.trim() ?? '']));
+  const input = Object.fromEntries(PRODUCTION_ENV_KEYS.map((key) => [key, env[key]?.trim() ?? ''])) as Record<
+    ProductionEnvKey,
+    string
+  >;
   const parsed = productionEnvSchema.safeParse(input);
   const problems = new Set<string>(parsed.success ? [] : namesOf(parsed.error.issues));
-  if (env.HANDY_HOST === 'staging') {
-    const host = databaseHost(env.DATABASE_URL ?? '');
+  const staging = input.HANDY_HOST === 'staging';
+  if (staging) {
+    const host = databaseHost(input.DATABASE_URL);
     const stagingHost = env.HANDY_STAGING_DATABASE_HOST?.trim();
-    if (
-      !stagingHost ||
-      host !== stagingHost ||
-      host?.includes(env.HANDY_PRODUCTION_HOST_MARKER?.trim() ?? '')
-    ) {
+    if (!stagingHost || host !== stagingHost || host.includes(input.HANDY_PRODUCTION_HOST_MARKER)) {
       problems.add('DATABASE_URL');
       problems.add('HANDY_STAGING_DATABASE_HOST');
     }
-    if (!env.STRIPE_SECRET_KEY?.startsWith('sk_test_')) problems.add('STRIPE_SECRET_KEY');
-    if (!env.CLERK_PUBLISHABLE_KEY?.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
-    if (!env.OBJECT_STORAGE_BUCKET?.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
+    if (!input.STRIPE_SECRET_KEY.startsWith('sk_test_')) problems.add('STRIPE_SECRET_KEY');
+    if (!input.CLERK_PUBLISHABLE_KEY.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
+    if (!input.OBJECT_STORAGE_BUCKET.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
   }
   const port = portProblem(env.PORT, 3000);
   const workerPort = portProblem(env.WORKER_PORT, 3001);
@@ -233,7 +233,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     .filter(Boolean);
   const origin = `https://${value.SITE_ADDRESS}`;
   return {
-    staging: value.HANDY_HOST === 'staging',
+    staging,
     databaseUrl: value.DATABASE_URL,
     hostMarker: value.HANDY_PRODUCTION_HOST_MARKER,
     businessId: value.HANDY_BUSINESS_ID,
@@ -264,6 +264,6 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       secretAccessKey: value.OBJECT_STORAGE_SECRET_ACCESS_KEY,
     },
     port,
-    workerPort: value.HANDY_HOST === 'staging' ? port : workerPort,
+    workerPort: staging ? port : workerPort,
   };
 }
