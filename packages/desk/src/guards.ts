@@ -407,9 +407,9 @@ function businessClaimHit(sentence: string, handyman: boolean): string | null {
 }
 
 /**
- * A clock time or a same-day span. "at 9am", "around 9:30", "this afternoon", "20 minutes". A
- * weekday, a calendar date, "tomorrow", "tonight", "next week" or a lead time is not this: moving
- * a visit goes through the diary.
+ * A clock time or a same-day span. "at 9am", "around 9:30", "this afternoon", "20 minutes", "in
+ * two hours" (twelve at most). A weekday, a calendar date, "tomorrow", "tonight", "next week" or a
+ * longer lead time is not this: moving a visit goes through the diary.
  */
 function handymanArrivalTime(match: string): boolean {
   const text = match.trim();
