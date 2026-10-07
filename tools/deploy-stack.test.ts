@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { PRODUCTION_ENV_KEYS } from '@handy-os/contracts';
@@ -149,20 +159,20 @@ interface Copy {
   dest: string;
 }
 
+function copyOf(item: DockerfileInstruction): Copy {
+  const words = shellWords(item.args).map((word) => word.text);
+  const flags = words.filter((word) => word.startsWith('--'));
+  const paths = words.filter((word) => !word.startsWith('--'));
+  const from = flags.find((flag) => flag.startsWith('--from='));
+  return {
+    from: from ? from.slice('--from='.length) : null,
+    sources: paths.slice(0, -1),
+    dest: paths.at(-1) ?? '',
+  };
+}
+
 function copies(stage: DockerfileStage): Copy[] {
-  return stage.instructions
-    .filter((item) => item.op === 'COPY')
-    .map((item) => {
-      const words = shellWords(item.args).map((word) => word.text);
-      const flags = words.filter((word) => word.startsWith('--'));
-      const paths = words.filter((word) => !word.startsWith('--'));
-      const from = flags.find((flag) => flag.startsWith('--from='));
-      return {
-        from: from ? from.slice('--from='.length) : null,
-        sources: paths.slice(0, -1),
-        dest: paths.at(-1) ?? '',
-      };
-    });
+  return stage.instructions.filter((item) => item.op === 'COPY').map(copyOf);
 }
 
 function commandOf(service: ComposeService): string {
@@ -178,6 +188,20 @@ function workspacePackageJsons(): string[] {
     }
   }
   return found.sort();
+}
+
+/** The npm packages the production bundle leaves external: every workspace's dependencies. */
+function runtimeDependencies(): string[] {
+  const names = new Set<string>();
+  for (const manifest of ['package.json', ...workspacePackageJsons()]) {
+    const pkg = JSON.parse(readFileSync(join(root, manifest), 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    for (const name of Object.keys(pkg.dependencies ?? {})) {
+      if (!name.startsWith('@handy-os/')) names.add(name);
+    }
+  }
+  return [...names].sort();
 }
 
 describe('production deploy stack', () => {
@@ -209,13 +233,6 @@ describe('production deploy stack', () => {
     const runtimeCommands = runCommands(runtime);
     const prodInstall = runtimeCommands.findIndex(isPnpmInstall);
     expect(runtimeCommands[prodInstall]?.argv).toEqual(['pnpm', 'install', '--frozen-lockfile', '--prod']);
-    const npmrc = runtimeCommands.findIndex((command) => command.appendTo === '/app/.npmrc');
-    expect(npmrc).toBeGreaterThan(-1);
-    expect(npmrc).toBeLessThan(prodInstall);
-    const [program, ...args] = runtimeCommands[npmrc]!.argv;
-    expect(program).toBe('printf');
-    const appended = execFileSync(program!, args, { encoding: 'utf8' });
-    expect(appended.split('\n')).toContain('node-linker=hoisted');
     expect(runtime.instructions.filter((item) => item.op === 'USER').map((item) => item.args)).toEqual([
       'handy',
     ]);
@@ -246,6 +263,42 @@ describe('production deploy stack', () => {
       expect(copied, manifest).toContainEqual({ from: null, sources: [manifest], dest: manifest });
     }
   });
+
+  it('installs every runtime dependency where the bundle resolves it, as the runtime stage does', () => {
+    const app = mkdtempSync(join(tmpdir(), 'handy-runtime-'));
+    try {
+      const atApp = (path: string) => join(app, path.replace(/^\/app\/?/, ''));
+      const runtime = dockerfile[1]!;
+      let installed = false;
+      for (const item of runtime.instructions) {
+        if (installed) break;
+        if (item.op === 'COPY') {
+          const copy = copyOf(item);
+          if (copy.from) continue;
+          for (const source of copy.sources) {
+            const dest = copy.dest.endsWith('/') ? join(atApp(copy.dest), source) : atApp(copy.dest);
+            mkdirSync(dirname(dest), { recursive: true });
+            copyFileSync(join(root, source), dest);
+          }
+        }
+        if (item.op !== 'RUN') continue;
+        for (const command of shellCommands(item.args)) {
+          const [program, ...args] = command.argv;
+          if (program === 'corepack' || program === 'groupadd' || program === 'useradd') continue;
+          const output = execFileSync(program!, args, { cwd: app, encoding: 'utf8', stdio: 'pipe' });
+          if (command.appendTo) appendFileSync(atApp(command.appendTo), output);
+          if (isPnpmInstall(command)) installed = true;
+        }
+      }
+      expect(installed).toBe(true);
+      const missing = runtimeDependencies().filter(
+        (name) => !existsSync(join(app, 'node_modules', name, 'package.json')),
+      );
+      expect(missing).toEqual([]);
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it('runs migrate once on one VPS and serves the web app through the official Caddy image', () => {
     expect(compose.name).toBe('handy-os');
