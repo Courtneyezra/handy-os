@@ -43,9 +43,10 @@ import type { Beat, Journey, JourneyDoor, BeatObservation } from '@handy-os/eval
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import {
   invoiceFeePence,
-  issueInvoice,
+  openCheckout,
   pricedLinesOfQuote,
-  recordCustomerPayment,
+  recordPaymentRequested,
+  settleCheckout,
   createFakePaymentProvider,
 } from '@handy-os/money';
 import { respondToOffer, startOfferChain } from '@handy-os/orchestration';
@@ -491,21 +492,6 @@ export function createV1Door(
         );
       const view = await loadQuoteVersion(scope, play.versionId!);
       if (!view) throw new Error('no approved quote');
-      const invoice = await issueInvoice(scope, {
-        jobId: play.jobId!,
-        lines: pricedLinesOfQuote(view.lines),
-        paymentOption: 'deposit_then_balance',
-        issuedAt: now(),
-        by: FIXTURE,
-      });
-      await recordCustomerPayment(scope, {
-        invoiceId: invoice.invoiceId,
-        amountPence: invoice.dueOnAcceptancePence,
-        provider: 'fake',
-        providerReference: randomUUID(),
-        receivedAt: now(),
-        by: FIXTURE,
-      });
       const held = await holdSlot(
         scope,
         {
@@ -518,6 +504,38 @@ export function createV1Door(
         },
         now(),
       );
+      const { checkout } = await openCheckout(
+        scope,
+        {
+          jobId: play.jobId!,
+          quoteVersionId: play.versionId!,
+          lines: pricedLinesOfQuote(view.lines),
+          bookingId: held.bookingId,
+          paymentOption: 'deposit_then_balance',
+          expiresAt: held.holdExpiresAt,
+          by: FIXTURE,
+        },
+        now(),
+      );
+      const providerReference = randomUUID();
+      await recordPaymentRequested(
+        scope,
+        {
+          checkoutId: checkout.id,
+          provider: 'fake',
+          providerReference,
+          payUrl: `https://pay.example.invalid/${providerReference}`,
+          by: FIXTURE,
+        },
+        now(),
+      );
+      await settleCheckout(scope, {
+        provider: 'fake',
+        providerReference,
+        amountPence: checkout.amountPence,
+        receivedAt: now(),
+        by: FIXTURE,
+      });
       await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, now());
       await scope.tx
         .update(schema.jobs)
