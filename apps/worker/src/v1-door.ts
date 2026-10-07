@@ -595,6 +595,9 @@ export function createV1Door(
         await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
         return;
       }
+      case 'clock':
+        clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
+        return;
       case 'run': {
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);

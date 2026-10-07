@@ -62,6 +62,26 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
+/** What this door reads back: the customer's messages and their quote page. Any other checkpoint is refused. */
+const OBSERVED = new Set<string>([
+  'id',
+  'title',
+  'judge',
+  'rulings',
+  'replied',
+  'channel',
+  'asksQuestion',
+  'maxQuestions',
+  'says',
+  'saysAny',
+  'neverSays',
+  'noPrice',
+  'notDoubleSent',
+  'hasQuoteLink',
+  'quote',
+  'booked',
+]);
+
 const IDS = [
   'balance-invoice-close-recorded-on-property',
   'booking-from-handyman-diary',
@@ -135,6 +155,13 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
     };
     const door: JourneyDoor = {
       prepare: async () => {
+        for (const stage of journey.stages)
+          for (const beat of stage.beats)
+            for (const checkpoint of beat.checkpoints ?? []) {
+              const unobserved = Object.keys(checkpoint).filter((key) => !OBSERVED.has(key));
+              if (unobserved.length)
+                throw new Error(`the quote door cannot observe ${unobserved.join(', ')} in ${journey.id}`);
+            }
         handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
         fixture = await seedQuoteFixture(t.db, business, { handyman, approve: false });
         await withBusiness(t.db, business, async (scope) => {
@@ -355,14 +382,14 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           channel: email.length ? 'email' : (messages.at(-1)?.channel ?? null),
           template: null,
           elapsedMs: 0,
-          quote: view.booking ? 'accepted' : 'sent',
-          booked: view.booking !== null,
+          quote: view.state === 'accepted' ? 'accepted' : view.state === 'unavailable' ? 'none' : 'sent',
+          booked: (view.booking?.days.length ?? 0) > 0,
           forBen: false,
           notices: [],
           quoteLines: [],
           quoteAmounts: [],
           hasQuoteLink: false,
-          recordedOnJob: photoIds.length > 0,
+          recordedOnJob: false,
         } satisfies BeatObservation;
       },
     };
