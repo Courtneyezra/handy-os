@@ -352,4 +352,85 @@ describe('the job sheet', () => {
     expect(calls.find((call) => call.path.endsWith('/progress'))?.body).toEqual({ step: 'on_my_way' });
     expect(await within(day).findByRole('status')).toHaveTextContent('Test Handyman is on the way.');
   });
+
+  it('puts a receipt on the quote on the day, with the line’s other materials, and keeps the form when it fails', async () => {
+    const quote = handymanQuote(JOB_ID, {
+      status: 'offered',
+      editable: false,
+      lines: [
+        {
+          ...handymanQuote(JOB_ID).lines[0]!,
+          materials: [
+            { skuCode: 'MAT-TAP-CART-35', name: 'Tap cartridge', quantity: 1, receipt: false },
+            {
+              skuCode: null,
+              name: 'Shop tape',
+              quantity: 2,
+              receipt: true,
+              receiptDocumentId: '00000000-0000-4000-8000-000000000890',
+              receiptUnitPence: 450,
+            },
+          ],
+        },
+      ],
+    });
+    const answers: Record<string, unknown> = {
+      ...answer('me', meAs('contractor')),
+      ...answer(
+        'jobSheet',
+        sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) }),
+        { jobId: JOB_ID },
+      ),
+      ...answer('handymanQuote', quote, { jobId: JOB_ID }),
+    };
+    const { calls } = renderApp({ at, answers });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.type(await within(day).findByRole('textbox', { name: 'Material name' }), 'Wall plugs');
+    await userEvent.clear(within(day).getByRole('textbox', { name: 'Quantity' }));
+    await userEvent.type(within(day).getByRole('textbox', { name: 'Quantity' }), '3');
+    await userEvent.type(within(day).getByRole('textbox', { name: 'What you paid, in pounds' }), '1.20');
+    const file = new File([Uint8Array.from([1, 2, 3])], 'receipt.png', { type: 'image/png' });
+    await userEvent.upload(within(day).getByLabelText('Receipt photo'), file);
+    await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
+    expect(await within(day).findByRole('alert')).toHaveTextContent('That receipt was not added. Try again.');
+    expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('Wall plugs');
+    expect(within(day).getByRole('textbox', { name: 'What you paid, in pounds' })).toHaveValue('1.20');
+
+    Object.assign(
+      answers,
+      answer('handymanQuoteDecision', { status: 'approved', payPence: 7860, sent: false }, { jobId: JOB_ID }),
+    );
+    await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
+    expect(await within(day).findByText(/Receipt added to the quote/)).toBeInTheDocument();
+    const posts = calls.filter((call) => call.method === 'POST' && call.path.endsWith('/quote'));
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.body).toEqual({
+      versionId: quote.versionId,
+      lines: [
+        {
+          lineKey: 'line_1',
+          materials: [
+            { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+            {
+              name: 'Shop tape',
+              quantity: 2,
+              receiptUnitPence: 450,
+              receiptDocumentId: '00000000-0000-4000-8000-000000000890',
+            },
+            {
+              name: 'Wall plugs',
+              quantity: 3,
+              receiptUnitPence: 120,
+              photo: {
+                sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+                contentType: 'image/png',
+                byteLength: 3,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('');
+  });
 });

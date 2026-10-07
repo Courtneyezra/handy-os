@@ -1,7 +1,7 @@
 /**
  * The handyman's quote: he approves it, or he changes a line's time by the steps and the materials
- * on it, and the engine prices the result. His pay is the only money on the screen. A receipt is a
- * photo filed on the job: he never types what it cost, and a new photo is not priced onto the quote.
+ * on it, and the engine prices the result. His pay is the only money on the screen. A material not
+ * on the price list goes on with what he paid and a photo of the receipt.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -13,7 +13,7 @@ import { minutesLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
-import { ReceiptPhoto } from './ReceiptPhoto';
+import { materialRequest, ReceiptForm, type NewReceipt } from './ReceiptForm';
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
@@ -26,6 +26,7 @@ interface DraftMaterial {
   receipt: boolean;
   receiptDocumentId?: string;
   receiptUnitPence?: number;
+  photo?: NewReceipt['photo'];
 }
 
 interface DraftLine {
@@ -41,7 +42,7 @@ interface DraftLine {
 
 const materialKey = (material: DraftMaterial): string =>
   material.receipt
-    ? `receipt:${material.receiptDocumentId ?? material.name}:${material.quantity}`
+    ? `receipt:${material.receiptDocumentId ?? material.photo?.sha256 ?? material.name}:${material.quantity}`
     : `sku:${material.skuCode}:${material.quantity}`;
 
 function toDraft(line: HandymanQuoteLine): DraftLine {
@@ -80,19 +81,6 @@ function sameMaterials(left: readonly DraftMaterial[], right: readonly DraftMate
   return left.every((material, index) => materialKey(material) === materialKey(right[index]!));
 }
 
-/** A receipt already on the quote keeps its filed cost. A new photo is not sent here: there is no price to send. */
-function requestOf(material: DraftMaterial): Record<string, unknown> {
-  if (material.receipt && material.receiptDocumentId && material.receiptUnitPence) {
-    return {
-      name: material.name,
-      quantity: material.quantity,
-      receiptUnitPence: material.receiptUnitPence,
-      receiptDocumentId: material.receiptDocumentId,
-    };
-  }
-  return { skuCode: material.skuCode, quantity: material.quantity };
-}
-
 /** The post body: the version alone when nothing changed, otherwise only the lines that did. */
 function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Record<string, unknown> {
   const lines = drafts.flatMap((line) => {
@@ -113,7 +101,7 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
       {
         lineKey: line.lineKey,
         ...(minutesChanged ? { minutes: line.minutes } : {}),
-        ...(materialsChanged ? { materials: line.materials.map(requestOf) } : {}),
+        ...(materialsChanged ? { materials: line.materials.map(materialRequest) } : {}),
       },
     ];
   });
@@ -256,6 +244,22 @@ function LineEditor({
                 ))}
             </ul>
           )}
+          <ReceiptForm
+            onAdd={(receipt) =>
+              onChange({
+                ...line,
+                materials: [
+                  ...line.materials,
+                  {
+                    key: `receipt:${receipt.photo.sha256}:${receipt.quantity}`,
+                    skuCode: null,
+                    receipt: true,
+                    ...receipt,
+                  },
+                ],
+              })
+            }
+          />
         </div>
       )}
     </Card>
@@ -340,7 +344,6 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
       ) : (
         <Empty title="Nothing on this quote" />
       )}
-      {!locked && <ReceiptPhoto jobId={jobId} />}
       {view.editable && !decide.data && (
         <Button
           disabled={decide.isPending || drafts.length === 0}

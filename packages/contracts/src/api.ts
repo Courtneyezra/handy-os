@@ -107,11 +107,11 @@ export const OfferCard = z.object({
   skills: z.array(z.string()),
   distanceMiles: z.number().nonnegative().nullable(),
   /**
-   * His labour pay for the quote on this job, when one exists. Null when the quote is not drafted
-   * yet. Never the customer's price.
+   * His pay for the quote on this job, the same figure as his quote check, when one exists. Null
+   * when the quote is not drafted yet. Never the customer's price.
    */
   payPence: z.number().int().nonnegative().nullable(),
-  /** What he would be paid back for materials he buys, at cost. Null when there is no quote. */
+  /** Always null: materials he buys are paid back against a receipt, not promised on the offer. */
   materialsBackPence: z.number().int().nonnegative().nullable(),
 });
 export type OfferCard = z.infer<typeof OfferCard>;
@@ -729,7 +729,6 @@ export const HandymanThreadView = z.object({
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 
-/** What he sends. A preset wins when both are set: its signed words, not the text beside it. */
 /** His answer to one offer. Decline is free: the job moves on and nothing is held against him. */
 export const OfferRespondRequest = z.object({
   response: z.enum(['accepted', 'declined']),
@@ -743,17 +742,7 @@ export const OfferRespondResult = z.object({
 });
 export type OfferRespondResult = z.infer<typeof OfferRespondResult>;
 
-/** A receipt photo filed on the job. The price is not in this request: Ben reads it from the photo. */
-export const JobReceiptRequest = z.object({
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  contentType: z.string(),
-  byteLength: z.number().int().positive(),
-});
-export type JobReceiptRequest = z.infer<typeof JobReceiptRequest>;
-
-export const JobReceiptResult = z.object({ documentId: id });
-export type JobReceiptResult = z.infer<typeof JobReceiptResult>;
-
+/** What he sends. A preset wins when both are set: its signed words, not the text beside it. */
 export const HandymanMessageRequest = z.object({
   text: z.string().optional(),
   preset: z.enum(HANDYMAN_PRESET_IDS).optional(),
@@ -1121,14 +1110,6 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: PhotoResponse,
-  },
-  /** A receipt photo for a material that is not on the price list. No price is sent. */
-  jobReceipt: {
-    path: '/v1/jobs/:jobId/receipts',
-    method: 'POST',
-    anyOf: ['quotes.approve_within_guardrails', 'jobs.report_progress'],
-    body: JobReceiptRequest,
-    response: JobReceiptResult,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

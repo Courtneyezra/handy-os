@@ -200,11 +200,9 @@ describe('every route under /v1', () => {
       ['handymanQuote', 'customer'],
       ['offerRespond', 'operator'],
       ['offerRespond', 'customer'],
-      ['jobReceipt', 'operator'],
-      ['jobReceipt', 'customer'],
     ];
     for (const [key, as] of refused) {
-      const post = key === 'offerRespond' || key === 'jobReceipt';
+      const post = key === 'offerRespond';
       const response = await ask(pathOf(key, seeded.first.jobId), {
         as,
         ...(post ? { method: 'POST' as const, body: {} } : {}),
@@ -1691,6 +1689,60 @@ describe('the handyman’s quote', () => {
   });
 });
 
+describe('the pay on an offer', () => {
+  it('is the quote check’s pay, with a receipt paid back and nothing promised for materials', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const before = await read('handymanQuote', { as: 'handyman', jobId });
+    await command(
+      'handymanQuoteDecision',
+      {
+        versionId,
+        lines: [
+          {
+            lineKey: 'line_1',
+            materials: [
+              { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+              {
+                name: 'Shop tape',
+                quantity: 2,
+                receiptUnitPence: 450,
+                photo: { sha256: 'ef'.repeat(32), contentType: 'image/jpeg', byteLength: 4 },
+              },
+            ],
+          },
+        ],
+      },
+      { as: 'handyman', jobId },
+    );
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(quote.payPence).toBe(before.payPence + 2 * 450);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      const contractorPartyId = seeded.first.parties.contractor;
+      await scope.tx.insert(schema.offers).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        rank: 1,
+        offeredAt: NOW,
+        expiresAt: new Date(NOW.getTime() + 30 * 60_000),
+      });
+      await appendEvent(scope, {
+        type: 'offer.made',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId, contractorPartyId, rank: 1 },
+        idempotencyKey: `test:offer.made:${id}`,
+        jobId,
+      });
+    });
+    const work = await read('handymanWork', { as: 'handyman' });
+    const offer = work.offers.find((card) => card.job.jobId === jobId);
+    expect(offer).toMatchObject({ payPence: quote.payPence, materialsBackPence: null });
+  });
+});
+
 describe('POST /v1/offers/:offerId/respond', () => {
   const match: JobMatcher = async (_scope, query) => {
     const contractor = seeded.first.parties.contractor;
@@ -1761,21 +1813,5 @@ describe('POST /v1/offers/:offerId/respond', () => {
     expect(bad.status).toBe(400);
     const work = await read('handymanWork', { as: 'handyman' });
     expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
-  });
-});
-
-describe('POST /v1/jobs/:jobId/receipts', () => {
-  it('files the same receipt photo once, and only on a job he leads', async () => {
-    const photo = { sha256: 'cd'.repeat(32), contentType: 'image/jpeg', byteLength: 4 };
-    const first = await command('jobReceipt', photo, { as: 'handyman', jobId: seeded.first.jobId });
-    const second = await command('jobReceipt', photo, { as: 'handyman', jobId: seeded.first.jobId });
-    expect(second.documentId).toBe(first.documentId);
-
-    const notHis = await ask(pathOf('jobReceipt', fixtures.first.jobs.doors), {
-      as: 'handyman',
-      method: 'POST',
-      body: photo,
-    });
-    expect(notHis.status).toBe(404);
   });
 });

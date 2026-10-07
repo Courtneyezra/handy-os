@@ -43,13 +43,13 @@ export function SuggestedDay() {
   const acceptOpen = () => {
     setAcceptError(false);
     void (async () => {
-      try {
-        for (const stop of openOffers) {
-          if (!stop.offerId) continue;
+      for (const stop of openOffers) {
+        if (!stop.offerId) continue;
+        try {
           await answer.mutateAsync({ offerId: stop.offerId, response: 'accepted' });
+        } catch {
+          setAcceptError(true);
         }
-      } catch {
-        setAcceptError(true);
       }
     })();
   };
@@ -109,7 +109,9 @@ export function SuggestedDay() {
             </Button>
           )}
           {acceptError && (
-            <p role="alert">One offer did not go through. The others still stand. Try again.</p>
+            <p role="alert">
+              One offer did not go through. The ones that went through still stand. Try again.
+            </p>
           )}
           {stops.some((stop) => stop.state === 'offer') && (
             <p>

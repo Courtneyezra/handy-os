@@ -168,4 +168,66 @@ describe('messages on the job', () => {
       (posts[1]?.body as { idempotencyKey: string }).idempotencyKey,
     );
   });
+
+  it('sends a failed quick message again as that quick message, not an older typed one', async () => {
+    const answers: Record<string, unknown> = {
+      ...ME,
+      ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+      ...answer('handymanMessage', { ...sent, body: 'Earlier words.' }, { jobId: JOB }),
+    };
+    const { calls } = renderApp({ at: `/jobs/${JOB}/messages`, answers });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Message Test Customer' }),
+      'Earlier words.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Sent/)).toBeInTheDocument();
+    Object.assign(
+      answers,
+      answer(
+        'handymanMessage',
+        { outcome: 'failed', explanation: 'The message did not go.' },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The message did not go.');
+    expect(screen.getByText('Running late. On my way.')).toBeInTheDocument();
+    expect(screen.queryByText('Earlier words.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }));
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(3);
+    expect(posts[1]?.body).toEqual({ preset: 'running_late', idempotencyKey: expect.any(String) });
+    expect(posts[2]?.body).toEqual({ preset: 'running_late', idempotencyKey: expect.any(String) });
+    expect((posts[1]?.body as { idempotencyKey: string }).idempotencyKey).not.toBe(
+      (posts[2]?.body as { idempotencyKey: string }).idempotencyKey,
+    );
+  });
+
+  it('holds a blocked quick message as its own words, not an older typed one', async () => {
+    const answers: Record<string, unknown> = {
+      ...ME,
+      ...answer('handymanThread', thread({ messages: [] }), { jobId: JOB }),
+      ...answer('handymanMessage', { ...sent, body: 'Earlier words.' }, { jobId: JOB }),
+    };
+    renderApp({ at: `/jobs/${JOB}/messages`, answers });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Message Test Customer' }),
+      'Earlier words.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Sent/)).toBeInTheDocument();
+    Object.assign(
+      answers,
+      answer(
+        'handymanMessage',
+        { outcome: 'blocked', explanations: ['Not now.'], presets: thread().presets },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Need access' }));
+    expect(await screen.findByText('Not now.')).toBeInTheDocument();
+    expect(screen.getByText('Which door should I use?')).toBeInTheDocument();
+    expect(screen.queryByText('Earlier words.')).not.toBeInTheDocument();
+  });
 });

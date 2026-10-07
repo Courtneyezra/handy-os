@@ -53,9 +53,7 @@ export function OfferScreen({ offer, now, count }: { offer: OfferCard; now: Date
           You earn <b>{formatPence(offer.payPence)}</b>
         </p>
       )}
-      {offer.materialsBackPence !== null && offer.materialsBackPence > 0 && (
-        <p>Plus {formatPence(offer.materialsBackPence)} back for the materials you buy.</p>
-      )}
+      <p>Materials you buy are paid back against a receipt.</p>
       {offer.payPence === null && <p>You check what you earn next.</p>}
       <p className="hs-tiny">You check the time and the materials after you accept. Paid after sign-off.</p>
       <p>

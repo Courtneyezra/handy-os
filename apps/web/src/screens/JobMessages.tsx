@@ -16,6 +16,8 @@ const freshKey = (): string => {
   return `thread-${messageKeys}-${Date.now()}`;
 };
 
+type Send = { text: string } | { preset: HandymanPresetId };
+
 const fromOf = { customer: 'them', handyman: 'me', desk: 'ai' } as const;
 
 /** Drop the spans a block explanation quotes, so he can send the rest. */
@@ -34,7 +36,7 @@ export function JobMessages({ jobId }: { jobId: string }) {
   const thread = useRoute('handymanThread', { jobId });
   const send = usePost('handymanMessage', { jobId }, ['handymanThread']);
   const [draft, setDraft] = useState('');
-  const [lastText, setLastText] = useState('');
+  const [lastSend, setLastSend] = useState<Send | null>(null);
   const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
   const [stripError, setStripError] = useState<string | null>(null);
 
@@ -60,9 +62,12 @@ export function JobMessages({ jobId }: { jobId: string }) {
   const view: HandymanThreadView = thread.data;
   const shut = view.window.state === 'shut';
 
-  const deliver = (body: { text?: string; preset?: HandymanPresetId }) => {
+  const wordsOf = (body: Send): string =>
+    'text' in body ? body.text : (view.presets.find((preset) => preset.id === body.preset)?.body ?? '');
+
+  const deliver = (body: Send) => {
     setStripError(null);
-    if (body.text !== undefined) setLastText(body.text);
+    setLastSend(body);
     send.mutate(
       { ...body, idempotencyKey: freshKey() },
       {
@@ -71,7 +76,7 @@ export function JobMessages({ jobId }: { jobId: string }) {
             setDraft('');
             setHeld(null);
           } else if (result.outcome === 'blocked') {
-            setHeld({ body: body.text ?? lastText, explanations: [...result.explanations] });
+            setHeld({ body: wordsOf(body), explanations: [...result.explanations] });
           }
         },
       },
@@ -128,13 +133,13 @@ export function JobMessages({ jobId }: { jobId: string }) {
       </Button>
       {send.isError && <p role="alert">That message did not go. She has not been told. Try again.</p>}
       {send.data?.outcome === 'sent' && <p role="status">Sent. She sees it from the Handy number.</p>}
-      {send.data?.outcome === 'failed' && (
+      {send.data?.outcome === 'failed' && lastSend && (
         <>
           <Message from="me" meta="Not sent">
-            {lastText}
+            {wordsOf(lastSend)}
           </Message>
           <p role="alert">{send.data.explanation}</p>
-          <Button variant="ghost" onClick={() => deliver({ text: lastText })}>
+          <Button variant="ghost" onClick={() => deliver(lastSend)}>
             Send again
           </Button>
         </>

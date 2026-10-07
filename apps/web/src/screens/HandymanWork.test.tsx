@@ -14,7 +14,6 @@ describe('the handyman’s list', () => {
     const offer = offerCard(1, {
       job: job(1, { title: 'Hang three internal doors' }),
       payPence: 9600,
-      materialsBackPence: 1200,
     });
     renderApp({
       answers: {
@@ -37,7 +36,8 @@ describe('the handyman’s list', () => {
     expect(panel).toHaveTextContent('2 materials');
     expect(panel).toHaveTextContent('About 2 miles from you');
     expect(panel).toHaveTextContent('You earn £96.00');
-    expect(panel).toHaveTextContent('Plus £12.00 back for the materials you buy.');
+    expect(panel).toHaveTextContent('Materials you buy are paid back against a receipt.');
+    expect(panel.textContent?.match(/£\d/g)).toHaveLength(1);
     expect(panel).toHaveTextContent('Paid after sign-off.');
     expect(panel).not.toHaveTextContent('Test Customer');
     expect(panel).not.toHaveTextContent('Second offer');
