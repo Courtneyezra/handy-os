@@ -1028,6 +1028,29 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
     },
   );
 
+  it('sends the picker whatever its link token happens to spell', async () => {
+    // A random token can end in what reads as a figure ("-6p") or a day; it is a link, not the desk's words.
+    const url = 'https://handy.example.invalid/q/Diu2mZYVSLibnaFI5YX6Eg4RXs_E41cAgFM-6p#change-date';
+    const door = tapDoor(['never composed'], {
+      dateChange: async () => ({ url, feePence: 0 }),
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'changing_booked_date',
+            exception: 'date_change',
+            asks: [{ intent: 'changing_booked_date', words: 'Can we move the booked date?' }],
+          }),
+      },
+    });
+    const { result, file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can we move the booked date?',
+    });
+    expect(result.decision, result.note ?? undefined).toBe('send');
+    expect(received.join(' ')).toContain(url);
+    expect(file.held).toHaveLength(0);
+  });
+
   it('sends nothing for a mixed message on a booked job its handyman holds, so it stays his', async () => {
     let asked = 0;
     const door = tapDoor(['Thanks, what is the postcode?'], {

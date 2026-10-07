@@ -1083,7 +1083,8 @@ export class Desk implements DeskLike {
           file,
           party,
           turn,
-          reply: text,
+          // The link is ours, not words: its random token can read as a figure or a day ("-6p").
+          reply: text.replace(picker.url, ''),
           factIds,
           lookedUp: factIds,
           kbIds: [],
