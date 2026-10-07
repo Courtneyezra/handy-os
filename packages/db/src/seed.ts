@@ -1010,7 +1010,13 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       await record(
         'quote.line_material_priced',
         materialId,
-        { quoteLineId: id, skuId: sku(material.code), quantity: 1, unitCostPence: material.unitCostPence },
+        {
+          source: 'price_list',
+          quoteLineId: id,
+          skuId: sku(material.code),
+          quantity: 1,
+          unitCostPence: material.unitCostPence,
+        },
         { jobId },
       );
       return id;
@@ -1185,6 +1191,34 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       bookedMinutes: 90,
     });
     await record('extra.work_declined', extraWorkId, { quoteVersionId }, { jobId });
+
+    // A calibration row, not a change to the standing quote: the reseal line stays at 45 minutes.
+    const adjustmentId = randomUUID();
+    await tx.insert(s.estimateAdjustments).values({
+      id: adjustmentId,
+      businessId,
+      jobId,
+      quoteVersionId,
+      lineKey: 'line_2',
+      category: 'silicone_sealant',
+      aiMinutes: 45,
+      minutes: 60,
+      stepMinutes: 15,
+    });
+    await record(
+      'quote.estimate_adjusted',
+      adjustmentId,
+      {
+        jobId,
+        quoteVersionId,
+        lineKey: 'line_2',
+        category: 'silicone_sealant',
+        aiMinutes: 45,
+        minutes: 60,
+        stepMinutes: 15,
+      },
+      { jobId },
+    );
 
     return {
       skuIds,

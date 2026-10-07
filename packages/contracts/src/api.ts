@@ -11,6 +11,7 @@ import {
   JOB_STAGES,
   OFFER_RESPONSES,
   PROGRESS_STEPS,
+  QUOTE_VERSION_STATUSES,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
 } from './vocabulary';
@@ -227,17 +228,18 @@ export type UnassignedException = z.infer<typeof UnassignedException>;
 export const OutsideGuardrailsException = z.object({
   ...exception,
   kind: z.literal('outside_guardrails'),
-  /** Why it is outside: his time beyond the band, work with no estimate, or the price beyond the envelope. */
+  /** Why it is outside: a time off the step grid, or a line nothing estimated. */
   reason: z.enum(ENVELOPE_BREACH_KINDS),
   handymanName: z.string(),
   /**
-   * The time the estimate gave, and the time the handyman asked for: for the one job on the quote
-   * outside its band when that is why, otherwise over the jobs it estimated.
+   * The time the estimate gave, and the time the handyman asked for, on the line that left the steps.
+   * Zero estimated minutes is a line nothing estimated.
    */
   estimatedMinutes: minutes,
   proposedMinutes: minutes,
-  /** The band he may move the time by without asking, as a percentage either way. */
-  bandPercent: z.number().nonnegative(),
+  /** The step that line moves by, and how many of them he may take himself. */
+  stepMinutes: z.number().int().positive(),
+  maxSteps: z.number().int().nonnegative(),
 });
 export type OutsideGuardrailsException = z.infer<typeof OutsideGuardrailsException>;
 
@@ -699,6 +701,62 @@ export type CloseHeldTurnResult = z.infer<typeof CloseHeldTurnResult>;
 
 // ---------------------------------------------------------------- the routes
 
+// ---------------------------------------------------------------- the handyman's quote
+
+/** A material on the quote, as the handyman sees it: the item and how many, never what it costs the customer. */
+export const HandymanMaterial = z.object({
+  skuCode: z.string().nullable(),
+  name: z.string(),
+  quantity: z.number().int().positive(),
+  /** True when he added it from a receipt. The price list has no such row. */
+  receipt: z.boolean(),
+});
+export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
+
+/** One line, with the step he may move its time by. No price. */
+export const HandymanQuoteLine = z.object({
+  lineKey: z.string(),
+  description: z.string(),
+  minutes: minutes,
+  aiMinutes: minutes.nullable(),
+  /** Null when the line has no estimate to step from. */
+  stepMinutes: z.number().int().positive().nullable(),
+  allowedLowMinutes: minutes.nullable(),
+  allowedHighMinutes: minutes.nullable(),
+  materials: z.array(HandymanMaterial),
+});
+export type HandymanQuoteLine = z.infer<typeof HandymanQuoteLine>;
+
+/**
+ * The quote the assigned handyman approves or edits. His pay is the only money on it. The standing
+ * version is the one a decision names; a held version, when there is one, is `pendingDecision`.
+ */
+export const HandymanQuoteView = z.object({
+  jobId: id,
+  quoteId: id,
+  versionId: id,
+  versionNo: z.number().int().min(1),
+  status: z.enum(QUOTE_VERSION_STATUSES),
+  /** A draft can be changed. An approved quote is already with the customer. */
+  editable: z.boolean(),
+  pendingDecision: z.boolean(),
+  /** What he is paid for this version. Not the customer's price. */
+  payPence: z.number().int().nonnegative(),
+  maxSteps: z.number().int().nonnegative(),
+  lines: z.array(HandymanQuoteLine),
+  /** Price-list materials he may add, by name. No costs. */
+  catalogue: z.array(z.object({ skuCode: z.string(), name: z.string() })),
+});
+export type HandymanQuoteView = z.infer<typeof HandymanQuoteView>;
+
+/** What approving or editing answered: where the quote stands, his pay, and whether the link went. */
+export const QuoteApprovalResult = z.object({
+  status: z.enum(['approved', 'held']),
+  payPence: z.number().int().nonnegative(),
+  sent: z.boolean(),
+});
+export type QuoteApprovalResult = z.infer<typeof QuoteApprovalResult>;
+
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
   readonly path: string;
@@ -752,7 +810,7 @@ export type JobCompleteRequest = z.infer<typeof JobCompleteRequest>;
 
 /**
  * Extra work found on site. A price field is refused: the engine prices the line. `changes` moves
- * an existing line's time; outside his band the offer is held for the operator.
+ * an existing line's time; outside his steps the offer is held for the operator.
  */
 export const ExtraWorkRequest = z.strictObject({
   title: z.string().trim().min(1).max(160),
@@ -835,6 +893,17 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId',
     anyOf: ['desk.view_all', 'jobs.view_assigned', 'offers.respond'],
     response: JobSheet,
+  },
+  handymanQuote: {
+    path: '/v1/jobs/:jobId/quote',
+    anyOf: ['quotes.approve_within_guardrails', 'jobs.view_assigned'],
+    response: HandymanQuoteView,
+  },
+  handymanQuoteDecision: {
+    path: '/v1/jobs/:jobId/quote',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails'],
+    response: QuoteApprovalResult,
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
   resolveException: {

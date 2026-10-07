@@ -26,9 +26,15 @@ import {
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
 import { onAssigneeStatus } from '@handy-os/comms';
-import { createFakeVoiceProvider, type FakeVoiceProvider } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  createFakeVoiceProvider,
+  type FakeVoiceProvider,
+} from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -99,15 +105,28 @@ interface Asking {
   in?: SeededBusiness;
   sources?: readonly ExceptionSource[];
   drafts?: DraftQuoteSource;
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  deliver?: { providers: ReturnType<typeof createFakeProviders>; now?: () => Date };
 }
 
-const ask = (path: string, { as, in: business = seeded.first, sources, drafts }: Asking = {}) =>
+const ask = (
+  path: string,
+  { as, in: business = seeded.first, sources, drafts, method, body, deliver }: Asking = {},
+) =>
   createApp({
     auth,
     ...(sources ? { exceptionSources: sources } : {}),
     ...(drafts ? { draftQuotes: drafts } : {}),
+    ...(deliver ? { delivery: deliver } : {}),
   }).request(`${ORIGIN}${path}`, {
-    headers: { ...(as ? { authorization: `Bearer ${as}` } : {}), [BUSINESS_HEADER]: business.businessId },
+    ...(method ? { method } : {}),
+    headers: {
+      ...(as ? { authorization: `Bearer ${as}` } : {}),
+      [BUSINESS_HEADER]: business.businessId,
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
 /** Ask a route and hold its answer to the contract, as the web app does. */
@@ -116,6 +135,20 @@ async function read<K extends ApiRouteKey>(
   asking: Asking & { jobId?: string },
 ): Promise<ApiResponse<K>> {
   const response = await ask(pathOf(key, asking.jobId), asking);
+  expect(response.status, `${key} as ${asking.as}`).toBe(200);
+  return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
+}
+
+/** Post a command and hold its answer to the contract. */
+async function command<K extends ApiRouteKey>(
+  key: K,
+  body: unknown,
+  asking: Asking & { jobId?: string; versionId?: string },
+): Promise<ApiResponse<K>> {
+  const path = API_ROUTES[key].path
+    .replace(':jobId', asking.jobId ?? '')
+    .replace(':versionId', asking.versionId ?? '');
+  const response = await ask(path, { ...asking, method: 'POST', body });
   expect(response.status, `${key} as ${asking.as}`).toBe(200);
   return API_ROUTES[key].response.parse(await response.json()) as ApiResponse<K>;
 }
@@ -146,6 +179,8 @@ describe('every route under /v1', () => {
       ['handymanDay', 'operator'],
       ['handymanDay', 'customer'],
       ['jobDates', 'handyman'],
+      ['handymanQuote', 'operator'],
+      ['handymanQuote', 'customer'],
     ];
     for (const [key, as] of refused) {
       const response = await ask(pathOf(key, seeded.first.jobId), { as });
@@ -204,8 +239,9 @@ describe('GET /v1/handyman/work', () => {
   it('lists what is in front of him: open offers, quoted jobs and booked jobs', async () => {
     const work = await read('handymanWork', { as: 'handyman' });
     expect(titles(work.offers.map((offer) => offer.job))).toEqual(['Hang three internal doors']);
-    // The tap is still being scoped, and no draft quote waits for him: there is nothing to approve.
-    expect(work.toApprove).toEqual([]);
+    // The tap is still a draft, so it is his to approve.
+    expect(titles(work.toApprove)).toEqual(['Fix the dripping kitchen tap']);
+    expect(work.toApprove[0]).toMatchObject({ customerName: 'Test Customer', stage: 'scoping' });
     expect(titles(work.quoted)).toEqual(['Re-grout the bathroom tiles']);
     expect(titles(work.booked)).toEqual(['Fit a new kitchen worktop']);
 
@@ -265,7 +301,7 @@ describe('GET /v1/handyman/work', () => {
       [...work.offers.map((o) => o.job), ...work.toApprove, ...work.quoted, ...work.booked].map(
         (c) => c.jobId,
       );
-    expect(ids(second)).toHaveLength(3);
+    expect(ids(second)).toHaveLength(4);
     expect(ids(second).filter((id) => ids(first).includes(id))).toEqual([]);
     expect(second.offers[0]?.offerId).toBe(fixtures.second.openOfferId);
   });
@@ -482,7 +518,6 @@ describe('GET /v1/desk/exceptions', () => {
       {
         id: 'outside_guardrails:quote-1',
         kind: 'outside_guardrails',
-        reason: 'time_outside_band',
         job,
         customerName: 'Test Customer',
         since: new Date(now.getTime() - 600 * 60_000).toISOString(),
@@ -491,7 +526,9 @@ describe('GET /v1/desk/exceptions', () => {
         handymanName: 'Test Handyman',
         estimatedMinutes: 120,
         proposedMinutes: 180,
-        bandPercent: 25,
+        stepMinutes: 30,
+        maxSteps: 1,
+        reason: 'time_outside_steps',
       },
     ];
     const { items } = await read('deskExceptions', { as: 'operator', sources: [lanes] });
@@ -955,5 +992,285 @@ describe('Clerk’s webhook', () => {
     });
     expect(response.status).toBe(503);
     expect((await createApp({ auth }).request(`${ORIGIN}/webhooks/clerk`)).status).toBe(405);
+  });
+});
+
+/** A job of this business, with the engine's draft on it, so the seeded tap stays a draft. */
+async function freshDraft(business: SeededBusiness = seeded.first) {
+  const by = systemActor('test');
+  const jobId = await withBusiness(t.db, business, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Tap and shelves',
+      requestedByPartyId: business.parties.customer,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: by,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    const id = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id,
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: business.parties.customer,
+      stage: 'scoping',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: by,
+      subjectId: id,
+      payload: { objectiveId, stage: 'scoping' },
+      idempotencyKey: `test:job:${id}`,
+      jobId: id,
+    });
+    const assignmentId = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id: assignmentId,
+      businessId: scope.businessId,
+      jobId: id,
+      contractorPartyId: business.parties.contractor,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: by,
+      subjectId: assignmentId,
+      payload: { jobId: id, contractorPartyId: business.parties.contractor, role: 'lead' },
+      idempotencyKey: `test:assignment:${assignmentId}`,
+      jobId: id,
+    });
+    return id;
+  });
+  const drafted = await draftQuoteFromIntake(
+    t.db,
+    business,
+    {
+      jobId,
+      intakeLines: [
+        {
+          lineId: 'line_1',
+          title: 'Fix the dripping kitchen tap',
+          category: 'plumbing_minor',
+          assumptions: ['isolation valve works'],
+        },
+        { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+      ],
+    },
+    {
+      llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [
+            {
+              lineIndex: 0,
+              time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] },
+              materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+            },
+            { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+          ],
+        });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  return { jobId, ...drafted };
+}
+
+const PRICE_LEAK = /totalPence|depositPence|labourPence|materialsPence|unitCost|vatPence|£/;
+
+describe('the handyman’s quote', () => {
+  it('shows the seeded draft as his pay and his steps, and no customer price', async () => {
+    const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
+    expect(quote).toMatchObject({
+      jobId: seeded.first.jobId,
+      quoteId: seeded.first.quoteId,
+      versionId: seeded.first.quoteVersionId,
+      status: 'draft',
+      editable: true,
+      pendingDecision: false,
+      payPence: 6_300,
+      maxSteps: 1,
+    });
+    expect(quote.lines.find((line) => line.lineKey === 'line_1')).toMatchObject({
+      minutes: 45,
+      aiMinutes: 45,
+      stepMinutes: 15,
+      allowedLowMinutes: 30,
+      allowedHighMinutes: 60,
+    });
+    const codes = quote.catalogue.map((item) => item.skuCode);
+    expect(codes).toContain('MAT-PTFE');
+    expect(codes).not.toContain('MAT-DISCONTINUED');
+    expect(JSON.stringify(quote)).not.toMatch(PRICE_LEAK);
+  });
+
+  it('answers 404 when he is not the lead, and when the job is not his to see', async () => {
+    const missing = await ask(pathOf('handymanQuote', seeded.first.jobId), { as: 'other' });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+    const absent = await ask(pathOf('handymanQuote', randomUUID()), { as: 'handyman' });
+    expect(absent.status).toBe(404);
+  });
+
+  it('approves a fresh draft as it stands, and does not send when nothing is there to send through', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const result = await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId });
+    expect(result).toEqual({ status: 'approved', payPence: 8_800, sent: false });
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(quote).toMatchObject({ versionId, status: 'approved', editable: false, payPence: 8_800 });
+    expect(JSON.stringify(result)).not.toMatch(PRICE_LEAK);
+  });
+
+  it('sends the quote link, and no price, once the draft is approved', async () => {
+    const { jobId, quoteId, versionId } = await freshDraft();
+    const providers = createFakeProviders();
+    const result = await command(
+      'handymanQuoteDecision',
+      { versionId },
+      {
+        as: 'handyman',
+        jobId,
+        deliver: { providers, now: () => new Date(Date.now() + 48 * 60 * 60 * 1000) },
+      },
+    );
+    expect(result).toMatchObject({ status: 'approved', sent: true });
+    expect(providers.messaging.sent).toEqual([]);
+    expect(providers.email.sent).toHaveLength(1);
+    const [link] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ token: schema.quoteLinks.token })
+        .from(schema.quoteLinks)
+        .where(
+          and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
+        ),
+    );
+    expect(providers.email.sent[0]).toMatchObject({
+      subject: 'Your quote',
+      text: `Your quote is ready: ${quoteLink(link!.token)}`,
+    });
+    expect(JSON.stringify(providers.email.sent)).not.toMatch(/£/);
+  });
+
+  it('approves one step and holds two, and a later post of the old version is stale', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const inside = await command(
+      'handymanQuoteDecision',
+      { versionId, lines: [{ lineKey: 'line_1', minutes: 75 }] },
+      { as: 'handyman', jobId },
+    );
+    expect(inside).toMatchObject({ status: 'approved', payPence: 9_500, sent: false });
+    expect(inside.payPence % 100).toBe(0);
+    const stale = await ask(pathOf('handymanQuoteDecision', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId, lines: [{ lineKey: 'line_1', minutes: 60 }] },
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: 'stale' });
+
+    const { jobId: heldJob, versionId: standing } = await freshDraft();
+    const held = await command(
+      'handymanQuoteDecision',
+      { versionId: standing, lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      { as: 'handyman', jobId: heldJob },
+    );
+    expect(held).toMatchObject({ status: 'held', sent: false });
+    const unknown = await ask(pathOf('handymanQuoteDecision', heldJob), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId: randomUUID(), lines: [{ lineKey: 'line_1', minutes: 75 }] },
+    });
+    expect(unknown.status).toBe(404);
+    const anotherJobs = await ask(pathOf('handymanQuoteDecision', heldJob), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId: seeded.first.quoteVersionId },
+    });
+    expect(anotherJobs.status).toBe(404);
+  });
+
+  it('files a receipt photo once, holds a time past the steps, and sends the link and flags the receipt once Ben approves', async () => {
+    const { jobId, quoteId, versionId } = await freshDraft();
+    const sha = 'ab'.repeat(32);
+    const materials = () => [
+      { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+      {
+        name: 'Shop tape',
+        quantity: 2,
+        receiptUnitPence: 450,
+        photo: { sha256: sha, contentType: 'image/jpeg', byteLength: 4 },
+      },
+    ];
+    const first = await command(
+      'handymanQuoteDecision',
+      { versionId, lines: [{ lineKey: 'line_1', minutes: 90, materials: materials() }] },
+      { as: 'handyman', jobId },
+    );
+    expect(first).toMatchObject({ status: 'held', sent: false });
+    const again = await command(
+      'handymanQuoteDecision',
+      { versionId, lines: [{ lineKey: 'line_1', minutes: 90, materials: materials() }] },
+      { as: 'handyman', jobId },
+    );
+    expect(again).toMatchObject({ status: 'held', sent: false });
+    const photos = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({
+          id: schema.documents.id,
+          kind: schema.documents.kind,
+          durability: schema.documents.durability,
+          retentionClass: schema.documents.retentionClass,
+          jobId: schema.documents.jobId,
+        })
+        .from(schema.documents)
+        .where(eq(schema.documents.storageKey, `receipt/${sha}`)),
+    );
+    expect(photos).toEqual([
+      {
+        id: expect.any(String),
+        kind: 'receipt',
+        durability: 'local_only',
+        retentionClass: 'job_record',
+        jobId,
+      },
+    ]);
+
+    const before = await read('deskExceptions', { as: 'operator' });
+    const waiting = before.items.filter((item) => item.job.jobId === jobId);
+    expect(waiting.map((item) => item.kind)).toEqual(['outside_guardrails']);
+    expect(JSON.stringify(waiting)).not.toMatch(PRICE_LEAK);
+    const providers = createFakeProviders();
+    const decided = await ask(
+      API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(waiting[0]?.id ?? '')),
+      {
+        as: 'operator',
+        method: 'POST',
+        body: { resolution: 'approved' },
+        deliver: { providers, now: () => new Date(Date.now() + 48 * 60 * 60 * 1000) },
+      },
+    );
+    expect(decided.status).toBe(200);
+    expect(await decided.json()).toEqual({ id: waiting[0]?.id, outcome: 'resolved' });
+    const [link] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ token: schema.quoteLinks.token })
+        .from(schema.quoteLinks)
+        .where(
+          and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
+        ),
+    );
+    expect(providers.email.sent).toHaveLength(1);
+    expect(providers.email.sent[0]).toMatchObject({ text: `Your quote is ready: ${quoteLink(link!.token)}` });
+    const after = await read('deskExceptions', { as: 'operator' });
+    const flagged = after.items.filter((item) => item.job.jobId === jobId);
+    expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);
+    expect(flagged[0]).toMatchObject({ kind: 'receipt_to_check' });
+    expect(JSON.stringify(flagged)).not.toMatch(PRICE_LEAK);
   });
 });

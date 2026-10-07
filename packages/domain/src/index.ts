@@ -2,9 +2,10 @@
  * @handy-os/domain
  *
  * Pure business rules with no IO: the pricing engine's arithmetic (guardrails, structural cost
- * buckets, materials, the deposit rule, VAT), the job's time allowances and the handyman's envelope.
- * The price lock and what a reissue does to a price are here too. Slot composition, fees and pay
- * tiers are later changes. Imports no workspace package and no node builtin.
+ * buckets, materials, the deposit rule, VAT), the job's time allowances, the handyman's envelope
+ * and the figure of his pay. The price lock and what a reissue does to a price are here too. Slot
+ * composition, fees and pay tiers are later changes. Imports no workspace package and no node
+ * builtin.
  */
 export {
   allocateBucketsToLines,
@@ -56,12 +57,16 @@ export {
 } from './completion-gate';
 export { depositFor } from './deposit';
 export {
+  allowedMinutes,
   checkEnvelope,
-  timeBand,
+  DEFAULT_MAX_STEPS,
+  DEFAULT_TIME_STEPS,
+  stepMinutesFor,
   type EnvelopeBreach,
   type EnvelopeInput,
   type EnvelopeLine,
   type EnvelopeResult,
+  type TimeStepBand,
 } from './envelope';
 export {
   applyPerLineGuardrails,
@@ -73,6 +78,7 @@ export {
 } from './guardrails';
 export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
 export { formatPence, roundToWholePounds } from './money';
+export { handymanPayPence } from './pay';
 export {
   nextReissue,
   priceLockExpiry,

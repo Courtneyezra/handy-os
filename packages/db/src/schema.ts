@@ -67,6 +67,7 @@ import {
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
   LOGIN_PROVIDERS,
+  MATERIAL_SOURCES,
   MEMBERSHIP_ROLES,
   OBJECTIVE_STATUSES,
   OFFER_RESPONSES,
@@ -1057,8 +1058,8 @@ export interface SkuTier {
  *
  * A `service` is a piece of work the engine prices straight from this row (one price, a price per
  * unit, or a price per tier) and books for the row's minutes. A `material` is an item on the price
- * list at its trade cost; the engine adds the margin. A quote line's materials can only be rows of
- * this table, so nobody types a material's price.
+ * list at its trade cost; the engine adds the margin. A price-list material on a quote is a row of
+ * this table, so nobody types that cost. A receipt material is not a row of this table.
  */
 export const skus = pgTable(
   'skus',
@@ -1351,8 +1352,9 @@ export const quoteLines = pgTable(
 );
 
 /**
- * A material on a quote line. It is a row of the price list and nothing else: the reference is not
- * optional, and the cost is the list's cost on the day the line was priced.
+ * A material on a quote line. A price-list row points at a SKU and carries the list's cost that
+ * day. A receipt row points at the photo, carries the cost on the receipt, and is flagged for a
+ * check afterwards; it does not hold the quote.
  */
 export const quoteLineMaterials = pgTable(
   'quote_line_materials',
@@ -1360,9 +1362,17 @@ export const quoteLineMaterials = pgTable(
     id: id(),
     businessId: businessId(),
     quoteLineId: uuid('quote_line_id').notNull(),
-    skuId: uuid('sku_id').notNull(),
+    source: text('source', { enum: MATERIAL_SOURCES }).notNull().default('price_list'),
+    /** The price-list row. Null on a receipt. */
+    skuId: uuid('sku_id'),
+    /** The name he gave a receipt material. Null on a price-list row, whose name is the SKU's. */
+    name: text('name'),
+    /** The receipt photo. Null on a price-list row. */
+    receiptDocumentId: uuid('receipt_document_id'),
+    /** A receipt waits for Ben's check. A price-list row does not. */
+    needsCheck: boolean('needs_check').notNull().default(false),
     quantity: integer('quantity').notNull(),
-    /** The price list's unit cost when the line was priced. */
+    /** The price list's unit cost, or the cost on the receipt. */
     unitCostPence: integer('unit_cost_pence').notNull(),
     createdAt: createdAt(),
   },
@@ -1374,9 +1384,55 @@ export const quoteLineMaterials = pgTable(
       [quoteLines.businessId, quoteLines.id],
     ),
     within('quote_line_materials_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
+    within(
+      'quote_line_materials_receipt_fk',
+      [t.businessId, t.receiptDocumentId],
+      [documents.businessId, documents.id],
+    ),
     unique('quote_line_materials_sku_key').on(t.businessId, t.quoteLineId, t.skuId),
+    uniqueIndex('quote_line_materials_receipt_key')
+      .on(t.businessId, t.quoteLineId, t.receiptDocumentId)
+      .where(sql`${t.receiptDocumentId} is not null`),
+    oneOf('quote_line_materials_source_check', t.source, MATERIAL_SOURCES),
     check('quote_line_materials_quantity_check', sql`${t.quantity} >= 1 and ${t.quantity} <= 500`),
-    check('quote_line_materials_cost_check', sql`${t.unitCostPence} >= 0`),
+    check(
+      'quote_line_materials_shape_check',
+      sql`(${t.source} = 'price_list' and ${t.skuId} is not null and ${t.receiptDocumentId} is null and ${t.needsCheck} = false and ${t.name} is null and ${t.unitCostPence} >= 0) or (${t.source} = 'receipt' and ${t.skuId} is null and ${t.name} is not null and ${t.receiptDocumentId} is not null and ${t.needsCheck} = true and ${t.unitCostPence} > 0)`,
+    ),
+  ],
+);
+
+/**
+ * One line whose time moved when a quote was edited, kept against the job's category so later
+ * estimates can be calibrated. It is a log: the standing quote is the version, not this row.
+ */
+export const estimateAdjustments = pgTable(
+  'estimate_adjustments',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    lineKey: text('line_key').notNull(),
+    category: text('category', { enum: JOB_CATEGORIES }).notNull(),
+    aiMinutes: integer('ai_minutes').notNull(),
+    minutes: integer('minutes').notNull(),
+    stepMinutes: integer('step_minutes').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('estimate_adjustments_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'estimate_adjustments_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    oneOf('estimate_adjustments_category_check', t.category, JOB_CATEGORIES),
+    check(
+      'estimate_adjustments_minutes_check',
+      sql`${t.aiMinutes} >= 0 and ${t.minutes} >= 1 and ${t.stepMinutes} >= 1 and char_length(${t.lineKey}) between 1 and 80`,
+    ),
   ],
 );
 

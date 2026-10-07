@@ -96,7 +96,9 @@ export const EXCEPTION_CONTEXT = {
     handymanPartyId: id,
     estimatedMinutes: minutes,
     proposedMinutes: minutes,
-    bandPercent: z.number().nonnegative(),
+    /** The step that line moves by, and how many of them he may take himself. */
+    stepMinutes: z.number().int().positive(),
+    maxSteps: z.number().int().nonnegative(),
   }),
   complaint: z.strictObject({}),
   refund: z.strictObject({ amountPence: pence }),

@@ -16,8 +16,9 @@ writer.
   refuses a quote row written without its event.
 - **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
   cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
-- **Materials come from the price list.** A quote line's material is a row of `skus`; the reference
-  is not optional and the database enforces it. The engine adds the margin.
+- **Materials come from the price list, or from a receipt.** A price-list material is a row of
+  `skus`. A receipt is the photo and the cost on it, flagged for a check afterwards, and is not a
+  SKU. The engine adds the margin on a price-list row; a receipt is what he paid.
 - **The estimator never prices.** Its output has no price field and its belt refuses a submission
   that carries one, in a field or in words.
 - **A version is never edited.** A change of time, materials or lines is a new version the engine
@@ -28,10 +29,11 @@ writer.
 ```
 draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, status draft
 approveOrEditQuote        the assigned handyman approves it, or changes the inputs
-decideHeldQuote           the operator approves or declines what was outside the envelope
+decideHeldQuote           the operator approves or declines what was outside the steps
 acceptOfferedQuote        the customer accepts extra work found on site; it replaces the quote that stood
 declineOfferedQuote       the customer declines extra work; the quote that stood is untouched
 withdrawOfferWithin       extra work nobody answered is closed when the job is finished
+reissueQuote              a lapsed quote issued again: once at five per cent more, once renewed
 ```
 
 The model is called between two transactions, never inside one. If the estimator fails, the job
@@ -47,16 +49,16 @@ The assigned handyman may change, on his own job's quote:
 - the **lines**: remove one, add a piece of work or a service from the catalogue
 - the wording of a line's assumptions and what is not included
 
-The engine recalculates. The result is **inside the envelope**, and approved in his name, when
+The engine recalculates. The result is **inside the envelope**, and approved in his name, when every
+line's time is on the step grid of the estimate it is measured from, and at most `handymanMaxSteps`
+steps either way (the default is one). The step table is `timeSteps`: 15 minutes under 2 hours, 30
+minutes from 2 hours through 6 hours, and 1 hour above that. A line of free text he added, or one
+the estimator could not measure, has no estimate and is outside. One step is his even when it moves
+a short line by more than the old 25% band. A time that is not on a step is outside.
 
-- every line's time is within `handymanTimeBandPercent` of the estimate it is measured from (25%
-  either way: the captain's decision of 5 Oct 2026), and
-- every line has an estimate to be measured from: the AI's time, or the catalogue's for a service
-  he added from the catalogue (a line of free text he added, or one the estimator could not
-  measure, has none), and
-- the recalculated total is within `jobEnvelopePercent` of the engine's own total, give or take the
-  whole-pound rounding (`src/envelope.ts` in `packages/domain`), so a change made only of times
-  inside the band never takes the total outside.
+He may also add or remove price-list materials, and add a material that is not on the list from a
+receipt photo. The receipt is priced from the receipt, flagged for the operator to check afterwards,
+and does not hold the quote.
 
 Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
 while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The
@@ -66,18 +68,18 @@ wherever it sits, except extra work (below).
 ## Extra work found on site
 
 An edit with `extra_work` is a line the handyman found on site. A new line is measured from the
-minutes he stepped, an existing line he changes still uses the time band, and the job-total envelope
-does not apply (`enforceTotalEnvelope: false`), because extra work is a new price the customer
-accepts. Inside his time steps the result is an `offered` version; outside them it is `held`, and an
-operator's approval makes it `offered` rather than `approved`. Either way it replaces nothing until
-the customer accepts it. The job's side of extra work (the task, the booking, the customer's
-messages) is `packages/orchestration`.
+minutes he stepped, and an existing line he changes is judged by the same steps. There is no
+job-total envelope. Inside his time steps the result is an `offered` version; outside them it is
+`held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
+until the customer accepts it. The job's side is `packages/orchestration`.
 
-The floor and the ceiling the engine held each line to are stored on the line, so the envelope can
-be audited from the rows.
+On approval, by the handyman or by Ben from his queue, the quote link is sent to the customer through
+the outbound gate (`deliverApprovedQuote`).
+Every time that moved is recorded on `estimate_adjustments`, against the line's category.
 
-`jobEnvelopePercent` defaults to 25, following the time band. No figure has been decided for it; it
-is a setting per business so one can be.
+The floor and the ceiling the engine held each line to are stored on the line, so the price can be
+audited from the rows. The step table, the step cap and his labour share are settings. His share is
+taken of the labour net of VAT: the VAT is Handy's as the seller. A receipt is added in full on top.
 
 ## Settings
 
@@ -97,7 +99,10 @@ script, and the fixture price list. No test calls a model.
 
 ## Not here
 
-The quote page (`apps/api`, `apps/web`), sending a quote, the deposit (`packages/money`), matching a service SKU to free text, the real
-catalogue, and the model client itself (`packages/agents` supplies it).
+The customer's quote page (`apps/api`, `apps/web`), the deposit (`packages/money`), matching a
+service SKU to free text, the real catalogue, and the model client itself (`packages/agents` supplies
+it). Sending the approved quote's link is `deliverApprovedQuote`: the quote's own token, through the
+outbound gate. The origin that link is sent under is still `https://handy.example.invalid` until a
+public origin is set.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.

@@ -3,7 +3,7 @@
  * in-memory address bar, and an API that is a table of answers. No provider, no keys, no network.
  */
 import '@testing-library/jest-dom/vitest';
-import { API_ROUTES, type ApiResponse, type ApiRouteKey } from '@handy-os/contracts';
+import { API_ROUTES, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
 import { cleanup, configure, render } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { Router } from 'wouter';
@@ -32,11 +32,13 @@ export function answer<K extends ApiRouteKey>(
   body: ApiResponse<K>,
   params: Record<string, string> = {},
 ): Answers {
-  API_ROUTES[key].response.parse(body);
-  const path = API_ROUTES[key].path.replace(/:([a-zA-Z]+)/g, (_, name: string) =>
+  const route: ApiRoute = API_ROUTES[key];
+  route.response.parse(body);
+  const path = route.path.replace(/:([a-zA-Z]+)/g, (_, name: string) =>
     encodeURIComponent(params[name] ?? ''),
   );
-  return { [path]: body };
+  const method = route.method ?? 'GET';
+  return { [method === 'GET' ? path : `${method} ${path}`]: body };
 }
 
 export interface Call {
@@ -58,7 +60,7 @@ export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] 
       headers: { ...(init?.headers as Record<string, string>) },
       ...(raw === undefined ? {} : { body: raw }),
     });
-    const found = answers[path];
+    const found = answers[method === 'GET' ? path : `${method} ${path}`] ?? answers[path];
     if (found instanceof Response) return found.clone();
     if (found === undefined) return refusal(404, 'not_found');
     return new Response(JSON.stringify(found), { status: 200 });

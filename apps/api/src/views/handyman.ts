@@ -1,8 +1,8 @@
 /**
  * The handyman's list: what is in front of one handyman, read from offers and assignments.
  *
- * A read only. Answering an offer and approving a quote are the matching and pricing lanes'
- * commands; nothing here changes a row.
+ * A read only. Answering an offer is the matching lane's command. Approving the quote is
+ * `approveOrEditQuote`; this list only says which jobs have a draft waiting.
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -13,7 +13,7 @@ const { assignments, jobs, offers } = schema;
 
 /**
  * Which of the jobs he holds have a draft quote waiting for him to check, read for one business.
- * The pricing lane owns drafts and hands `createApp` its source; until then none is waiting.
+ * `jobsWithDraftQuotes` is the source `createApp` uses. A test can hand a different one.
  */
 export type DraftQuoteSource = (
   scope: BusinessScope,

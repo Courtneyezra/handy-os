@@ -119,6 +119,8 @@ export const DOCUMENT_KINDS = [
   'quote_pdf',
   'call_recording',
   'voice_note_transcript',
+  /** A photo of a receipt for a material that is not on the price list. */
+  'receipt',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -310,13 +312,16 @@ export type QuoteVersionStatus = (typeof QUOTE_VERSION_STATUSES)[number];
 export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;
 export type EnvelopeCheck = (typeof ENVELOPE_CHECKS)[number];
 
-/** Why a version is outside the envelope. */
-export const ENVELOPE_BREACH_KINDS = [
-  'time_outside_band',
-  'no_ai_estimate',
-  'total_outside_envelope',
-] as const;
+/**
+ * Why a version is outside the envelope. A time off the step grid, or further than the handyman
+ * may move it, and a line nothing estimated. The old percentage band is not a reason any more.
+ */
+export const ENVELOPE_BREACH_KINDS = ['time_outside_steps', 'no_ai_estimate'] as const;
 export type EnvelopeBreachKind = (typeof ENVELOPE_BREACH_KINDS)[number];
+
+/** Where a material on a quote line was priced from. */
+export const MATERIAL_SOURCES = ['price_list', 'receipt'] as const;
+export type MaterialSource = (typeof MATERIAL_SOURCES)[number];
 
 /**
  * How the engine arrived at a line's labour price. Every one of them is the engine: no vocabulary

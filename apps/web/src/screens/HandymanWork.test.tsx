@@ -46,6 +46,10 @@ describe('the handyman’s list', () => {
 
     const toApprove = within(section('To approve')).getByRole('listitem');
     expect(toApprove).toHaveTextContent('Fix the dripping kitchen tap');
+    expect(within(toApprove).getByRole('link')).toHaveAttribute(
+      'href',
+      '/jobs/00000000-0000-4000-8000-000000000002/quote',
+    );
     expect(toApprove).toHaveTextContent('For Test Customer');
     expect(toApprove).toHaveTextContent('1h 30m');
     expect(toApprove).toHaveTextContent('1 photo');

@@ -18,8 +18,10 @@ import {
   startOfferChain,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
+import type { GateDeps } from '@handy-os/comms';
 import {
   decideHeldQuote,
+  deliverApprovedQuote,
   loadQuoteVersion,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
@@ -58,7 +60,8 @@ const badRequest = (error: unknown): DeskActionError | null => {
 };
 
 /**
- * Close an open exception. A quote outside its guardrails is decided by the price writer. Extra work
+ * Close an open exception. A quote outside its guardrails is decided by the price writer, and once
+ * approved its link is sent to the customer through `delivery`; with none, nothing is sent. Extra work
  * found on site is decided as extra work: approved, it is put to the customer with their quote link,
  * which needs `notices`; it never replaces the standing quote on Ben's word alone.
  */
@@ -70,6 +73,7 @@ export async function resolveDeskException(
   now: Date,
   note?: string,
   notices?: ExtraWorkNotices | null,
+  delivery?: GateDeps | null,
 ): Promise<ExceptionActionResult> {
   const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
   if (!open) throw new DeskActionError(404, 'not_found');
@@ -96,12 +100,21 @@ export async function resolveDeskException(
           },
           notices,
         );
-      else
-        await decideHeldQuote(db, principal, {
+      else {
+        const decided = await decideHeldQuote(db, principal, {
           versionId: open.context.versionId,
           byPartyId: principal.partyId,
           decision,
         });
+        if (decided.status === 'approved' && delivery)
+          await deliverApprovedQuote(db, principal, {
+            providers: delivery.providers,
+            now: delivery.now?.() ?? now,
+            quoteId: decided.quoteId,
+            versionId: decided.versionId,
+            jobId: decided.jobId,
+          });
+      }
     } catch (error) {
       const mapped = badRequest(error);
       if (mapped) throw mapped;

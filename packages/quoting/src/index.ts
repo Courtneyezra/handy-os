@@ -17,6 +17,7 @@
  *   createQuoteLink          the address the customer opens the quote at
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
+ *   deliverApprovedQuote     the quote link, through the outbound gate, once a version is approved
  *
  * See README.md for the rules and docs/pricing-provenance.md for where the engine came from.
  */
@@ -96,6 +97,7 @@ export {
   type ModelTask,
   type StructuredRequest,
 } from './model';
+export { deliverApprovedQuote, QUOTE_LINK_ORIGIN, quoteLink, type DeliverQuoteInput } from './deliver-quote';
 export {
   acceptOfferedQuote,
   acceptOfferedWithin,

@@ -11,7 +11,13 @@
  */
 import { z } from 'zod';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { VAT_STANDARD_RATE_BPS, type TravelBand } from '@handy-os/domain';
+import {
+  DEFAULT_MAX_STEPS,
+  DEFAULT_TIME_STEPS,
+  VAT_STANDARD_RATE_BPS,
+  type TimeStepBand,
+  type TravelBand,
+} from '@handy-os/domain';
 import { and, eq, like } from 'drizzle-orm';
 
 export interface PricingSettings {
@@ -47,15 +53,18 @@ export interface PricingSettings {
   cleanupMinutes: number;
 
   /**
-   * How far the assigned handyman may move a line's time from the AI's estimate and still approve
-   * the quote himself, as a percentage either way. Beyond it the operator approves.
+   * How the assigned handyman may move a line's time and still approve the quote himself. The
+   * first band the estimate is under wins; the last band covers the rest. A stored row of the old
+   * percentage band is ignored.
    */
-  handymanTimeBandPercent: number;
+  timeSteps: TimeStepBand[];
+  /** How many of those steps he may take, either way. Anything further goes to the operator. */
+  handymanMaxSteps: number;
   /**
-   * How far the recalculated total may move from the engine's own total and still be the
-   * handyman's to approve, as a percentage either way.
+   * His share of the line labour, before the batch discount, until the pay tiers exist. He sees
+   * the resulting pay, never this percentage and never the customer's price.
    */
-  jobEnvelopePercent: number;
+  handymanLabourSharePercent: number;
 
   /** The VAT rate a registered business's lines are priced under, in basis points. */
   vatStandardRateBps: number;
@@ -83,10 +92,11 @@ export const DEFAULT_PRICING_SETTINGS: PricingSettings = {
   setupMinutes: 15,
   cleanupMinutes: 15,
 
-  // The captain's decision of 5 Oct 2026: the time, by up to 25% either way.
-  handymanTimeBandPercent: 25,
-  // No figure has been set for the job envelope; it follows the time band until one is.
-  jobEnvelopePercent: 25,
+  // Steps of 15, 30 and 60 minutes, and one step either way. Both are settings.
+  timeSteps: [...DEFAULT_TIME_STEPS],
+  handymanMaxSteps: DEFAULT_MAX_STEPS,
+  // The middle of the old revenue-share band, until the pay tiers are built.
+  handymanLabourSharePercent: 50,
 
   vatStandardRateBps: VAT_STANDARD_RATE_BPS,
 };
@@ -94,6 +104,27 @@ export const DEFAULT_PRICING_SETTINGS: PricingSettings = {
 const percent = z.number().min(0).max(100);
 const pence = z.number().int().min(0);
 const minutes = z.number().int().min(0).max(600);
+const timeSteps = z
+  .array(
+    z.strictObject({
+      belowMinutes: z.number().int().positive().nullable(),
+      stepMinutes: z.number().int().min(1).max(240),
+    }),
+  )
+  .min(1)
+  .max(8)
+  .refine(
+    (bands) => {
+      if (bands.at(-1)?.belowMinutes !== null) return false;
+      let previous = 0;
+      for (const band of bands.slice(0, -1)) {
+        if (band.belowMinutes == null || band.belowMinutes <= previous) return false;
+        previous = band.belowMinutes;
+      }
+      return true;
+    },
+    { message: 'time steps need rising bands and a final open band' },
+  );
 
 const SETTING_SCHEMAS: { [K in keyof PricingSettings]: z.ZodType<PricingSettings[K]> } = {
   materialsMarginPercent: z.number().min(0).max(200),
@@ -109,8 +140,9 @@ const SETTING_SCHEMAS: { [K in keyof PricingSettings]: z.ZodType<PricingSettings
   bracketCeilingMultiplier: z.number().min(0).max(20),
   setupMinutes: minutes,
   cleanupMinutes: minutes,
-  handymanTimeBandPercent: percent,
-  jobEnvelopePercent: percent,
+  timeSteps,
+  handymanMaxSteps: z.number().int().min(0).max(4),
+  handymanLabourSharePercent: z.number().int().min(0).max(100),
   vatStandardRateBps: z.number().int().min(0).max(10_000),
 };
 

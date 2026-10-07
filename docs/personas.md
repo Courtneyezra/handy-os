@@ -45,8 +45,10 @@ quote, pick a date, pay, and afterwards rebook or recommend us.
 ## Handyman (the core worker)
 
 **Role and decisions.** The skilled person who does the job. He accepts or declines offers. On a quote
-he adjusts the time by up to plus or minus 25% of the AI estimate and picks materials from the price
-list; the engine sets the price, he does not. On the job he flags extra work.
+he moves each line's time by at most one fixed step either way (15 minutes on a line under 2 hours,
+30 minutes from 2 hours through 6 hours, 1 hour above) and picks materials from the price list; the
+engine sets the price, he does not. The step table and the one-step cap are settings. Anything more,
+or off those steps, goes to Ben. On the job he flags extra work.
 
 **Needs.**
 
@@ -56,8 +58,8 @@ list; the engine sets the price, he does not. On the job he flags extra work.
 **Sees in V1.**
 
 - Offers he can accept or decline, each with photos, scope and the materials list.
-- The quote for his approval: the time, adjustable within plus or minus 25% of the estimate, and
-  materials chosen from the price list.
+- The quote for his approval: the time on each line, adjustable by one fixed step either way (see
+  above), and materials chosen from the price list.
 - A suggested day, routed by area, and what it adds up to against the £200 aim.
 - A way to flag extra work found on the job.
 

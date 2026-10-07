@@ -910,7 +910,7 @@ describe('the payment provider’s webhook', () => {
     await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
       minutesOn(2),
     );
     // The old price cannot be paid any more: closed, and withdrawn at the provider by the queue.
@@ -946,7 +946,7 @@ describe('the payment provider’s webhook', () => {
     const edited = await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
       minutesOn(2),
     );
     expect(edited.status).toBe('approved');
@@ -982,7 +982,7 @@ describe('the payment provider’s webhook', () => {
     const edited = await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 95 }] } },
+      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
       minutesOn(3),
     );
     expect(edited.status).toBe('approved');
@@ -1234,7 +1234,7 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(await one(`select status from extra_work where id = $1`, [proposed.extraWorkId])).toEqual({
       status: 'accepted',
     });
-    // A later edit approved inside his steps is the job as it now stands: the page follows it.
+    // A later edit of one step is the job as it now stands: the page follows it.
     const current = await one<{ id: string; minutes: number }>(
       `select v.id, l.minutes from quote_versions v join quote_lines l on l.quote_version_id = v.id
         where v.status = 'approved' and l.line_key = 'line_1'
@@ -1244,7 +1244,7 @@ describe('extra work found on site, answered on the quote page', () => {
     const edited = await approveOrEditQuote(t.db, seeded.first, {
       versionId: current!.id,
       byPartyId: handyman,
-      edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 1 }] },
+      edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 15 }] },
     });
     expect(edited.status).toBe('approved');
     const later = QuotePageView.parse(

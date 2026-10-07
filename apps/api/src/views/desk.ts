@@ -119,11 +119,12 @@ function toItem(
       return {
         ...shared,
         kind: 'outside_guardrails',
-        reason: isBreachKind(row.reason) ? row.reason : 'total_outside_envelope',
+        reason: isBreachKind(row.reason) ? row.reason : 'time_outside_steps',
         handymanName: names.get(row.context.handymanPartyId) ?? 'A handyman',
         estimatedMinutes: row.context.estimatedMinutes,
         proposedMinutes: row.context.proposedMinutes,
-        bandPercent: row.context.bandPercent,
+        stepMinutes: row.context.stepMinutes,
+        maxSteps: row.context.maxSteps,
       };
     case 'complaint':
       return { ...shared, kind: 'complaint', reason: row.reason };

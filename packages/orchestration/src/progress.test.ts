@@ -481,7 +481,7 @@ describe('from booked to done', () => {
       title: 'Seal round the sink',
       category: 'general_fixing',
       minutes: 30,
-      changes: [{ lineKey: 'line_1', minutes: 70 }],
+      changes: [{ lineKey: 'line_1', minutes: 75 }],
     });
     expect(proposed.status).toBe('proposed');
     const offer = await offerOf(proposed.extraWorkId);
@@ -540,7 +540,7 @@ describe('from booked to done', () => {
     expect(
       await t.admin(`select resolution from exceptions where job_id = $1 and reason = $2`, [
         jobId,
-        'time_outside_band',
+        'time_outside_steps',
       ]),
     ).toEqual([{ resolution: 'approved' }]);
     const stillStanding = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
@@ -595,7 +595,7 @@ describe('from booked to done', () => {
     await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: seeded.first.parties.operator,
-      edit: { lines: [{ lineKey: 'line_2', minutes: 100 }] },
+      edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
     });
     expect(await extraStatus(proposed.extraWorkId)).toBe('withdrawn');
     await expect(

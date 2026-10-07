@@ -60,6 +60,12 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'agent',
   },
+  'system.quote': {
+    what: 'the link to a quote the handyman has approved, sent to the customer',
+    actor: { is: 'system', name: 'quote' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   'system.notification': {
     what: 'what a booked job requires: the booking confirmation and the job-lifecycle notices',
     actor: { is: 'system', name: 'notification' },
