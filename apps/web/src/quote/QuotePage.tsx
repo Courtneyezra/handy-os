@@ -795,8 +795,9 @@ function JobDone({
         </a>
       )}
       <p>
-        Tell Handy about the new work. We’ll check the details and send a fresh quote. We’ll ask your previous
-        handyman first; if they cannot take it, we’ll offer another vetted handyman for you to choose.
+        Tell Handy about the new work. We’ll check the details and send a fresh quote. Message us from the
+        number or email we already have and we’ll ask your previous handyman first; if they cannot take it,
+        we’ll offer another vetted handyman for you to choose.
       </p>
       <DeskContact business={view.business} />
       <ProtectionSummary businessName={view.business.name} />

@@ -55,7 +55,7 @@ import {
 } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { ensureConversation, noteEmailThread } from './conversations';
-import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
+import { liveJobsOf, pendingRepeatOf, repeatJobIdOf, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
@@ -188,12 +188,20 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   // One live job: the turn and its photos are about that job. More than one: neither is guessed.
   // None yet: the desk attributes it when it opens the enquiry (live-jobs.ts).
   const live = await liveJobsOf(scope, turn.from.partyId);
-  // A completed-job repeat button starts new work at the desk, even if another visit is live.
-  const repeatRequest = repeatJobIdOf(turn) !== null;
-  const jobId = !repeatRequest && live.length === 1 ? live[0]!.jobId : null;
+  // A completed-job repeat button starts new work at the desk, even if another visit is live, and
+  // what she sends after it is about that work until its enquiry is scoped.
+  const repeat =
+    repeatJobIdOf(turn) !== null
+      ? { jobId: null }
+      : await pendingRepeatOf(scope, conversation.conversationId);
+  const jobId = repeat ? repeat.jobId : live.length === 1 ? live[0]!.jobId : null;
   const { documentIds, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
-    jobId: repeatRequest || live.length > 1 ? null : (jobId ?? (await unendedJob(scope, conversation.jobId))),
+    jobId: repeat
+      ? repeat.jobId
+      : live.length > 1
+        ? null
+        : (jobId ?? (await unendedJob(scope, conversation.jobId))),
     media: turn.media ?? [],
   });
   const turnId = randomUUID();

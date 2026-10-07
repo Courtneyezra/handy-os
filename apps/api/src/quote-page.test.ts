@@ -777,7 +777,7 @@ describe('the payment provider’s webhook', () => {
     expect(repeatLink.host).toBe('wa.me');
     expect(repeatLink.pathname).toBe('/' + seeded.first.businessPhone.replace(/\D/g, ''));
     expect(repeatLink.searchParams.get('text')).toBe(
-      `Book again: ${jobId}. I would like to ask for the same handyman for new work.`,
+      `Book again: ${jobId}. I would like to ask for the same handyman for new work.\nWhat do you need doing this time? `,
     );
     expect(shown.photos).toEqual([{ label: 'Finished work' }]);
     expect(shown.booking?.balancePayUrl).toBe(presented.payUrl);

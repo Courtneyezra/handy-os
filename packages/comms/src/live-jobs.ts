@@ -24,7 +24,7 @@
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
-import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 const { assignments, documents, events, jobs, turns } = schema;
 
@@ -50,7 +50,8 @@ const REPEAT_CHANNELS: readonly Channel[] = ['whatsapp', 'sms', 'email', 'form']
 
 /**
  * The completed job a "Book again" message names (`bookAgainMessage`, @handy-os/contracts), or null.
- * The id is only a hint: the enquiry it opens checks the sender owns that job (`openEnquiryJob`).
+ * The id is only a hint: the enquiry it opens checks the sender owns that job (`openEnquiryJob`),
+ * and a web form's typed address proves nothing (ruling 126), so the desk opens it with no reference.
  */
 export function repeatJobIdOf(turn: {
   channel: Channel;
@@ -59,6 +60,52 @@ export function repeatJobIdOf(turn: {
 }): string | null {
   if (!REPEAT_CHANNELS.includes(turn.channel)) return null;
   return /^Book again: ([0-9a-f-]{36})\b/i.exec(turnWords(turn))?.[1] ?? null;
+}
+
+/** Stages in which a "Book again" enquiry is still being scoped, and so still takes her messages. */
+const REPEAT_SCOPING_STAGES = ['enquiry', 'scoping'] as const satisfies readonly JobStage[];
+
+/**
+ * The "Book again" her messages on this conversation belong to: her latest one, while it waits for
+ * the desk (its job null) or its enquiry is still being scoped. Null when there is none, it is held
+ * for Ben, or its enquiry has been quoted or has ended: her messages are then read as before.
+ */
+export async function pendingRepeatOf(
+  scope: BusinessScope,
+  conversationId: string,
+): Promise<{ jobId: string | null } | null> {
+  const rows = await scope.tx
+    .select({
+      id: turns.id,
+      channel: turns.channel,
+      subject: turns.subject,
+      body: turns.body,
+      jobId: turns.jobId,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'inbound'),
+        or(ilike(turns.body, 'Book again:%'), ilike(turns.subject, 'Book again:%')),
+      ),
+    )
+    .orderBy(desc(turns.occurredAt));
+  const latest = rows.find((row) => repeatJobIdOf(row));
+  if (!latest) return null;
+  if (!latest.jobId) return (await heldForJob(scope, latest.id)) ? null : { jobId: null };
+  const [job] = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.id, latest.jobId),
+        inArray(jobs.stage, [...REPEAT_SCOPING_STAGES]),
+      ),
+    );
+  return job ? { jobId: job.id } : null;
 }
 
 /** The job, while it has not ended; null when there is none or it is done, closed or cancelled. */

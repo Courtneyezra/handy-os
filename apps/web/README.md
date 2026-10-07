@@ -119,10 +119,12 @@ business in the form's address, is the credential.
 
 Once a job is done or closed, it offers “Book again · ask for the same handyman” through the business
 WhatsApp number, or through the web form when the business has none, with the completed job reference
-at the start of the customer's editable message. The desk checks that the sender owns that job before
-retaining property context, starts a fresh enquiry and scopes a new quote. While the customer's desk
-file is open on other work still going, the request is held for Ben instead of reaching that job's
-handyman. The previous handyman is preferred only among eligible matches; a replacement is explained
+at the start of the customer's editable message. On WhatsApp, SMS or email the desk checks that the
+sender owns that job before retaining property context and preferring the handyman; a web form proves
+nothing of who sent it, so it opens an ordinary enquiry with the reference as a note for the desk. What
+the customer sends next is about the new work until its enquiry is scoped, never the live visit's
+handyman's. While the customer's desk file is open on other work still going, the request is held for
+Ben instead. The previous handyman is preferred only among eligible matches; a replacement is explained
 on the fresh quote before the customer chooses to book. Tracker and completion pages direct changes,
 problems and requests for a replacement to the same Handy desk. Capacity is checked normally.
 

@@ -43,7 +43,7 @@ describe('Book again without WhatsApp', () => {
     const job = '0b6f8f3e-2c1d-4e5f-9a0b-1c2d3e4f5a6b';
     const { unmount } = render(<EnquireApp businessId={BUSINESS} search={`?again=${job}`} />);
     expect(screen.getByLabelText('What needs doing')).toHaveValue(
-      `Book again: ${job}. I would like to ask for the same handyman for new work.`,
+      `Book again: ${job}. I would like to ask for the same handyman for new work.\nWhat do you need doing this time? `,
     );
     unmount();
     render(<EnquireApp businessId={BUSINESS} search="?again=not-a-job" />);

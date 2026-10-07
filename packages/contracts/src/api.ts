@@ -605,9 +605,12 @@ export const QuotePageLine = z.object({
 });
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
 
-/** The words "Book again" writes to the desk: the completed job, and the request for the same handyman. */
+/**
+ * The words "Book again" writes to the desk: the completed job, the request for the same handyman,
+ * and a prompt for the new work, so her first message can carry it.
+ */
 export const bookAgainMessage = (jobId: string) =>
-  `Book again: ${jobId}. I would like to ask for the same handyman for new work.`;
+  `Book again: ${jobId}. I would like to ask for the same handyman for new work.\nWhat do you need doing this time? `;
 
 export const QuotePageView = z.object({
   state: z.enum(QUOTE_PAGE_STATES),
@@ -711,7 +714,8 @@ export const QuotePageView = z.object({
     .optional(),
   /**
    * Where "book again" goes: a WhatsApp message to the Handy desk naming the job, or the web form
-   * carrying it when the business has no WhatsApp number. Set only once the job is done or closed.
+   * carrying it when the business has no WhatsApp number. A form proves nothing of who sent it, so
+   * there the job is only a note for the desk. Set only once the job is done or closed.
    */
   bookAgainPath: z.string().min(1).optional(),
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */

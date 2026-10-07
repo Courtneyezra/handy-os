@@ -44,6 +44,7 @@ import {
   linkConversationJob,
   liveJobsOf,
   openFileOfUnendedJob,
+  pendingRepeatOf,
   repeatJobIdOf,
   turnWords,
   unendedJob,
@@ -300,9 +301,11 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   // A reply that will be routed to the handyman on her one live job is not held for that window.
   // A turn already on another job that has not ended, or held for Ben, stays where it was put: a
   // later enquiry must not take it, even when its queue row is still pending. With more than one
-  // live job, her other turns that name no job are held for Ben by their own queue rows.
+  // live job, her other turns that name no job are held for Ben by their own queue rows, unless
+  // they follow a "Book again": those are the repeat enquiry's.
+  const repeating = await pendingRepeatOf(scope, row.conversationId);
   const quiet =
-    (live.length !== 1 || repeatJobIdOf(row) !== null) &&
+    (live.length !== 1 || standing?.jobId !== live[0]!.jobId) &&
     (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
   const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
@@ -311,7 +314,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
     if (turn.jobId && turn.jobId !== standing?.jobId && (await unendedJob(scope, turn.jobId))) continue;
-    if (!turn.jobId && turn.id !== row.id && live.length > 1) continue;
+    if (!turn.jobId && turn.id !== row.id && live.length > 1 && !repeating) continue;
     if (!turn.jobId && (await heldForJob(scope, turn.id))) continue;
     if (standing && turn.id !== row.id && repeatJobIdOf(turn)) continue;
     burst.push(turn);
@@ -353,7 +356,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.
     // More than one live job is not a guess, so those turns stay unnamed.
-    if (standing.jobId && live.length <= 1)
+    if (standing.jobId && (live.length <= 1 || standing.jobId === repeating?.jobId))
       for (const turn of burst)
         await attributeTurnToJob(scope, { turnId: turn.id, jobId: standing.jobId, by: DESK_INTAKE });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
@@ -361,7 +364,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     return { go: true, held, turnIds: wait.turnIds, holder, routeTo };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
-  const repeatJobId = repeatJobIdOf(first);
+  const repeatJobId = first.channel === 'form' ? null : repeatJobIdOf(first);
   const { jobId } = await openEnquiryJob(scope, {
     customerPartyId: from.partyId,
     by: DESK_INTAKE,
@@ -408,7 +411,7 @@ async function routeOf(
  * With more than one live job a turn that names none is held for Ben once she is quiet, and no file
  * is opened. With exactly one, it is put on that job and routed the same way. A "Book again" is
  * never a live job's: with her desk file open on a job still going it is held for Ben, and otherwise
- * it is the desk's. Anything else is the desk's, which opens a file only when she has none whose
+ * it is the desk's, as is what she sends after it until its enquiry is scoped. Anything else is the desk's, which opens a file only when she has none whose
  * job is still going.
  */
 async function routeOrHold(
@@ -442,6 +445,8 @@ async function routeOrHold(
     await holdForWhichJob(scope, { turnIds: [row.id], jobIds, by: DESK_INTAKE });
     return { outcome: 'held_for_job', turnIds: [row.id], jobIds };
   }
+  // What she sends after a "Book again" is about that work, not a live visit, until it is scoped.
+  if (!row.jobId && (await pendingRepeatOf(scope, row.conversationId))) return null;
   if (row.jobId && (await unendedJob(scope, row.jobId))) {
     // Already on a job that is going: a live one is that handyman's; any other is the conversation
     // the desk already has open.
