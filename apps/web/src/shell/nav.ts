@@ -9,6 +9,7 @@ export interface NavItem {
 
 /** Every screen that can be navigated to, in the order they are offered. The first one a person may open is their home. */
 export const NAV: readonly NavItem[] = [
+  { href: '/founder', label: 'The week', route: 'founderView' },
   { href: '/work', label: 'My work', route: 'handymanWork' },
   { href: '/day', label: 'Suggested day', route: 'handymanDay' },
   { href: '/desk', label: 'Needs you', route: 'deskExceptions' },

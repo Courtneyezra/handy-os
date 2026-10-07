@@ -17,9 +17,19 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
+import {
+  longDateLabel,
+  minutesLabel,
+  plural,
+  poundsToPence,
+  runningFineLabel,
+  spanLabel,
+  timeLabel,
+  wordsOf,
+} from '../lib/format';
 import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 import { OfferChain } from './JobSheet';
@@ -365,149 +375,154 @@ export function ExceptionCard({
         : next.body;
   const label = item.kind === 'held' ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}` : kind.label;
   return (
-    <li>
-      <QueueCard
-        kind={kind.edge}
-        rank={rank}
-        waited={`Waiting ${spanLabel(new Date(item.since), now)}`}
-        label={label}
-        title={
-          <h2 className="hs-big">
-            {item.job ? <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link> : 'No job yet'}
-          </h2>
-        }
-        detail={
-          <>
-            For {item.customerName}
-            {item.assignee === 'founder' ? <Chip tone="s">With the founder</Chip> : null}
-          </>
-        }
-      >
-        {item.job && <JobFacts job={item.job} />}
-        <div className="hs-stack" style={{ marginTop: 12 }}>
-          <div>
-            <Eyebrow>What happened</Eyebrow>
-            <div className="hs-stack">{context.happened}</div>
-          </div>
-          <div>
-            <Eyebrow>Why it stopped</Eyebrow>
-            <div>{context.stopped}</div>
-          </div>
-          <div>
-            <Eyebrow>Your options</Eyebrow>
-            <ul>
-              {context.options.map((option) => (
-                <li key={option}>{option}</li>
-              ))}
-            </ul>
-            {actions.some((next) => next.needs === 'note') && (
-              <label className="hs-stack">
-                How you settled it
-                <textarea
-                  value={note}
-                  maxLength={500}
-                  rows={2}
-                  onChange={(event) => setNote(event.target.value)}
-                  className="hs-field"
-                />
-              </label>
-            )}
-            {item.kind === 'unassigned' && actions.some((next) => next.needs === 'handyman') && (
-              <label className="hs-stack">
-                Handyman
-                <select
-                  value={handyman}
-                  onChange={(event) => setHandyman(event.target.value)}
-                  className="hs-field"
-                >
-                  <option value="">Choose a handyman</option>
-                  {item.handymen.map((person) => (
-                    <option key={person.partyId} value={person.partyId}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {canRefundComplaint && (
-              <label className="hs-stack">
-                Refund, in pounds
-                <input
-                  value={pendingPence === undefined ? refundPounds : (pendingPence / 100).toFixed(2)}
-                  readOnly={pendingPence !== undefined}
-                  inputMode="decimal"
-                  onChange={(event) => setRefundPounds(event.target.value)}
-                  className="hs-field"
-                />
-              </label>
-            )}
-            {(actions.length > 0 || (canRefundComplaint && refundPence !== null)) && (
-              <div className="hs-row">
-                {actions.map((next) => (
-                  <Button
-                    key={next.label}
-                    variant={
-                      next.label === 'Done' ||
-                      next.label === 'Refund it' ||
-                      next.label === 'Assign' ||
-                      next.label.startsWith('Approve')
-                        ? 'dark'
-                        : 'ghost'
-                    }
-                    block={false}
-                    disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
-                    onClick={() => {
-                      setFailed(false);
-                      setNobodyNew(false);
-                      void action
-                        .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
-                        .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
-                        .catch(() => setFailed(true));
-                    }}
-                  >
-                    {next.label}
-                  </Button>
-                ))}
-                {canRefundComplaint && refundPence !== null && (
-                  <Button
-                    variant="dark"
-                    block={false}
-                    disabled={action.isPending}
-                    onClick={() => {
-                      setFailed(false);
-                      void action
-                        .mutateAsync({
-                          key: 'resolveException',
-                          exceptionId: item.id,
-                          body: { resolution: 'refunded', amountPence: refundPence },
-                        })
-                        .catch(() => setFailed(true));
-                    }}
-                  >
-                    {pendingPence === undefined &&
-                    refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
-                      'founder' &&
-                    !canManage
-                      ? 'Send to the founder'
-                      : 'Refund'}
-                  </Button>
-                )}
-              </div>
-            )}
-            {failed && (
-              <p role="alert" className="hs-alert">
-                It did not save.
-              </p>
-            )}
-            {nobodyNew && (
-              <p role="alert" className="hs-alert">
-                There was nobody new to offer it to. It is still yours.
-              </p>
-            )}
-          </div>
+    <QueueCard
+      kind={kind.edge}
+      rank={rank}
+      waited={`Waiting ${spanLabel(new Date(item.since), now)}`}
+      label={label}
+      title={
+        <h2 className="hs-big">
+          {item.job ? <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link> : 'No job yet'}
+        </h2>
+      }
+      detail={
+        <>
+          For {item.customerName}
+          {item.assignee === 'founder' ? <Chip tone="s">With the founder</Chip> : null}
+        </>
+      }
+    >
+      {item.job && <JobFacts job={item.job} />}
+      <div className="hs-stack" style={{ marginTop: 12 }}>
+        <div>
+          <Eyebrow>What happened</Eyebrow>
+          <div className="hs-stack">{context.happened}</div>
         </div>
-      </QueueCard>
-    </li>
+        <div>
+          <Eyebrow>Why it stopped</Eyebrow>
+          <div>{context.stopped}</div>
+        </div>
+        <div>
+          <Eyebrow>Your options</Eyebrow>
+          <ul>
+            {context.options.map((option) => (
+              <li key={option}>{option}</li>
+            ))}
+          </ul>
+          {actions.some((next) => next.needs === 'note') && (
+            <label className="hs-stack">
+              How you settled it
+              <textarea
+                value={note}
+                maxLength={500}
+                rows={2}
+                onChange={(event) => setNote(event.target.value)}
+                className="hs-field"
+              />
+            </label>
+          )}
+          {item.kind === 'unassigned' && actions.some((next) => next.needs === 'handyman') && (
+            <label className="hs-stack">
+              Handyman
+              <select
+                value={handyman}
+                onChange={(event) => setHandyman(event.target.value)}
+                className="hs-field"
+              >
+                <option value="">Choose a handyman</option>
+                {item.handymen.map((person) => (
+                  <option key={person.partyId} value={person.partyId}>
+                    {person.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {canRefundComplaint && (
+            <label className="hs-stack">
+              Refund, in pounds
+              <input
+                value={pendingPence === undefined ? refundPounds : (pendingPence / 100).toFixed(2)}
+                readOnly={pendingPence !== undefined}
+                inputMode="decimal"
+                onChange={(event) => setRefundPounds(event.target.value)}
+                className="hs-field"
+              />
+            </label>
+          )}
+          {(item.kind === 'outside_guardrails' ||
+            actions.length > 0 ||
+            (canRefundComplaint && refundPence !== null)) && (
+            <div className="hs-row">
+              {item.kind === 'outside_guardrails' && (
+                <Link href={`/desk/item/${encodeURIComponent(item.id)}`} className="hs-btn hs-btn-ghost">
+                  Open and decide
+                </Link>
+              )}
+              {actions.map((next) => (
+                <Button
+                  key={next.label}
+                  variant={
+                    next.label === 'Done' ||
+                    next.label === 'Refund it' ||
+                    next.label === 'Assign' ||
+                    next.label.startsWith('Approve')
+                      ? 'dark'
+                      : 'ghost'
+                  }
+                  block={false}
+                  disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
+                  onClick={() => {
+                    setFailed(false);
+                    setNobodyNew(false);
+                    void action
+                      .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
+                      .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
+                      .catch(() => setFailed(true));
+                  }}
+                >
+                  {next.label}
+                </Button>
+              ))}
+              {canRefundComplaint && refundPence !== null && (
+                <Button
+                  variant="dark"
+                  block={false}
+                  disabled={action.isPending}
+                  onClick={() => {
+                    setFailed(false);
+                    void action
+                      .mutateAsync({
+                        key: 'resolveException',
+                        exceptionId: item.id,
+                        body: { resolution: 'refunded', amountPence: refundPence },
+                      })
+                      .catch(() => setFailed(true));
+                  }}
+                >
+                  {pendingPence === undefined &&
+                  refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
+                    'founder' &&
+                  !canManage
+                    ? 'Send to the founder'
+                    : 'Refund'}
+                </Button>
+              )}
+            </div>
+          )}
+          {failed && (
+            <p role="alert" className="hs-alert">
+              It did not save.
+            </p>
+          )}
+          {nobodyNew && (
+            <p role="alert" className="hs-alert">
+              There was nobody new to offer it to. It is still yours.
+            </p>
+          )}
+        </div>
+      </div>
+    </QueueCard>
   );
 }
 
@@ -519,10 +534,13 @@ export function DeskExceptions() {
 
   if (queue.isPending) return <Loading label="Loading what needs you" />;
   if (queue.isError) return <Failed what="the queue" onRetry={() => void queue.refetch()} />;
-  const { items } = queue.data;
+  const { items, runningFine } = queue.data;
+  const withFounder = items.filter((item) => item.assignee === 'founder').length;
 
   return (
-    <div className="hs-stack">
+    <div className="hs-stack hs-span">
+      <DeskTabs />
+      <p className="hs-ey">{longDateLabel(now)}</p>
       <PageTitle
         title="Needs you"
         about={
@@ -531,15 +549,22 @@ export function DeskExceptions() {
             : 'Only what needs a decision shows here.'
         }
       />
+      {runningFine !== undefined && <p>{runningFineLabel(runningFine)}</p>}
+      <p>
+        <Link href="/desk/brief">This morning's brief</Link>
+      </p>
       {items.length ? (
         <ol aria-label="What needs you, in order" className="hs-stack">
           {items.map((item, index) => (
-            <ExceptionCard key={item.id} item={item} rank={index + 1} now={now} canManage={canManage} />
+            <li key={item.id}>
+              <ExceptionCard item={item} rank={index + 1} now={now} canManage={canManage} />
+            </li>
           ))}
         </ol>
       ) : (
         <Empty title="Nothing needs you">Jobs that are going fine do not show here.</Empty>
       )}
+      {withFounder > 0 && <p>With the founder ({withFounder}). They stay in the list above.</p>}
     </div>
   );
 }

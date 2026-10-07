@@ -82,7 +82,10 @@ import {
   postProgress,
   type CommandDeps,
 } from './commands';
+import { deskBrief } from './views/brief';
 import { deskJobs, exceptionsQueue, heldTurn, type ExceptionSource } from './views/desk';
+import { founderView } from './views/founder';
+import { deskHandymen } from './views/handymen';
 import { jobDates, handymanDay } from './views/day';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
@@ -94,8 +97,8 @@ import { handleClerkWebhook } from './webhooks';
 export interface AppOptions {
   auth: Auth;
   /**
-   * Extra cards merged into the exceptions table. Empty unless a test adds one. The table is always
-   * read; these do not replace it.
+   * Extra cards merged into the exceptions table, for the queue and the 8am brief alike. Empty unless
+   * a test adds one. The table is always read; these do not replace it.
    */
   exceptionSources?: readonly ExceptionSource[];
   /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
@@ -309,6 +312,11 @@ export function createApp({
   });
   serve('deskExceptions', ({ scope, now }) => exceptionsQueue(scope, now, exceptionSources));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskBrief', ({ scope, principal, now }) =>
+    deskBrief(scope, now, principal.partyId, exceptionSources),
+  );
+  serve('deskHandymen', ({ scope }) => deskHandymen(scope));
+  serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;

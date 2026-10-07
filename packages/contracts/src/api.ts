@@ -1,9 +1,15 @@
 import { z } from 'zod';
-import { EXCEPTION_ASSIGNEES, EXCEPTION_RESOLUTIONS, UNASSIGNED_REASONS } from './exceptions';
+import {
+  EXCEPTION_ASSIGNEES,
+  EXCEPTION_KINDS,
+  EXCEPTION_RESOLUTIONS,
+  UNASSIGNED_REASONS,
+} from './exceptions';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { PAYMENT_OPTIONS } from './money';
 import {
   BRIDGE_STATUSES,
+  CHANNELS,
   DIARY_SLOTS,
   DOCUMENT_KINDS,
   ENVELOPE_BREACH_KINDS,
@@ -388,6 +394,168 @@ export type DeskJobCard = z.infer<typeof DeskJobCard>;
 /** Every open job in the business, newest first. Read-only. */
 export const DeskJobsView = z.object({ jobs: z.array(DeskJobCard) });
 export type DeskJobsView = z.infer<typeof DeskJobsView>;
+
+/** A job a figure on the founder's view opens. The title is the work, never a contact detail. */
+const JobRef = z.object({ jobId: id, title: z.string() });
+export type JobRef = z.infer<typeof JobRef>;
+
+/**
+ * Ben's 8am brief, as the desk shows it. `available` is false before 08:00 Europe/London: there is
+ * no brief yet, and the queue is still there. Once it is open, the lines are that morning's words
+ * and `items` is the queue in the queue's order, so the message and the list agree. Nothing here
+ * is sent; a message leaves only through the outbound gate.
+ */
+export const DeskBriefView = z.object({
+  available: z.boolean(),
+  /** The London date the brief is for. */
+  day: z.iso.date(),
+  /** When today's brief opens. Present only while it has not. */
+  opensAt: at.optional(),
+  needsYou: z.number().int().nonnegative(),
+  runningFine: z.number().int().nonnegative(),
+  /** The short lines, in order. Empty before 8am. */
+  lines: z.array(z.string()),
+  overnight: z.object({
+    enquiries: z.number().int().nonnegative(),
+    scoped: z.number().int().nonnegative(),
+    waiting: z.number().int().nonnegative(),
+  }),
+  today: z.object({
+    jobs: z.number().int().nonnegative(),
+    everyOneHasAHandyman: z.boolean(),
+  }),
+  items: z.array(
+    z.object({
+      id: z.string().min(1),
+      kind: z.enum(EXCEPTION_KINDS),
+      title: z.string(),
+      assignee: z.enum(EXCEPTION_ASSIGNEES),
+    }),
+  ),
+});
+export type DeskBriefView = z.infer<typeof DeskBriefView>;
+
+/**
+ * The handymen the desk can offer work to. `applied` has the role and no profile yet; `onboarded`
+ * has a profile. Identity and insurance are false when this record does not hold the document.
+ */
+export const DeskHandyman = z.object({
+  partyId: id,
+  name: z.string(),
+  stage: z.enum(['applied', 'onboarded']),
+  identityOnFile: z.boolean(),
+  insuranceOnFile: z.boolean(),
+  insuranceExpiresOn: z.iso.date().nullable(),
+});
+export type DeskHandyman = z.infer<typeof DeskHandyman>;
+
+export const DeskHandymenView = z.object({ people: z.array(DeskHandyman) });
+export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
+
+const Count = z.object({
+  count: z.number().int().nonnegative(),
+  jobs: z.array(JobRef),
+});
+
+/** A share. `rate` is null when there is nothing to divide by. `jobs` are the ones in the numerator. */
+const Rate = z.object({
+  rate: z.number().min(0).max(1).nullable(),
+  numerator: z.number().int().nonnegative(),
+  denominator: z.number().int().nonnegative(),
+  jobs: z.array(JobRef),
+});
+
+/** A typical duration, in seconds. Null when it cannot be counted. */
+const Typical = z.object({
+  seconds: z.number().int().nonnegative().nullable(),
+  jobs: z.array(JobRef),
+});
+
+const FunnelRow = z.object({
+  label: z.string(),
+  count: z.number().int().nonnegative(),
+  jobs: z.array(JobRef),
+});
+
+/**
+ * One closed week, Monday to Sunday, London. Counts are of what had happened by the end of that
+ * week, so a later week does not change them. A figure that cannot be counted has a null rate or
+ * duration rather than a guess.
+ */
+export const FounderWeek = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  enquiries: Count,
+  quoteToBooking: Rate,
+  firstReply: Typical,
+  enquiryToQuote: Typical,
+  funnel: z.array(FunnelRow),
+  largestDrop: z
+    .object({
+      from: z.string(),
+      to: z.string(),
+      count: z.number().int().positive(),
+      jobs: z.array(JobRef),
+    })
+    .nullable(),
+  channels: z.array(
+    z.object({
+      channel: z.enum(CHANNELS),
+      enquiries: z.number().int().nonnegative(),
+      booked: z.number().int().nonnegative(),
+      jobs: z.array(JobRef),
+    }),
+  ),
+  handymen: z.object({
+    firstTook: Rate,
+    typicalAnswer: Typical,
+    draftedAsIs: Rate,
+    neededBen: Count,
+  }),
+});
+export type FounderWeek = z.infer<typeof FounderWeek>;
+
+/**
+ * One closed month. `available` false is a figure this record cannot count: `count` is then null
+ * and nothing is invented in its place. `people` is set for the roster; `jobs` for the work.
+ */
+const FounderFigure = z.object({
+  available: z.boolean(),
+  count: z.number().int().nonnegative().nullable(),
+  jobs: z.array(JobRef),
+  people: z.array(z.object({ partyId: id, name: z.string() })),
+});
+
+export const FounderMonth = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  reviews: FounderFigure,
+  rework: FounderFigure,
+  repeatCustomers: FounderFigure,
+  roster: FounderFigure,
+  rosterNew: FounderFigure,
+});
+export type FounderMonth = z.infer<typeof FounderMonth>;
+
+/**
+ * The founder's week and month. The week is the last one that has closed, against the week before.
+ * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
+ */
+export const FounderView = z.object({
+  week: FounderWeek,
+  previousWeek: FounderWeek,
+  month: FounderMonth,
+  previousMonth: FounderMonth,
+  founderRefunds: z.array(
+    z.object({
+      id: z.string().min(1),
+      amountPence: z.number().int().nonnegative(),
+      since: at,
+      job: JobRef,
+    }),
+  ),
+});
+export type FounderView = z.infer<typeof FounderView>;
 
 // ---------------------------------------------------------------- the customer's quote page
 
@@ -1092,6 +1260,12 @@ export const API_ROUTES = {
     response: ExceptionActionResult,
   },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
+  /** The 8am brief. Before 08:00 London it says the brief has not opened. It sends nothing. */
+  deskBrief: { path: '/v1/desk/brief', anyOf: ['approvals.decide'], response: DeskBriefView },
+  /** The handymen Ben can offer work to, and whether identity and insurance are on file. */
+  deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
+  /** The founder's last closed week and month. The owner, who holds the business. */
+  founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
   placeCall: {
     path: '/v1/jobs/:jobId/calls',
     method: 'POST',

@@ -4,6 +4,9 @@ import {
   type AssignedJobCard,
   type ExceptionItem,
   type HandymanQuoteView,
+  type FounderMonth,
+  type FounderView,
+  type FounderWeek,
   type JobCard,
   type JobSheet,
   type MeView,
@@ -155,3 +158,56 @@ export const unassigned = (n: number, waitedMinutes: number, offers: OfferTrail[
   offers,
   handymen: [{ partyId: uuid(901), name: 'Test Handyman' }],
 });
+
+const emptyRate = { rate: null, numerator: 0, denominator: 0, jobs: [] };
+
+function emptyWeek(from: string, to: string): FounderWeek {
+  return {
+    from,
+    to,
+    enquiries: { count: 0, jobs: [] },
+    quoteToBooking: emptyRate,
+    firstReply: { seconds: null, jobs: [] },
+    enquiryToQuote: { seconds: null, jobs: [] },
+    funnel: [
+      { label: 'Enquiries', count: 0, jobs: [] },
+      { label: 'Scoped', count: 0, jobs: [] },
+      { label: 'Quoted', count: 0, jobs: [] },
+      { label: 'Accepted', count: 0, jobs: [] },
+      { label: 'Booked', count: 0, jobs: [] },
+    ],
+    largestDrop: null,
+    channels: [],
+    handymen: {
+      firstTook: emptyRate,
+      typicalAnswer: { seconds: null, jobs: [] },
+      draftedAsIs: emptyRate,
+      neededBen: { count: 0, jobs: [] },
+    },
+  };
+}
+
+function emptyMonth(from: string, to: string): FounderMonth {
+  const unavailable = { available: false, count: null, jobs: [], people: [] };
+  const zero = { available: true, count: 0, jobs: [], people: [] };
+  return {
+    from,
+    to,
+    reviews: unavailable,
+    rework: unavailable,
+    repeatCustomers: zero,
+    roster: zero,
+    rosterNew: zero,
+  };
+}
+
+/** The last closed week and month, with nothing in them. */
+export function emptyFounderView(): FounderView {
+  return {
+    week: emptyWeek('2026-09-28', '2026-10-04'),
+    previousWeek: emptyWeek('2026-09-21', '2026-09-27'),
+    month: emptyMonth('2026-09-01', '2026-09-30'),
+    previousMonth: emptyMonth('2026-08-01', '2026-08-31'),
+    founderRefunds: [],
+  };
+}

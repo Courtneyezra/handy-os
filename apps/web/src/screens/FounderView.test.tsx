@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+/** The founder's week: the figures, the jobs behind them, and what cannot be counted. */
+import type { FounderView as FounderBody } from '@handy-os/contracts';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { emptyFounderView, job, meAs, minutesAgo } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+const door = { jobId: job(1).jobId, title: 'Hang a door' };
+const tap = { jobId: job(2).jobId, title: 'Fix a tap' };
+
+function busyWeek(): FounderBody {
+  const empty = emptyFounderView();
+  return {
+    ...empty,
+    week: {
+      ...empty.week,
+      enquiries: { count: 2, jobs: [door, tap] },
+      quoteToBooking: { rate: 0.5, numerator: 1, denominator: 2, jobs: [door] },
+      firstReply: { seconds: 80, jobs: [door] },
+      enquiryToQuote: { seconds: 11_400, jobs: [door] },
+      funnel: [
+        { label: 'Enquiries', count: 2, jobs: [door, tap] },
+        { label: 'Scoped', count: 2, jobs: [door, tap] },
+        { label: 'Quoted', count: 2, jobs: [door, tap] },
+        { label: 'Accepted', count: 1, jobs: [door] },
+        { label: 'Booked', count: 1, jobs: [door] },
+      ],
+      largestDrop: { from: 'Quoted', to: 'Accepted', count: 1, jobs: [tap] },
+      channels: [{ channel: 'whatsapp', enquiries: 2, booked: 1, jobs: [door, tap] }],
+      handymen: {
+        firstTook: { rate: 0.5, numerator: 1, denominator: 2, jobs: [door] },
+        typicalAnswer: { seconds: 540, jobs: [door] },
+        draftedAsIs: { rate: 1, numerator: 1, denominator: 1, jobs: [door] },
+        neededBen: { count: 1, jobs: [tap] },
+      },
+    },
+    month: {
+      ...empty.month,
+      roster: {
+        available: true,
+        count: 1,
+        jobs: [],
+        people: [{ partyId: '00000000-0000-4000-8000-000000000901', name: 'Test Handyman' }],
+      },
+    },
+    founderRefunds: [{ id: 'refund:1', amountPence: 32_000, since: minutesAgo(60), job: door }],
+  };
+}
+
+const owner = answer('me', meAs('owner', 'Test Owner'));
+
+describe('the founder’s week', () => {
+  it('shows an empty week as zeros, and does not draw a funnel or a review', async () => {
+    renderApp({ answers: { ...owner, ...answer('founderView', emptyFounderView()) } });
+    expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();
+    expect(screen.getByText('28 Sept to 4 Oct')).toBeInTheDocument();
+    expect(screen.getByText('No enquiries that week.')).toBeInTheDocument();
+    expect(screen.queryByText('Where enquiries went')).not.toBeInTheDocument();
+    expect(screen.getByText('No refund past £250 on a job is waiting.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show the/ })).not.toBeInTheDocument();
+    const enquiries = screen.getByText('Enquiries');
+    expect(enquiries.closest('button')).toBeNull();
+    expect(enquiries.closest('.hs-kpi')).toHaveTextContent('the same as the week before');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
+    expect(screen.getByRole('heading', { name: 'Your month' })).toBeInTheDocument();
+    const reviews = screen.getByText('Reviews').closest('.hs-kpi');
+    expect(reviews).toHaveTextContent('—');
+    expect(reviews).toHaveTextContent('not available');
+    expect(screen.getByText('No handymen on the roster.')).toBeInTheDocument();
+  });
+
+  it('opens the jobs behind a figure, and lists a refund past £250 on the job without a way to pay it here', async () => {
+    renderApp({ answers: { ...owner, ...answer('founderView', busyWeek()) } });
+    expect(await screen.findByText('Where enquiries went')).toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: 'Offers taken by the first handyman' })).toHaveAttribute(
+      'aria-valuenow',
+      '50',
+    );
+    const enquiries = screen
+      .getAllByText('Enquiries')
+      .map((node) => node.closest('.hs-kpi'))
+      .find((node) => node !== null);
+    expect(enquiries).toHaveTextContent('2 more than the week before');
+    expect(enquiries?.closest('button')).toBeNull();
+
+    const show = screen.getByRole('button', { name: 'Show the 2 enquiries' });
+    expect(show).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(show);
+    expect(show).toHaveAttribute('aria-expanded', 'true');
+    const opened = screen.getByRole('list', { name: 'Show the 2 enquiries' });
+    expect(within(opened).getByRole('link', { name: 'Hang a door' })).toHaveAttribute(
+      'href',
+      `/jobs/${door.jobId}`,
+    );
+
+    const refunds = screen.getByRole('region', { name: 'Refunds past £250 on the job' });
+    expect(within(refunds).getByText('£320.00')).toBeInTheDocument();
+    expect(within(refunds).getByRole('link', { name: 'Hang a door' })).toHaveAttribute(
+      'href',
+      `/jobs/${door.jobId}`,
+    );
+    expect(within(refunds).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(refunds).getByRole('link', { name: 'Open the queue' })).toHaveAttribute('href', '/desk');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
+    expect(screen.getByRole('list', { name: 'Handymen on the roster' })).toHaveTextContent('Test Handyman');
+  });
+});

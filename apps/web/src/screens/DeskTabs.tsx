@@ -1,0 +1,29 @@
+/** The desk's own sections. They are routes, so they are links, and they are not the app's main navigation. */
+import { Link, useLocation } from 'wouter';
+
+const TABS = [
+  { href: '/desk', label: 'Needs me' },
+  { href: '/desk/quality', label: 'Quality' },
+  { href: '/desk/handymen', label: 'Handymen' },
+  { href: '/desk/jobs', label: 'All jobs' },
+] as const;
+
+export function DeskTabs() {
+  const [location] = useLocation();
+  return (
+    <nav aria-label="Desk" className="hs-tabbar">
+      <div className="hs-in">
+        {TABS.map((tab) => (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            className="hs-tab"
+            aria-current={location === tab.href ? 'page' : undefined}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </div>
+    </nav>
+  );
+}
