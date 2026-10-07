@@ -11,6 +11,6 @@
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 3,
     "numReplicas": 1,
-    "preDeployCommand": ["node dist/migrate.js && node dist/bootstrap.js"]
+    "preDeployCommand": ["/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js'"]
   }
 }

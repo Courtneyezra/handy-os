@@ -26,14 +26,20 @@ export function startWeb({
         new URL(pathname + new URL(req.url ?? '/', 'http://web').search, upstream),
         { method: req.method, headers: { ...req.headers, host: upstream.host } },
         (reply) => {
+          reply.on('error', () => res.destroy());
           res.writeHead(reply.statusCode ?? 502, reply.headers);
           reply.pipe(res);
         },
       );
       proxy.on('error', () => {
+        if (res.headersSent) {
+          res.destroy();
+          return;
+        }
         res.writeHead(502);
         res.end();
       });
+      req.on('error', () => proxy.destroy());
       req.pipe(proxy);
       return;
     }

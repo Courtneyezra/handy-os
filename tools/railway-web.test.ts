@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,20 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'handy-staging-web-'));
   await writeFile(join(root, 'index.html'), '<main>Invented demo app</main>');
   api = createServer((req, res) => {
+    if (req.url === '/v1/reset-before-headers') {
+      req.socket.destroy();
+      return;
+    }
+    if (req.url === '/v1/reset-mid-body') {
+      res.writeHead(200, { 'content-length': '1000' });
+      res.write('partial');
+      setTimeout(() => req.socket.destroy(), 20);
+      return;
+    }
+    if (req.url === '/v1/slow-upload') {
+      req.resume();
+      return;
+    }
     res.end(`api:${req.url}`);
   }).listen(0, '127.0.0.1');
   await once(api, 'listening');
@@ -42,4 +56,23 @@ it('serves the static app for browser navigation', async () => {
   const reply = await fetch(base + '/quote/demo');
   expect(reply.headers.get('content-type')).toBe('text/html');
   expect(await reply.text()).toContain('Invented demo app');
+});
+it('answers 502 when the API drops the connection before replying, and keeps serving', async () => {
+  expect((await fetch(base + '/v1/reset-before-headers')).status).toBe(502);
+  expect(await (await fetch(base + '/ready')).text()).toBe('api:/ready');
+});
+it('cuts the browser off when the API resets mid-response, and keeps serving', async () => {
+  const reply = await fetch(base + '/v1/reset-mid-body');
+  expect(reply.status).toBe(200);
+  await expect(reply.text()).rejects.toThrow();
+  expect(await (await fetch(base + '/ready')).text()).toBe('api:/ready');
+});
+it('survives a browser that aborts its upload, and keeps serving', async () => {
+  const upload = request(base + '/v1/slow-upload', { method: 'POST', headers: { 'content-length': '1000' } });
+  upload.on('error', () => undefined);
+  upload.write('partial');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  upload.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(await (await fetch(base + '/ready')).text()).toBe('api:/ready');
 });
