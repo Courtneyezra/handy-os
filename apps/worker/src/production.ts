@@ -11,6 +11,7 @@ import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
+import { startDeskLoop } from './desk-loop';
 import { workDeskQueue } from './desk-worker';
 
 function providersFor(config: ProductionConfig) {
@@ -59,11 +60,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   });
   worker.start();
   started = true;
-  let deskBusy = false;
-  const desk = setInterval(() => {
-    if (deskBusy) return;
-    deskBusy = true;
-    void workDeskQueue(
+  const desk = startDeskLoop(() =>
+    workDeskQueue(
       handle.db,
       { businessId: config.businessId },
       {
@@ -71,17 +69,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         onError: (error, { turnId, attempts, gaveUp }) =>
           reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
       },
-    )
-      .catch((error: unknown) => reportFailure({ about: 'desk queue' }, error))
-      .finally(() => {
-        deskBusy = false;
-      });
-  }, 1_000);
+    ).then(
+      () => undefined,
+      (error: unknown) => reportFailure({ about: 'desk queue' }, error),
+    ),
+  );
   const stop = () => {
-    clearInterval(desk);
+    const deskStopped = desk.stop();
     server.close(() => {
-      void worker
-        .stop()
+      void Promise.all([worker.stop(), deskStopped])
         .then(() => handle.close())
         .then(() => process.exit(0));
     });
