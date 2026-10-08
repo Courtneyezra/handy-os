@@ -270,8 +270,9 @@ const css = `
 .q-donebox{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--radius-inset);background:var(--slate-800);font-size:14px}
 .q-donebox span{color:var(--slate-300);font-size:13px}
 .q-later{font-size:13px;color:var(--slate-400);align-self:flex-start;padding:0 4px 8px}
-.q-needpick{display:flex;flex-wrap:wrap;gap:8px}
-.q-npill{min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:2px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.q-needpick{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.q-npill{min-height:72px;padding:8px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:var(--radius-inset);border:2px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.q-npill svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .q-npill.on{border-color:var(--amber-400);background:var(--slate-700)}
 .q-npill:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-dots{display:flex;gap:6px;justify-content:center}
@@ -681,7 +682,45 @@ function Capped({
 
 type Verdict = { kind: 'ok' | 'unsure'; needs: string[] };
 type Route = 'message' | 'call' | 'visit';
-const NEEDS = ['a photo', 'a video', 'measurements', 'access or parking', 'a visit', 'something else'];
+const NEEDS = ['a photo', 'a video', 'measurements', 'a visit', 'something else'];
+/** Simple outline icons for what would help, with a short word under each. */
+const NEED_ICONS: Record<string, { word: string; icon: ReactNode }> = {
+  'a photo': {
+    word: 'Photo',
+    icon: (
+      <>
+        <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+        <circle cx="12" cy="13" r="3.5" />
+      </>
+    ),
+  },
+  'a video': {
+    word: 'Video',
+    icon: (
+      <>
+        <rect x="3" y="6" width="13" height="12" rx="2" />
+        <path d="M16 10l5-3v10l-5-3" />
+      </>
+    ),
+  },
+  measurements: {
+    word: 'Measure',
+    icon: <path d="M3 15l12-12 6 6-12 12zM7 11l2 2M10 8l2 2M13 5l2 2" />,
+  },
+  'a visit': {
+    word: 'Visit',
+    icon: <path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5" />,
+  },
+  'something else': {
+    word: 'Other',
+    icon: (
+      <>
+        <path d="M4 5h16v11H9l-5 4z" />
+        <path d="M9 10.5h.01M12 10.5h.01M15 10.5h.01" />
+      </>
+    ),
+  },
+};
 const ROUTES: { id: Route; title: string; sub: string }[] = [
   { id: 'message', title: 'Message the customer', sub: 'The desk asks for everything in one message.' },
   { id: 'call', title: 'Call the customer', sub: 'Through the Handy number. Update the lines after.' },
@@ -1005,14 +1044,17 @@ function B({ full }: { full?: boolean }) {
                 key={n}
                 className={`q-npill${picked.includes(n) ? ' on' : ''}`}
                 aria-pressed={picked.includes(n)}
+                aria-label={`Needs ${n}`}
                 autoFocus={n === NEEDS[0]}
                 onClick={() => {
                   judge(unsureFor, { kind: 'unsure', needs: picked.includes(n) ? picked : [...picked, n] });
                   setUnsureFor(null);
                 }}
               >
-                {picked.includes(n) ? '✓ ' : ''}
-                {n}
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {NEED_ICONS[n]!.icon}
+                </svg>
+                <span>{NEED_ICONS[n]!.word}</span>
               </button>
             ))}
           </div>
