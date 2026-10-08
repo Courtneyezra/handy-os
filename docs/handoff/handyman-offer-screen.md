@@ -19,8 +19,8 @@ These came out of it, and where anything later in this document conflicts, these
 4. **One way to each thing.** One route to the conversation on a line page, not three.
 5. **Price first, as a guide, read as one sentence: "About £63 / for 2½ hours' work"** (founder, 8
    Oct 2026). Line one: a small amber "About" (22px) and the big bold amber "£63" (56px, heaviest
-   weight). Line two: "for 2½ hours' work" (24px, white). Line three, small: "Pay firms up after
-   your time check", the only reason the figure can move. Two-day: "About £400 / for 2 days' work".
+   weight). Line two: "for 2½ hours' work" (24px, white). No third line (founder removed "Pay firms up after your time check"; onboarding explains
+   that the guide moves only with his time check). Two-day: "About £400 / for 2 days' work".
    `workWords(minutes)` gives the "for ..." form of the same plain scale ("an hour's work", "half a
    day's work", "a full day's work", "2 days' work"). The review then shows the final figure plainly,
    "Your pay £57", with no "about". The customer's timeframe sits in the location line ("12 min

@@ -762,14 +762,13 @@ function C(s: S) {
       <div className="v-card">
         <div
           className="v-priceunit"
-          aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}. Pay firms up after your time check.`}
+          aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}.`}
         >
           <span className="v-priceline" aria-hidden="true">
             <span className="v-about">About</span>
             <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
           </span>
           <span className="v-unitbig">for {workWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
-          <span className="v-exact">Pay firms up after your time check</span>
         </div>
         {!s.media && (
           <div>
