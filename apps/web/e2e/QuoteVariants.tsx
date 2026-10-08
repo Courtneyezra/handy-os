@@ -466,12 +466,26 @@ const css = `
 .q-doc .q-pline{padding:8px 0}
 .q-doctotal{display:flex;justify-content:space-between;align-items:center;margin:8px 0 0;padding:12px 14px;background:var(--slate-100);font-weight:800;color:var(--navy)}
 .q-docprice{font-size:13px;font-weight:600;color:var(--slate-500)}
-.q-docearn{display:flex;flex-direction:column;gap:2px;margin:4px 14px 0;padding:12px 0 16px;border-top:2px solid var(--navy);color:var(--navy)}
+.q-docearn{display:flex;flex-direction:column;gap:10px;margin:8px 14px 16px;padding:14px;border-radius:var(--radius-inset);background:var(--slate-50,#f8fafc);border:1px solid var(--slate-200);color:var(--navy)}
 .q-earnlabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--slate-500)}
-.q-docearn .q-qabout{color:var(--amber-700)}
-.q-docearn .q-qprice{font-size:44px;color:var(--navy)}
-.q-earnwork{font-size:18px;font-weight:800}
-.q-docearn .q-qmat{color:var(--slate-500)}
+.q-earnrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.q-earnwhat{display:flex;flex-direction:column;gap:2px}
+.q-earnwhat b{font-size:17px}
+.q-earnwhat span{font-size:14px;color:var(--slate-600)}
+.q-docearn .q-qline{gap:6px}
+.q-docearn .q-qabout{font-size:16px;color:var(--amber-700)}
+.q-docearn .q-qprice{font-size:40px;color:var(--navy)}
+.q-earnsub{font-size:14px;color:var(--slate-600);padding-top:8px;border-top:1px dashed var(--slate-300)}
+.q-earnsub span:last-child{font-weight:700;color:var(--navy)}
+.q-scale{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--slate-200);font-size:14px}
+.q-scaletag{font-size:12px;font-weight:700;padding:2px 10px;border-radius:var(--radius-pill);background:var(--slate-100);color:var(--slate-700)}
+.q-scaletag.up{background:var(--good-bg);color:var(--good)}
+.q-scaletag.down{background:var(--amber-100);color:var(--amber-800)}
+.q-scalebar{position:relative;height:8px;margin:8px 0 2px;border-radius:999px;background:linear-gradient(90deg,var(--slate-200),var(--slate-300))}
+.q-scaleavg{position:absolute;top:-4px;width:2px;height:16px;margin-left:-1px;background:var(--slate-500)}
+.q-scaleyou{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--amber-400);border:3px solid var(--navy)}
+.q-scalelabels{position:relative;display:flex;justify-content:space-between;font-size:11px;color:var(--slate-500);height:16px}
+.q-scalelabels span:nth-child(2){position:absolute;transform:translateX(-50%);white-space:nowrap}
 .q-fullquote{padding:0;gap:0;background:var(--white)}
 .q-fullquote .q-doc{border-radius:0;flex:1}
 .q-fullquote > .q-group{padding:10px 12px;background:var(--slate-900)}
@@ -1135,6 +1149,47 @@ function TemplateBubble({ template }: { template: Template }) {
 }
 
 /** Everything he wants to see before he commits: size, his changes, the promise, the shopping, what next. */
+/**
+ * Prototype stand-ins for what a handyman around here usually makes in a day. The real figures need
+ * a source (open question in the handover); never shown as an hourly rate.
+ */
+const AREA_DAY = { low: 12000, average: 17500, high: 25000, area: 'Nottingham' };
+
+/** Where this job's pay sits, worked out as a day, against what handymen around here usually make. */
+function DayRateScale({ pay, minutes }: { pay: number; minutes: number }) {
+  if (!minutes) return null;
+  const day = Math.round((pay * 480) / minutes / 500) * 500;
+  const at = (p: number) =>
+    `${Math.min(100, Math.max(0, ((p - AREA_DAY.low) / (AREA_DAY.high - AREA_DAY.low)) * 100))}%`;
+  const vs = day - AREA_DAY.average;
+  const verdict = vs >= 1000 ? 'Above average' : vs <= -1000 ? 'Below average' : 'About average';
+  return (
+    <div
+      className="q-scale"
+      role="img"
+      aria-label={`This job works out at about ${pounds(day)} a day. Handymen in ${AREA_DAY.area} average ${pounds(AREA_DAY.average)} a day. ${verdict}.`}
+    >
+      <div className="q-row">
+        <span>
+          Works out at <b>{pounds(day)} a day</b>
+        </span>
+        <span className={`q-scaletag${vs >= 1000 ? ' up' : vs <= -1000 ? ' down' : ''}`}>{verdict}</span>
+      </div>
+      <div className="q-scalebar" aria-hidden="true">
+        <i className="q-scaleavg" style={{ left: at(AREA_DAY.average) }} />
+        <i className="q-scaleyou" style={{ left: at(day) }} />
+      </div>
+      <div className="q-scalelabels" aria-hidden="true">
+        <span>{pounds(AREA_DAY.low)}</span>
+        <span style={{ left: at(AREA_DAY.average) }}>
+          {AREA_DAY.area} average {pounds(AREA_DAY.average)}
+        </span>
+        <span>{pounds(AREA_DAY.high)}</span>
+      </div>
+    </div>
+  );
+}
+
 function ReadyReview({
   lines,
   jump,
@@ -1253,20 +1308,25 @@ function ReadyReview({
                 ))}
             </ul>
           </div>
-          <div
-            className="q-docearn"
-            aria-live="polite"
-            aria-label={`You earn about ${pounds(pay)} for ${workWords(minutes)}`}
-          >
-            <span className="q-earnlabel">You earn · only you see this</span>
-            <span className="q-qline" aria-hidden="true">
-              <span className="q-qabout">About</span>
-              <b className="q-qprice">{pounds(pay)}</b>
-            </span>
-            <span className="q-earnwork" aria-hidden="true">
-              for {workWords(minutes)}
-            </span>
-            {materials > 0 && <span className="q-qmat">+ {pence(materials)} materials paid back</span>}
+          <div className="q-docearn" aria-live="polite">
+            <span className="q-earnlabel">Your earnings · only you see this</span>
+            <div className="q-earnrow">
+              <span className="q-earnwhat">
+                <b>Your pay</b>
+                <span>for {workWords(minutes)}</span>
+              </span>
+              <span className="q-qline" aria-label={`About ${pounds(pay)}`}>
+                <span className="q-qabout">About</span>
+                <b className="q-qprice">{pounds(pay)}</b>
+              </span>
+            </div>
+            {materials > 0 && (
+              <div className="q-earnrow q-earnsub">
+                <span>Materials, paid back at cost</span>
+                <span>{pence(materials)}</span>
+              </div>
+            )}
+            <DayRateScale pay={pay} minutes={minutes} />
           </div>
         </div>
       }

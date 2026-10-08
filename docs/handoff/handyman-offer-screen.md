@@ -652,6 +652,19 @@ pages, for the founder to choose:
   whole conversation stays one tap away on the top bar's message icon. Anything the AI is unsure of
   shows as an assumption or is settled by the desk before the offer, never left for him to find.
 
+## Earnings on the quote, against the local average (founder, 8 Oct 2026)
+
+The earnings sit on the quote as a totals box, not a band: "Your earnings · only you see this";
+"Your pay, for 2½ hours' work" with "About £63" large on the right; "Materials, paid back at cost
+£21.45" under a dashed rule; then **where it sits**: "Works out at £200 a day" with a tag (Above,
+About or Below average) and a scale from low to high with a tick for the local average and his
+marker. Day, never hour (handymen think in day rates).
+
+**Open: the source of the average.** The prototype's figures (Nottingham £120 low, £175 average,
+£250 high) are invented stand-ins in `AREA_DAY`. Real ones need a defensible source per area:
+our own paid jobs once there are enough, before that a published survey of handyman day rates.
+The tag must never be wrong in his disfavour, so with no source the scale is hidden, not guessed.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
