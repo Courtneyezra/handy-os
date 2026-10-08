@@ -513,7 +513,7 @@ Nottingham NG5" row, as two 44px icons and nothing else:
   with a "Write to Alex" box at the bottom. What he sends goes out through the Handy number, through
   the one gate (`sendMessage`), and is shown as "From you, through the Handy number".
 - **Call** (phone): rings Alex through the Handy number (the existing call bridge), his number
-  hidden. The status line says so.
+  hidden. No status line under the row.
 
 Backend this needs: a handyman write to the customer's thread before booking (the handyman's thread
 write exists for booked jobs; it must go through the desk's guards and the gate), and the call

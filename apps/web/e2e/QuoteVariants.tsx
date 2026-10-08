@@ -454,7 +454,6 @@ const css = `
 .q-cbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-300);background:none;color:var(--navy);cursor:pointer}
 .q-cbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .q-cbtn:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
-.q-calling{display:block;font-size:13px;font-weight:600;color:var(--good);padding-bottom:6px}
 .q-compose{display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:8px}
 .q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
@@ -1087,7 +1086,6 @@ function ReadyReview({
   pay: number;
 }) {
   const [open, setOpen] = useState<string | null>(null);
-  const [calling, setCalling] = useState(false);
   const minutes = lines.reduce((t, l) => t + l.minutes, 0);
   const materials = materialsOf(lines);
   return (
@@ -1121,22 +1119,13 @@ function ReadyReview({
               >
                 <ChatIcon />
               </button>
-              <button
-                className="q-cbtn"
-                onClick={() => setCalling(true)}
-                aria-label="Call Alex through the Handy number"
-              >
+              <button className="q-cbtn" aria-label="Call Alex through the Handy number">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 3h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
                 </svg>
               </button>
             </span>
           </div>
-          {calling && (
-            <span className="q-calling" role="status">
-              Calling Alex through the Handy number. Your number stays hidden.
-            </span>
-          )}
           {lines.map((x, i) => (
             <div key={x.key} className="q-pline">
               <div className="q-row">
