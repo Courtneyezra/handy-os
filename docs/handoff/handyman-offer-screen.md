@@ -467,6 +467,21 @@ Backend this screen needs:
 Still open on this screen: material costs to the handyman (5 above); whether the customer sees the steps on their quote (recommended yes); whether
 a partial quote ("send the ready items now") is allowed, and how the rest joins it.
 
+## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
+
+When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
+alternative fixes with each line**, each a whole job with its own steps, time, assumptions and
+materials (for "Fix the dripping kitchen tap": "Replace the kitchen tap", about 1½ hours, with a
+standard mixer tap; "Reseal round the tap base", about ¾ hour). "Not sure" gets a sixth tile,
+**Wrong fix** (swap-arrows icon; the tiles sit three to a row; Photo and Video stay separate tiles).
+It opens "A different fix": the alternatives as one-tap rows with their time, and "Something else ·
+the desk sorts it". Picking an alternative **redrafts the line in place** (new title, steps,
+assumptions, time and materials, a "Redrafted" pill, the customer's words kept in Why this line)
+and leaves him on it to check like any other line. "Something else" marks the line not sure with "a
+different fix", which the desk or agent resolves; it is left out of the customer message. He never
+builds a line by hand. Letting the customer choose between repair and replace stays on the roadmap
+below.
+
 ## Roadmap, not this build: changing the job itself
 
 Founder, 8 Oct 2026: park this for later, and design it for the agentic setup, where multi-step
@@ -499,7 +514,8 @@ existing extra-work flow covers a tap that turns out to need replacing.
 
 Founder, 8 Oct 2026: controls the handyman uses on every job can be symbols rather than explaining
 text, because an **onboarding wizard will show handymen how to navigate the app** (a separate piece
-of work; not built yet). So far that means: the bin to remove a line, the pencil to change materials, the expand icon for full screen,
+of work; not built yet). So far that means: the bin to remove a line, the pencil to change materials, the expand icon for full screen, the swap
+arrows for Wrong fix,
 the chevron to open the conversation, the rabbit and tortoise, the step dots. Each still has a full accessible name, a 44px
 target and a visible focus ring. The wizard must cover each of them; until it exists, consider a
 one-time hint on first use.

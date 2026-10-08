@@ -22,6 +22,8 @@ interface Line {
   steps: string[];
   assumptions: string[];
   excluded: string[];
+  /** The drafted job this line was redrafted from, when he said it was the wrong fix. */
+  redraftedFrom?: string;
   /** Real finished jobs of this kind behind the typical time; null until there are enough. */
   peers: number | null;
 }
@@ -166,6 +168,9 @@ const QUICK: Record<string, string[]> = {
 };
 /** What each material is paid back at: the list cost, never the customer's marked-up price. */
 const COST: Record<string, number> = {
+  'Standard kitchen mixer tap': 6500,
+  'Silicone sealant': 600,
+  'Plasterboard sheet, 12.5mm': 1200,
   '35mm ceramic tap cartridge': 1250,
   'Plasterboard patch kit': 895,
   'PTFE tape, 12m roll': 150,
@@ -344,7 +349,7 @@ const css = `
 .q-donebox{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--radius-inset);background:var(--slate-800);font-size:14px}
 .q-donebox span{color:var(--slate-300);font-size:13px}
 .q-later{font-size:13px;color:var(--slate-400);align-self:flex-start;padding:0 4px 8px}
-.q-needpick{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.q-needpick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .q-npill{min-height:72px;padding:8px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:var(--radius-inset);border:2px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
 .q-npill svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .q-npill.on{border-color:var(--amber-400);background:var(--slate-700)}
@@ -541,7 +546,13 @@ function useLines() {
         return { ...l, materials };
       }),
     );
-  return { lines, setMinutes, remove, setQty };
+  const redraft = (key: string, alt: Alt) =>
+    setLines((all) =>
+      all.map((l) =>
+        l.key === key ? { ...l, ...alt, minutes: alt.ai, peers: null, redraftedFrom: l.title } : l,
+      ),
+    );
+  return { lines, setMinutes, remove, setQty, redraft };
 }
 
 /** A: Compact list. Every line on one screen; tap a line for its materials and scope. */
@@ -846,7 +857,58 @@ function Capped({
 
 type Verdict = { kind: 'ok' | 'unsure'; needs: string[] };
 type Route = 'message' | 'call' | 'visit';
-const NEEDS = ['a photo', 'a video', 'measurements', 'a visit', 'something else'];
+/** Other fixes the AI prepared with each draft line, each a whole job: steps, time, materials. */
+type Alt = Pick<
+  Line,
+  'title' | 'ai' | 'step' | 'steps' | 'assumptions' | 'materials' | 'excluded' | 'included'
+>;
+const ALTS: Record<string, Alt[]> = {
+  tap: [
+    {
+      title: 'Replace the kitchen tap',
+      ai: 90,
+      step: 15,
+      steps: [
+        'Isolate the water under the sink',
+        'Disconnect and remove the old tap',
+        'Fit the new tap and connectors',
+        'Water back on, test for leaks',
+      ],
+      assumptions: ['The isolation valves under the sink work', 'A standard single-hole sink fitting'],
+      materials: [{ name: 'Standard kitchen mixer tap', qty: 1 }],
+      excluded: ['Replacing the sink or worktop'],
+      included: [],
+    },
+    {
+      title: 'Reseal round the tap base',
+      ai: 45,
+      step: 15,
+      steps: ['Isolate the water', 'Tighten the tap fixing', 'Reseal round the base', 'Test for leaks'],
+      assumptions: ['The tap body is not cracked'],
+      materials: [{ name: 'Silicone sealant', qty: 1 }],
+      excluded: ['A new tap'],
+      included: [],
+    },
+  ],
+  wall: [
+    {
+      title: 'Replace the damaged plasterboard section',
+      ai: 240,
+      step: 30,
+      steps: [
+        'Cut out the damaged section to the studs',
+        'Fix a new plasterboard piece',
+        'Tape and fill the joins',
+        'Sand ready for paint',
+      ],
+      assumptions: ['No pipes or cables in the section', 'The studs are sound'],
+      materials: [{ name: 'Plasterboard sheet, 12.5mm', qty: 1 }],
+      excluded: ['Painting'],
+      included: [],
+    },
+  ],
+};
+const NEEDS = ['a photo', 'a video', 'measurements', 'a visit', 'a different fix', 'something else'];
 /** Simple outline icons for what would help, with a short word under each. */
 const NEED_ICONS: Record<string, { word: string; icon: ReactNode }> = {
   'a photo': {
@@ -874,6 +936,10 @@ const NEED_ICONS: Record<string, { word: string; icon: ReactNode }> = {
   'a visit': {
     word: 'Visit',
     icon: <path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5" />,
+  },
+  'a different fix': {
+    word: 'Wrong fix',
+    icon: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
   },
   'something else': {
     word: 'Other',
@@ -919,7 +985,8 @@ function askTemplate(
 ): Template {
   const needed = listWords(
     unsure.map(
-      (l) => `${needsWords(verdicts[l.key]!.needs.filter((n) => n !== 'a visit'))} of the ${thing(l)}`,
+      (l) =>
+        `${needsWords(verdicts[l.key]!.needs.filter((n) => n !== 'a visit' && n !== 'a different fix'))} of the ${thing(l)}`,
     ),
   );
   if (sentNow.length)
@@ -1297,7 +1364,8 @@ function VerdictPill({ verdict }: { verdict?: Verdict }) {
 
 /** B: One line at a time, swiped like the offer's photos. Photo, what is included, a big stepper. */
 function B({ full }: { full?: boolean }) {
-  const { lines, setMinutes, remove, setQty } = useLines();
+  const { lines, setMinutes, remove, setQty, redraft } = useLines();
+  const [altsFor, setAltsFor] = useState<string | null>(null);
   const { pay, busy } = usePay(lines);
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
@@ -1358,6 +1426,7 @@ function B({ full }: { full?: boolean }) {
                   Line {i + 1} of {lines.length}
                 </span>
                 <span style={{ display: 'flex', gap: 6 }}>
+                  {l.redraftedFrom && <span className="q-pill">Redrafted</span>}
                   <VerdictPill verdict={verdicts[l.key]} />
                   <BenPill line={l} />
                   <button
@@ -1549,6 +1618,11 @@ function B({ full }: { full?: boolean }) {
                 aria-label={`Needs ${n}`}
                 autoFocus={n === NEEDS[0]}
                 onClick={() => {
+                  if (n === 'a different fix') {
+                    setAltsFor(unsureFor);
+                    setUnsureFor(null);
+                    return;
+                  }
                   judge(unsureFor, { kind: 'unsure', needs: picked.includes(n) ? picked : [...picked, n] });
                   setUnsureFor(null);
                 }}
@@ -1561,6 +1635,48 @@ function B({ full }: { full?: boolean }) {
             ))}
           </div>
           <button className="q-link" onClick={() => setUnsureFor(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {altsFor && (
+        <div
+          className="q-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="A different fix"
+          onKeyDown={(e) => e.key === 'Escape' && setAltsFor(null)}
+        >
+          <b style={{ fontSize: 17 }}>A different fix</b>
+          <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
+            Pick the right job. It comes back to you to check, like any other line.
+          </span>
+          {(ALTS[altsFor] ?? []).map((alt, i) => (
+            <button
+              key={alt.title}
+              className="q-qbtn"
+              autoFocus={i === 0}
+              onClick={() => {
+                redraft(altsFor, alt);
+                setAltsFor(null);
+              }}
+            >
+              <span>{alt.title}</span>
+              <span className="q-cost" style={{ color: 'var(--slate-300)' }}>
+                about {quarterHours(alt.ai)}
+              </span>
+            </button>
+          ))}
+          <button
+            className="q-qbtn"
+            onClick={() => {
+              judge(altsFor, { kind: 'unsure', needs: ['a different fix'] });
+              setAltsFor(null);
+            }}
+          >
+            <span>Something else · the desk sorts it</span>
+          </button>
+          <button className="q-link" onClick={() => setAltsFor(null)}>
             Cancel
           </button>
         </div>
