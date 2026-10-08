@@ -370,8 +370,8 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   - **Message the customer** (the default): the desk asks for everything in one message, once, in
     its own voice. He sees the message before it goes, for example "We can price the dripping
     kitchen tap now. Could you send a photo and measurements of the hallway wall hole? Then we'll
-    send your quote." A checkbox, off by default: "Send the ready item as a quote now" (then the
-    message opens "Your quote for the dripping kitchen tap is on its way" and ends "the rest").
+    send your quote." **No partial quotes** (founder, 8 Oct 2026): a quote goes only when every line
+    is ready, so there is no "send the ready items now" choice.
   - **Call the customer**: through the Handy number; he updates the lines after.
   - **Book a visit**: the customer books it themselves
     from a link; Ben is not involved. "We'd like to pop round and take a proper look at the hallway
@@ -433,9 +433,7 @@ variables become `{{1}}`, `{{2}}` and so on, each with the sample value shown:
    to take a proper look at the {{items}} before we quote. Tap below to pick a time that suits
    you." URL button "Pick a time" with a dynamic suffix (the visit booking token). Samples: Alex;
    "hallway wall hole".
-4. `handy_quote_part_sent` (only if partial quotes are allowed, still undecided). "Hi
-   {{first_name}}, your quote for the {{ready_items}} is on its way. To price the rest we need
-   {{needed}}. You can reply here."
+4. ~~`handy_quote_part_sent`~~ dropped: no partial quotes (founder, 8 Oct 2026).
 
 Meta's rules the drafts already follow: no variable at the very start or end of the body, no two
 variables side by side, a sample for each. `needed`, `ready_items` and `items` are built from the
@@ -464,12 +462,9 @@ Backend this screen needs:
    customer's replies attach to each line's task, and the handyman is told the lines are back. A
    visit is booked by the customer from a booking link (roadmap); ruling 159 still counts a job that
    needs a survey as complex, so Ben can see it, but he does not book it. The call uses the
-   existing bridged call. "Send the ready items as a quote now" means a partial quote: a quote
-   version holding only the ready lines, with the rest following as extra work or a new version;
-   decide this before building it (see below).
+   existing bridged call. No partial quotes: a quote is sent only when every line is ready.
 
-Still open on this screen: material costs to the handyman (5 above); whether the customer sees the steps on their quote (recommended yes); whether
-a partial quote ("send the ready items now") is allowed, and how the rest joins it.
+Still open on this screen: material costs to the handyman (5 above); whether the customer sees the steps on their quote (recommended yes).
 
 ## Review page headline (founder, 8 Oct 2026)
 

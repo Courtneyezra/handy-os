@@ -1011,31 +1011,13 @@ const thing = (l: Line) => lower(l.title).replace(/^(fix|patch|put up) (the )?/,
 const listWords = (items: string[]) =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 const FIRST_NAME = 'Alex';
-function askTemplate(
-  sentNow: Line[],
-  unsure: Line[],
-  verdicts: Record<string, Verdict>,
-  ready: Line[],
-): Template {
+function askTemplate(unsure: Line[], verdicts: Record<string, Verdict>, ready: Line[]): Template {
   const needed = listWords(
     unsure.map(
       (l) =>
         `${needsWords(verdicts[l.key]!.needs.filter((n) => n !== 'a visit' && n !== 'a different fix'))} of the ${thing(l)}`,
     ),
   );
-  if (sentNow.length)
-    return {
-      id: 'handy_quote_part_sent',
-      parts: [
-        'Hi ',
-        { name: 'first_name', value: FIRST_NAME },
-        ', your quote for the ',
-        { name: 'ready_items', value: listWords(sentNow.map(thing)) },
-        ' is on its way. To price the rest we need ',
-        { name: 'needed', value: needed },
-        '. You can reply here.',
-      ],
-    };
   if (ready.length)
     return {
       id: 'handy_quote_more_info_part',
@@ -1467,7 +1449,6 @@ function B({ full }: { full?: boolean }) {
   const [threadAt, setThreadAt] = useState<number[] | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
-  const [sendReady, setSendReady] = useState(false);
   const [done, setDone] = useState<Route | null>(null);
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
@@ -1645,24 +1626,9 @@ function B({ full }: { full?: boolean }) {
                   {chosen !== 'call' && (
                     <TemplateBubble
                       template={
-                        chosen === 'visit'
-                          ? visitTemplate(unsure)
-                          : askTemplate(sendReady ? ready : [], unsure, verdicts, ready)
+                        chosen === 'visit' ? visitTemplate(unsure) : askTemplate(unsure, verdicts, ready)
                       }
                     />
-                  )}
-                  {ready.length > 0 && chosen === 'message' && (
-                    <label className="q-check">
-                      <input
-                        type="checkbox"
-                        checked={sendReady}
-                        onChange={(e) => setSendReady(e.target.checked)}
-                      />
-                      <span>
-                        Send the ready {ready.length === 1 ? 'item' : 'items'} as a quote now
-                        <span className="q-rsub">Otherwise one quote goes when they reply.</span>
-                      </span>
-                    </label>
                   )}
                 </div>
               )}
