@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { APPROVED_TEMPLATE_SETTING, systemActor } from '@handy-os/contracts';
+import { APPROVED_TEMPLATES, APPROVED_TEMPLATE_SETTING, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -96,6 +96,50 @@ describe('approved templates at the outbound gate', () => {
     });
     expect(providers.messaging.sent).toHaveLength(before);
   });
+
+  it.each(Object.values(APPROVED_TEMPLATES).map((template) => template.id))(
+    'refuses registry ContentSid %s as a purpose alias',
+    async (id) => {
+      const before = providers.messaging.sent.length;
+      expect(await send({}, seeded.first, id)).toMatchObject({
+        outcome: 'refused',
+        reason: 'window_shut',
+      });
+      expect(providers.messaging.sent).toHaveLength(before);
+    },
+  );
+
+  it.each(['invoice.whatsapp_template', 'invoice.reminder_whatsapp_template'])(
+    'retains the configured ContentSid path for %s',
+    async (key) => {
+      const id = randomUUID();
+      const sid = `HX${id.replaceAll('-', '')}`;
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx.insert(schema.settings).values({
+          businessId: scope.businessId,
+          id,
+          key,
+          value: { id: sid },
+          changedBy: systemActor('test'),
+        });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: systemActor('test'),
+          subjectId: id,
+          payload: { key },
+          idempotencyKey: randomUUID(),
+        });
+      });
+      expect(await send({ '1': 'Invoice reference' }, seeded.first, sid)).toMatchObject({
+        outcome: 'sent',
+        channel: 'whatsapp',
+      });
+      expect(providers.messaging.sent.at(-1)?.template).toEqual({
+        id: sid,
+        variables: { '1': 'Invoice reference' },
+      });
+    },
+  );
 
   it('refuses a template link variable when it has no value', async () => {
     const before = providers.messaging.sent.length;

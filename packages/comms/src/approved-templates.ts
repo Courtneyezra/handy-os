@@ -14,9 +14,7 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
     configured && typeof configured === 'object' && !Array.isArray(configured)
       ? (configured as Record<string, unknown>)
       : {};
-  const purpose = APPROVED_TEMPLATES[ref.id]
-    ? ref.id
-    : Object.keys(APPROVED_TEMPLATES).find((key) => APPROVED_TEMPLATES[key]!.id === ref.id);
+  const purpose = APPROVED_TEMPLATES[ref.id] ? ref.id : undefined;
   if (!purpose) {
     // Invoice templates have their own existing business configuration and fixed field mapping.
     const invoice = rows.find(
