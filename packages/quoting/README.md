@@ -114,8 +114,10 @@ script, and the fixture price list. No test calls a model.
 The customer's quote page (`apps/api`, `apps/web`), the deposit (`packages/money`), matching a
 service SKU to free text, the real catalogue, and the model client itself (`packages/agents` supplies
 it). Sending the approved quote's link is `deliverApprovedQuote`: the quote's own token, through the
-outbound gate. Production supplies the public site origin derived from `SITE_ADDRESS`; service callers may use
-the business setting `app.public_origin`. Missing configuration refuses delivery. Within the WhatsApp session the link goes as free text;
-outside it the outbound gate resolves the approved `quote_ready_link` template.
+outbound gate. Production supplies the public site origin derived from `SITE_ADDRESS`; service callers
+may supply `publicSiteOrigin` or use the business setting `app.public_origin`. The supplied origin takes
+precedence and must be HTTP(S), without credentials, a path, query or fragment. Missing or invalid
+configuration returns `false` without sending or undoing approval. Within the WhatsApp session the
+link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.

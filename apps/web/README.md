@@ -13,7 +13,8 @@ tracker and the web form:
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
   check and changes neither the quote nor his pay.
 - **The handyman's messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
-  with the quick messages, and only those outside the WhatsApp window.
+  with quick messages. See [S9 in the product guide](../../README.md#s9--messages-and-calls) for
+  messaging behavior when the WhatsApp window closes.
 - **The handyman's suggested day** (`/day`): his jobs in visit order, the drive between them, and his
   pay against the aim. It books nothing itself and the customer price is not on it; he can accept the
   open offers on it from there.

@@ -3,7 +3,13 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
 import type { TemplateRef } from './providers/types';
 
-/** Resolve every template inside the gate's business transaction, before checking the window. */
+/**
+ * Resolve templates inside the gate's business transaction, before checking the window.
+ * Callers name registry purposes, not ContentSids; configured invoice SIDs are the exception.
+ * `comms.approved_templates` maps purposes to SID strings or `{ id }` overrides for the same
+ * approved copy and slot mapping. Missing name/job/time slots use grammatical neutral values;
+ * a link must be supplied. Marketing classification comes from the registry, not the sender.
+ */
 export async function resolveApprovedTemplate(scope: BusinessScope, ref: TemplateRef) {
   const rows = await scope.tx
     .select({ key: schema.settings.key, value: schema.settings.value })

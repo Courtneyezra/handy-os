@@ -19,7 +19,7 @@ export class ProviderSendError extends Error {
   }
 }
 
-/** A template purpose (or configured invoice ContentSid). The gate resolves its business ContentSid. */
+/** At gate input: a registry purpose or configured invoice SID. At provider output: a resolved SID. */
 export interface TemplateRef {
   id: string;
   variables?: Readonly<Record<string, string>>;

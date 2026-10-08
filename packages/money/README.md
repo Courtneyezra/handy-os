@@ -169,8 +169,9 @@ invoice collection and its stricter opt-out rules are owned by
   that one channel, and gets no reminder; the unpaid invoice is on the operator's list from day 7
   (ruling 214).
 - Inside the 24-hour WhatsApp window the full notice goes as free text. Outside it the invoice and
-  each reminder go as an approved template, named by `invoice.whatsapp_template` and
-  `invoice.reminder_whatsapp_template`, each with the map of its numbered variables to the notice's
+  each reminder go as an approved template, configured by `invoice.whatsapp_template` and
+  `invoice.reminder_whatsapp_template`, each with a real Twilio ContentSid (`HX` plus 32 hex digits)
+  in `id` and the map of its numbered variables to the notice's
   invoice number, balance, due date and pay link. Both are unset until the captain submits the
   templates. With no template the same words go by SMS. A WhatsApp that fails, at once or in the
   provider's later status report, goes by SMS too: the invoice's senders say so in the comms
