@@ -17,12 +17,15 @@ These came out of it, and where anything later in this document conflicts, these
 3. **Onboarding covers the rules.** How pay, materials and sign-off work, and what happens after
    sending, are not repeated on screen.
 4. **One way to each thing.** One route to the conversation on a line page, not three.
-5. **Price first, bold, with the time in trade words right under it** (founder, 8 Oct 2026): the
-   offer's headline block is "£63" (56px, heaviest weight, amber), then "About 2½ hours" (24px,
-   white), then small "est. at your day rate · 2h 30m of work". Two-day: "£400", "2 days", "est. at
-   your day rate · 16h of work". The customer's timeframe moves into the location line ("12 min
-   drive · NG5 · wanted this week"). Read together the pair is the instant answer: what it pays and
-   how long it takes. This replaces the pay in the top right and the "Wanted this week" label above.
+5. **Price first, as a guide, read as one sentence: "About £63 / for 2½ hours' work"** (founder, 8
+   Oct 2026). Line one: a small amber "About" (22px) and the big bold amber "£63" (56px, heaviest
+   weight). Line two: "for 2½ hours' work" (24px, white). Line three, small: "Pay firms up after
+   your time check", the only reason the figure can move. Two-day: "About £400 / for 2 days' work".
+   `workWords(minutes)` gives the "for ..." form of the same plain scale ("an hour's work", "half a
+   day's work", "a full day's work", "2 days' work"). The review then shows the final figure plainly,
+   "Your pay £57", with no "about". The customer's timeframe sits in the location line ("12 min
+   drive · NG5 · wanted this week"). This replaces the top-right pay, the "est." notes and the
+   separate time headline.
    **Pay shows as a plain number at his day rate** (founder, 8 Oct 2026, leaning to Handy-set
    tiered day rates: see the money decision note). Top right of the offer: "£63" (30px, heaviest
    weight, amber) and under it "est. · Standard day rate". No range line or dot: the founder found

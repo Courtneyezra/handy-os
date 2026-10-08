@@ -112,6 +112,8 @@ const css = `
 .v-paybig{font-size:30px;font-weight:800;line-height:1;color:var(--amber-400)}
 .v-paynote{font-size:12px;color:var(--slate-400)}
 .v-priceunit{display:flex;flex-direction:column;gap:2px}
+.v-priceline{display:flex;align-items:baseline;gap:8px}
+.v-about{font-size:22px;font-weight:700;color:var(--amber-400)}
 .v-pricebig{font-size:56px;font-weight:800;line-height:1;color:var(--amber-400);letter-spacing:-1px}
 .v-unitbig{font-size:24px;font-weight:800;color:var(--white)}
 .v-exact{font-size:13px;color:var(--slate-400)}
@@ -304,6 +306,17 @@ function B(s: S) {
  * phone. Hours for small jobs, halves of the day for middling ones, days for big ones.
  */
 const half = (n: number) => String(n).replace(/\.5$/, '½').replace(/^0½$/, '½');
+/** The same scale, worded to follow "for": "for 2½ hours' work", "for half a day's work". */
+export function workWords(minutes: number): string {
+  if (minutes < 60) return "under an hour's work";
+  if (minutes <= 180) {
+    const h = Math.round(minutes / 30) / 2;
+    return h === 1 ? "an hour's work" : `${half(h)} hours' work`;
+  }
+  if (minutes <= 300) return "half a day's work";
+  if (minutes <= 540) return "a full day's work";
+  return `${half(Math.round(minutes / 240) / 2)} days' work`;
+}
 export function sizeWords(minutes: number): string {
   if (minutes < 60) return 'Under an hour';
   if (minutes <= 180) {
@@ -749,13 +762,14 @@ function C(s: S) {
       <div className="v-card">
         <div
           className="v-priceunit"
-          aria-label={`Estimated pay ${(s.days ?? 1) > 1 ? '£400' : '£63'} at your day rate, ${sizeWords((s.days ?? 1) > 1 ? 960 : 150)} of work`}
+          aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}. Pay firms up after your time check.`}
         >
-          <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
-          <span className="v-unitbig">{sizeWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
-          <span className="v-exact">
-            est. at your day rate · {(s.days ?? 1) > 1 ? '16h' : exact(150)} of work
+          <span className="v-priceline" aria-hidden="true">
+            <span className="v-about">About</span>
+            <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
           </span>
+          <span className="v-unitbig">for {workWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
+          <span className="v-exact">Pay firms up after your time check</span>
         </div>
         {!s.media && (
           <div>
