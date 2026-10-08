@@ -183,7 +183,13 @@ describe('what stops a turn before anything is composed', () => {
     const door = tapDoor(['never written'], {
       detectOptOut: (body) => (/^\s*stop\s*$/i.test(body) ? { keyword: 'STOP' } : null),
     });
-    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'STOP' });
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'STOP',
+      media: [
+        { id: 'stop-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
 
     expect(result.decision).toBe('hold');
     expect(door.models.calls).toHaveLength(0);
@@ -222,7 +228,20 @@ describe('what stops a turn before anything is composed', () => {
       since: new Date().toISOString(),
     };
     const calls = door.models.calls.length;
-    const second = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+    const second = await door.message({
+      from: DRAMA_PHONE,
+      text: 'NG9 2AB',
+      media: [
+        {
+          id: 'controlled-photo',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: null,
+          url: null,
+          description: null,
+        },
+      ],
+    });
 
     expect(second.result.delivered).toBe(false);
     expect(second.result.note).toMatch(/in control of this customer/);
@@ -1175,7 +1194,7 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
 });
 
 describe('media receipt before analysis', () => {
-  it('acknowledges while a fake photo analyser is still pending, then rejects a stale wait-for-photos reply', async () => {
+  it('acknowledges while a fake photo analyser is still pending', async () => {
     let finish!: () => void;
     let started!: () => void;
     const analysing = new Promise<void>((resolve) => {
@@ -1184,7 +1203,7 @@ describe('media receipt before analysis', () => {
     const pending = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const door = tapDoor(["No rush, I'll wait for the photos.", 'Got it.'], {
+    const door = tapDoor(['Got it.'], {
       scoping: {
         describe: async () => {
           started();
@@ -1211,7 +1230,78 @@ describe('media receipt before analysis', () => {
     expect(door.gate.sent.map((m) => m.body)).toEqual(["Got that, thanks. I'll have a look."]);
     finish();
     await reply;
-    expect(door.gate.sent.map((m) => m.body).join(' ')).not.toMatch(/wait for the photos/);
+    expect(door.gate.sent.filter((m) => m.body === "Got that, thanks. I'll have a look.")).toHaveLength(1);
+  });
+
+  it.each(['image', 'video'] as const)(
+    'allows a promise of more photos alongside a received %s',
+    async (kind) => {
+      const door = tapDoor(["No rush, I'll wait for the photos."], {
+        models: { router: () => routerReading({ turnKind: 'promise_of_more' }) },
+      });
+      const reply = await door.message({
+        from: DRAMA_PHONE,
+        text: "I'll send photos of the other room later",
+        media: [
+          {
+            id: 'received-media',
+            kind,
+            mime: kind === 'image' ? 'image/jpeg' : 'video/mp4',
+            path: null,
+            url: null,
+            description: {
+              kind,
+              description: 'A room',
+              confidence: 'high',
+              model: 'fake',
+              at: '2026-10-06T12:00:00Z',
+            },
+          },
+        ],
+      });
+      expect(reply.result, JSON.stringify(reply.result)).toMatchObject({ delivered: true });
+      expect(reply.result.composerCalls).toBe(1);
+      expect(reply.received.join(' ')).toMatch(/wait for the photos/);
+      expect(reply.file.held).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    { intent: 'stop_messaging', party: 'customer' },
+    { intent: 'not_a_customer', party: 'someone_else' },
+    { intent: 'sales', party: 'someone_else' },
+  ])('sends no receipt when the router reads $intent', async ({ intent, party }) => {
+    let analysed = false;
+    const door = tapDoor(['never written'], {
+      models: {
+        router: () => routerReading({ intent, party, asks: [{ intent, words: 'do not contact me again' }] }),
+      },
+      scoping: {
+        describe: async () => {
+          analysed = true;
+          return { ok: false, reason: 'fake analysis unavailable' };
+        },
+      },
+    });
+    const reply = await door.message({
+      from: DRAMA_PHONE,
+      text: 'The damage shown in this picture covers the whole room and I have already made other arrangements to repair it, so do not contact me again.',
+      media: [
+        {
+          id: 'silent-media',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: '/tmp/fake-photo',
+          url: null,
+          description: null,
+        },
+      ],
+    });
+    expect(reply.result.delivered).toBe(false);
+    expect(door.gate.asked).toHaveLength(0);
+    expect(door.calls('specialist')).toBe(0);
+    expect(door.calls('composer')).toBe(0);
+    expect(analysed).toBe(false);
   });
 
   it('allows waiting for another angle after an earlier photo arrived', async () => {

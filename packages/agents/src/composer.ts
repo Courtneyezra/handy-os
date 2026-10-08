@@ -911,9 +911,7 @@ export function buildComposerUser(input: ComposeInput): string {
     `Turn kind: ${route.turnKind}. Subjects: ${route.subjects.join(', ')}. Exceptions: ${route.exceptions.join(', ') || 'none'}.`,
   );
   if (turn.media.length)
-    lines.push(
-      "Photos or videos arrived on this turn, even if they haven't been analysed. Acknowledge this receipt; do not say you're waiting for this media or ask them to send it again. They may still promise to send more media later.",
-    );
+    lines.push(`Media received on this turn: ${mediaCountLabel(turn.media)}. Analysis may still be pending.`);
   // Greet once per conversation (T11): whether anything has already gone to them on this file is read from the thread, not left to the model.
   // On email the sender writes the greeting.
   if (composerChannelFor(party, turn, input.now ?? new Date(), input.channel) !== 'email')
