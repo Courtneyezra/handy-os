@@ -194,6 +194,12 @@ export async function recordJobCustomerTimeframe(
       .from(jobs)
       .where(mine)
       .for('update');
+    const idempotencyKey = `job.customer_timeframe_recorded:${input.jobId}:${input.fact.id}`;
+    const [recorded] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+    if (recorded) return;
     if (
       job &&
       (job.customerTimeframe?.urgency !== timeframe.data.urgency ||
@@ -206,7 +212,7 @@ export async function recordJobCustomerTimeframe(
         actor: input.by,
         subjectId: input.jobId,
         payload: {},
-        idempotencyKey: `job.customer_timeframe_recorded:${input.jobId}:${input.fact.id}`,
+        idempotencyKey,
         jobId: input.jobId,
       });
     }
