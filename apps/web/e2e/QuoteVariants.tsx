@@ -175,8 +175,8 @@ const css = `
 .q-g{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--slate-400)}
 .q-g i{width:12px;height:12px;border-radius:50%;background:var(--slate-700);border:2px solid var(--slate-600)}
 .q-g.ben i{border-style:dashed;background:none}
-.q-pace{font-size:20px;line-height:22px;height:22px;filter:grayscale(1);opacity:.55}
-.q-g.on .q-pace{filter:none;opacity:1}
+.q-pace{width:24px;height:24px;fill:none;stroke:var(--slate-500);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.q-g.on .q-pace{stroke:var(--amber-400)}
 .q-g.on i{background:var(--amber-400);border-color:var(--amber-400);width:16px;height:16px}
 .q-g.on span{color:var(--white);font-weight:700}
 .q-link[disabled]{opacity:.35;cursor:default}
@@ -452,6 +452,30 @@ function A({ full }: { full?: boolean }) {
   );
 }
 
+/** Quick: a sitting rabbit in outline, ears up. */
+function Rabbit() {
+  return (
+    <>
+      <path d="M5 19c0-4.4 3.1-7.5 7-7.5 2.6 0 4.5 1.6 4.5 3.8 0 2.2-1.5 3.7-3.7 3.7H5z" />
+      <circle cx="16.5" cy="9.5" r="2.5" />
+      <path d="M15.6 7.2 14.5 2.5M17.6 7.1l1.3-4.4" />
+      <circle cx="4" cy="16" r="1" />
+    </>
+  );
+}
+
+/** Slow: a tortoise in outline, shell up, head out. */
+function Tortoise() {
+  return (
+    <>
+      <path d="M3 16.5c0-4.2 3.6-7.5 8-7.5s8 3.3 8 7.5z" />
+      <path d="M8 16.5l3-4.5 3 4.5" />
+      <path d="M19 14.5h1.8a1.6 1.6 0 0 1 0 3.2H19" />
+      <path d="M6 16.5v2.5M15 16.5v2.5" />
+    </>
+  );
+}
+
 /** Where his time sits: the steps he may take himself, and beyond them Ben. */
 function StepGrid({ line }: { line: Line }) {
   const off = stepsOff(line);
@@ -474,9 +498,9 @@ function StepGrid({ line }: { line: Line }) {
           <i />
           <span className={m === 0 ? 'q-gmid' : undefined}>{label(line.ai + m * line.step)}</span>
           {Math.abs(m) > 1 && (
-            <b className="q-pace" aria-hidden="true">
-              {m < 0 ? '🐇' : '🐢'}
-            </b>
+            <svg className="q-pace" viewBox="0 0 24 24" aria-hidden="true">
+              {m < 0 ? <Rabbit /> : <Tortoise />}
+            </svg>
           )}
         </div>
       ))}

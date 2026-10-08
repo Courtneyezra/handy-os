@@ -132,8 +132,9 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 - **Time stepper**: the big time, and under it **"Most popular"** in bold (or "Most popular: 1h" when
   he has stepped away), only when real data backs it (backend 1). Otherwise "Usually takes 1h".
 - **Step track**: five marks, two steps either side of the usual time, each labelled with its time
-  only; the middle time slightly larger (14px against 11px). A rabbit under the shortest and a
-  tortoise under the longest, greyed until reached. The outer marks are outside his envelope:
+  only; the middle time slightly larger (14px against 11px). A simple outline rabbit under the shortest and
+  outline tortoise under the longest (drawn in the prototype as `Rabbit` and `Tortoise`), muted
+  grey until reached, then amber. The outer marks are outside his envelope:
   reaching one puts a "Goes to Ben" pill on the line.
 - **Materials · paid back at cost** (in the materials sheet): each a pill with − and + built in (44px
   each) and its line cost ("£25.00"); nought removes it; a short list of likely materials for the
@@ -192,8 +193,7 @@ Backend this screen needs:
    version holding only the ready lines, with the rest following as extra work or a new version;
    decide this before building it (see below).
 
-Still open on this screen: material costs to the handyman (5 above); whether the rabbit and tortoise
-become thin outlines; whether the customer sees the steps on their quote (recommended yes); whether
+Still open on this screen: material costs to the handyman (5 above); whether the customer sees the steps on their quote (recommended yes); whether
 a partial quote ("send the ready items now") is allowed, and how the rest joins it.
 
 ## Rules that still apply
