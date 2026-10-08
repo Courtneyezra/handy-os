@@ -43,7 +43,7 @@ const css = `
 .v-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:var(--radius-pill);font-size:14px;font-weight:600;background:var(--slate-800);color:var(--white)}
 .v-light .v-chip{background:var(--white);color:var(--slate-900);border:1px solid var(--slate-200)}
 .v-chip svg{width:16px;height:16px;flex:none}
-.v-mat{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--amber-100);color:var(--amber-800);align-self:flex-start}
+.v-mat{font-size:12px;font-weight:600;padding:3px 10px;border-radius:var(--radius-pill);background:none;border:1px solid var(--slate-600);color:var(--slate-300);align-self:flex-start}
 .v-strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -18px;padding:0 18px}
 .v-th{position:relative;flex:none;width:112px;height:112px;border-radius:var(--radius-inset);overflow:hidden;scroll-snap-align:start;border:0;padding:0;background:var(--slate-700);cursor:pointer}
 .v-th img{width:100%;height:100%;object-fit:cover;display:block}
