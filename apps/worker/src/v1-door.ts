@@ -218,6 +218,15 @@ export function createV1Door(
           missing: [],
         };
       return scopingReading({
+        ...(/No rush, any time in the next couple of weeks\./.test(currentText)
+          ? {
+              customerTimeframe: {
+                urgency: 'next_two_weeks',
+                byDate: null,
+                label: 'No rush, any time in the next couple of weeks.',
+              },
+            }
+          : {}),
         facts: [
           {
             key: 'job_type',
@@ -370,6 +379,7 @@ export function createV1Door(
     await addTestHandyman(db, business, { skills: [skill], base: milesNorth(1), now: at });
     await addTestHandyman(db, business, { skills: [skill], base: milesNorth(3), now: at });
     const jobId = await addTestJob(db, business, {
+      priced: true,
       skills: [skill],
       customerPartyId: business.parties.customer,
     });
@@ -687,6 +697,14 @@ export function createV1Door(
           )
         )[0];
         if (!open) throw new Error('there is no open offer to answer');
+        if (journey.id === 'lead-to-handyman-approved-quote') {
+          const [timed] = await admin<{ customer_timeframe: { urgency: string; label: string } | null }>(
+            'select customer_timeframe from jobs where id = $1',
+            [play.jobId],
+          );
+          if (timed?.customer_timeframe?.urgency !== 'next_two_weeks')
+            throw new Error('the offer job lost the customer timeframe');
+        }
         if (journey.id === 'lead-to-handyman-approved-quote')
           requireHandymanDelivery(open.contractor_party_id, 'A job has been offered to you.');
         const by = await withBusiness(db, business, (scope) =>

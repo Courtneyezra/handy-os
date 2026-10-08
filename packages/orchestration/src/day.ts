@@ -7,7 +7,7 @@
  * only packed onto a day it does not know about, so the packer does. Travel is not capacity. A job longer than one working
  * day is left off this single-day plan; booking it across days comes later.
  */
-import type { SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
+import type { CustomerTimeframe, SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
 import { JOB_STAGES } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
@@ -53,6 +53,7 @@ export interface DayOptions {
 }
 
 interface JobFacts {
+  customerTimeframe: CustomerTimeframe | null;
   jobId: string;
   title: string;
   postcode: string | null;
@@ -196,6 +197,7 @@ function pack(
   for (const job of ordered) {
     const scored: Array<{ day: string; grouped: boolean; aimGapPence: number; plan: DayPlan }> = [];
     for (const day of diary) {
+      if (job.customerTimeframe?.byDate && day.day > job.customerTimeframe.byDate) continue;
       if (!canTake(day, job.durationMinutes, used.get(day.day) ?? 0)) continue;
       const existing = (placed.get(day.day)?.jobs ?? []).map(toStop);
       const score = insertionScore(existing, toStop(job), drive, settings, shapeOf(day, now));
@@ -248,6 +250,7 @@ async function loadJobFacts(scope: BusinessScope, jobId: string): Promise<JobFac
   const [row] = await scope.tx
     .select({
       jobId: jobs.id,
+      customerTimeframe: jobs.customerTimeframe,
       title: objectives.title,
       postcode: properties.postcode,
       latitude: properties.latitude,
@@ -265,6 +268,7 @@ async function loadJobFacts(scope: BusinessScope, jobId: string): Promise<JobFac
   const minutes = await durations(scope, [jobId]);
   return {
     jobId: row.jobId,
+    customerTimeframe: row.customerTimeframe,
     title: row.title,
     postcode: row.postcode,
     latitude: row.latitude,
@@ -285,6 +289,7 @@ async function loadOpenWork(
   const offered = await scope.tx
     .select({
       jobId: jobs.id,
+      customerTimeframe: jobs.customerTimeframe,
       title: objectives.title,
       postcode: properties.postcode,
       latitude: properties.latitude,
@@ -313,6 +318,7 @@ async function loadOpenWork(
   const held = await scope.tx
     .select({
       jobId: jobs.id,
+      customerTimeframe: jobs.customerTimeframe,
       title: objectives.title,
       postcode: properties.postcode,
       latitude: properties.latitude,
@@ -341,6 +347,7 @@ async function loadOpenWork(
   const remember = (
     row: {
       jobId: string;
+      customerTimeframe: CustomerTimeframe | null;
       title: string;
       postcode: string | null;
       latitude: number | null;
@@ -354,6 +361,7 @@ async function loadOpenWork(
     if (row.jobId === except) return;
     byJob.set(row.jobId, {
       jobId: row.jobId,
+      customerTimeframe: row.customerTimeframe,
       title: row.title,
       postcode: row.postcode,
       latitude: row.latitude,
@@ -446,6 +454,7 @@ async function bestFit(
   const used = new Map(packed.map((day) => [day.day, day.used]));
   let best: { aimGapPence: number; addedDriveMinutes: number } | null = null;
   for (const day of diary) {
+    if (candidate.customerTimeframe?.byDate && day.day > candidate.customerTimeframe.byDate) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
@@ -499,7 +508,10 @@ export async function routedDayMatch(
     const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
     fits.push({ ...fit, matcherRank: index, candidate });
   }
-  return rankByAim(fits).map((item) => item.candidate);
+  const result = rankByAim(fits).map((item) => item.candidate);
+  return facts.customerTimeframe?.urgency === 'urgent'
+    ? result.sort((a, b) => a.firstFreeDay.localeCompare(b.firstFreeDay))
+    : result;
 }
 
 /** The handyman who already holds the job: its live lead, else the one with the open offer. */
@@ -570,6 +582,7 @@ export async function suggestedDates(
   const used = new Map(packed.map((day) => [day.day, day.used]));
   const dates: Required<SuggestedDate>[] = [];
   for (const day of diary) {
+    if (candidate.customerTimeframe?.byDate && day.day > candidate.customerTimeframe.byDate) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));

@@ -487,6 +487,12 @@ export function checkDate(input: GuardInput): GuardVerdict {
   // Each sentence against its own source (`§drift` row 107): the diary, or the customer's CRM record (an
   // invoice's dates, a visit day), as this run read it and as it stands behind THAT sentence (`factsBehind`).
   for (const sentence of sentencesOf(reply)) {
+    // This optional preference question offers no visit or date. No other date claim is exempt.
+    if (
+      input.proposedSubject === 'timeframe' &&
+      sentence.trim() === 'Is this urgent or any time in the next couple of weeks?'
+    )
+      continue;
     const matches = [...allOf(RE_DATE_TIME_DURATION, sentence), ...ordinalDays(sentence)].filter(
       (match) => input.speaker !== 'handyman' || !handymanArrivalTime(match),
     );
@@ -901,7 +907,7 @@ function asksWhere(sentence: string): boolean {
 const BEFORE_ACCEPTANCE: readonly CaseFile['stage'][] = ['first_contact', 'scoping', 'ready', 'quoted'];
 
 export function checkAskLedger(input: GuardInput): GuardVerdict {
-  const subjects = ['media', 'postcode', 'access', 'someone_in', 'job'];
+  const subjects = ['media', 'postcode', 'access', 'someone_in', 'job', 'timeframe'];
   // Before the quote is accepted the desk asks only what is needed to price the job (the captain's
   // answer 257, 3 Oct 2026): parking, access, keys and whether someone will be in are day-of-job
   // questions and wait for the booking. Scoping no longer proposes any; this is the belt on the
@@ -941,6 +947,8 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
       (x) => sentenceAsks(x, subject) && !(proposed && subject !== proposed && sentenceAsks(x, proposed)),
     );
     if (!asking.length) continue;
+    if (subject === 'timeframe' && everAsked(input.file, 'timeframe'))
+      return fail('the reply asks for a timeframe again; it is optional and asked once');
     if (subject === 'media' && everAsked(input.file, 'media'))
       return fail('the reply asks for a photo again; photos are asked for once');
     if (askedUnanswered(input.file, subject) && subject !== proposed)

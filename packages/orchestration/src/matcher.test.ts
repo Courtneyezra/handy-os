@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 /**
  * Who a job is put to: skills, area and availability decide it, nearest first, and nothing a
  * handyman said to an earlier offer comes into it.
@@ -8,7 +9,7 @@ import { openEnquiryJob } from '@handy-os/desk';
 import { draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -80,6 +81,7 @@ describe('skills', () => {
     const skill = newSkill();
     const jobId = await job({ skills: [skill], minutes: 90, location: milesNorth(2) });
     expect(await inFirst((scope) => jobNeeds(scope, jobId))).toEqual({
+      customerTimeframe: null,
       skills: [skill],
       accreditations: [],
       minutes: 90,
@@ -292,5 +294,35 @@ describe('the order, and what is left out of it', () => {
         setContractorProfile(scope, { partyId: who, skills: [is], radiusMiles: 0, by: partyActor(who) }),
       ),
     ).rejects.toThrow(/radiusMiles/);
+  });
+});
+
+describe('timeframe matching', () => {
+  it('prefers soonest for urgent work and excludes availability after an explicit deadline', async () => {
+    const skill = newSkill();
+    const near = await handyman({ skills: [skill], base: milesNorth(1), days: [3] });
+    const soon = await handyman({ skills: [skill], base: milesNorth(3), days: [2] });
+    const jobId = await job({ skills: [skill] });
+    expect(await ids(jobId)).toEqual([near, soon]);
+    const change = async (urgency: 'urgent' | 'by_date' | 'flexible', byDate: string | null) =>
+      inFirst(async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ customerTimeframe: { urgency, byDate, label: 'invented timing' } })
+          .where(eq(schema.jobs.id, jobId));
+        await appendEvent(scope, {
+          type: 'job.customer_timeframe_recorded',
+          actor: systemActor('test'),
+          subjectId: jobId,
+          payload: {},
+          idempotencyKey: `test:timeframe:${jobId}:${urgency}`,
+        });
+      });
+    await change('urgent', null);
+    expect(await ids(jobId)).toEqual([soon, near]);
+    await change('by_date', '2026-10-06');
+    expect(await ids(jobId)).toEqual([soon]);
+    await change('flexible', null);
+    expect(await ids(jobId)).toEqual([near, soon]);
   });
 });

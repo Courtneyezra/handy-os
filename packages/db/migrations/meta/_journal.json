@@ -260,6 +260,20 @@
       "when": 1791366968662,
       "tag": "0036_fluffy_freak",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1791438852223,
+      "tag": "0037_customer_timeframe",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1791439069613,
+      "tag": "0038_offers_require_price",
+      "breakpoints": true
     }
   ]
 }

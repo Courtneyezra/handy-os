@@ -35,6 +35,7 @@
  * ever the work we do, so the quote drafted from it never carries the regulated item.
  */
 import { z } from 'zod';
+import { CustomerTimeframe } from '@handy-os/contracts';
 import {
   turnsAsRead,
   answered,
@@ -103,6 +104,7 @@ export const FACT_KEYS = [
 ] as const;
 
 export const specialistOutputSchema = z.object({
+  customerTimeframe: CustomerTimeframe.nullable().optional(),
   facts: z
     .array(
       z.object({
@@ -163,6 +165,7 @@ export function clampJobUnknowns(labels: readonly string[]): string[] {
 
 const SYSTEM = [
   "You are the Scoping specialist for a small handyman business's desk. You never write to the customer. You read the thread and return facts about the job with no prose.",
+  'customerTimeframe: when the customer gives timing for this job, extract urgency (urgent, this_week, next_two_weeks, flexible, by_date or null), byDate (ISO date only for an explicit unambiguous deadline, otherwise null), and label (short exact words from the customer). Never infer urgency from the defect or invent a deadline. Missing timing is null. A timeframe is a preference, never a booking promise.',
   'Facts, each with a short value: job_type (what the job is, e.g. "leaking kitchen tap", "replace one fence panel"; when there are several jobs, list them in one value; only work we do: never gas work (a boiler, a combi, a gas hob, fire or appliance) or asbestos work, which we do not take on, so a message asking for a boiler removal and a ceiling repair has job_type "ceiling repair" and one asking only for gas or asbestos work has no job_type; a boiler cupboard or casing is joinery and ours, and so is artex), job_detail (a detail that matters for pricing, one per fact), location (a postcode, an outward code like NG9, or a named area, exactly as they gave it), access (parking near them), someone_in (whether someone will be in to let us in, or a key safe or keys), prefers_text ("true" when they say text only or cannot take calls), already_rung ("true" when they say they already called us), media_declined ("true" when they decline to send photos), customer_name (if they give it), promise_of_more ("true" when they promise to send something later).',
   'Only what the thread supports. Never invent. Never a figure of money.',
   'Photo descriptions help you understand what the customer asked for. A defect, damage or wear seen only in a photo is not a job_detail and not part of job_type unless the customer asked for that work.',
@@ -487,6 +490,23 @@ async function scopeThrough(
     });
     calls.push(res.record);
     if (res.output) {
+      const timeframe = res.output.customerTimeframe;
+      if (timeframe && turn.body.includes(timeframe.label)) {
+        const rec = recordFact(
+          file,
+          {
+            key: 'customer_timeframe',
+            value: JSON.stringify(timeframe),
+            source: { kind: 'thread', turnId: turn.id },
+            by,
+          },
+          deps,
+        );
+        if (rec.ok) {
+          factIds.push(rec.value.id);
+          answered(file, 'timeframe', deps);
+        }
+      }
       for (const f of res.output.facts) {
         let value = f.value.trim();
         if (f.key === 'location') {

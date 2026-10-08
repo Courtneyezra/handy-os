@@ -1117,6 +1117,8 @@ export const RE_JOB_PART =
   /\b(?:which|what) (?:area|part) of (?:it|that|this|the (?!city|town|county|country)\w+)\b/gi;
 
 export const SUBJECT_WORDS: Record<string, RegExp> = {
+  timeframe:
+    /\b(?:urgent|urgency|timeframe|time frame|next (?:couple of |two )?weeks|this week|flexible|how soon)\b/i,
   media: /\b(?:photo|photos|picture|pictures|pic|pics|video|videos|snap|snaps|image|images|footage|clip)\b/i,
   // Only an ask about where THEY are: "whereabouts does it catch" and "where is it sticking" are job questions.
   postcode:
@@ -1238,7 +1240,7 @@ export function textAsks(text: string, subject: string): boolean {
  */
 export function asksProposed(text: string, subject: string): boolean {
   if (textAsks(text, subject)) return true;
-  const others = ['media', 'postcode', 'access', 'someone_in'].filter((o) => o !== subject);
+  const others = ['media', 'postcode', 'access', 'someone_in', 'timeframe'].filter((o) => o !== subject);
   return sentencesOf(text).some(
     (s) => s.includes('?') && scopingQuestionCount(s) > 0 && !others.some((o) => sentenceAsks(s, o)),
   );

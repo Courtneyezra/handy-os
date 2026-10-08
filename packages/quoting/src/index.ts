@@ -206,3 +206,5 @@ export {
   type ServiceSku,
   type SkuLookup,
 } from './sku';
+
+export { payOf } from './pay';

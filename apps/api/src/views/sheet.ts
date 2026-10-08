@@ -162,6 +162,7 @@ export async function jobSheet(
 
   const sheet: JobSheet = {
     job: record.card,
+    ...(record.card.customerTimeframe ? { customerTimeframe: record.card.customerTimeframe } : {}),
     viewer,
     scope: { summary: record.scopeSummary, version: record.scopeVersion },
     tasks: work,

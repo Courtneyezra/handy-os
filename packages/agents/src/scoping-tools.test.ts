@@ -175,6 +175,8 @@ describe('readiness and next_question', () => {
     expect(nextQuestion(file, [])?.subject).toBe('postcode');
     recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
     // Parking and whether someone will be in are day-of-job questions and are never in the order before acceptance (answer 257).
+    expect(nextQuestion(file)?.subject).toBe('timeframe');
+    ask(file, 'timeframe');
     expect(nextQuestion(file)?.subject).toBe('media');
     ask(file, 'media');
     expect(nextQuestion(file)).toBeNull();
@@ -191,6 +193,8 @@ describe('readiness and next_question', () => {
     });
     ask(file, 'job');
     // Unanswered, it is never asked again; answered or not, no further job detail is asked on a ready conversation.
+    expect(nextQuestion(file, ['what the wall is made of'])?.subject).toBe('timeframe');
+    ask(file, 'timeframe');
     expect(nextQuestion(file, ['what the wall is made of'])?.subject).toBe('media');
     answered(file, 'job');
     expect(nextQuestion(file, ['what the wall is made of'])?.subject).toBe('media');
@@ -202,6 +206,8 @@ describe('readiness and next_question', () => {
     recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
     expect(QUESTION_ORDER).not.toContain('access');
     expect(QUESTION_ORDER).not.toContain('someone_in');
+    expect(nextQuestion(file)?.subject).toBe('timeframe');
+    ask(file, 'timeframe');
     expect(nextQuestion(file)?.subject).toBe('media');
     ask(file, 'media');
     for (const stage of ['scoping', 'ready', 'quoted'] as const) {
@@ -438,6 +444,8 @@ describe('readiness and next_question', () => {
     recordFact(declined, { key: 'access', value: 'fine', source: thread(declined), by: 'scoping' });
     recordFact(declined, { key: 'someone_in', value: 'yes', source: thread(declined), by: 'scoping' });
     recordFact(declined, { key: 'media_declined', value: 'true', source: thread(declined), by: 'scoping' });
+    expect(nextQuestion(declined)?.subject).toBe('timeframe');
+    ask(declined, 'timeframe');
     expect(nextQuestion(declined)).toBeNull();
     const received = fixture('the tap', [
       { id: 'm1', kind: 'image', mime: 'image/png', path: '/tmp/x', url: null, description: null },
@@ -446,6 +454,8 @@ describe('readiness and next_question', () => {
     recordFact(received, { key: 'location', value: 'NG7 2PQ', source: thread(received), by: 'scoping' });
     recordFact(received, { key: 'access', value: 'fine', source: thread(received), by: 'scoping' });
     recordFact(received, { key: 'someone_in', value: 'yes', source: thread(received), by: 'scoping' });
+    expect(nextQuestion(received)?.subject).toBe('timeframe');
+    ask(received, 'timeframe');
     expect(nextQuestion(received)).toBeNull();
   });
 });
@@ -694,5 +704,30 @@ describe('gas beside work we do (the ruling of 18 Sep 2026)', () => {
     expect(workBesideRegulated('combi', 'new combi')).toBeNull();
     expect(workBesideRegulated('boiler', null)).toBeNull();
     expect(workBesideRegulated('boiler', '  ')).toBeNull();
+  });
+});
+
+describe('optional timeframe', () => {
+  it('asks once, never holds readiness, and skips a volunteered preference', () => {
+    const file = fixture();
+    recordFact(file, { key: 'job_type', value: 'leaking tap', source: thread(file), by: 'scoping' });
+    recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
+    ask(file, 'media');
+    expect(nextQuestion(file)?.subject).toBe('timeframe');
+    expect(readiness(file).ready).toBe(true);
+    ask(file, 'timeframe');
+    expect(nextQuestion(file)).toBeNull();
+    answered(file, 'timeframe');
+    expect(nextQuestion(file)).toBeNull();
+    const other = fixture();
+    recordFact(other, { key: 'job_type', value: 'leaking tap', source: thread(other), by: 'scoping' });
+    recordFact(other, { key: 'location', value: 'NG9 2AB', source: thread(other), by: 'scoping' });
+    recordFact(other, {
+      key: 'customer_timeframe',
+      value: JSON.stringify({ urgency: 'flexible', byDate: null, label: 'no rush' }),
+      source: thread(other),
+      by: 'scoping',
+    });
+    expect(nextQuestion(other)?.subject).not.toBe('timeframe');
   });
 });

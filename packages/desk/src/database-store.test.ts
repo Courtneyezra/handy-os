@@ -16,7 +16,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { holdItem, setStage } from './case-file';
+import { holdItem, setStage, recordFact } from './case-file';
 import { listOpenExceptions, resolveException } from './exceptions';
 import {
   CaseFileConflictError,
@@ -369,5 +369,31 @@ describe('V1 completed job to repeat enquiry', () => {
     );
     const [unbound] = await t.admin('select property_id, scope from jobs where id = $1', [stranger.jobId]);
     expect(unbound).toMatchObject({ property_id: null, scope: {} });
+  });
+});
+
+describe('job timeframe persistence', () => {
+  it('persists customer words on the job, emits an empty event, and does not repeat it on a retry', async () => {
+    const held = await kept(seeded.first.parties.vatContractor);
+    const timeframe = { urgency: 'by_date', byDate: '2026-10-20', label: 'before 20 October' };
+    recordFact(held.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(timeframe),
+      source: { kind: 'thread', turnId: held.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    const saved = await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }));
+    await inBusiness((scope) => saveCaseFile(scope, saved, { by: TEST }));
+    const [job] = await t.admin<{ customer_timeframe: unknown }>(
+      'select customer_timeframe from jobs where id = $1',
+      [held.jobId],
+    );
+    expect(job!.customer_timeframe).toEqual(timeframe);
+    const recorded = await t.admin<{ payload: unknown }>(
+      "select payload from events where subject_id = $1 and type = 'job.customer_timeframe_recorded'",
+      [held.jobId],
+    );
+    expect(recorded).toEqual([{ payload: {} }]);
+    expect(await withBusiness(t.db, seeded.second, (scope) => loadCaseFile(scope, held.file.id))).toBeNull();
   });
 });

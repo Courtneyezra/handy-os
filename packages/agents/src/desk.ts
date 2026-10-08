@@ -76,6 +76,7 @@ import {
   dateChangeMatch,
   deferralOf,
   everAsked,
+  pendingAsks,
   fixedLine,
   flagRefusedReply,
   holdItem,
@@ -1406,8 +1407,10 @@ export class Desk implements DeskLike {
           (otherAsks.length || fixedOnlyException ? null : turn.body),
       );
     }
-    // Scoping runs where the route names it (the lane registry: a quote request before ready, or the lane of a turn nobody could classify).
-    const scopingRan = route.subjects.includes('scoping');
+    // Scoping also reads the first reply to its optional timeframe question, even if the job is already ready.
+    const scopingRan =
+      route.subjects.includes('scoping') ||
+      (['scoping', 'ready'].includes(file.stage) && pendingAsks(file, turn).includes('timeframe'));
     const runScoping = async (): Promise<SpecialistReturn> => {
       const s = await scope(
         file,

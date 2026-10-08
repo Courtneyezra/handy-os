@@ -41,6 +41,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
+import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
 import { JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
@@ -221,6 +222,8 @@ interface Advance {
 async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Promise<ChainStep> {
   const { now } = step;
   if (!isJobOpen(job)) return { outcome: 'stopped' };
+  const priced = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
+  if (!priced || priced.lines.length === 0) return { outcome: 'stopped' };
   const made = await offersOf(scope, job.id);
   const candidates = await step.match(
     scope,
@@ -228,7 +231,7 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     now,
   );
   const [repeat] = await scope.tx
-    .select({ scope: jobs.scope })
+    .select({ scope: jobs.scope, customerTimeframe: jobs.customerTimeframe })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
   const sourceId = (repeat?.scope as { repeatJobId?: unknown } | null)?.repeatJobId;
@@ -247,8 +250,11 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
           )
       : [];
   // The normal matcher still decides vetting, skills, area and capacity. Preference never bypasses it.
+  const favourite = candidates.find((candidate) => candidate.contractorPartyId === preferred?.partyId);
   const next =
-    candidates.find((candidate) => candidate.contractorPartyId === preferred?.partyId) ?? candidates[0];
+    repeat?.customerTimeframe?.urgency === 'urgent' && favourite?.firstFreeDay !== candidates[0]?.firstFreeDay
+      ? candidates[0]
+      : (favourite ?? candidates[0]);
 
   if (!next) {
     const reason: EscalationReason = made.length ? 'chain_exhausted' : 'no_match';

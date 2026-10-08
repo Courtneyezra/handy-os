@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { refuseProductionHost, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
 import { setStandingDay } from '@handy-os/scheduling';
 import type { LatLng } from './distance';
@@ -118,6 +119,7 @@ export async function addTestHandyman(
 
 export interface TestJob {
   customerPartyId: string;
+  priced?: boolean;
   skills: readonly string[];
   accreditations?: readonly string[];
   /** The work in minutes; an hour unless given. */
@@ -198,6 +200,7 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       idempotencyKey: `test:task.created:${taskId}`,
       jobId,
     });
+    if (job.priced) await priceTestJob(scope, jobId, job.minutes ?? 60);
     return jobId;
   });
 }

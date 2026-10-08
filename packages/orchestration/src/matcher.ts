@@ -1,11 +1,12 @@
 /**
- * Matching: who a job is put to, and in what order. Three things decide it, and nothing else:
+ * Matching: who a job is put to, and in what order. Eligibility reads:
  *
  *   skills        he covers every skill and accreditation returned by `jobNeeds`;
  *   area          the property is inside the radius he works from his base;
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
- * The order is nearest first, then soonest free. The filter and the order are lifted from
+ * The order is nearest first, then soonest free; urgent work puts the soonest day first.
+ * An explicit customer deadline removes later days from the resolver horizon. The filter and the order are lifted from
  * handyservices-app (`server/contractor-matcher.ts`: full coverage only, the service radius by
  * straight-line distance, nearest first with an unknown distance last) with availability read from
  * the resolver rather than left to the date picker.
@@ -19,7 +20,7 @@
  * `routedDayMatch` in `day.ts` wraps this matcher and re-orders its candidates by how the job fits
  * each handyman's day. Nothing here names a travel provider.
  */
-import { isUuid } from '@handy-os/contracts';
+import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { onSiteMinutes } from '@handy-os/quoting';
 import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
@@ -62,6 +63,7 @@ export class JobNotFoundError extends Error {
 
 /** What a job asks of whoever does it. */
 export interface JobNeeds {
+  customerTimeframe: CustomerTimeframe | null;
   skills: string[];
   accreditations: string[];
   /** The work in minutes, as estimated so far. */
@@ -79,7 +81,11 @@ export interface JobNeeds {
 export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<JobNeeds> {
   if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
   const [job] = await scope.tx
-    .select({ latitude: properties.latitude, longitude: properties.longitude })
+    .select({
+      latitude: properties.latitude,
+      longitude: properties.longitude,
+      customerTimeframe: jobs.customerTimeframe,
+    })
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
@@ -124,6 +130,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
   }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
   return {
+    customerTimeframe: job.customerTimeframe,
     skills: distinct(work.length ? work.flatMap((t) => t.requiredSkills) : categories),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
     minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
@@ -183,7 +190,12 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
       { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
       now,
     );
-    const starts = startDays(diary, Math.max(needs.minutes, 1));
+    const starts = startDays(
+      needs.customerTimeframe?.byDate
+        ? diary.filter((day) => day.day <= needs.customerTimeframe!.byDate!)
+        : diary,
+      Math.max(needs.minutes, 1),
+    );
     const [firstFreeDay] = starts;
     if (!firstFreeDay) continue;
 
@@ -195,5 +207,8 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
       freeDays: starts.length,
     });
   }
-  return rankCandidates(candidates);
+  const ranked = rankCandidates(candidates);
+  return needs.customerTimeframe?.urgency === 'urgent'
+    ? ranked.sort((a, b) => a.firstFreeDay.localeCompare(b.firstFreeDay))
+    : ranked;
 };

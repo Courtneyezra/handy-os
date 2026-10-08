@@ -62,11 +62,12 @@ function process(notifier: FakeNotifier, at: { now: Date }) {
   return { worker, dead };
 }
 
-async function twoHandymenAndAJob(business: SeededBusiness = seeded.first) {
+async function twoHandymenAndAJob(business: SeededBusiness = seeded.first, priced = true) {
   const skill = newSkill();
   const near = await addTestHandyman(t.db, business, { skills: [skill], base: milesNorth(1), now: T0 });
   const far = await addTestHandyman(t.db, business, { skills: [skill], base: milesNorth(3), now: T0 });
   const jobId = await addTestJob(t.db, business, {
+    priced,
     skills: [skill],
     customerPartyId: business.parties.customer,
   });
@@ -87,7 +88,7 @@ const answer = async (id: string, partyId: string, response: 'accepted' | 'decli
 const eventsOf = async (jobId: string) =>
   (
     await t.admin<{ type: string; payload: { response?: string; reason?: string; rank?: number } }>(
-      `select type, payload from events where job_id = $1 and type not in ('job.created', 'task.created') order by seq`,
+      `select type, payload from events where job_id = $1 and type not in ('job.created', 'task.created') and type not like 'quote.%' order by seq`,
       [jobId],
     )
   ).map((e) => [e.type, e.payload.response ?? e.payload.reason ?? e.payload.rank].filter(Boolean).join(' '));
@@ -200,7 +201,7 @@ describe('somebody answers', () => {
     await answer(first, near, 'accepted', after(10));
 
     at.now = after(30);
-    expect(await worker.runDue()).toEqual({ done: 2, retried: 0, dead: 0 });
+    expect(await worker.runDue()).toEqual({ done: 3, retried: 0, dead: 0 });
     expect(notifier.notices).toHaveLength(1);
     expect(await eventsOf(jobId)).toEqual(['offer.made 1', 'offer.responded accepted', 'assignment.made']);
     expect(dead).toEqual([]);
@@ -239,7 +240,7 @@ describe('somebody answers', () => {
     // He answers (in the app) before the worker has got to the notice.
     await answer(first, near, 'accepted', after(1));
     expect(await process(notifier, { now: after(2) }).worker.runDue()).toEqual({
-      done: 2,
+      done: 3,
       retried: 0,
       dead: 0,
     });
@@ -249,6 +250,7 @@ describe('somebody answers', () => {
   it('the operator is not told about a job somebody has since been given', async () => {
     const skill = newSkill();
     const jobId = await addTestJob(t.db, seeded.first, {
+      priced: true,
       skills: [skill],
       customerPartyId: seeded.first.parties.customer,
     });
@@ -268,6 +270,7 @@ describe('somebody answers', () => {
   it('the operator is not told about a job a handyman is being asked about again', async () => {
     const skill = newSkill();
     const jobId = await addTestJob(t.db, seeded.first, {
+      priced: true,
       skills: [skill],
       customerPartyId: seeded.first.parties.customer,
     });
@@ -284,6 +287,7 @@ describe('somebody answers', () => {
 
   it('the operator is not told about a job cancelled since it was handed over', async () => {
     const jobId = await addTestJob(t.db, seeded.first, {
+      priced: true,
       skills: [newSkill()],
       customerPartyId: seeded.first.parties.customer,
     });
@@ -391,7 +395,7 @@ describe('two businesses on one queue', () => {
 
 describe('automatic scoped draft handoff', () => {
   it('matches without a manual start, survives replay, and gives the accepting handyman the draft', async () => {
-    const { jobId, near } = await twoHandymenAndAJob();
+    const { jobId, near } = await twoHandymenAndAJob(seeded.first, false);
     const input = {
       jobId,
       intakeLines: [{ lineId: 'tap', title: 'Repair tap', category: 'plumbing_minor' as const }],
@@ -453,8 +457,8 @@ describe('automatic scoped draft handoff', () => {
     expect(await t.admin('select id from offers where job_id = $1', [jobId])).toHaveLength(1);
   });
 
-  it('a draft that lands while its offer is being accepted still reaches the new lead', async () => {
-    const { jobId, near } = await twoHandymenAndAJob();
+  it('a delayed draft handoff still tells the accepted lead', async () => {
+    const { jobId, near } = await twoHandymenAndAJob(seeded.first, false);
     const deps = {
       llm: createFakeModel(),
       runner: createFakeRunner(async (call) => {
@@ -462,7 +466,6 @@ describe('automatic scoped draft handoff', () => {
       }),
       retryDelayMs: 0,
     };
-    const first = offerId(await start(jobId, T0));
     // The draft is written with no lead yet, so it hands over to the chain.
     const draft = await draftQuoteFromIntake(
       t.db,
@@ -470,8 +473,9 @@ describe('automatic scoped draft handoff', () => {
       { jobId, intakeLines: [{ lineId: 'tap', title: 'Repair tap', category: 'plumbing_minor' }] },
       deps,
     );
+    const first = offerId(await start(jobId, T0));
     await answer(first, near, 'accepted', after(1));
-    // The accept read the job's drafts before this one committed, so it queued no approval for it.
+    // Simulate a missing approval notification; the delayed durable handoff must restore it.
     await t.admin(`delete from queue.jobs where dedupe_key = $1`, [
       `handyman.quote_to_approve:${draft.versionId}`,
     ]);

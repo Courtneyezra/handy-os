@@ -29,6 +29,7 @@ import {
   turnIndex,
   turnsAsRead,
   type CaseFile,
+  type Fact,
   type CaseFileDeps,
   type Party,
   type Proposal,
@@ -122,6 +123,8 @@ const INTAKE_SYSTEM = [
 
 /** What the desk hands the lane. The drafter prices; this package never opens a table. */
 export interface DraftInput {
+  /** Persist before pricing queues the offer, even while the desk is still composing. */
+  customerTimeframeFact?: Fact;
   jobId: string;
   lines: IntakeLine[];
   /** Titles the coverage belt added after the intake left them out. Absent when it added none. */
@@ -400,9 +403,11 @@ async function quoteThrough(
     )
     .map(lineTitleFor);
   const lines = toIntakeLines(out.lines, added);
+  const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
   try {
     const drafted = await deps.lane.draft.draft({
       jobId,
+      ...(customerTimeframeFact ? { customerTimeframeFact } : {}),
       lines,
       ...(added.length ? { added } : {}),
     });

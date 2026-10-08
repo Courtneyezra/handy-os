@@ -444,3 +444,25 @@ describe("answers to the desk's pending question", () => {
     expect(askedUnanswered(file, 'job')).toBe(false);
   });
 });
+
+describe('customer timeframe extraction', () => {
+  it('records the structured preference with the customer words and asks no timing question', async () => {
+    const file = fixture('My tap leaks, no rush');
+    const timeframe = { urgency: 'flexible', byDate: null, label: 'no rush' };
+    const client = new FakeModelClient({
+      specialist: () => ({
+        facts: [
+          { key: 'job_type', value: 'leaking tap' },
+          { key: 'location', value: 'NG9 2AB' },
+        ],
+        jobUnknowns: [],
+        answeredSubjects: [],
+        customerTimeframe: timeframe,
+      }),
+    });
+    const result = await scope(file, file.turns[0]!, file.parties[0]!, client);
+    expect(JSON.parse(file.facts.find((f) => f.key === 'customer_timeframe')!.value)).toEqual(timeframe);
+    expect(result.proposal.nextQuestion?.subject).not.toBe('timeframe');
+    expect(result.proposal.ready).toBe(true);
+  });
+});

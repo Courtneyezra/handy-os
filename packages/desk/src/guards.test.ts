@@ -2222,3 +2222,17 @@ describe('two guards that refused right answers (the journey catalogue of 4 Oct 
     ).toBeNull();
   });
 });
+
+describe('the optional timeframe question', () => {
+  it('passes a preference question but still refuses a visit promise without a diary fact', () => {
+    expect(
+      runGuards(
+        input('Is this urgent or any time in the next couple of weeks?', { proposedSubject: 'timeframe' }),
+      ).guards.date_time_duration.result,
+    ).toBe('pass');
+    expect(
+      runGuards(input('We can come in two weeks.', { proposedSubject: 'timeframe' })).guards
+        .date_time_duration.result,
+    ).toBe('fail');
+  });
+});

@@ -27,6 +27,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  refuseProductionHost,
   agentActor,
   isJobCategory,
   isUuid,
@@ -598,113 +599,136 @@ export async function draftQuote(
     retryDelayMs: deps.retryDelayMs,
   });
 
-  return withBusiness(db, context, async (scope) => {
-    const found = await findEngineDraft(scope, input.jobId);
-    if (!found) throw new JobNotFoundError(input.jobId);
-    if (found.existing) return found.existing;
-    const { scopeVersion } = found;
-    const versionId = randomUUID();
-    let [quote] = await scope.tx
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
-    if (!quote) {
-      quote = { id: randomUUID() };
-      await scope.tx
-        .insert(quotes)
-        .values({ id: quote.id, businessId: scope.businessId, jobId: input.jobId });
-      await appendEvent(scope, {
-        type: 'quote.opened',
-        actor: PRICING_ENGINE,
-        subjectId: quote.id,
-        payload: { jobId: input.jobId },
-        idempotencyKey: `quote.opened:${input.jobId}`,
-        jobId: input.jobId,
-      });
-    }
-    // A new scope replaces whatever stood for the old one, and a held version leaves Ben's queue.
-    const live = await liveVersions(scope, quote.id);
-    for (const version of [live.current, live.held]) {
-      if (!version) continue;
-      await supersede(scope, version, { versionId, actor: PRICING_ENGINE, jobId: input.jobId });
-    }
+  return withBusiness(db, context, (scope) => storeEngineDraft(scope, input, priced, before.settings));
+}
 
-    const versionNo = await nextVersionNo(scope, quote.id);
-    const { result } = priced;
-    await writeVersion(scope, {
-      id: versionId,
-      quoteId: quote.id,
-      jobId: input.jobId,
-      versionNo,
-      status: 'draft',
-      supersedesVersionId: null,
-      scopeVersion,
-      createdBy: PRICING_ENGINE,
-      approvedBy: null,
-      envelope: null,
-      engineTotalPence: priced.totals.totalPence,
-      totals: result,
-      depositPence: priced.totals.depositPence,
-      band: { lowPence: priced.totals.bandLowPence, highPence: priced.totals.bandHighPence },
-      pricing: {
-        signals: priced.signals,
-        ...(input.visitCount != null ? { visitCount: input.visitCount } : {}),
-        ...(input.travelDistanceMiles != null ? { travelDistanceMiles: input.travelDistanceMiles } : {}),
-        ...(input.scheduledDate
-          ? {
-              scheduledDate:
-                input.scheduledDate instanceof Date ? input.scheduledDate.toISOString() : input.scheduledDate,
-            }
-          : {}),
-        allowance: priced.allowance,
-        batchDiscountPercent: result.batchDiscount.discountPercent,
-        batchDiscountReasoning: result.batchDiscount.reasoning,
-        confidence: result.confidence,
-        modelFallback: result.modelFallback,
-        adjustments: result.guardrails.adjustments,
-        reasoning: result.reasoning,
-        ...(result.priceBuckets ? { priceBuckets: result.priceBuckets } : {}),
-        estimate: {
-          status: input.estimate.status,
-          ...(input.estimate.error ? { error: input.estimate.error } : {}),
-          confidence: input.estimate.confidence,
-          accessNotes: input.estimate.job.accessNotes,
-          // The model's own minutes, kept when history priced the line, so a later change can calibrate it.
-          lines: input.estimate.lines.map((l) => ({
-            lineKey: l.lineId,
-            modelMinutes: l.modelMinutes,
-            timeSource: l.timeSource,
-          })),
-          addedFromThread: input.estimate.lines.filter((l) => l.addedFromThread).map((l) => l.lineId),
-        },
-      },
-      messaging: result.messaging,
-      vatRateBps: await vatRateFor(scope, before.settings),
-      lines: draftLines(priced, input.estimate),
-      idempotencyKey: draftKey(input.jobId, scopeVersion),
-    });
-    const leadId = await liveLeadPartyId(scope, input.jobId);
-    if (leadId) {
-      await enqueueJob(scope, {
-        type: 'handyman.notify',
-        payload: {
-          jobId: input.jobId,
-          contractorPartyId: leadId,
-          kind: 'quote_to_approve',
-          subjectId: versionId,
-        },
-        dedupeKey: `handyman.quote_to_approve:${versionId}`,
-      });
-    }
-    if (!leadId) {
-      await enqueueJob(scope, {
-        type: 'offer.start',
-        payload: { jobId: input.jobId, versionId },
-        dedupeKey: `offer.start:${input.jobId}:${versionId}`,
-      });
-    }
-    return { quoteId: quote.id, versionId, versionNo, created: true };
+/** Synthetic fixture entry point; production must use draftQuote's transactions. */
+export async function draftQuoteInTestScope(
+  scope: BusinessScope,
+  input: DraftQuoteInput,
+  deps: DraftQuoteDeps,
+): Promise<DraftedQuote> {
+  refuseProductionHost('pricing a synthetic fixture');
+  const { settings } = await loadPricingSettings(scope);
+  const priced = await priceEstimate(input, {
+    settings,
+    skuLookup: await loadSkuLookup(scope),
+    llm: deps.llm,
+    retryDelayMs: deps.retryDelayMs,
   });
+  return storeEngineDraft(scope, input, priced, settings, false);
+}
+
+async function storeEngineDraft(
+  scope: BusinessScope,
+  input: DraftQuoteInput,
+  priced: PricedEstimate,
+  settings: Awaited<ReturnType<typeof loadPricingSettings>>['settings'],
+  notify = true,
+): Promise<DraftedQuote> {
+  const found = await findEngineDraft(scope, input.jobId);
+  if (!found) throw new JobNotFoundError(input.jobId);
+  if (found.existing) return found.existing;
+  const { scopeVersion } = found;
+  const versionId = randomUUID();
+  let [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
+  if (!quote) {
+    quote = { id: randomUUID() };
+    await scope.tx.insert(quotes).values({ id: quote.id, businessId: scope.businessId, jobId: input.jobId });
+    await appendEvent(scope, {
+      type: 'quote.opened',
+      actor: PRICING_ENGINE,
+      subjectId: quote.id,
+      payload: { jobId: input.jobId },
+      idempotencyKey: `quote.opened:${input.jobId}`,
+      jobId: input.jobId,
+    });
+  }
+  // A new scope replaces whatever stood for the old one, and a held version leaves Ben's queue.
+  const live = await liveVersions(scope, quote.id);
+  for (const version of [live.current, live.held]) {
+    if (!version) continue;
+    await supersede(scope, version, { versionId, actor: PRICING_ENGINE, jobId: input.jobId });
+  }
+
+  const versionNo = await nextVersionNo(scope, quote.id);
+  const { result } = priced;
+  await writeVersion(scope, {
+    id: versionId,
+    quoteId: quote.id,
+    jobId: input.jobId,
+    versionNo,
+    status: 'draft',
+    supersedesVersionId: null,
+    scopeVersion,
+    createdBy: PRICING_ENGINE,
+    approvedBy: null,
+    envelope: null,
+    engineTotalPence: priced.totals.totalPence,
+    totals: result,
+    depositPence: priced.totals.depositPence,
+    band: { lowPence: priced.totals.bandLowPence, highPence: priced.totals.bandHighPence },
+    pricing: {
+      signals: priced.signals,
+      ...(input.visitCount != null ? { visitCount: input.visitCount } : {}),
+      ...(input.travelDistanceMiles != null ? { travelDistanceMiles: input.travelDistanceMiles } : {}),
+      ...(input.scheduledDate
+        ? {
+            scheduledDate:
+              input.scheduledDate instanceof Date ? input.scheduledDate.toISOString() : input.scheduledDate,
+          }
+        : {}),
+      allowance: priced.allowance,
+      batchDiscountPercent: result.batchDiscount.discountPercent,
+      batchDiscountReasoning: result.batchDiscount.reasoning,
+      confidence: result.confidence,
+      modelFallback: result.modelFallback,
+      adjustments: result.guardrails.adjustments,
+      reasoning: result.reasoning,
+      ...(result.priceBuckets ? { priceBuckets: result.priceBuckets } : {}),
+      estimate: {
+        status: input.estimate.status,
+        ...(input.estimate.error ? { error: input.estimate.error } : {}),
+        confidence: input.estimate.confidence,
+        accessNotes: input.estimate.job.accessNotes,
+        // The model's own minutes, kept when history priced the line, so a later change can calibrate it.
+        lines: input.estimate.lines.map((l) => ({
+          lineKey: l.lineId,
+          modelMinutes: l.modelMinutes,
+          timeSource: l.timeSource,
+        })),
+        addedFromThread: input.estimate.lines.filter((l) => l.addedFromThread).map((l) => l.lineId),
+      },
+    },
+    messaging: result.messaging,
+    vatRateBps: await vatRateFor(scope, settings),
+    lines: draftLines(priced, input.estimate),
+    idempotencyKey: draftKey(input.jobId, scopeVersion),
+  });
+  const leadId = await liveLeadPartyId(scope, input.jobId);
+  if (notify && leadId) {
+    await enqueueJob(scope, {
+      type: 'handyman.notify',
+      payload: {
+        jobId: input.jobId,
+        contractorPartyId: leadId,
+        kind: 'quote_to_approve',
+        subjectId: versionId,
+      },
+      dedupeKey: `handyman.quote_to_approve:${versionId}`,
+    });
+  }
+  if (notify && !leadId) {
+    await enqueueJob(scope, {
+      type: 'offer.start',
+      payload: { jobId: input.jobId, versionId },
+      dedupeKey: `offer.start:${input.jobId}:${versionId}`,
+    });
+  }
+  return { quoteId: quote.id, versionId, versionNo, created: true };
 }
 
 // ---------------------------------------------------------------- the handyman's approve or edit

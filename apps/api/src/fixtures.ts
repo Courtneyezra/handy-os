@@ -30,6 +30,7 @@ import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { raiseUnassigned } from '@handy-os/desk';
 import { assignRole } from '@handy-os/identity';
+import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 
 const FIXTURES = systemActor('fixtures');
@@ -186,6 +187,7 @@ export async function seedDashboardFixtures(
       rank: number,
       timing: { offeredAgo: number; lastsMinutes?: number; response?: OfferResponse },
     ): Promise<string> => {
+      await priceTestJob({ tx, businessId }, jobId);
       const offerId = randomUUID();
       const offeredAt = ago(timing.offeredAgo);
       const expiresAt = new Date(offeredAt.getTime() + (timing.lastsMinutes ?? 30) * MINUTE);

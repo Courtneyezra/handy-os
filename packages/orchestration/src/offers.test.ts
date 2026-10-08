@@ -16,6 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { loadPrincipal, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
+import { priceTestJob } from '@handy-os/quoting/testing';
 import { JobNotFoundError, matchJob, type JobMatcher } from './matcher';
 import {
   assignByOperator,
@@ -57,7 +58,7 @@ const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => within(seeded
 const handyman = (h: Omit<TestHandyman, 'now'>, business: SeededBusiness = seeded.first) =>
   addTestHandyman(t.db, business, { ...h, now: NOW });
 const job = (j: Omit<TestJob, 'customerPartyId'>, business: SeededBusiness = seeded.first) =>
-  addTestJob(t.db, business, { ...j, customerPartyId: business.parties.customer });
+  addTestJob(t.db, business, { priced: true, ...j, customerPartyId: business.parties.customer });
 const who = async (partyId: string, business: SeededBusiness = seeded.first): Promise<Principal> =>
   (await within(business, (scope) => loadPrincipal(scope, partyId)))!;
 
@@ -80,7 +81,7 @@ function offeredTo(step: ChainStep | null): Extract<ChainStep, { outcome: 'offer
 }
 const eventsOf = (jobId: string) =>
   t.admin<{ type: string; actor: string; payload: Record<string, unknown> }>(
-    `select type, actor, payload from events where job_id = $1 and type not in ('job.created', 'task.created') order by seq`,
+    `select type, actor, payload from events where job_id = $1 and type not in ('job.created', 'task.created') and type not like 'quote.%' order by seq`,
     [jobId],
   );
 const queuedFor = async (key: string) =>
@@ -603,5 +604,41 @@ describe('V1 repeat offer chain', () => {
     expect(declined.response).toBe('declined');
     if (declined.response !== 'declined') throw new Error('expected decline');
     expect(offeredTo(declined.next).contractorPartyId).toBe(near);
+  });
+});
+
+describe('pricing before an offer', () => {
+  it('leaves an unpriced manual re-offer waiting without any offer or notification', async () => {
+    const skill = newSkill();
+    await handyman({ skills: [skill] });
+    const jobId = await job({ skills: [skill], priced: false });
+    expect(await start(jobId)).toEqual({ outcome: 'stopped' });
+    expect(await t.admin('select id from offers where job_id = $1', [jobId])).toEqual([]);
+    expect(await queuedFor(jobId)).toEqual([]);
+    expect(
+      await failure(
+        inFirst(async (scope) => {
+          const id = randomUUID();
+          await scope.tx.insert(schema.offers).values({
+            id,
+            businessId: scope.businessId,
+            jobId,
+            contractorPartyId: seeded.first.parties.contractor,
+            rank: 1,
+            offeredAt: NOW,
+            expiresAt: minutesAfter(NOW, 30),
+          });
+          await appendEvent(scope, {
+            type: 'offer.made',
+            actor: DESK,
+            subjectId: id,
+            payload: { jobId, contractorPartyId: seeded.first.parties.contractor, rank: 1 },
+            idempotencyKey: `test:${id}`,
+          });
+        }),
+      ),
+    ).toMatch(/offer_requires_priced_quote/);
+    await inFirst((scope) => priceTestJob(scope, jobId));
+    expect(await start(jobId)).toMatchObject({ outcome: 'offered' });
   });
 });

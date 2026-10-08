@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
+import { priceTestJob } from '@handy-os/quoting/testing';
+import { eq } from 'drizzle-orm';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -221,6 +223,7 @@ describe('who the job is offered to', () => {
     await lead(held, far);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
+    await inFirst((scope) => priceTestJob(scope, jobId));
     const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
     expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: far });
     expect(step).not.toMatchObject({ contractorPartyId: near });
@@ -242,6 +245,7 @@ describe('who the job is offered to', () => {
     await lead(held, far);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
+    await inFirst((scope) => priceTestJob(scope, jobId));
     const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
     expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: near });
   });
@@ -425,6 +429,7 @@ describe('a routing table that is not ours', () => {
     await lead(await job({ skills: [skill], minutes: 120, location: milesNorth(4) }), second);
     const jobId = await job({ skills: [skill], minutes: 60 });
 
+    await inFirst((scope) => priceTestJob(scope, jobId));
     const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
     expect(step).toMatchObject({ outcome: 'offered' });
     expect((await inFirst((scope) => suggestedDates(scope, jobId, NOW))).length).toBeGreaterThan(0);
@@ -514,5 +519,38 @@ describe('day settings that cannot be read', () => {
       groupedDaysFirst: true,
       outsideProvider: 'none',
     });
+  });
+});
+
+describe('customer timeframe in routed days', () => {
+  it('keeps urgent matching soonest and never suggests or packs a day beyond the customer deadline', async () => {
+    const skill = newSkill();
+    const near = await handyman({ skills: [skill], base: milesNorth(1), days: [3] });
+    const soon = await handyman({ skills: [skill], base: milesNorth(3), days: [2] });
+    const jobId = await job({ skills: [skill], minutes: 60 });
+    const timing = async (urgency: 'urgent' | 'by_date', byDate: string | null) =>
+      inFirst(async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ customerTimeframe: { urgency, byDate, label: 'invented preference' } })
+          .where(eq(schema.jobs.id, jobId));
+        await appendEvent(scope, {
+          type: 'job.customer_timeframe_recorded',
+          actor: FIXTURE,
+          subjectId: jobId,
+          payload: {},
+          idempotencyKey: `test:timeframe:${jobId}:${urgency}`,
+        });
+      });
+    await timing('urgent', null);
+    const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW, { persist: false }));
+    expect(ranked.map((candidate) => candidate.contractorPartyId)).toEqual([soon, near]);
+    await timing('by_date', '2026-10-06');
+    const dates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
+    expect(dates.map((date) => date.day)).toEqual(['2026-10-06']);
+    await lead(jobId, soon);
+    const plan = await inFirst((scope) => suggestedDay(scope, soon, NOW));
+    expect(plan.day).toBe('2026-10-06');
+    expect(plan.stops.map((stop) => stop.jobId)).toContain(jobId);
   });
 });

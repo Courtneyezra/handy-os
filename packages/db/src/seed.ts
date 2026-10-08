@@ -293,47 +293,6 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
-    const offeredAt = new Date('2026-10-05T09:00:00Z');
-    const offerId = randomUUID();
-    await tx.insert(s.offers).values({
-      id: offerId,
-      businessId,
-      jobId,
-      contractorPartyId: parties.contractor,
-      rank: 1,
-      reasons: { skills: ['plumbing'], distanceMiles: 3 },
-      offeredAt,
-      // Thirty minutes to answer: the captain's decision Q1 of 5 Oct 2026.
-      expiresAt: new Date(offeredAt.getTime() + 30 * 60_000),
-    });
-    await record('offer.made', offerId, { jobId, contractorPartyId: parties.contractor, rank: 1 }, { jobId });
-    await tx
-      .update(s.offers)
-      .set({ response: 'accepted', respondedAt: new Date(offeredAt.getTime() + 5 * 60_000) })
-      .where(eq(s.offers.id, offerId));
-    await record(
-      'offer.responded',
-      offerId,
-      { response: 'accepted' },
-      { jobId, partyId: parties.contractor },
-    );
-
-    const assignmentId = randomUUID();
-    await tx.insert(s.assignments).values({
-      id: assignmentId,
-      businessId,
-      jobId,
-      contractorPartyId: parties.contractor,
-      offerId,
-      role: 'lead',
-    });
-    await record(
-      'assignment.made',
-      assignmentId,
-      { jobId, contractorPartyId: parties.contractor, role: 'lead' },
-      { jobId },
-    );
-
     // What the seeded handyman does, where and when: plumbing within ten miles of the middle of
     // Nottingham, Mondays, with one day off typed in and the business shut on one date.
     const contractorProfileId = randomUUID();
@@ -1093,6 +1052,47 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     );
 
     const bookingId = randomUUID();
+    const offeredAt = new Date('2026-10-05T09:00:00Z');
+    const offerId = randomUUID();
+    await tx.insert(s.offers).values({
+      id: offerId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      rank: 1,
+      reasons: { skills: ['plumbing'], distanceMiles: 3 },
+      offeredAt,
+      // Thirty minutes to answer: the captain's decision Q1 of 5 Oct 2026.
+      expiresAt: new Date(offeredAt.getTime() + 30 * 60_000),
+    });
+    await record('offer.made', offerId, { jobId, contractorPartyId: parties.contractor, rank: 1 }, { jobId });
+    await tx
+      .update(s.offers)
+      .set({ response: 'accepted', respondedAt: new Date(offeredAt.getTime() + 5 * 60_000) })
+      .where(eq(s.offers.id, offerId));
+    await record(
+      'offer.responded',
+      offerId,
+      { response: 'accepted' },
+      { jobId, partyId: parties.contractor },
+    );
+
+    const assignmentId = randomUUID();
+    await tx.insert(s.assignments).values({
+      id: assignmentId,
+      businessId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      offerId,
+      role: 'lead',
+    });
+    await record(
+      'assignment.made',
+      assignmentId,
+      { jobId, contractorPartyId: parties.contractor, role: 'lead' },
+      { jobId },
+    );
+
     const heldAt = new Date('2026-10-05T10:00:00Z');
     const paidAt = new Date('2026-10-05T10:05:00Z');
     await tx.insert(s.bookings).values({

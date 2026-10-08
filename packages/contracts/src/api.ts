@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CustomerTimeframe } from './customer-timeframe';
 import {
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
@@ -69,6 +70,7 @@ export type MeView = z.infer<typeof MeView>;
 
 /** A job in a list: enough to recognise it, never the door it is behind or who lives there. */
 export const JobCard = z.object({
+  customerTimeframe: CustomerTimeframe.optional(),
   jobId: id,
   title: z.string(),
   stage: z.enum(JOB_STAGES),
@@ -98,6 +100,7 @@ export type OfferTrail = z.infer<typeof OfferTrail>;
 // ---------------------------------------------------------------- the handyman's list
 
 export const OfferCard = z.object({
+  customerTimeframe: CustomerTimeframe.optional(),
   offerId: id,
   job: JobCard,
   offeredAt: at,
@@ -114,10 +117,9 @@ export const OfferCard = z.object({
   skills: z.array(z.string()),
   distanceMiles: z.number().nonnegative().nullable(),
   /**
-   * His pay for the quote on this job, the same figure as his quote check, when one exists. Null
-   * when the quote is not drafted yet. Never the customer's price.
+   * His pay for the priced quote on this job, the same figure as his quote check.
    */
-  payPence: z.number().int().nonnegative().nullable(),
+  payPence: z.number().int().nonnegative(),
   /** Always null: materials he buys are paid back against a receipt, not promised on the offer. */
   materialsBackPence: z.number().int().nonnegative().nullable(),
 });
@@ -155,6 +157,7 @@ export const EVENT_ACTOR_KINDS = ['person', 'agent', 'system'] as const;
 export type EventActorKind = (typeof EVENT_ACTOR_KINDS)[number];
 
 export const JobSheet = z.object({
+  customerTimeframe: CustomerTimeframe.optional(),
   job: JobCard,
   viewer: z.enum(JOB_VIEWERS),
   scope: z.object({ summary: z.string().nullable(), version: z.number().int().min(1) }),

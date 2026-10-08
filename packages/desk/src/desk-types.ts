@@ -113,7 +113,7 @@ export const JOB_LIST_SUBJECT = 'anything_else' as const;
 export interface Proposal {
   /** The one subject to ask next, with short labels of what is unknown about it; null when nothing to ask. */
   nextQuestion: {
-    subject: 'job' | 'postcode' | 'same_address' | 'media' | 'anything_else';
+    subject: 'job' | 'postcode' | 'same_address' | 'media' | 'anything_else' | 'timeframe';
     unknowns: string[];
   } | null;
   offerCall: boolean;

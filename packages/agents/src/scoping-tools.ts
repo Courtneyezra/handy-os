@@ -239,7 +239,7 @@ export function callJobCard(file: CaseFile, approver: ApproverSlot, deps: CaseFi
 
 // ---------------------------------------------------------------- next_question
 
-export type QuestionSubject = 'job' | 'postcode' | 'same_address' | 'media';
+export type QuestionSubject = 'job' | 'postcode' | 'same_address' | 'media' | 'timeframe';
 /**
  * Only what is needed to price the job is asked before the quote is accepted (the captain's answer
  * 257, 3 Oct 2026: "this isnt the type of question needed to be asked during the scoping stage as its
@@ -248,7 +248,7 @@ export type QuestionSubject = 'job' | 'postcode' | 'same_address' | 'media';
  * questions and wait for the booking. The `access` and `someone_in` facts and ask-ledger subjects
  * stay: a customer may volunteer either, and Ben may ask on a call or in his own words.
  */
-export const QUESTION_ORDER: readonly QuestionSubject[] = ['job', 'postcode', 'media'];
+export const QUESTION_ORDER: readonly QuestionSubject[] = ['job', 'postcode', 'timeframe', 'media'];
 
 export function mediaReceived(file: CaseFile): boolean {
   return file.turns.some((t) => t.direction === 'inbound' && t.media.length > 0);
@@ -443,6 +443,15 @@ export function nextQuestion(
           subject: sameAddressAskable(file) && !everAsked(file, 'postcode') ? 'same_address' : subject,
           unknowns: [],
         };
+      continue;
+    }
+    if (subject === 'timeframe') {
+      if (
+        ['first_contact', 'scoping', 'ready'].includes(file.stage) &&
+        !factFor(file, 'customer_timeframe') &&
+        !everAsked(file, 'timeframe')
+      )
+        return { subject, unknowns: [] };
       continue;
     }
     if (subject === 'media') {

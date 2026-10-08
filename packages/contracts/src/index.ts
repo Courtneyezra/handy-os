@@ -19,3 +19,5 @@ export * from './queue';
 export * from './roles';
 export * from './send-lines';
 export * from './vocabulary';
+
+export { CustomerTimeframe } from './customer-timeframe';

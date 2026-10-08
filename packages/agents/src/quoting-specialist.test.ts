@@ -599,3 +599,31 @@ describe('the desk drafts a scoped job', () => {
     expect(file.job.quoteRef).toBe('quote-1');
   });
 });
+
+describe('timeframe handoff before matching', () => {
+  it('hands the captured customer fact to the drafter without making it a pricing prerequisite', async () => {
+    const file = fixture(
+      'Kitchen tap leaking, NG9 2AB. This is urgent.',
+      'replace leaking kitchen mixer tap',
+    );
+    const fact = recordFact(file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify({ urgency: 'urgent', byDate: null, label: 'This is urgent.' }),
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!fact.ok) throw new Error(fact.reason);
+    const { lane: quoting, drafts } = lane();
+    await quote(
+      file,
+      file.turns[0]!,
+      file.parties[0]!,
+      routeOf(),
+      new FakeModelClient({ specialist: () => tapOnly }),
+      { lane: quoting, jobId: 'job-1' },
+    );
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.customerTimeframeFact).toEqual(fact.value);
+    expect(file.job.quoteRef).toBe('quote-1');
+  });
+});
