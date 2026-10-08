@@ -517,12 +517,11 @@ function Head({ pay, busy, delta, job }: { pay: number; busy: boolean; delta: nu
 function Foot({ lines, pay }: { lines: Line[]; pay?: ReactNode }) {
   const ben = lines.some(toBen);
   return (
-    <div className="q-foot">
+    <div className="q-foot q-split">
       {pay}
       <Button variant="amber" size="lg">
         {ben ? 'Send to Ben first' : 'Send quote'}
       </Button>
-      <button className="q-link">Ask Ben</button>
     </div>
   );
 }

@@ -499,8 +499,9 @@ navy header with the wordmark and "QUOTE", his profile, "For Alex · Nottingham 
 its time and the Steps and assumptions toggle, Not included; and at the bottom, in place of a total,
 **his earnings in a dark band: "You earn · only you see this", "About £63", "for 2½ hours' work",
 "+ £21.45 materials paid back"**, moving with his steps and redrafts. The customer's price never
-appears. The green all-clear row is gone (the quote itself shows all is well). Then Send quote and
-Ask Ben.
+appears. The green all-clear row is gone (the quote itself shows all is well). Then **Send quote
+only** (no Ask Ben), in a bar exactly the same size and position as the line pages' Not sure /
+Looks right bar (64px button), so the bottom of the screen never changes as he swipes.
 
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
