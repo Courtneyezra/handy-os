@@ -49,7 +49,7 @@ Top to bottom, one full-screen card on a dark background:
 2. **Time left** on the hero: a "24:18 left" pill top-left and a thin amber bar along the hero's
    bottom edge, both static (re-rendered each second, never transitioned). Out of hours: "Paused until
    8am" and no bar. The 30-minute working-hours clock is unchanged.
-3. **Pay**, the largest thing on screen, **marked as an estimate**: a small "Estimated" label above
+3. **Pay**, the largest thing on screen, **marked as an estimate**: a bold "ESTIMATED" label (13px, heaviest weight, near-white) above
    "£96", and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
    small amber dot where £96 sits; no sentence. The accessible name on the pay carries the words
    ("Estimated pay £96, £88 to £104 after your check"). A small, quiet "+ materials" chip: outline only (slate border, muted text), never filled amber, so it

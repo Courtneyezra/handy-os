@@ -41,7 +41,7 @@ const css = `
 .v-card{flex:1;display:flex;flex-direction:column;gap:14px;padding:18px 18px 0;overflow:auto}
 .v-dark{background:var(--slate-900);color:var(--white)}
 .v-pay{font-size:64px;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--amber-400)}
-.v-est{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--slate-400);margin-bottom:4px}
+.v-est{display:block;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--slate-100);margin-bottom:4px}
 .v-range{display:flex;align-items:center;gap:6px;margin-top:8px;width:150px;font-size:11px;color:var(--slate-400)}
 .v-range i{font-style:normal}
 .v-range b{position:relative;flex:1;height:2px;border-radius:var(--radius-bar);background:var(--slate-600)}
