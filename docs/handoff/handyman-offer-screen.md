@@ -49,8 +49,12 @@ Top to bottom, one full-screen card on a dark background:
 2. **Time left** on the hero: a "24:18 left" pill top-left and a thin amber bar along the hero's
    bottom edge, both static (re-rendered each second, never transitioned). Out of hours: "Paused until
    8am" and no bar. The 30-minute working-hours clock is unchanged.
+   **Founder decision, 8 Oct 2026: the time-left pill blinks**, overriding the original "must not
+   animate" rule. Safeguards kept: a soft opacity fade (1 to 0.35 and back over 1.2 seconds, well
+   under three flashes a second), never a hard flash; still under `prefers-reduced-motion`; and the
+   numbers themselves are not animated. "Paused until 8am" does not blink.
 3. **Pay**, the largest thing on screen, **marked as an estimate**: a bold "ESTIMATED" label (13px, heaviest weight, near-white) above
-   "£96", and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
+   "£96" in Poppins 800 (the heaviest weight; load it), and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
    small amber dot where £96 sits; no sentence. The accessible name on the pay carries the words
    ("Estimated pay £96, £88 to £104 after your check"). A small, quiet "+ materials" chip: outline only (slate border, muted text), never filled amber, so it
    does not compete with the pay. The £96 is
