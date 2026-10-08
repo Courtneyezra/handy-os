@@ -165,6 +165,21 @@ always present now), then build the offer below on top.
 Order of PRs: the cutover fix, then the job page, then this offer screen. The founder opens nothing
 until they are happy; ask before pushing.
 
+### End-to-end walk before handing back (8 Oct 2026)
+
+Walked at iPhone size in the preview: offer (fits one screen, video, marks, timer), Accept, the
+"It's yours" animation and the automatic step to the quote; on a line: full-screen media and Escape,
+"Why this line", the time stepper up and back, the materials sheet, Not sure, Wrong fix and a
+redraft to "Replace the kitchen tap" (pay moved to About £75 for 3 hours, "A new tap" left Not
+included); both lines Looks right, then the full-screen quote, Leave it out on the fan flag, the
+conversation with the shut-window nudge and hold, and the not-sure route with message first and the
+call and visit icons. No console errors. Gaps for the real build, not fixed in the prototype:
+
+- **Send quote has no after-state** in the prototype. The real one approves the quote version
+  (the existing approve route) and lands on the job with "Sent to Alex".
+- **"Something else · the desk sorts it"** (Wrong fix sheet): under V1 the agent is stopped after
+  acceptance, so this means Ben's exceptions queue. Word it "Ben sorts it" or "Handy sorts it".
+
 ## The approved design
 
 The prototype is `apps/web/e2e/OfferVariants.tsx` (preview only, never shipped). Run the preview
