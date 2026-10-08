@@ -241,7 +241,7 @@ export function callJobCard(file: CaseFile, approver: ApproverSlot, deps: CaseFi
 
 export type QuestionSubject = 'job' | 'postcode' | 'same_address' | 'media' | 'timeframe';
 /**
- * Only what is needed to price the job is asked before the quote is accepted (the captain's answer
+ * Day-of-job questions wait until booking (the captain's answer
  * 257, 3 Oct 2026: "this isnt the type of question needed to be asked during the scoping stage as its
  * as if the quote has been accepted and we are not at that stage yet"). Parking and whether someone
  * will be in were the two halves of an access question here until then; they are day-of-job

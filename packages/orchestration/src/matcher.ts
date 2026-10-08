@@ -5,7 +5,8 @@
  *   area          the property is inside the radius he works from his base;
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
- * The order is nearest first, then soonest free; urgent work puts the soonest day first.
+ * The base order is nearest first, then soonest free. Timeframe preferences adjust ordering
+ * without changing eligibility; see docs/customer-timeframe.md.
  * The filter and the order are lifted from
  * handyservices-app (`server/contractor-matcher.ts`: full coverage only, the service radius by
  * straight-line distance, nearest first with an unknown distance last) with availability read from

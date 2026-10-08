@@ -908,7 +908,7 @@ const BEFORE_ACCEPTANCE: readonly CaseFile['stage'][] = ['first_contact', 'scopi
 
 export function checkAskLedger(input: GuardInput): GuardVerdict {
   const subjects = ['media', 'postcode', 'access', 'someone_in', 'job', 'timeframe'];
-  // Before the quote is accepted the desk asks only what is needed to price the job (the captain's
+  // Before the quote is accepted the desk defers day-of-job questions (the captain's
   // answer 257, 3 Oct 2026): parking, access, keys and whether someone will be in are day-of-job
   // questions and wait for the booking. Scoping no longer proposes any; this is the belt on the
   // composer's own words, read by its own wider list (lexicon.ts `asksDayOfJob`), so a job question
