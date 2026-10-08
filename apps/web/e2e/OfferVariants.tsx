@@ -93,7 +93,7 @@ const css = `
 .v-dots i.on{opacity:1}
 .v-herobar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--slate-700)}
 .v-herobar i{display:block;height:100%;background:var(--amber)}
-.v-full .v-hero{height:33dvh}
+.v-full .v-hero{height:32dvh}
 .v-ind{display:flex;flex-direction:column;gap:6px;margin-top:-4px}
 .v-rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
 .v-good{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--good-bg);color:var(--good)}
@@ -112,6 +112,7 @@ const css = `
 .v-payside{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .v-paybig{font-size:30px;font-weight:800;line-height:1;color:var(--amber-400)}
 .v-paynote{font-size:12px;color:var(--slate-400)}
+.v-exact{font-size:13px;color:var(--slate-400);margin-top:-10px}
 .v-payline{font-size:12px;color:var(--slate-400)}
 .v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
 .v-payside .v-range{width:120px}
@@ -284,16 +285,35 @@ function B(s: S) {
 }
 
 /** The AI summary as the job's lines: one row each, a short note and its time; then the site. */
+/**
+ * One plain scale for the size of a job, used on every screen: the words a tradesman says on the
+ * phone. Hours for small jobs, halves of the day for middling ones, days for big ones.
+ */
+const half = (n: number) => String(n).replace(/\.5$/, '½').replace(/^0½$/, '½');
+export function sizeWords(minutes: number): string {
+  if (minutes < 60) return 'Under an hour';
+  if (minutes <= 180) {
+    const h = Math.round(minutes / 30) / 2;
+    return h === 1 ? 'About an hour' : `About ${half(h)} hours`;
+  }
+  if (minutes <= 300) return 'Half a day';
+  if (minutes <= 540) return 'A full day';
+  const d = Math.round(minutes / 240) / 2;
+  return `${half(d)} days`;
+}
+export const exact = (m: number) =>
+  m % 60 ? `${Math.floor(m / 60) ? `${Math.floor(m / 60)}h ` : ''}${m % 60}m` : `${m / 60}h`;
+
 const LINES = [
   {
     title: 'Fix the dripping kitchen tap',
     note: 'Drips at the base; customer has the cartridge',
-    time: '1h',
+    time: sizeWords(60),
   },
   {
     title: 'Patch hallway wall hole',
     note: 'Fist-sized hole in plasterboard, ready for paint',
-    time: '1h 30m',
+    time: sizeWords(90),
   },
 ];
 function Summary({ lines = LINES }: { lines?: { title: string; time: string }[] }) {
@@ -323,38 +343,40 @@ function Summary({ lines = LINES }: { lines?: { title: string; time: string }[] 
 const BIG = {
   title: 'Fit a new kitchen worktop',
   lines: [
-    { title: 'Remove the old worktop', time: '½ day' },
-    { title: 'Cut, fit and join the new worktop', time: '1 day' },
-    { title: 'Seal, fit the sink back, tidy up', time: '½ day' },
+    { title: 'Remove the old worktop', time: sizeWords(240) },
+    { title: 'Cut, fit and join the new worktop', time: sizeWords(480) },
+    { title: 'Seal, fit the sink back, tidy up', time: sizeWords(240) },
   ],
 };
-/** His week as it stands: how much of each day is booked. Nothing of this job is placed. */
-const WEEK: { day: string; booked: number }[] = [
-  { day: 'Mon', booked: 1 },
-  { day: 'Tue', booked: 0.5 },
-  { day: 'Wed', booked: 1 },
-  { day: 'Thu', booked: 0 },
-  { day: 'Fri', booked: 0 },
+/** His week as it stands, in mornings and afternoons: booked or free. Nothing of this job is placed. */
+const WEEK: { day: string; am: boolean; pm: boolean }[] = [
+  { day: 'Mon', am: true, pm: true },
+  { day: 'Tue', am: true, pm: false },
+  { day: 'Wed', am: true, pm: true },
+  { day: 'Thu', am: false, pm: false },
+  { day: 'Fri', am: false, pm: false },
 ];
-const FREE_DAYS = WEEK.reduce((t, d) => t + (1 - d.booked), 0);
-const daysWords = (n: number) => (n === 1 ? '1 day' : `${String(n).replace('.5', '½')} days`);
+/** Free time in his words: a whole free day by name, a free half as "Tue afternoon". */
+const freeWords = WEEK.flatMap((d) =>
+  !d.am && !d.pm ? [d.day] : !d.am ? [`${d.day} morning`] : !d.pm ? [`${d.day} afternoon`] : [],
+);
 
 /** His week as five small day bars: what is booked, what this job fills, what is free. */
 export function WeekStrip() {
-  const free = daysWords(FREE_DAYS);
+  const free = freeWords.length ? freeWords.join(', ') : 'none this week';
   return (
     <div className="v-week">
       <style>{DAYBAR_CSS}</style>
       <div
         className="v-wdays"
         role="img"
-        aria-label={`Your week: ${WEEK.map((d) => `${d.day} ${d.booked === 1 ? 'booked' : d.booked ? 'half booked' : 'free'}`).join(', ')}. ${free} free. The customer picks a day from your free days.`}
+        aria-label={`Your week in mornings and afternoons. Free: ${free}. The customer picks from your free time.`}
       >
         {WEEK.map((d) => (
           <div key={d.day} className="v-wday">
-            <span className="v-wbar">
-              {d.booked > 0 && <i className="booked" style={{ flexGrow: d.booked }} />}
-              {d.booked < 1 && <i className="free" style={{ flexGrow: 1 - d.booked }} />}
+            <span className="v-halves">
+              <i className={d.am ? 'booked' : 'free'} />
+              <i className={d.pm ? 'booked' : 'free'} />
             </span>
             <b>{d.day}</b>
           </div>
@@ -368,7 +390,7 @@ export function WeekStrip() {
           <i className="free" /> Free
         </span>
         <b className="v-dcap" aria-hidden="true">
-          {free} free this week
+          Free: {free}
         </b>
       </div>
     </div>
@@ -380,6 +402,10 @@ const DAYBAR_CSS = `
 .v-wdays{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .v-wday{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--slate-400)}
 .v-wday.job b{color:var(--amber-400)}
+.v-halves{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:100%;height:20px}
+.v-halves i{display:block;border-radius:4px}
+.v-halves i.booked{background:var(--slate-500)}
+.v-halves i.free{border:1px dashed var(--slate-600)}
 .v-wbar{display:flex;flex-direction:column-reverse;gap:2px;width:100%;height:22px}
 .v-wbar i{display:block;border-radius:4px;min-height:4px}
 .v-wbar i.booked{background:var(--slate-500)}
@@ -611,16 +637,17 @@ function C(s: S) {
           {(s.days ?? 1) > 1 ? (
             <div className="v-payside" aria-label="Estimated pay £400 at your Standard day rate">
               <b className="v-paybig">£400</b>
-              <span className="v-paynote">est. · Standard day rate</span>
+              <span className="v-paynote">est. · day rate</span>
             </div>
           ) : (
             <div className="v-payside" aria-label="Estimated pay £63 at your Standard day rate">
               <b className="v-paybig">£63</b>
-              <span className="v-paynote">est. · Standard day rate</span>
+              <span className="v-paynote">est. · day rate</span>
             </div>
           )}
         </div>
-        <div className="v-fill">{(s.days ?? 1) > 1 ? '2 days of work' : 'A third of a day'}</div>
+        <div className="v-fill">{sizeWords((s.days ?? 1) > 1 ? 960 : 150)}</div>
+        <span className="v-exact">{(s.days ?? 1) > 1 ? '2 full days, 16h' : exact(150)} of work</span>
         <WeekStrip />
         {!s.media && (
           <div>

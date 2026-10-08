@@ -98,6 +98,29 @@ day's share released when he marks the day done), so a week-long job does not me
 pay; and a **materials advance** from the deposit, or Handy buying and delivering, for large
 materials, so his cash flow is not at risk.
 
+## Units: one plain scale everywhere (founder, 8 Oct 2026)
+
+Tradesmen are simple: size a job the way they say it on the phone, the same way on every screen
+(offer, Work tab cards, review, notifications). `sizeWords(minutes)` in the prototype:
+
+| Job time   | Big words                                                           | Small print      |
+| ---------- | ------------------------------------------------------------------- | ---------------- |
+| under 1h   | Under an hour                                                       | exact, e.g. 45m  |
+| 1h to 3h   | About an hour / About 1½ hours / About 2½ hours (nearest half hour) | 2h 30m           |
+| 3h to 5h   | Half a day                                                          | 4h               |
+| 5h to 9h   | A full day                                                          | 7h 30m           |
+| over a day | 1½ days, 2 days (half-days of 8h)                                   | 2 full days, 16h |
+
+- Big words are the anchor (the 3-second glance); the exact time sits small under them ("2h 30m of
+  work"). The quote line pages keep the exact stepper, because there he judges minutes.
+- **The week is mornings and afternoons**: each day two small blocks, booked (grey) or free
+  (dashed); the free time said in words, "Free: Tue afternoon, Thu, Fri". Nothing of this job is
+  placed (no dates before booking).
+- **Pay sits beside the unit**: "£63" with "est. · day rate", next to "About 2½ hours".
+- The AI summary rows use the same words ("About an hour", "Half a day", "A full day").
+- **Work tab cards** (real app, not in the prototype): the same big words for each offer and job,
+  e.g. "Fix tap, patch wall hole · About 2½ hours · £63".
+
 ## Where things stand
 
 | Branch                        | What                                                                                                      | State                                                                                                      |

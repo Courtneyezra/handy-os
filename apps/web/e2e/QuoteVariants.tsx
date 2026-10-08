@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
 import groutPan from './media/grout-pan.mp4';
-import { AutoVideo, WeekStrip } from './OfferVariants';
+import { AutoVideo, WeekStrip, sizeWords } from './OfferVariants';
 import holePhoto from './media/hole-in-wall.png';
 
 interface Line {
@@ -978,9 +978,10 @@ function ReadyReview({
   return (
     <>
       <div className="q-day">
-        <b className="q-dayline">{label(total)} of work</b>
+        <b className="q-dayline">{sizeWords(total)}</b>
         <span className="q-none">
-          {lines.length} {lines.length === 1 ? 'line' : 'lines'} · they pick a day from your free days
+          {label(total)} of work · {lines.length} {lines.length === 1 ? 'line' : 'lines'} · they pick from
+          your free time
         </span>
         <WeekStrip />
       </div>
