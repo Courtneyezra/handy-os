@@ -58,13 +58,18 @@ const START: Line[] = [
       'Fit a backing batten and patch',
       'Tape, fill and let it set',
       'Sand smooth, ready for paint',
+      'Prime the patch',
+      'Clear up and hoover',
     ],
-    assumptions: ['No pipes or cables behind the hole', 'The hole is no bigger than a fist'],
+    assumptions: [
+      'No pipes or cables behind the hole',
+      'The hole is no bigger than a fist',
+      'The wall is plasterboard, not lath and plaster',
+    ],
     excluded: ['Painting'],
     peers: null,
   },
 ];
-const PHOTO: Record<string, string> = { tap: tapPhoto, wall: holePhoto };
 interface Media {
   src: string;
   alt: string;
@@ -229,6 +234,20 @@ const css = `
 .q-unsure:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-q{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--slate-700);font-size:16px;font-weight:800}
 .q-tick{margin-right:8px;font-weight:800}
+.q-frame{display:flex;flex-direction:column;overflow:hidden}
+.q-content{flex:1;min-height:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
+.q-content > *{flex:none}
+.q-pinned .q-ai{height:18px;line-height:18px;white-space:nowrap}
+.q-pinned .q-step button{width:52px;height:52px;font-size:24px}
+.q-pinned .q-time{font-size:26px;width:128px;min-width:128px}
+.q-pinned .q-ai{width:128px;overflow:hidden;text-overflow:ellipsis}
+.q-pinned{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 18px 8px;border-top:1px solid var(--slate-800)}
+.q-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:22px}
+.q-empty{display:flex;align-items:center;justify-content:center;background:var(--slate-800);color:var(--slate-400);font-size:14px}
+.q-matrow{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;background:none;border:0;border-top:1px solid var(--slate-800);padding:6px 0 0;color:var(--white);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.q-matrow span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--slate-200)}
+.q-matrow b{color:var(--amber-400);text-decoration:underline}
+.q-matrow:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -461,6 +480,12 @@ function MatChip({ name, qty, set }: { name: string; qty: number; set: (q: numbe
 function Mosaic({ items, title, open }: { items: Media[]; title: string; open: (i: number) => void }) {
   const shown = items.slice(0, 3);
   const more = items.length - shown.length;
+  if (!items.length)
+    return (
+      <div className="q-mosaic q-m1 q-empty" role="note">
+        No photos for this line
+      </div>
+    );
   return (
     <div
       className={`q-mosaic q-m${shown.length}`}
@@ -546,6 +571,64 @@ function Viewer({ items, start, close }: { items: Media[]; start: number; close:
   );
 }
 
+/** A list held to a fixed number of rows, so every line page keeps the same shape. */
+function Capped({
+  title,
+  items,
+  max,
+  ordered,
+  action,
+}: {
+  title: string;
+  items: string[];
+  max: number;
+  ordered?: boolean;
+  action?: ReactNode;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, max);
+  const rest = items.length - max;
+  const Tag = ordered ? 'ol' : 'ul';
+  return (
+    <div className="q-scope">
+      <div className="q-row">
+        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+          {title}
+        </span>
+        {action}
+      </div>
+      <Tag className={ordered ? 'q-steps' : 'q-list q-assume'}>
+        {shown.map((x, n) => (
+          <li
+            key={x}
+            style={
+              ordered
+                ? ({
+                    '--t': `${(n / Math.max(1, items.length - 1)) * 100}%`,
+                    '--t2': `${((n + 1) / Math.max(1, items.length - 1)) * 100}%`,
+                  } as CSSProperties)
+                : undefined
+            }
+          >
+            {ordered && <span className="q-sicon" aria-hidden="true" />}
+            {x}
+          </li>
+        ))}
+      </Tag>
+      {rest > 0 && (
+        <button
+          className="q-link"
+          style={{ alignSelf: 'flex-start' }}
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+        >
+          {all ? 'Show less' : `+${rest} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Where an ask stands on the line, in words. */
 function AskPill({ ask }: { ask?: { what: string; replied: boolean } }) {
   if (!ask) return null;
@@ -591,121 +674,83 @@ function B({ full }: { full?: boolean }) {
         {lines.map((l, i) => (
           <section
             key={l.key}
-            className="q-body q-slide"
+            className="q-slide q-frame"
             aria-label={`Line ${i + 1} of ${lines.length}: ${l.title}`}
           >
-            <div className="q-row">
-              <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                Line {i + 1} of {lines.length}
-              </span>
-              <span style={{ display: 'flex', gap: 6 }}>
-                <AskPill ask={asks[l.key]} />
-                <BenPill line={l} />
-              </span>
-            </div>
-            <p className="q-lt" style={{ fontSize: 22 }}>
-              {l.title}
-            </p>
-            <Mosaic items={MEDIA[l.key] ?? []} title={l.title} open={(i) => setViewing({ key: l.key, i })} />
-            {asks[l.key]?.replied && (
-              <div className="q-reply" role="status">
-                <span className="q-sub" style={{ color: 'var(--amber-400)' }}>
-                  The customer replied
-                </span>
-                <img
-                  className="q-photo"
-                  src={PHOTO[l.key]}
-                  alt={`New customer photo: ${l.title}`}
-                  style={{ height: 110 }}
-                />
-              </div>
-            )}
-            {asks[l.key] && !asks[l.key]!.replied && asks[l.key]!.what !== 'call' && (
-              <div className="q-row">
-                <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
-                  The desk has asked them for {asks[l.key]!.what}. It shows here when they reply.
-                </span>
-                <button
-                  className="q-link"
-                  style={{ flex: 'none' }}
-                  onClick={() => setAsks((all) => ({ ...all, [l.key]: { ...all[l.key]!, replied: true } }))}
-                >
-                  Preview reply
-                </button>
-              </div>
-            )}
-            <div className="q-scope">
-              <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                Steps
-              </span>
-              <ol className="q-steps">
-                {l.steps.map((x, n) => (
-                  <li
-                    key={x}
-                    style={
-                      {
-                        '--t': `${(n / Math.max(1, l.steps.length - 1)) * 100}%`,
-                        '--t2': `${((n + 1) / Math.max(1, l.steps.length - 1)) * 100}%`,
-                      } as CSSProperties
-                    }
-                  >
-                    <span className="q-sicon" aria-hidden="true" />
-                    {x}
-                  </li>
-                ))}
-              </ol>
+            <div className="q-content">
               <div className="q-row">
                 <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                  Assumes
+                  Line {i + 1} of {lines.length}
                 </span>
-                <button className="q-link" aria-label={`Edit the assumptions for ${l.title}`}>
-                  Edit
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <AskPill ask={asks[l.key]} />
+                  <BenPill line={l} />
+                </span>
+              </div>
+              <p className="q-lt q-one" title={l.title}>
+                {l.title}
+              </p>
+              <Mosaic
+                items={MEDIA[l.key] ?? []}
+                title={l.title}
+                open={(n) => setViewing({ key: l.key, i: n })}
+              />
+              {asks[l.key] && !asks[l.key]!.replied && asks[l.key]!.what !== 'call' && (
+                <div className="q-row">
+                  <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
+                    Asked for {asks[l.key]!.what}. It shows here when they reply.
+                  </span>
+                  <button
+                    className="q-link"
+                    style={{ flex: 'none' }}
+                    onClick={() => setAsks((all) => ({ ...all, [l.key]: { ...all[l.key]!, replied: true } }))}
+                  >
+                    Preview reply
+                  </button>
+                </div>
+              )}
+              {asks[l.key]?.replied && (
+                <span className="q-sub" style={{ color: 'var(--amber-400)' }}>
+                  The customer replied: see the photos
+                </span>
+              )}
+              <Capped title="Steps" items={l.steps} max={4} ordered />
+              <Capped
+                title="Assumes"
+                items={l.assumptions}
+                max={2}
+                action={
+                  <button className="q-link" aria-label={`Edit the assumptions for ${l.title}`}>
+                    Edit
+                  </button>
+                }
+              />
+              <div className="q-row">
+                <button className="q-link" disabled={i === 0} onClick={() => go(i - 1)}>
+                  Back
+                </button>
+                <button className="q-link" onClick={() => remove(l.key)}>
+                  Not needed? Remove
                 </button>
               </div>
-              <ul className="q-list q-assume">
-                {l.assumptions.map((x) => (
-                  <li key={x}>{x}</li>
-                ))}
-              </ul>
             </div>
-            <div className="q-big">
+            <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
               <StepGrid line={l} />
-            </div>
-            <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-              Materials · paid back at cost
-            </span>
-            <div className="q-mats">
-              {l.materials.map((m) => (
-                <MatChip key={m.name} name={m.name} qty={m.qty} set={(q) => setQty(l.key, m.name, q)} />
-              ))}
               <button
-                className="q-link"
-                aria-expanded={adding === l.key}
-                onClick={() => setAdding(adding === l.key ? null : l.key)}
+                className="q-matrow"
+                onClick={() => setAdding(l.key)}
+                aria-label={`Materials for ${l.title}: ${l.materials.length}. Change them`}
               >
-                + Add
-              </button>
-            </div>
-            {adding === l.key && (
-              <div className="q-quick" role="group" aria-label={`Add a material to ${l.title}`}>
-                {(QUICK[l.key] ?? [])
-                  .filter((name) => !l.materials.some((m) => m.name === name))
-                  .map((name) => (
-                    <button key={name} className="q-qbtn" onClick={() => setQty(l.key, name, 1)}>
-                      <span>+ {name}</span>
-                      <span className="q-cost">{pence(COST[name] ?? 0)}</span>
-                    </button>
-                  ))}
-                <button className="q-link">Search the full list</button>
-              </div>
-            )}
-            <div className="q-row">
-              <button className="q-link" disabled={i === 0} onClick={() => go(i - 1)}>
-                Back
-              </button>
-              <button className="q-link" onClick={() => remove(l.key)}>
-                Not needed? Remove
+                <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                  Materials
+                </span>
+                <span>
+                  {l.materials.length
+                    ? l.materials.map((m) => `${m.qty} × ${m.name}`).join(', ')
+                    : 'None yet'}
+                </span>
+                <b>Change</b>
               </button>
             </div>
           </section>
@@ -748,6 +793,36 @@ function B({ full }: { full?: boolean }) {
       </div>
       {viewing && (
         <Viewer items={MEDIA[viewing.key] ?? []} start={viewing.i} close={() => setViewing(null)} />
+      )}
+      {adding && lines.find((x) => x.key === adding) && (
+        <div
+          className="q-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Materials"
+          onKeyDown={(e) => e.key === 'Escape' && setAdding(null)}
+        >
+          <b style={{ fontSize: 17 }}>Materials · paid back at cost</b>
+          <div className="q-mats">
+            {lines
+              .find((x) => x.key === adding)!
+              .materials.map((m) => (
+                <MatChip key={m.name} name={m.name} qty={m.qty} set={(q) => setQty(adding, m.name, q)} />
+              ))}
+          </div>
+          {(QUICK[adding] ?? [])
+            .filter((name) => !lines.find((x) => x.key === adding)!.materials.some((m) => m.name === name))
+            .map((name) => (
+              <button key={name} className="q-qbtn" onClick={() => setQty(adding, name, 1)}>
+                <span>+ {name}</span>
+                <span className="q-cost">{pence(COST[name] ?? 0)}</span>
+              </button>
+            ))}
+          <button className="q-link">Search the full list</button>
+          <Button variant="amber" autoFocus onClick={() => setAdding(null)}>
+            Done
+          </Button>
+        </div>
       )}
       {asking && (
         <div

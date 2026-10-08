@@ -108,9 +108,17 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   £96 + £21.45 materials back" (the material total at list cost), with no "+£8" change shown. The
   offer screen still shows pay: that is where he decides whether he wants the job. The live preview
   route still prices the edited quote for the review page. Never the customer's price.
-- **One line per page, swiped** (scroll snap), with progress dots and "Line 1 of 2". Each page, top to
-  bottom: the line title, the media mosaic, Steps, Assumes, the time stepper and
-  track, Materials, then "Back" and "Not needed? Remove".
+- **One line per page, swiped** (scroll snap), with progress dots and "Line 1 of 2". **Every line
+  page uses one fixed template, so nothing moves between swipes**:
+  - A scrolling top area: "Line n of N" with its pills, the title on one line (ellipsis), the media
+    mosaic at a fixed height ("No photos for this line" tile when there are none), Steps capped at
+    four with "+n more", Assumes capped at two with "+n more", then "Back" and "Not needed? Remove".
+  - A **pinned decision block** just above the bar, identical on every line: the stepper (fixed-width
+    time so the − and + never shift; the label under it a fixed height), the step track, and a
+    one-row materials summary ("Materials · 1 × 35mm ceramic tap cartridge · Change") that opens a
+    materials sheet (the − / + pills, the quick-add list, "Search the full list", Done).
+  - Proven in the prototype: on both lines the title, the mosaic, the stepper buttons, the track and
+    the materials row sit at the same pixel positions. Keep that as a browser test.
 - **Media mosaic** (a line may have several photos and videos; they carry a `taskId`): one large tile
   and up to two small ones, "+n" on the last when there are more. Video tiles show "▶ 0:06"; a video
   in the large tile autoplays muted (same rules as the offer). A tap opens a full-screen viewer that
@@ -127,9 +135,9 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   only; the middle time slightly larger (14px against 11px). A rabbit under the shortest and a
   tortoise under the longest, greyed until reached. The outer marks are outside his envelope:
   reaching one puts a "Goes to Ben" pill on the line.
-- **Materials · paid back at cost**: each a pill with − and + built in (44px each) and its line cost
-  ("£25.00"); nought removes it. "+ Add" opens a short list of likely materials for the job's
-  category with their cost, one tap each, and "Search the full list".
+- **Materials · paid back at cost** (in the materials sheet): each a pill with − and + built in (44px
+  each) and its line cost ("£25.00"); nought removes it; a short list of likely materials for the
+  job's category with their cost, one tap each, and "Search the full list".
 - **Need more info** (from "Not sure") opens a sheet: ask for a photo, a short video or measurements (the desk asks the
   customer once, in its own voice), call the customer through the Handy number, "Needs a visit first"
   (goes to Ben as a survey), or "Something else" (a note to Ben). The line then shows "Waiting on
