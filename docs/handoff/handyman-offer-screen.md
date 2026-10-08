@@ -17,7 +17,13 @@ These came out of it, and where anything later in this document conflicts, these
 3. **Onboarding covers the rules.** How pay, materials and sign-off work, and what happens after
    sending, are not repeated on screen.
 4. **One way to each thing.** One route to the conversation on a line page, not three.
-5. **Pay shows as a plain number at his day rate** (founder, 8 Oct 2026, leaning to Handy-set
+5. **Price first, bold, with the time in trade words right under it** (founder, 8 Oct 2026): the
+   offer's headline block is "£63" (56px, heaviest weight, amber), then "About 2½ hours" (24px,
+   white), then small "est. at your day rate · 2h 30m of work". Two-day: "£400", "2 days", "est. at
+   your day rate · 16h of work". The customer's timeframe moves into the location line ("12 min
+   drive · NG5 · wanted this week"). Read together the pair is the instant answer: what it pays and
+   how long it takes. This replaces the pay in the top right and the "Wanted this week" label above.
+   **Pay shows as a plain number at his day rate** (founder, 8 Oct 2026, leaning to Handy-set
    tiered day rates: see the money decision note). Top right of the offer: "£63" (30px, heaviest
    weight, amber) and under it "est. · Standard day rate". No range line or dot: the founder found
    it unintuitive, and with a published rate per tier his pay simply follows his time, which he

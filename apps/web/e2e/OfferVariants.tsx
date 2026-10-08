@@ -93,7 +93,7 @@ const css = `
 .v-dots i.on{opacity:1}
 .v-herobar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--slate-700)}
 .v-herobar i{display:block;height:100%;background:var(--amber)}
-.v-full .v-hero{height:32dvh}
+.v-full .v-hero{height:31dvh}
 .v-ind{display:flex;flex-direction:column;gap:6px;margin-top:-4px}
 .v-rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
 .v-good{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--good-bg);color:var(--good)}
@@ -112,7 +112,10 @@ const css = `
 .v-payside{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .v-paybig{font-size:30px;font-weight:800;line-height:1;color:var(--amber-400)}
 .v-paynote{font-size:12px;color:var(--slate-400)}
-.v-exact{font-size:13px;color:var(--slate-400);margin-top:-10px}
+.v-priceunit{display:flex;flex-direction:column;gap:2px}
+.v-pricebig{font-size:56px;font-weight:800;line-height:1;color:var(--amber-400);letter-spacing:-1px}
+.v-unitbig{font-size:24px;font-weight:800;color:var(--white)}
+.v-exact{font-size:13px;color:var(--slate-400)}
 .v-payline{font-size:12px;color:var(--slate-400)}
 .v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
 .v-payside .v-range{width:120px}
@@ -632,22 +635,16 @@ function C(s: S) {
         </div>
       )}
       <div className="v-card">
-        <div className="v-dayhead">
-          <span className="v-est">Wanted this week</span>
-          {(s.days ?? 1) > 1 ? (
-            <div className="v-payside" aria-label="Estimated pay £400 at your Standard day rate">
-              <b className="v-paybig">£400</b>
-              <span className="v-paynote">est. · day rate</span>
-            </div>
-          ) : (
-            <div className="v-payside" aria-label="Estimated pay £63 at your Standard day rate">
-              <b className="v-paybig">£63</b>
-              <span className="v-paynote">est. · day rate</span>
-            </div>
-          )}
+        <div
+          className="v-priceunit"
+          aria-label={`Estimated pay ${(s.days ?? 1) > 1 ? '£400' : '£63'} at your day rate, ${sizeWords((s.days ?? 1) > 1 ? 960 : 150)} of work`}
+        >
+          <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
+          <span className="v-unitbig">{sizeWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
+          <span className="v-exact">
+            est. at your day rate · {(s.days ?? 1) > 1 ? '16h' : exact(150)} of work
+          </span>
         </div>
-        <div className="v-fill">{sizeWords((s.days ?? 1) > 1 ? 960 : 150)}</div>
-        <span className="v-exact">{(s.days ?? 1) > 1 ? '2 full days, 16h' : exact(150)} of work</span>
         <WeekStrip />
         {!s.media && (
           <div>
@@ -658,7 +655,7 @@ function C(s: S) {
         <h3 className="v-title" title={(s.days ?? 1) > 1 ? BIG.title : JOB}>
           {(s.days ?? 1) > 1 ? BIG.title : JOB}
         </h3>
-        <span className="v-where">12 min drive · NG5</span>
+        <span className="v-where">12 min drive · NG5 · wanted this week</span>
         <Summary lines={(s.days ?? 1) > 1 ? BIG.lines : LINES} />
       </div>
       <Foot onAccept={() => setDone(true)} />
