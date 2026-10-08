@@ -503,6 +503,25 @@ appears. The green all-clear row is gone (the quote itself shows all is well). T
 only** (no Ask Ben), in a bar exactly the same size and position as the line pages' Not sure /
 Looks right bar (64px button), so the bottom of the screen never changes as he swipes.
 
+## Full-screen quote, with the conversation and a call (founder, 8 Oct 2026)
+
+The last slide is the quote edge to edge: no card margin, the paper fills the screen, and a flag (if
+any) sits in a dark strip above it. Contact lives where the customer is named, in the "For Alex ·
+Nottingham NG5" row, as two 44px icons and nothing else:
+
+- **Conversation** (speech bubble): opens the whole thread full screen, details hidden until booked,
+  with a "Write to Alex" box at the bottom. What he sends goes out through the Handy number, through
+  the one gate (`sendMessage`), and is shown as "From you, through the Handy number".
+- **Call** (phone): rings Alex through the Handy number (the existing call bridge), his number
+  hidden. The status line says so.
+
+Backend this needs: a handyman write to the customer's thread before booking (the handyman's thread
+write exists for booked jobs; it must go through the desk's guards and the gate), and the call
+command allowed at the quote stage. **Open question:** before booking, does the handyman talk to the
+customer directly, or does the desk stay the one voice and his words go via it? The prototype
+assumes direct, through the Handy number. Splitting the conversation icon into separate Thread and
+Message icons is a one-line change if wanted.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two

@@ -446,6 +446,21 @@ const css = `
 .q-earnlabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--slate-400)}
 .q-docearn .q-qprice{font-size:44px}
 .q-earnwork{font-size:20px;font-weight:800}
+.q-fullquote{padding:0;gap:0;background:var(--white)}
+.q-fullquote .q-doc{border-radius:0;flex:1}
+.q-fullquote > .q-group{padding:10px 12px;background:var(--slate-900)}
+.q-docfor{display:flex!important;align-items:center;justify-content:space-between;gap:8px}
+.q-contact{display:flex;gap:6px}
+.q-cbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-300);background:none;color:var(--navy);cursor:pointer}
+.q-cbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.q-cbtn:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+.q-calling{display:block;font-size:13px;font-weight:600;color:var(--good);padding-bottom:6px}
+.q-compose{display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:8px}
+.q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-via{display:block;font-size:11px;opacity:.7;margin-top:4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -1072,6 +1087,7 @@ function ReadyReview({
   pay: number;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [calling, setCalling] = useState(false);
   const minutes = lines.reduce((t, l) => t + l.minutes, 0);
   const materials = materialsOf(lines);
   return (
@@ -1095,7 +1111,32 @@ function ReadyReview({
               </span>
             </div>
           </div>
-          <span className="q-docfor">For Alex · Nottingham NG5</span>
+          <div className="q-docfor">
+            <span>For Alex · Nottingham NG5</span>
+            <span className="q-contact">
+              <button
+                className="q-cbtn"
+                onClick={() => openThread([])}
+                aria-label="Conversation with Alex: read and write"
+              >
+                <ChatIcon />
+              </button>
+              <button
+                className="q-cbtn"
+                onClick={() => setCalling(true)}
+                aria-label="Call Alex through the Handy number"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 3h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
+                </svg>
+              </button>
+            </span>
+          </div>
+          {calling && (
+            <span className="q-calling" role="status">
+              Calling Alex through the Handy number. Your number stays hidden.
+            </span>
+          )}
           {lines.map((x, i) => (
             <div key={x.key} className="q-pline">
               <div className="q-row">
@@ -1237,6 +1278,8 @@ function Why({ k }: { k: string }) {
 /** The whole conversation, opened from anywhere; the part a line came from is highlighted. */
 function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => void }) {
   const first = useRef<HTMLParagraphElement>(null);
+  const [draft, setDraft] = useState('');
+  const [sent, setSent] = useState<string[]>([]);
   useEffect(() => {
     first.current?.scrollIntoView({ block: 'center' });
   }, []);
@@ -1267,7 +1310,37 @@ function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => v
             {m.text}
           </p>
         ))}
+        {sent.map((t, i) => (
+          <p key={`s${i}`} className="q-msg desk">
+            {t}
+            <span className="q-via">From you, through the Handy number</span>
+          </p>
+        ))}
       </div>
+      <form
+        className="q-compose"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft.trim()) setSent([...sent, draft.trim()]);
+          setDraft('');
+        }}
+      >
+        <label className="sr" htmlFor="q-msgbox">
+          Write to Alex
+        </label>
+        <input
+          id="q-msgbox"
+          className="hs-field"
+          placeholder="Write to Alex"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button className="q-sendbtn" aria-label="Send to Alex">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12l16-8-6 16-2-6z" />
+          </svg>
+        </button>
+      </form>
     </div>
   );
 }
@@ -1487,7 +1560,7 @@ function B({ full }: { full?: boolean }) {
             </div>
           </section>
         ))}
-        <section className="q-body q-slide" aria-label="Review">
+        <section className={`q-body q-slide${unsure.length === 0 ? ' q-fullquote' : ''}`} aria-label="Review">
           {unsure.length === 0 ? (
             <ReadyReview lines={lines} jump={go} openThread={(h) => setThreadAt(h)} pay={pay} />
           ) : (
