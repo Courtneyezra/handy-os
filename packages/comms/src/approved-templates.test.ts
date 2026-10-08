@@ -134,7 +134,9 @@ describe('approved templates at the outbound gate', () => {
         outcome: 'sent',
         channel: 'whatsapp',
       });
-      expect(providers.messaging.sent.at(-1)?.template).toEqual({
+      const wire = providers.messaging.sent.at(-1);
+      if (wire?.channel !== 'whatsapp') throw new Error('Expected a WhatsApp message');
+      expect(wire.template).toEqual({
         id: sid,
         variables: { '1': 'Invoice reference' },
       });
