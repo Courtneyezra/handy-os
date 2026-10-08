@@ -66,7 +66,7 @@ const app = createApp({
   auth: { db: database.db, provider, clerkWebhookSigningSecret: null, now },
   providers,
   notices: { providers, now },
-  delivery: { providers, now },
+  delivery: { providers, now, publicSiteOrigin: origin },
   payments,
   photos: memoryObjectStore(),
   quotePage: {
