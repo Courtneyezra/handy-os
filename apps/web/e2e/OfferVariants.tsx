@@ -70,10 +70,9 @@ const css = `
 .v-hero{position:relative;height:260px;flex:none;background:var(--slate-800);overflow:hidden}
 .v-hero img{width:100%;height:100%;object-fit:cover;display:block}
 .v-hero .v-count{position:absolute;right:12px;top:12px;background:var(--slate-900);color:var(--white);font-size:12px;font-weight:700;padding:4px 10px;border-radius:var(--radius-pill)}
-.v-blink{animation:v-blink 1.2s ease-in-out infinite}
-@keyframes v-blink{0%,100%{opacity:1}50%{opacity:.35}}
-@media (prefers-reduced-motion: reduce){.v-blink{animation:none}}
 .v-hero .v-ring{position:absolute;left:12px;top:12px;background:var(--slate-900);border-radius:var(--radius-inset);padding:6px 10px;color:var(--white);font-weight:700;font-size:14px}
+.v-hero .v-ring.v-timer{display:inline-flex;align-items:center;gap:6px;background:var(--amber-400);color:var(--slate-900);font-size:16px;font-weight:800;padding:7px 12px;border-radius:var(--radius-pill)}
+.v-timer svg{width:18px;height:18px;fill:none;stroke:var(--slate-900);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .v-sheet{position:absolute;left:0;right:0;bottom:0;background:var(--slate-900);color:var(--white);border-radius:20px 20px 0 0;padding:14px 18px 18px;display:flex;flex-direction:column;gap:10px}
 .v-full{width:100%;height:100dvh;border:0;border-radius:0}
 .v-swipe{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
@@ -718,8 +717,14 @@ function C(s: S) {
               </div>
             ))}
           </div>
-          <span className={`v-ring${s.paused ? '' : ' v-blink'}`}>
-            {s.paused ? 'Paused until 8am' : '24:18 left'}
+          <span className={`v-ring${s.paused ? '' : ' v-timer'}`}>
+            {!s.paused && (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="13" r="7" />
+                <path d="M12 10v3l2 2M10 3h4" />
+              </svg>
+            )}
+            {s.paused ? 'Paused until 8am' : '24 min left'}
           </span>
           {(MARKS[at] ?? []).length > 0 && (
             <button className="v-marks" aria-pressed={marksOn} onClick={() => setMarksOn(!marksOn)}>
