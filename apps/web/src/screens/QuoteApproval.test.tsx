@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /** The handyman checks a quote: the steps, the materials, his pay, and nothing the customer pays. */
 import { webcrypto } from 'node:crypto';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handymanQuote, meAs } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
@@ -32,12 +32,15 @@ describe('checking a quote', () => {
         ),
       },
     });
-    expect(await screen.findByRole('heading', { name: 'Check the quote' })).toBeInTheDocument();
-    expect(screen.getByText('Your pay £75.00')).toBeInTheDocument();
+    expect(await screen.findByText('Check the quote')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
     expect(screen.getByText('Replace the tap cartridge')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 45m' })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/deposit|VAT|total/i);
-    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    // He steps and picks; he never types a price.
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     const posted = calls.find((call) => call.method === 'POST');
     expect(posted?.path).toBe(`/v1/jobs/${JOB}/quote`);
@@ -59,8 +62,8 @@ describe('checking a quote', () => {
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 1h' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'More time' })).toBeDisabled();
     expect(screen.queryByText('Ben will check this time.')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Ask Ben for more time' }));
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Ben' }));
     expect(
       await screen.findByText('Sent to Ben to check. The customer does not have it yet.'),
     ).toBeInTheDocument();
@@ -104,8 +107,12 @@ describe('checking a quote', () => {
     expect(await screen.findByText('Tap cartridge')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fewer Tap cartridge' })).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    // The price list stays shut until he searches or browses.
+    expect(screen.queryByRole('button', { name: 'Add PTFE tape' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Browse the list' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add PTFE tape' }));
     expect(screen.getByRole('button', { name: 'Fewer PTFE tape' })).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Not on the list? Add with a receipt'));
     await userEvent.type(screen.getByRole('textbox', { name: 'Material name' }), 'Shop tape');
     await userEvent.clear(screen.getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Quantity' }), '2');
@@ -115,7 +122,7 @@ describe('checking a quote', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add the receipt' }));
     expect(await screen.findByText('Shop tape × 2 receipt photo')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('£4.50');
-    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     const posted = calls.find((call) => call.method === 'POST' && call.path.endsWith('/quote'));
     expect(posted?.body).toEqual({
@@ -139,5 +146,87 @@ describe('checking a quote', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Back' }));
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');
+  });
+
+  it('finds a material by searching, and shows the whole list only when asked', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
+    });
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Search the price list' }), 'ptfe');
+    expect(screen.getByRole('button', { name: 'Add PTFE tape' })).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Search the price list' }));
+    expect(screen.queryByRole('button', { name: 'Add PTFE tape' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search the price list' }), 'zzz');
+    expect(screen.getByText(/Nothing on the list matches/)).toBeInTheDocument();
+  });
+
+  it('updates his pay as he changes the quote, and keeps the last figure when the preview fails', async () => {
+    const quote = handymanQuote(JOB);
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', quote, { jobId: JOB }),
+        ...answer('handymanQuotePreview', { payPence: 9000, needsBen: false }, { jobId: JOB }),
+      },
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' });
+    await userEvent.click(screen.getByRole('button', { name: 'More time' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £90.00' })).toBeInTheDocument();
+    const previews = calls.filter((call) => call.path === `/v1/jobs/${JOB}/quote/preview`);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]?.method).toBe('POST');
+    expect(previews[0]?.body).toEqual({
+      versionId: quote.versionId,
+      lines: [{ lineKey: 'line_1', minutes: 60 }],
+    });
+    // Nothing was decided by looking.
+    expect(calls.some((call) => call.path === `/v1/jobs/${JOB}/quote` && call.method === 'POST')).toBe(false);
+    // Stepping back to what he was sent is no change, so it is his pay as sent again.
+    await userEvent.click(screen.getByRole('button', { name: 'Less time' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
+  });
+
+  it('falls back to the pay it was sent when the preview does not answer', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
+        [`POST /v1/jobs/${JOB}/quote/preview`]: refusal(500, 'internal'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await waitFor(() => expect(screen.queryByText('Updating')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
+  });
+
+  it('flags a line outside what he can approve in words, and says it goes to Ben first', async () => {
+    const quote = handymanQuote(JOB);
+    const line = quote.lines[0]!;
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', { ...quote, lines: [{ ...line, minutes: 90 }] }, { jobId: JOB }),
+      },
+    });
+    expect(await screen.findByText('Goes to Ben.')).toBeInTheDocument();
+    expect(screen.getByText(/It goes to Ben first/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
+  });
+
+  it('keeps the receipt fields reachable once the disclosure is open', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
+    });
+    const summary = await screen.findByText('Not on the list? Add with a receipt');
+    const disclosure = summary.closest('details')!;
+    expect(disclosure).not.toHaveAttribute('open');
+    await userEvent.click(summary);
+    expect(disclosure).toHaveAttribute('open');
+    expect(screen.getByLabelText('What you paid for each, in pounds')).toBeInTheDocument();
   });
 });

@@ -48,6 +48,12 @@ export function timeLabel(iso: string, now: Date): string {
   return DATE_KEY.format(at) === DATE_KEY.format(now) ? clock : `${DAY.format(at)}, ${clock}`;
 }
 
+/** A moment as day and time in London, with no zero in front of the hour: "Thu 8 Oct, 9:00". */
+export function dayTimeLabel(iso: string): string {
+  const at = new Date(iso);
+  return `${DAY.format(at)}, ${CLOCK.format(at).replace(/^0/, '')}`;
+}
+
 export const STAGE_LABELS: Record<JobStage, string> = {
   enquiry: 'Enquiry',
   scoping: 'Scoping',

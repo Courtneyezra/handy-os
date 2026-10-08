@@ -27,10 +27,12 @@ import {
   decideHeldQuote,
   declineOfferedQuote,
   JobNotFoundError,
+  previewQuoteEdit,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
 } from './price-writer';
+import { handymanPayOf } from './pay';
 import { listHeldQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { draftQuoteFromIntake } from './route';
 import { loadPricingSettings, pricingSettingKey, type PricingSettings } from './settings';
@@ -849,6 +851,60 @@ describe('the handyman approves or edits', () => {
         allowedHighMinutes: 65,
       },
     ]);
+  });
+});
+
+describe('a preview of his edit', () => {
+  const handyman = () => seeded.first.parties.contractor;
+  const written = async () =>
+    Promise.all([
+      t.admin<{ n: string }>('select count(*) as n from events'),
+      t.admin<{ n: string }>('select count(*) as n from quote_versions'),
+    ]).then((counts) => counts.map((rows) => rows[0]?.n));
+  const payOfVersion = (versionId: string) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const stored = await loadQuoteVersion(scope, versionId);
+      const { settings } = await loadPricingSettings(scope);
+      return handymanPayOf(stored!.lines, settings.handymanLabourSharePercent);
+    });
+
+  it('prices one step and two as the decision then does, and writes nothing', async () => {
+    const { versionId } = await draftedJob();
+    const before = await written();
+    const asIs = await previewQuoteEdit(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const edit = { lines: [{ lineKey: 'line_1', minutes: 75 }] };
+    const oneStep = await previewQuoteEdit(t.db, seeded.first, { versionId, byPartyId: handyman(), edit });
+    const twoSteps = await previewQuoteEdit(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+    });
+    expect(await written()).toEqual(before);
+    expect(asIs).toEqual({ status: 'approved', payPence: await payOfVersion(versionId) });
+    expect(oneStep.status).toBe('approved');
+    expect(oneStep.payPence).toBeGreaterThan(asIs.payPence);
+    expect(twoSteps.status).toBe('held');
+
+    const decision = await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman(), edit });
+    expect(decision.status).toBe(oneStep.status);
+    expect(await payOfVersion(decision.versionId)).toBe(oneStep.payPence);
+  });
+
+  it('refuses what the decision refuses: a typed price, someone else, another business', async () => {
+    const { versionId } = await draftedJob();
+    await expect(
+      previewQuoteEdit(t.db, seeded.first, {
+        versionId,
+        byPartyId: handyman(),
+        edit: { lines: [{ lineKey: 'line_1', pricePence: 100 }] },
+      }),
+    ).rejects.toBeInstanceOf(QuoteEditRejectedError);
+    await expect(
+      previewQuoteEdit(t.db, seeded.first, { versionId, byPartyId: seeded.first.parties.customer }),
+    ).rejects.toBeInstanceOf(PermissionDeniedError);
+    await expect(
+      previewQuoteEdit(t.db, seeded.second, { versionId, byPartyId: seeded.second.parties.operator }),
+    ).rejects.toBeInstanceOf(QuoteVersionNotFoundError);
   });
 });
 
