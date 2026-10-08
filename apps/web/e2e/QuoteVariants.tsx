@@ -280,6 +280,12 @@ const css = `
 .q-tbtn{display:block;margin-top:10px;padding-top:8px;border-top:1px solid var(--slate-200);text-align:center;font-weight:700;color:var(--navy)}
 .q-tplid{font-size:11px;color:var(--slate-400)}
 .q-tplid code{font-size:11px;color:var(--slate-300)}
+.q-sum{display:flex;justify-content:space-between;gap:8px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800);font-size:13px;color:var(--slate-300)}
+.q-sum b{color:var(--white);font-size:15px}
+.q-pline{display:flex;flex-direction:column;gap:2px;padding-bottom:8px;border-bottom:1px solid var(--slate-200)}
+.q-paper .q-link{font-size:13px}
+.q-shop{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--slate-200)}
+.q-next{margin:0;padding-left:20px;list-style:decimal;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--slate-300)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -837,6 +843,133 @@ function TemplateBubble({ template }: { template: Template }) {
   );
 }
 
+/** Everything he wants to see before he commits: size, his changes, the promise, the shopping, what next. */
+function ReadyReview({ lines, jump }: { lines: Line[]; jump: (i: number) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const total = lines.reduce((t, l) => t + l.minutes, 0);
+  const changed = lines.filter((l) => l.minutes !== l.ai);
+  const shopping = lines.flatMap((l) => l.materials);
+  return (
+    <>
+      <div className="q-sum" aria-label="The job at a glance">
+        <span>
+          <b>{lines.length}</b> {lines.length === 1 ? 'line' : 'lines'}
+        </span>
+        <span>
+          <b>{label(total)}</b> work
+        </span>
+        <span>
+          Fits <b>Thu pm</b>
+        </span>
+      </div>
+      <div className="q-group">
+        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+          Your changes
+        </span>
+        {changed.length === 0 ? (
+          <span className="q-none">None. Sending the draft as it was.</span>
+        ) : (
+          changed.map((l) => (
+            <button
+              key={l.key}
+              className="q-tap q-row q-gl"
+              onClick={() => jump(lines.indexOf(l))}
+              aria-label={`Change ${l.title}`}
+            >
+              <span>{l.title}</span>
+              <span className="q-pill">
+                {label(l.ai)} → {label(l.minutes)}
+                {toBen(l) ? ' · Ben' : ''}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+        What the customer will see
+      </span>
+      <div className="q-paper">
+        {lines.map((x, i) => (
+          <div key={x.key} className="q-pline">
+            <div className="q-row">
+              <button
+                className="q-tap"
+                style={{ fontWeight: 700, flex: 1 }}
+                onClick={() => jump(i)}
+                aria-label={`Change ${x.title}`}
+              >
+                {x.title}
+              </button>
+              <span className="q-pill">{label(x.minutes)}</span>
+            </div>
+            <button
+              className="q-link"
+              style={{ alignSelf: 'flex-start' }}
+              aria-expanded={open === x.key}
+              onClick={() => setOpen(open === x.key ? null : x.key)}
+            >
+              {open === x.key ? 'Hide steps and assumptions' : 'Steps and assumptions'}
+            </button>
+            {open === x.key && (
+              <>
+                <ol className="q-list" style={{ listStyle: 'decimal' }}>
+                  {x.steps.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ol>
+                <ul className="q-list" style={{ listStyle: 'disc' }}>
+                  {x.assumptions.map((t) => (
+                    <li key={t}>Assumes {lower(t)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        ))}
+        <div>
+          <span className="q-sub">Not included</span>
+          <ul className="q-list" style={{ listStyle: 'disc' }}>
+            {lines
+              .flatMap((x) => x.excluded)
+              .map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+          </ul>
+        </div>
+      </div>
+      <button className="q-link" style={{ alignSelf: 'flex-start' }}>
+        + Add work from the list
+      </button>
+      <div className="q-group">
+        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+          To pick up
+        </span>
+        {shopping.length === 0 ? (
+          <span className="q-none">Nothing to buy.</span>
+        ) : (
+          <ul className="q-shop">
+            {shopping.map((m) => (
+              <li key={m.name}>
+                <b>{m.qty} ×</b> {m.name}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="q-group">
+        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+          What happens next
+        </span>
+        <ol className="q-next">
+          <li>The customer gets the quote link.</li>
+          <li>They pick a day and pay the deposit.</li>
+          <li>It lands in your diary and we tell you.</li>
+        </ol>
+      </div>
+    </>
+  );
+}
+
 /** Looks right or not sure, in words, at the top of the line. */
 function VerdictPill({ verdict }: { verdict?: Verdict }) {
   if (!verdict) return null;
@@ -961,40 +1094,7 @@ function B({ full }: { full?: boolean }) {
         ))}
         <section className="q-body q-slide" aria-label="Review">
           {unsure.length === 0 ? (
-            <>
-              <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                What the customer will see
-              </span>
-              <div className="q-paper">
-                {lines.map((x, i) => (
-                  <button
-                    key={x.key}
-                    className="q-tap q-row"
-                    onClick={() => go(i)}
-                    aria-label={`Change ${x.title}`}
-                  >
-                    <span style={{ fontWeight: 700 }}>{x.title}</span>
-                    <span className="q-pill">
-                      {label(x.minutes)}
-                      {toBen(x) ? ' · Ben' : ''}
-                    </span>
-                  </button>
-                ))}
-                <div>
-                  <span className="q-sub">Not included</span>
-                  <ul className="q-list">
-                    {lines
-                      .flatMap((x) => x.excluded)
-                      .map((x) => (
-                        <li key={x}>{x}</li>
-                      ))}
-                  </ul>
-                </div>
-              </div>
-              <button className="q-link" style={{ alignSelf: 'flex-start' }}>
-                + Add work from the list
-              </button>
-            </>
+            <ReadyReview lines={lines} jump={go} />
           ) : (
             <>
               <div className="q-group">

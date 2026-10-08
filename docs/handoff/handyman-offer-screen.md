@@ -152,9 +152,20 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   sure" opens the need-more-info sheet for that line; its accessible name says so. "Looks right"
   moves to the next line, or to review from the last. No skip: the only way to send is through every
   line.
-- **Review page, all lines ready**: the quote as the customer will see it (each line with its time,
-  tap to jump back; "Not included"), "+ Add work from the list", his pay once ("Your pay £96 + £21.45
-  materials back"), then **Send quote** (or "Send to Ben first" when a line is outside) and "Ask Ben".
+- **Review page, all lines ready**, top to bottom, everything he wants before he commits:
+  - **At a glance**: "2 lines · 2h 45m work · Fits Thu pm" (total of the line times; the fit from
+    the handyman day route, as on the offer; hidden when the job is not in his suggested day).
+  - **Your changes**: each line whose time differs from the draft, "1h → 1h 15m" (and "· Ben" when
+    outside), tap to jump back; or "None. Sending the draft as it was." From `aiMinutes` per line.
+  - **What the customer will see**: each line with its time and a "Steps and assumptions" toggle
+    showing what the customer is told (assumptions read "Assumes the isolation valve under the sink
+    works"); "Not included"; "+ Add work from the list".
+  - **To pick up**: the shopping list, "1 × 35mm ceramic tap cartridge", from the line materials.
+  - **What happens next**: the customer gets the quote link; they pick a day and pay the deposit; it
+    lands in your diary and we tell you.
+  - Then his pay once ("Your pay £96 + £21.45 materials back"), **Send quote** (or "Send to Ben
+    first" when a line is outside) and "Ask Ben". All of this is frontend over data the routes
+    already carry, except steps (backend 2).
 - **Review page, some lines not sure**: two groups, "Ready to quote · 1" (each line with its time)
   and "Needs more info · 1" (each with "Needs a photo and measurements"); a tap on either jumps back
   to the line. Then "How should we sort the rest?", one choice:
