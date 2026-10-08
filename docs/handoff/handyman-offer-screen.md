@@ -35,6 +35,33 @@ What the audit changed (all in the prototype):
   changes" section (now flags), "To pick up" (moves to the job sheet for the day) and "What happens
   next" (onboarding covers it).
 
+## Day framing (founder, 8 Oct 2026): the day is the unit, not the job's price
+
+What handymen value, from the founder's own findings: **consistent earnings, fair pay, minimal
+disorganisation, control.** Money above a fair rate is not what decides a yes; ease and fit do. And a
+number they set or own invites padding as insurance against loss. So the screens make **his day**
+the unit and remove the reasons to pad:
+
+- **Offer**: led by how much of his day the job fills. "THURSDAY AFTERNOON", then "A third of your
+  day" (28px, heaviest weight), then a **day bar**: booked (grey), this job (amber), free (dashed),
+  with a key and "£184 of £200" (his day against the aim) on one row. Pay sits top right, secondary:
+  "£96 est." with the small £88 to £104 range under it. Fits one phone screen; the photo area is
+  33% of the screen height. Words for the share of a day: under 1h30 "A short job", about a third,
+  half, most of, "A full day".
+- **Line pages**: under the assumptions, one quiet line: "If any of these turn out wrong, you are
+  covered." **This must be true before it ships**: an assumption that proves wrong on site is paid
+  through the extra-work route, never at his cost. It is what removes the motive to pad times.
+- **Review**: "Thursday with this job", the same day bar and "£184 of £200", then "2 lines · 2h 30m
+  work"; pay stays above Send.
+- The day bar (`DayBar` in the prototype) carries its own styles and an accessible label naming
+  each part of the day.
+
+Underneath, a separate decision is pending for the money package (see the decision note when
+written): pay set by **his time at a day rate per tier**, separate from the customer's price, fixed
+once sent, with small uplifts for hard conditions; and a matching loop that learns each handyman's
+preferences from accepts, declines and an optional one-tap decline reason. Until it is decided, the
+prototype's pay figures are stand-ins and may not match a day rate.
+
 ## Where things stand
 
 | Branch                        | What                                                                                                      | State                                                                                                      |

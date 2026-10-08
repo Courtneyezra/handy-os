@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
 import groutPan from './media/grout-pan.mp4';
-import { AutoVideo } from './OfferVariants';
+import { AutoVideo, DayBar } from './OfferVariants';
 import holePhoto from './media/hole-in-wall.png';
 
 interface Line {
@@ -399,6 +399,9 @@ const css = `
 .q-disclose{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 14px;border-radius:var(--radius-inset);border:1px solid var(--slate-700);background:none;color:var(--white);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .q-disclose:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-ask.q-tap{width:100%;text-align:left;border:0;color:var(--white);font:inherit;cursor:pointer}
+.q-cover{font-size:12px;color:var(--slate-400);padding-left:2px}
+.q-day{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800)}
+.q-dayline{font-size:20px;font-weight:800}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -753,9 +756,11 @@ function Capped({
   max,
   ordered,
   action,
+  note,
 }: {
   title: string;
   items: string[];
+  note?: string;
   max: number;
   ordered?: boolean;
   action?: ReactNode;
@@ -790,6 +795,7 @@ function Capped({
           </li>
         ))}
       </Tag>
+      {note && <span className="q-cover">{note}</span>}
       {rest > 0 && (
         <button
           className="q-link"
@@ -971,15 +977,19 @@ function ReadyReview({
   const total = lines.reduce((t, l) => t + l.minutes, 0);
   return (
     <>
-      <div className="q-sum" aria-label="The job at a glance">
-        <span>
-          <b>{lines.length}</b> {lines.length === 1 ? 'line' : 'lines'}
-        </span>
-        <span>
-          <b>{label(total)}</b> work
-        </span>
-        <span>
-          Fits <b>Thu pm</b>
+      <div className="q-day">
+        <b className="q-dayline">Thursday with this job</b>
+        <DayBar
+          segments={[
+            { label: 'Booked: re-grout, 9 to 12', minutes: 180, kind: 'booked' },
+            { label: `This job, ${label(total)}`, minutes: total, kind: 'this' },
+            { label: 'Travel and breaks', minutes: Math.max(0, 480 - 180 - total), kind: 'free' },
+          ]}
+          caption="£184 of £200"
+          light
+        />
+        <span className="q-none">
+          {lines.length} {lines.length === 1 ? 'line' : 'lines'} · {label(total)} work
         </span>
       </div>
       <Flags lines={lines} openThread={openThread} jump={jump} />
@@ -1349,6 +1359,7 @@ function B({ full }: { full?: boolean }) {
                 title="Assumes"
                 items={l.assumptions}
                 max={2}
+                note="If any of these turn out wrong, you are covered."
                 action={
                   <button className="q-link" aria-label={`Edit the assumptions for ${l.title}`}>
                     Edit

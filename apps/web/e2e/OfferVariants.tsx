@@ -93,7 +93,7 @@ const css = `
 .v-dots i.on{opacity:1}
 .v-herobar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--slate-700)}
 .v-herobar i{display:block;height:100%;background:var(--amber)}
-.v-full .v-hero{height:38dvh}
+.v-full .v-hero{height:33dvh}
 .v-ind{display:flex;flex-direction:column;gap:6px;margin-top:-4px}
 .v-rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
 .v-good{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--good-bg);color:var(--good)}
@@ -107,6 +107,12 @@ const css = `
 .v-mark b{margin-top:4px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--amber-400);font-size:12px;white-space:nowrap}
 .v-marks{position:absolute;right:12px;top:52px;z-index:3;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .v-marks:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.v-dayhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:-6px}
+.v-fill{white-space:nowrap;font-size:28px;font-weight:800;line-height:1.1;color:var(--white)}
+.v-payside{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.v-payline{font-size:12px;color:var(--slate-400)}
+.v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
+.v-payside .v-range{width:120px}
 .v-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .v-lines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--slate-700)}
 .v-lines li:first-child{border-top:0;padding-top:2px}
@@ -309,19 +315,58 @@ function Summary() {
   );
 }
 
-/** Where the job lands in his week, as two short pills. */
-function Indicator({ show }: { show: string }) {
+const DAYBAR_CSS = `
+.v-daybar{display:flex;flex-direction:column;gap:6px}
+.v-dbar{display:flex;gap:3px;height:14px}
+.v-dbar i{display:block;border-radius:4px;min-width:6px}
+.v-dbar i.booked,.v-dkey i.booked{background:var(--slate-500)}
+.v-dbar i.this,.v-dkey i.this{background:var(--amber-400)}
+.v-dbar i.free,.v-dkey i.free{background:none;border:1px dashed var(--slate-600)}
+.v-dkey{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--slate-400)}
+.v-dkey .v-dcap{margin-left:auto}
+.v-dkey i{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:3px}
+.v-dcap{font-size:13px;color:var(--slate-200);font-weight:600}
+.v-daybar.light .v-dcap{color:var(--white)}
+`;
+
+/** His day as a bar: what is booked, this job, and what is left; money follows the day. */
+export function DayBar({
+  segments,
+  caption,
+  light,
+}: {
+  segments: { label: string; minutes: number; kind: 'booked' | 'this' | 'free' }[];
+  caption: string;
+  light?: boolean;
+}) {
+  const total = segments.reduce((t, x) => t + x.minutes, 0);
   return (
-    <ul className="v-pills" aria-label="How it fits">
-      {show === 'one' ? (
-        <li className="v-pill v-pill-fit">Fits Thu pm · £184 day</li>
-      ) : (
-        <>
-          <li className="v-pill v-pill-fit">Fits Thu pm</li>
-          {show !== 'fit' && <li className="v-pill">Thu → £184 day</li>}
-        </>
-      )}
-    </ul>
+    <div className={`v-daybar${light ? ' light' : ''}`}>
+      <style>{DAYBAR_CSS}</style>
+      <div
+        className="v-dbar"
+        role="img"
+        aria-label={`${segments.map((x) => x.label).join(', ')}. Your day would reach ${caption} aim`}
+      >
+        {segments.map((x) => (
+          <i key={x.label} className={x.kind} style={{ flexGrow: x.minutes / total }} />
+        ))}
+      </div>
+      <div className="v-dkey">
+        <span aria-hidden="true">
+          <i className="booked" /> Booked
+        </span>
+        <span aria-hidden="true">
+          <i className="this" /> This job
+        </span>
+        <span aria-hidden="true">
+          <i className="free" /> Free
+        </span>
+        <b className="v-dcap" aria-hidden="true">
+          {caption}
+        </b>
+      </div>
+    </div>
   );
 }
 
@@ -492,16 +537,12 @@ function C(s: S) {
         </div>
       )}
       <div className="v-card">
-        <div className="v-row">
-          <div>
-            <span className="v-est">Estimated</span>
-            <div
-              className="v-pay"
-              style={{ fontSize: 60 }}
-              aria-label="Estimated pay £96, £88 to £104 after your check"
-            >
-              £96
-            </div>
+        <div className="v-dayhead">
+          <span className="v-est">Thursday afternoon</span>
+          <div className="v-payside" aria-label="Estimated pay £96, £88 to £104 after your check">
+            <span className="v-payline">
+              <b>£96</b> est.
+            </span>
             <span className="v-range" aria-hidden="true">
               <i>£88</i>
               <b>
@@ -510,16 +551,22 @@ function C(s: S) {
               <i>£104</i>
             </span>
           </div>
-          {s.media ? (
-            <Indicator show="one" />
-          ) : (
-            <div>
-              <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
-              <div className="v-ringcap">{s.paused ? 'Paused until 8am' : 'to decide'}</div>
-            </div>
-          )}
         </div>
-        {!s.media && <Indicator show="one" />}
+        <div className="v-fill">A third of your day</div>
+        <DayBar
+          segments={[
+            { label: 'Booked: re-grout, 9 to 12', minutes: 180, kind: 'booked' },
+            { label: 'This job, 12:30 to 3', minutes: 150, kind: 'this' },
+            { label: 'Free', minutes: 150, kind: 'free' },
+          ]}
+          caption="£184 of £200"
+        />
+        {!s.media && (
+          <div>
+            <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
+            <div className="v-ringcap">{s.paused ? 'Paused until 8am' : 'to decide'}</div>
+          </div>
+        )}
         <h3 className="v-title" title={JOB}>
           {JOB}
         </h3>
