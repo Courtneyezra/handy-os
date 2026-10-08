@@ -89,6 +89,15 @@ const css = `
 .v-fit b{color:var(--white)}
 .v-sum-ai{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800)}
 .v-sum-ai p{margin:0;font-size:14px;line-height:1.45;color:var(--slate-200)}
+.v-card > *{flex:none}
+.v-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.v-lines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--slate-700)}
+.v-lines li:first-child{border-top:0;padding-top:2px}
+.v-lines span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.v-lines b{font-size:14px;font-weight:600;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-lines small{font-size:12px;color:var(--slate-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-lines em{font-style:normal;font-size:13px;font-weight:600;color:var(--slate-300);white-space:nowrap}
+.v-site{font-size:12px;color:var(--slate-400)}
 .v-ai{align-self:flex-start;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--amber-400)}
 .v-done{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:var(--amber);color:var(--slate-900);clip-path:circle(150% at 50% 92%);animation:v-fill .45s cubic-bezier(.2,.7,.2,1) both}
 .v-tick{width:96px;height:96px;fill:none;stroke:var(--slate-900);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
@@ -258,14 +267,40 @@ function B(s: S) {
   );
 }
 
+/** The AI summary as the job's lines: one row each, a short note and its time; then the site. */
+const LINES = [
+  {
+    title: 'Fix the dripping kitchen tap',
+    note: 'Drips at the base; customer has the cartridge',
+    time: '1h',
+  },
+  {
+    title: 'Patch hallway wall hole',
+    note: 'Fist-sized hole in plasterboard, ready for paint',
+    time: '1h 30m',
+  },
+];
 function Summary() {
+  const shown = LINES.slice(0, 3);
+  const more = LINES.length - shown.length;
   return (
     <section className="v-sum-ai" aria-label="AI summary of the job">
-      <span className="v-ai">AI summary</span>
-      <p>
-        Kitchen mixer tap drips at the base; the customer has the new cartridge. Fist-sized hole in the
-        hallway plasterboard to patch, ready for paint. Ground floor, parking outside.
-      </p>
+      <span className="v-ai">
+        AI summary · {LINES.length} {LINES.length === 1 ? 'job' : 'jobs'}
+      </span>
+      <ul className="v-lines">
+        {shown.map((l) => (
+          <li key={l.title}>
+            <span>
+              <b>{l.title}</b>
+              <small>{l.note}</small>
+            </span>
+            <em>{l.time}</em>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <span className="v-site">+{more} more</span>}
+      <span className="v-site">Ground floor · parking outside</span>
     </section>
   );
 }

@@ -57,8 +57,11 @@ Top to bottom, one full-screen card on a dark background:
 5. **Job** in 3 to 6 words, one line, ellipsis.
 6. **Chips** with icons: "12 min · NG5" (drive and postcode district), "~½ day", "This week" (from
    `job.customerTimeframe`, hidden when absent). Area only: never a street address before acceptance.
-7. **AI summary** (always visible, replaces the Details accordion): two or three short sentences of
-   the whole job for the handyman.
+7. **AI summary as the job's lines** (always visible, replaces the Details accordion): headed "AI
+   summary · 2 jobs", one row per line with its title, a short note under it (one line each,
+   ellipsis) and its time on the right ("Fix the dripping kitchen tap · Drips at the base; customer
+   has the cartridge · 1h"); at most three rows, then "+n more"; then one small line of site facts
+   ("Ground floor · parking outside"). The headline above stays the 3 to 6 word job name.
 8. **Accept** in the thumb zone: huge amber, "Accept job" (no money on the button, so accepting is not agreeing to a price). **Decline** a small text button under
    it, 44px target, no penalty.
 9. **Acceptance animation**: amber floods up from the button (clip-path circle, ~0.45s), a tick draws,
