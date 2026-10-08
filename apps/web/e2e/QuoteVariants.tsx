@@ -724,12 +724,12 @@ const NEED_ICONS: Record<string, { word: string; icon: ReactNode }> = {
 const ROUTES: { id: Route; title: string; sub: string }[] = [
   { id: 'message', title: 'Message the customer', sub: 'The desk asks for everything in one message.' },
   { id: 'call', title: 'Call the customer', sub: 'Through the Handy number. Update the lines after.' },
-  { id: 'visit', title: 'Book a visit', sub: 'We tell them we need to take a look; Ben books it.' },
+  { id: 'visit', title: 'Book a visit', sub: 'We send them a link to pick a time that suits.' },
 ];
 const DONE: Record<Route, string> = {
   message: 'Sent. The desk asked once.',
   call: 'Calling through the Handy number.',
-  visit: 'Ben will book the visit.',
+  visit: 'Sent. They pick a time from the link.',
 };
 const needsWords = (needs: string[]) =>
   needs.length <= 1 ? (needs[0] ?? '') : `${needs.slice(0, -1).join(', ')} and ${needs[needs.length - 1]}`;
@@ -748,7 +748,7 @@ function askMessage(sentNow: Line[], unsure: Line[], verdicts: Record<string, Ve
   return `${lead} Could you send ${asks}? Then we'll send ${sentNow.length ? 'the rest' : 'your quote'}.`;
 }
 function visitMessage(unsure: Line[]) {
-  return `We'd like to pop round and take a proper look at the ${unsure.map(thing).join(' and ')} before we quote. Ben will be in touch with a time.`;
+  return `We'd like to pop round and take a proper look at the ${unsure.map(thing).join(' and ')} before we quote. Pick a time that suits you here: [link]`;
 }
 
 /** Looks right or not sure, in words, at the top of the line. */
@@ -1073,7 +1073,7 @@ function B({ full }: { full?: boolean }) {
                   ? 'Send message'
                   : chosen === 'call'
                     ? 'Call the customer'
-                    : 'Ask Ben to book a visit'}
+                    : 'Send visit link'}
               </Button>
             </>
           )}

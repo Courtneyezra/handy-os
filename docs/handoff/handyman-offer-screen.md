@@ -164,10 +164,12 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
     send your quote." A checkbox, off by default: "Send the ready item as a quote now" (then the
     message opens "Your quote for the dripping kitchen tap is on its way" and ends "the rest").
   - **Call the customer**: through the Handy number; he updates the lines after.
-  - **Book a visit** (the default when any line needs a visit): "We'd like to pop round and take a
-    proper look at the hallway wall hole before we quote. Ben will be in touch with a time." Ben
-    books it.
-  - The button follows the choice: "Send message", "Call the customer", "Ask Ben to book a visit".
+  - **Book a visit** (the default when any line needs a visit): the customer books it themselves
+    from a link; Ben is not involved. "We'd like to pop round and take a proper look at the hallway
+    wall hole before we quote. Pick a time that suits you here: [link]". Afterwards: "Sent. They
+    pick a time from the link." **The visit booking link is a roadmap item** (founder, 8 Oct 2026):
+    until it exists, keep this route out of the build or hide it.
+  - The button follows the choice: "Send message", "Call the customer", "Send visit link".
     No pay on this page ("Your pay shows once every line is ready"). Afterwards: "Sent. The desk
     asked once. The lines come back to you here when there is something new."
 
@@ -190,7 +192,8 @@ Backend this screen needs:
    stored with its event. The desk composes one message from all the not-sure lines and sends it
    through the one outbound gate, once (rulings: one voice; ask for photos once, do not insist). The
    customer's replies attach to each line's task, and the handyman is told the lines are back. A
-   visit goes to Ben's exceptions queue as a survey job (ruling 159, complex). The call uses the
+   visit is booked by the customer from a booking link (roadmap); ruling 159 still counts a job that
+   needs a survey as complex, so Ben can see it, but he does not book it. The call uses the
    existing bridged call. "Send the ready items as a quote now" means a partial quote: a quote
    version holding only the ready lines, with the rest following as extra work or a new version;
    decide this before building it (see below).
