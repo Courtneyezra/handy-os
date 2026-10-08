@@ -1425,14 +1425,10 @@ function ChatIcon() {
   );
 }
 
-/** Looks right or not sure, in words, at the top of the line. */
+/** Not sure, in words, at the top of the line. A line that looks right needs no mark. */
 function VerdictPill({ verdict }: { verdict?: Verdict }) {
-  if (!verdict) return null;
-  return verdict.kind === 'ok' ? (
-    <span className="q-pill">Looks right</span>
-  ) : (
-    <span className="q-pill ben">Not sure</span>
-  );
+  if (verdict?.kind !== 'unsure') return null;
+  return <span className="q-pill ben">Not sure</span>;
 }
 
 /** B: One line at a time, swiped like the offer's photos. Photo, what is included, a big stepper. */
