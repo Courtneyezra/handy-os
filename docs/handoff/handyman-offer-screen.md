@@ -29,7 +29,13 @@ These came out of it, and where anything later in this document conflicts, these
    it unintuitive, and with a published rate per tier his pay simply follows his time, which he
    learns at onboarding. This replaces the "£88 to £104" range described further down. The
    prototype's figures now match a £200, 8-hour day (2h 30m is £63, 2 days is £400).
-6. **No dates before booking.** The customer picks the day from his diary after the quote, so the
+6. **No week strip on the offer; icon pills for what makes a job easy or awkward** (founder, 8 Oct
+   2026). Under the location line, small outline-icon pills with a word or two, only the ones that
+   apply: Parking (P), Ground floor (house), Usual kit (toolbox), Clear photos (tick on a photo),
+   2 people (two figures), Big materials (box), Ladder, Returning (looping arrows). These answer
+   "can I do it with what I have?" and "will it bite me?". The AI drafting the quote sets them from
+   the scope and photos. The photo area is now 30% of the screen height so the offer still fits.
+7. **No dates before booking.** The customer picks the day from his diary after the quote, so the
    offer and the quote never name or place a day. They show the job's **size** in his units ("A
    third of a day", "2 days of work") and his **free time** this week ("2½ days free this week"),
    with the customer's timeframe as the label ("Wanted this week"). **This replaces** every

@@ -3,7 +3,7 @@
  * heads-up banner. Invented data and the repository's free-licence test photos. Not shipped.
  */
 import { Button, OfferClock } from '@handy-os/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import tap from './media/dripping-tap.jpg';
 import hole from './media/hole-in-wall.png';
 import mould from './media/mould-on-grout.jpg';
@@ -93,7 +93,7 @@ const css = `
 .v-dots i.on{opacity:1}
 .v-herobar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--slate-700)}
 .v-herobar i{display:block;height:100%;background:var(--amber)}
-.v-full .v-hero{height:31dvh}
+.v-full .v-hero{height:30dvh}
 .v-ind{display:flex;flex-direction:column;gap:6px;margin-top:-4px}
 .v-rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
 .v-good{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--good-bg);color:var(--good)}
@@ -120,6 +120,9 @@ const css = `
 .v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
 .v-payside .v-range{width:120px}
 .v-where{font-size:14px;font-weight:600;color:var(--slate-300);margin-top:-8px}
+.v-vitals{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.v-vitals li{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:2px 8px 2px 6px;border-radius:var(--radius-pill);border:1px solid var(--slate-700);font-size:12px;font-weight:600;color:var(--slate-200);white-space:nowrap}
+.v-vitals svg{width:16px;height:16px;fill:none;stroke:var(--slate-300);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .v-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .v-lines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--slate-700)}
 .v-lines li:first-child{border-top:0;padding-top:2px}
@@ -400,6 +403,66 @@ export function WeekStrip() {
   );
 }
 
+/** The things that make a job easy or awkward, as small outline icons with a word or two. */
+const VITAL_ICONS: Record<string, ReactNode> = {
+  parking: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3" />
+    </>
+  ),
+  ground: <path d="M4 11l8-6 8 6M6 10v9h12v-9M10 19v-5h4v5" />,
+  kit: (
+    <>
+      <rect x="3" y="8" width="18" height="11" rx="2" />
+      <path d="M9 8V5h6v3M3 13h18" />
+    </>
+  ),
+  clear: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M8 12l3 3 5-6" />
+    </>
+  ),
+  two: (
+    <>
+      <circle cx="8" cy="8" r="3" />
+      <circle cx="16" cy="8" r="3" />
+      <path d="M3 19c0-3 2.2-5 5-5s5 2 5 5M11 19c0-3 2.2-5 5-5s5 2 5 5" />
+    </>
+  ),
+  big: <path d="M3 8l9-4 9 4v9l-9 4-9-4zM3 8l9 4 9-4M12 12v9" />,
+  ladder: <path d="M8 3v18M16 3v18M8 7h8M8 11h8M8 15h8M8 19h8" />,
+  returning: <path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" />,
+};
+const VITALS: Record<string, { icon: string; words: string }[]> = {
+  small: [
+    { icon: 'parking', words: 'Parking' },
+    { icon: 'ground', words: 'Ground floor' },
+    { icon: 'kit', words: 'Usual kit' },
+    { icon: 'clear', words: 'Clear photos' },
+  ],
+  big: [
+    { icon: 'two', words: '2 people' },
+    { icon: 'big', words: 'Big materials' },
+    { icon: 'returning', words: 'Returning' },
+  ],
+};
+function Vitals({ which }: { which: 'small' | 'big' }) {
+  return (
+    <ul className="v-vitals" aria-label="About the job">
+      {VITALS[which]!.map((v) => (
+        <li key={v.words}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {VITAL_ICONS[v.icon]}
+          </svg>
+          {v.words}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const DAYBAR_CSS = `
 .v-week{display:flex;flex-direction:column;gap:6px}
 .v-wdays{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
@@ -645,7 +708,6 @@ function C(s: S) {
             est. at your day rate · {(s.days ?? 1) > 1 ? '16h' : exact(150)} of work
           </span>
         </div>
-        <WeekStrip />
         {!s.media && (
           <div>
             <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
@@ -656,6 +718,7 @@ function C(s: S) {
           {(s.days ?? 1) > 1 ? BIG.title : JOB}
         </h3>
         <span className="v-where">12 min drive · NG5 · wanted this week</span>
+        <Vitals which={(s.days ?? 1) > 1 ? 'big' : 'small'} />
         <Summary lines={(s.days ?? 1) > 1 ? BIG.lines : LINES} />
       </div>
       <Foot onAccept={() => setDone(true)} />
