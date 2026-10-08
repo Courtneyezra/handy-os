@@ -206,3 +206,29 @@ From the scenarios above, in the order to settle them:
 
 Next step: turn the strongest ones into evals journeys (the format in `packages/evals/journeys/`)
 once the founder picks which matter for V1, so each is proved, not just designed.
+
+## Most of this is the scoping agent's job, not his (founder, 8 Oct 2026)
+
+The quality of the offer is set by the scoping before it. Of the 25, most are things the desk should
+establish before any handyman sees the job; a few only a tradesman can judge.
+
+- **Scoping should settle** (3, 5, 6, 8, 11, 12, 13, 14, 17, 18, 19, 20, 22, 24): the item and the
+  wall, the product link, the size, out-of-scope lines split off, no offer without media, the photo
+  that actually shows the risk, who pays and who is there, two people or special kit, height,
+  hazards, budget scope, disposal.
+- **Only he can judge** (2, 9, 10, 23, 25): which fix the photos really show, the order and drying
+  of the work, what cannot be known until it is opened, what he spots in the video, a multi-day
+  plan.
+
+One source drives both: the **task-type registry** (`packages/compliance`, empty today). For each
+kind of job it names what scoping must establish before the offer (for a TV bracket: the TV size,
+the bracket, a photo of the wall, where the socket is), the one question the handyman judges (the
+item and the wall), its assumptions and its likely fallbacks. Scoping asks only for what the
+registry says is missing, once, with the photo that matters (ruling: ask once, do not insist); the
+offer is not sent until it is established or recorded as unknown; his page shows what was
+established, so he checks evidence rather than reading a thread.
+
+His corrections are the scoping score: per task type, how often he taps Looks right unchanged, and
+why he did not (wrong fix, a missing photo, a time change). Low scores point at the task type whose
+scoping questions need fixing. The 25 scenarios become scoping journeys first, handyman journeys
+second.
