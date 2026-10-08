@@ -395,8 +395,9 @@ const css = `
 .q-chatbtn,.q-askchat{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:none;color:var(--slate-300);cursor:pointer;flex:none}
 .q-chatbtn svg,.q-askchat svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 .q-chatbtn:focus-visible,.q-askchat:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
-.q-full-sheet{top:0;border-radius:0;overflow-y:auto}
-.q-thread-all{padding-bottom:12px}
+.q-full-sheet{top:0;border-radius:0;overflow:hidden}
+.q-full-sheet > *{flex:none}
+.q-full-sheet > .q-thread-all{flex:1 1 auto;min-height:0;overflow-y:auto;padding-bottom:12px}
 .q-msg.hl{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-ask{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:var(--radius-inset);background:var(--slate-800)}
 .q-ask.miss{border:2px solid var(--amber-400)}
@@ -463,6 +464,12 @@ const css = `
 .q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-window{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--amber-400);padding-top:8px}
+.q-window i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.q-window.open{color:var(--good-bg)}
+.q-held{opacity:.6;border:1px dashed var(--slate-400)}
+.q-nudge{background:var(--slate-800);border:1px solid var(--slate-600)}
+.q-demo{align-self:center;font-size:12px}
 .q-via{display:block;font-size:11px;opacity:.7;margin-top:4px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .q-dots{display:flex;gap:6px;justify-content:center}
@@ -1274,7 +1281,26 @@ function Why({ k }: { k: string }) {
 function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => void }) {
   const first = useRef<HTMLParagraphElement>(null);
   const [draft, setDraft] = useState('');
-  const [sent, setSent] = useState<string[]>([]);
+  const [sent, setSent] = useState<{ text: string; held: boolean }[]>([]);
+  // Prototype: ?window=shut plays the WhatsApp window shut (24 hours since Alex last wrote).
+  const [open, setOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('window') !== 'shut',
+  );
+  const [nudged, setNudged] = useState(false);
+  const [replied, setReplied] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sent.length) list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [sent, replied]);
+  const send = (text: string) => {
+    if (!open && !nudged) setNudged(true);
+    setSent((all) => [...all, { text, held: !open }]);
+  };
+  const reply = () => {
+    setReplied(true);
+    setOpen(true);
+    setSent((all) => all.map((m) => ({ ...m, held: false })));
+  };
   useEffect(() => {
     first.current?.scrollIntoView({ block: 'center' });
   }, []);
@@ -1295,7 +1321,7 @@ function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => v
       <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
         Their WhatsApp · details hidden until booked
       </span>
-      <div className="q-thread q-thread-all">
+      <div ref={list} className="q-thread q-thread-all">
         {THREAD.map((m, i) => (
           <p
             key={i}
@@ -1305,18 +1331,41 @@ function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => v
             {m.text}
           </p>
         ))}
-        {sent.map((t, i) => (
-          <p key={`s${i}`} className="q-msg desk">
-            {t}
-            <span className="q-via">From you, through the Handy number</span>
+        {nudged && (
+          <p className="q-msg desk q-nudge">
+            Hi Alex, Sam, your handyman, has a quick question about your hallway wall hole and dripping
+            kitchen tap. Reply here and we&apos;ll pass it on.
+            <span className="q-via">Nudge · approved WhatsApp message</span>
+          </p>
+        )}
+        {replied && <p className="q-msg customer">Hi, yes of course, what is it?</p>}
+        {sent.map((m, i) => (
+          <p key={`s${i}`} className={`q-msg desk${m.held ? ' q-held' : ''}`}>
+            {m.text}
+            <span className="q-via">
+              {m.held ? 'Waiting · goes when Alex replies' : 'From you, through the Handy number'}
+            </span>
           </p>
         ))}
+        {nudged && !replied && (
+          <button className="q-link q-demo" onClick={reply}>
+            Prototype only: Alex replies
+          </button>
+        )}
       </div>
+      <span className={`q-window${open ? ' open' : ''}`} role="status">
+        <i aria-hidden="true" />
+        {open
+          ? 'Alex gets this now'
+          : nudged
+            ? 'Alex has been nudged. Your messages go when they reply.'
+            : "We'll nudge Alex. Your message goes when they reply."}
+      </span>
       <form
         className="q-compose"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.trim()) setSent([...sent, draft.trim()]);
+          if (draft.trim()) send(draft.trim());
           setDraft('');
         }}
       >

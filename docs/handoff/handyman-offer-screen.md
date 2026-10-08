@@ -521,6 +521,52 @@ customer directly, or does the desk stay the one voice and his words go via it? 
 assumes direct, through the Handy number. Splitting the conversation icon into separate Thread and
 Message icons is a one-line change if wanted.
 
+## The WhatsApp 24-hour window and the handyman (founder, 8 Oct 2026)
+
+Free text reaches a customer on WhatsApp only within 24 hours of their last message; the gate
+already refuses it outside, on every channel (rule 7 in `packages/comms/src/gate.ts`, ruling 34). An
+approved template may go at any time; the bridged call works whatever the window. **He never sees
+"24 hours".** Three parts:
+
+1. **Fixed moments are taps, not typing**, each an approved utility template with quick-reply
+   buttons. Drafts below.
+2. **Typed message, window shut: nudge, then hold (founder chose this, 8 Oct 2026).** His first
+   message sends the nudge template once; his words are held, shown dimmed with "Waiting · goes when
+   Alex replies", and go through the gate automatically when Alex replies (the reply opens the
+   window). Further messages while waiting are held too, with no second nudge. The call icon is the
+   instant route. Declined: his words inside a template variable (Meta rejection and number-quality
+   risk), and no typing at all once shut.
+3. **Replies keep the window open**: every template carries quick-reply buttons.
+
+On the message box one line says which it is: "Alex gets this now" (green dot), "We'll nudge Alex.
+Your message goes when they reply." or, after the nudge, "Alex has been nudged. Your messages go when
+they reply." (amber dot). Prototype: `/__variants?s=quote&v=b&window=shut`, with a "Prototype only:
+Alex replies" link to play the reply.
+
+**Needs the captain's word as a new ruling:** ruling 58 declined a general reopening template "for
+now". The nudge is narrower (only for a handyman's held message), but it is a new template.
+
+Backend: a held outbound turn (a message state "held for window", released by the next inbound
+turn on the thread, through the gate, with its own events); one nudge per held batch; the held words
+stay in the turn row, never in an event payload.
+
+Template drafts (utility; Meta approval needed; no variable at the start or end, none side by side):
+
+- `handy_handyman_question` (the nudge). "Hi {{first_name}}, {{handyman_name}}, your handyman, has a
+  quick question about your {{items}}. Reply here and we'll pass it on." Quick reply: "Go ahead".
+- `handy_on_my_way`. "Hi {{first_name}}, {{handyman_name}} is on the way and should be with you
+  around {{eta}}. Reply here if anything has changed." Quick reply: "See you then".
+- `handy_running_late`. "Hi {{first_name}}, {{handyman_name}} is running about {{minutes}} minutes
+  late. Sorry for the wait. Reply here if that is a problem." Quick replies: "That's fine", "Can we
+  move it?".
+- `handy_cant_get_in`. "Hi {{first_name}}, {{handyman_name}} is at the door for your booking but
+  can't get in. Reply here or call this number." Quick reply: "Coming now".
+- `handy_move_booking`. "Hi {{first_name}}, {{handyman_name}} needs to move your booking on {{day}}.
+  Tap below to pick a new time that suits you." URL button "Pick a time".
+
+Already covered: asking for more info and the visit link (above), the follow-up after a call
+(`post_call_followup_v1`, ruling 49), and the approved quote link (`quote_ready_link`).
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
