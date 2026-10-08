@@ -1675,12 +1675,7 @@ function B({ full }: { full?: boolean }) {
               <p className="q-lt q-one" title={l.title}>
                 {l.title}
               </p>
-              <PhotoStrip
-                items={MEDIA[l.key] ?? []}
-                title={l.title}
-                tall={lean}
-                said={lean && WHY[l.key] ? () => setThreadAt(WHY[l.key]!.msgs ?? []) : undefined}
-              />
+              <PhotoStrip items={MEDIA[l.key] ?? []} title={l.title} tall={lean} />
               {lean ? (
                 <button
                   className="q-gist"

@@ -644,10 +644,13 @@ pages, for the founder to choose:
   it opens the whole conversation with the drafted ask ready above the box ("Send this"). Visit opens
   a sheet with the visit-link message. The icons leave the quote paper, so the quote is only the
   quote, and the not-sure page shows the drafted message alone.
-- **Line pages show less:** title, a taller photo strip with a "Their words" button over it (opens
-  the conversation at this line's messages), one summary row ("Isolate water and swap the
+- **Line pages show less:** title, a taller photo strip, one summary row ("Isolate water and swap the
   cartridge · 4 steps · 2 assumptions", arrow) that opens the steps and assumptions in a sheet, then
   the time, materials and the two buttons as before. About three lines of text instead of fifteen.
+- **No thread on the line page (founder, 8 Oct 2026).** The AI reads the thread as well as he would;
+  his judgement is trade judgement on the photos against the AI's assumptions, and his sign-off. The
+  whole conversation stays one tap away on the top bar's message icon. Anything the AI is unsure of
+  shows as an assumption or is settled by the desk before the offer, never left for him to find.
 
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
