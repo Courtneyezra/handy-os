@@ -191,8 +191,9 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   - **Your changes**: each line whose time differs from the draft, "1h → 1h 15m" (and "· Ben" when
     outside), tap to jump back; or "None. Sending the draft as it was." From `aiMinutes` per line.
   - **What the customer will see**: each line with its time and a "Steps and assumptions" toggle
-    showing what the customer is told (assumptions read "Assumes the isolation valve under the sink
-    works"); "Not included"; "+ Add work from the list".
+    showing what the customer is told, the two kept visually apart: Steps as the same amber to
+    green dot track as the line pages, and Assumes in a pale amber box with its own heading and
+    bullets; "Not included"; "+ Add work from the list".
   - **To pick up**: the shopping list, "1 × 35mm ceramic tap cartridge", from the line materials.
   - **What happens next**: the customer gets the quote link; they pick a day and pay the deposit; it
     lands in your diary and we tell you.

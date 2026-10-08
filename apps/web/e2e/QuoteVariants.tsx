@@ -338,6 +338,11 @@ const css = `
 .q-msg{margin:0;max-width:85%;padding:8px 12px;border-radius:14px;font-size:14px;line-height:1.4}
 .q-msg.customer{align-self:flex-start;background:var(--white);color:var(--slate-900);border-bottom-left-radius:4px}
 .q-msg.desk{align-self:flex-end;background:var(--slate-700);color:var(--white);border-bottom-right-radius:4px}
+.q-rsteps-h{margin-top:6px;color:var(--slate-500)}
+.q-paper .q-rsteps{color:var(--slate-700);margin-bottom:8px}
+.q-rassume{background:var(--amber-100);border-radius:10px;padding:8px 12px;margin-bottom:6px}
+.q-rassume .q-sub{color:var(--amber-800)}
+.q-rassume ul{margin:4px 0 0;padding-left:18px;list-style:disc;font-size:14px;color:var(--amber-800);display:flex;flex-direction:column;gap:2px}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -964,16 +969,31 @@ function ReadyReview({ lines, jump }: { lines: Line[]; jump: (i: number) => void
             </button>
             {open === x.key && (
               <>
-                <ol className="q-list" style={{ listStyle: 'decimal' }}>
-                  {x.steps.map((t) => (
-                    <li key={t}>{t}</li>
+                <span className="q-sub q-rsteps-h">Steps</span>
+                <ol className="q-steps q-rsteps">
+                  {x.steps.map((t, n) => (
+                    <li
+                      key={t}
+                      style={
+                        {
+                          '--t': `${(n / Math.max(1, x.steps.length - 1)) * 100}%`,
+                          '--t2': `${((n + 1) / Math.max(1, x.steps.length - 1)) * 100}%`,
+                        } as CSSProperties
+                      }
+                    >
+                      <span className="q-sicon" aria-hidden="true" />
+                      {t}
+                    </li>
                   ))}
                 </ol>
-                <ul className="q-list" style={{ listStyle: 'disc' }}>
-                  {x.assumptions.map((t) => (
-                    <li key={t}>Assumes {lower(t)}</li>
-                  ))}
-                </ul>
+                <div className="q-rassume">
+                  <span className="q-sub">Assumes</span>
+                  <ul>
+                    {x.assumptions.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
               </>
             )}
           </div>
