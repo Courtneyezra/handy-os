@@ -248,6 +248,32 @@ const css = `
 .q-matrow span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--slate-200)}
 .q-matrow b{color:var(--amber-400);text-decoration:underline}
 .q-matrow:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-dots i.unsure{background:var(--amber-100)}
+.q-group{display:flex;flex-direction:column;gap:6px}
+.q-ok{color:var(--slate-300)}
+.q-warn{color:var(--amber-400)}
+.q-none{font-size:13px;color:var(--slate-400)}
+.q-gl{background:var(--slate-800);border-radius:var(--radius-inset);padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+.q-gl.q-row{flex-direction:row}
+.q-gl:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-needs{font-size:13px;font-weight:400;color:var(--slate-300)}
+.q-routes{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.q-routes legend{margin-bottom:8px}
+.q-route{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 12px;border-radius:var(--radius-inset);border:2px solid var(--slate-700);cursor:pointer}
+.q-route.on{border-color:var(--amber-400)}
+.q-route input,.q-check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--amber-400);flex:none}
+.q-route b{display:block;font-size:15px}
+.q-rsub{display:block;font-size:12px;color:var(--slate-400);font-weight:400}
+.q-route:focus-within,.q-check:focus-within{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-bubble{background:var(--white);color:var(--slate-900);border-radius:16px 16px 16px 4px;padding:10px 12px;font-size:14px;line-height:1.4}
+.q-check{display:flex;gap:10px;align-items:flex-start;min-height:44px;font-size:14px;font-weight:600;cursor:pointer}
+.q-donebox{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--radius-inset);background:var(--slate-800);font-size:14px}
+.q-donebox span{color:var(--slate-300);font-size:13px}
+.q-later{font-size:13px;color:var(--slate-400);align-self:flex-start;padding:0 4px 8px}
+.q-needpick{display:flex;flex-wrap:wrap;gap:8px}
+.q-npill{min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:2px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.q-npill.on{border-color:var(--amber-400);background:var(--slate-700)}
+.q-npill:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -629,11 +655,47 @@ function Capped({
   );
 }
 
-/** Where an ask stands on the line, in words. */
-function AskPill({ ask }: { ask?: { what: string; replied: boolean } }) {
-  if (!ask) return null;
-  if (ask.what === 'call') return <span className="q-pill">Called</span>;
-  return <span className="q-pill ask">{ask.replied ? 'Replied' : 'Waiting on customer'}</span>;
+type Verdict = { kind: 'ok' | 'unsure'; needs: string[] };
+type Route = 'message' | 'call' | 'visit';
+const NEEDS = ['a photo', 'a video', 'measurements', 'access or parking', 'a visit', 'something else'];
+const ROUTES: { id: Route; title: string; sub: string }[] = [
+  { id: 'message', title: 'Message the customer', sub: 'The desk asks for everything in one message.' },
+  { id: 'call', title: 'Call the customer', sub: 'Through the Handy number. Update the lines after.' },
+  { id: 'visit', title: 'Book a visit', sub: 'We tell them we need to take a look; Ben books it.' },
+];
+const DONE: Record<Route, string> = {
+  message: 'Sent. The desk asked once.',
+  call: 'Calling through the Handy number.',
+  visit: 'Ben will book the visit.',
+};
+const needsWords = (needs: string[]) =>
+  needs.length <= 1 ? (needs[0] ?? '') : `${needs.slice(0, -1).join(', ')} and ${needs[needs.length - 1]}`;
+const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+/** What the desk would send, in its own short voice. Mocked here; the desk writes the real one. */
+const thing = (l: Line) => lower(l.title).replace(/^(fix|patch|put up) (the )?/, '');
+function askMessage(sentNow: Line[], unsure: Line[], verdicts: Record<string, Verdict>, ready: Line[]) {
+  const asks = unsure
+    .map((l) => `${needsWords(verdicts[l.key]!.needs.filter((n) => n !== 'a visit'))} of the ${thing(l)}`)
+    .join(', and ');
+  const lead = sentNow.length
+    ? `Your quote for the ${sentNow.map(thing).join(' and ')} is on its way.`
+    : ready.length
+      ? `We can price the ${ready.map(thing).join(' and ')} now.`
+      : 'Thanks for the details.';
+  return `${lead} Could you send ${asks}? Then we'll send ${sentNow.length ? 'the rest' : 'your quote'}.`;
+}
+function visitMessage(unsure: Line[]) {
+  return `We'd like to pop round and take a proper look at the ${unsure.map(thing).join(' and ')} before we quote. Ben will be in touch with a time.`;
+}
+
+/** Looks right or not sure, in words, at the top of the line. */
+function VerdictPill({ verdict }: { verdict?: Verdict }) {
+  if (!verdict) return null;
+  return verdict.kind === 'ok' ? (
+    <span className="q-pill">Looks right</span>
+  ) : (
+    <span className="q-pill ben">Not sure</span>
+  );
 }
 
 /** B: One line at a time, swiped like the offer's photos. Photo, what is included, a big stepper. */
@@ -642,14 +704,13 @@ function B({ full }: { full?: boolean }) {
   const { pay, busy } = usePay(lines);
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
-  const [asking, setAsking] = useState<string | null>(null);
+  const [unsureFor, setUnsureFor] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
   const [viewing, setViewing] = useState<{ key: string; i: number } | null>(null);
-  const [asks, setAsks] = useState<Record<string, { what: string; replied: boolean }>>({});
-  const ask = (key: string, what: string) => {
-    setAsks((all) => ({ ...all, [key]: { what, replied: false } }));
-    setAsking(null);
-  };
-  const waiting = Object.values(asks).some((a) => !a.replied && a.what !== 'call');
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
+  const [route, setRoute] = useState<Route | null>(null);
+  const [sendReady, setSendReady] = useState(false);
+  const [done, setDone] = useState<Route | null>(null);
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
   const go = (n: number) => {
@@ -658,11 +719,24 @@ function B({ full }: { full?: boolean }) {
     if (el) el.scrollTo({ left: to * el.clientWidth, behavior: 'smooth' });
     setAt(to);
   };
+  const judge = (key: string, verdict: Verdict) => {
+    setVerdicts((all) => ({ ...all, [key]: verdict }));
+    setDone(null);
+    go(at + 1);
+  };
+  const ready = lines.filter((l) => verdicts[l.key]?.kind !== 'unsure');
+  const unsure = lines.filter((l) => verdicts[l.key]?.kind === 'unsure');
+  const needsVisit = unsure.some((l) => verdicts[l.key]?.needs.includes('a visit'));
+  const chosen: Route = route ?? (needsVisit ? 'visit' : 'message');
+  const current = lines[at];
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
       <div className="q-dots" aria-hidden="true" style={{ padding: '16px 0 0' }}>
-        {[...lines, null].map((_, i) => (
-          <i key={i} className={i === at ? 'on' : ''} />
+        {[...lines, null].map((l, i) => (
+          <i
+            key={i}
+            className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
+          />
         ))}
       </div>
       <div
@@ -683,7 +757,7 @@ function B({ full }: { full?: boolean }) {
                   Line {i + 1} of {lines.length}
                 </span>
                 <span style={{ display: 'flex', gap: 6 }}>
-                  <AskPill ask={asks[l.key]} />
+                  <VerdictPill verdict={verdicts[l.key]} />
                   <BenPill line={l} />
                 </span>
               </div>
@@ -695,25 +769,6 @@ function B({ full }: { full?: boolean }) {
                 title={l.title}
                 open={(n) => setViewing({ key: l.key, i: n })}
               />
-              {asks[l.key] && !asks[l.key]!.replied && asks[l.key]!.what !== 'call' && (
-                <div className="q-row">
-                  <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
-                    Asked for {asks[l.key]!.what}. It shows here when they reply.
-                  </span>
-                  <button
-                    className="q-link"
-                    style={{ flex: 'none' }}
-                    onClick={() => setAsks((all) => ({ ...all, [l.key]: { ...all[l.key]!, replied: true } }))}
-                  >
-                    Preview reply
-                  </button>
-                </div>
-              )}
-              {asks[l.key]?.replied && (
-                <span className="q-sub" style={{ color: 'var(--amber-400)' }}>
-                  The customer replied: see the photos
-                </span>
-              )}
               <Capped title="Steps" items={l.steps} max={4} ordered />
               <Capped
                 title="Assumes"
@@ -755,40 +810,124 @@ function B({ full }: { full?: boolean }) {
             </div>
           </section>
         ))}
-        <section className="q-body q-slide" aria-label="Review and send">
-          <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-            What the customer will see
-          </span>
-          <div className="q-paper">
-            {lines.map((x, i) => (
-              <button
-                key={x.key}
-                className="q-tap q-row"
-                onClick={() => go(i)}
-                aria-label={`Change ${x.title}`}
-              >
-                <span style={{ fontWeight: 700 }}>{x.title}</span>
-                <span className="q-pill">
-                  {label(x.minutes)}
-                  {toBen(x) ? ' · Ben' : ''}
-                  {asks[x.key] && !asks[x.key]!.replied && asks[x.key]!.what !== 'call' ? ' · waiting' : ''}
-                </span>
+        <section className="q-body q-slide" aria-label="Review">
+          {unsure.length === 0 ? (
+            <>
+              <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                What the customer will see
+              </span>
+              <div className="q-paper">
+                {lines.map((x, i) => (
+                  <button
+                    key={x.key}
+                    className="q-tap q-row"
+                    onClick={() => go(i)}
+                    aria-label={`Change ${x.title}`}
+                  >
+                    <span style={{ fontWeight: 700 }}>{x.title}</span>
+                    <span className="q-pill">
+                      {label(x.minutes)}
+                      {toBen(x) ? ' · Ben' : ''}
+                    </span>
+                  </button>
+                ))}
+                <div>
+                  <span className="q-sub">Not included</span>
+                  <ul className="q-list">
+                    {lines
+                      .flatMap((x) => x.excluded)
+                      .map((x) => (
+                        <li key={x}>{x}</li>
+                      ))}
+                  </ul>
+                </div>
+              </div>
+              <button className="q-link" style={{ alignSelf: 'flex-start' }}>
+                + Add work from the list
               </button>
-            ))}
-            <div>
-              <span className="q-sub">Not included</span>
-              <ul className="q-list">
-                {lines
-                  .flatMap((x) => x.excluded)
-                  .map((x) => (
-                    <li key={x}>{x}</li>
+            </>
+          ) : (
+            <>
+              <div className="q-group">
+                <span className="q-sub q-ok">Ready to quote · {ready.length}</span>
+                {ready.length === 0 && <span className="q-none">Nothing yet</span>}
+                {ready.map((x) => (
+                  <button
+                    key={x.key}
+                    className="q-tap q-row q-gl"
+                    onClick={() => go(lines.indexOf(x))}
+                    aria-label={`Change ${x.title}`}
+                  >
+                    <span>{x.title}</span>
+                    <span className="q-pill">{label(x.minutes)}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="q-group">
+                <span className="q-sub q-warn">Needs more info · {unsure.length}</span>
+                {unsure.map((x) => (
+                  <button
+                    key={x.key}
+                    className="q-tap q-gl"
+                    onClick={() => go(lines.indexOf(x))}
+                    aria-label={`Change ${x.title}`}
+                  >
+                    <span className="q-row">
+                      <span>{x.title}</span>
+                      <span className="q-pill ben">Not sure</span>
+                    </span>
+                    <span className="q-needs">Needs {needsWords(verdicts[x.key]!.needs)}</span>
+                  </button>
+                ))}
+              </div>
+              {done ? (
+                <div className="q-donebox" role="status">
+                  <b>{DONE[done]}</b>
+                  <span>The lines come back to you here when there is something new.</span>
+                </div>
+              ) : (
+                <fieldset className="q-routes">
+                  <legend className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                    How should we sort the rest?
+                  </legend>
+                  {ROUTES.map((r) => (
+                    <label key={r.id} className={`q-route${chosen === r.id ? ' on' : ''}`}>
+                      <input
+                        type="radio"
+                        name="route"
+                        checked={chosen === r.id}
+                        onChange={() => setRoute(r.id)}
+                      />
+                      <span>
+                        <b>{r.title}</b>
+                        <span className="q-rsub">{r.sub}</span>
+                      </span>
+                    </label>
                   ))}
-              </ul>
-            </div>
-          </div>
-          <button className="q-link" style={{ alignSelf: 'flex-start' }}>
-            + Add work from the list
-          </button>
+                  {chosen !== 'call' && (
+                    <div className="q-bubble" aria-label="The message the desk will send">
+                      {chosen === 'visit'
+                        ? visitMessage(unsure)
+                        : askMessage(sendReady ? ready : [], unsure, verdicts, ready)}
+                    </div>
+                  )}
+                  {ready.length > 0 && chosen === 'message' && (
+                    <label className="q-check">
+                      <input
+                        type="checkbox"
+                        checked={sendReady}
+                        onChange={(e) => setSendReady(e.target.checked)}
+                      />
+                      <span>
+                        Send the ready {ready.length === 1 ? 'item' : 'items'} as a quote now
+                        <span className="q-rsub">Otherwise one quote goes when they reply.</span>
+                      </span>
+                    </label>
+                  )}
+                </fieldset>
+              )}
+            </>
+          )}
         </section>
       </div>
       {viewing && (
@@ -824,48 +963,60 @@ function B({ full }: { full?: boolean }) {
           </Button>
         </div>
       )}
-      {asking && (
+      {unsureFor && (
         <div
           className="q-sheet"
           role="dialog"
           aria-modal="true"
-          aria-label="Need more info"
-          onKeyDown={(e) => e.key === 'Escape' && setAsking(null)}
+          aria-label="What would help?"
+          onKeyDown={(e) => e.key === 'Escape' && setUnsureFor(null)}
         >
-          <b style={{ fontSize: 17 }}>Need more info?</b>
+          <b style={{ fontSize: 17 }}>What would help?</b>
           <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
-            The desk asks the customer once, in its own words.
+            Pick any. You sort them all together at the end.
           </span>
-          <button autoFocus className="q-qbtn" onClick={() => ask(asking, 'a photo')}>
-            Ask for a photo
-          </button>
-          <button className="q-qbtn" onClick={() => ask(asking, 'a short video')}>
-            Ask for a short video
-          </button>
-          <button className="q-qbtn" onClick={() => ask(asking, 'measurements')}>
-            Ask for measurements
-          </button>
-          <button className="q-qbtn" onClick={() => ask(asking, 'call')}>
-            Call the customer · Handy number
-          </button>
-          <button className="q-qbtn" onClick={() => ask(asking, 'a visit')}>
-            Needs a visit first · goes to Ben
-          </button>
-          <button className="q-qbtn" onClick={() => ask(asking, 'a note to Ben')}>
-            Something else · note to Ben
-          </button>
-          <button className="q-link" onClick={() => setAsking(null)}>
+          <div className="q-needpick" role="group" aria-label="What you need">
+            {NEEDS.map((n) => (
+              <button
+                key={n}
+                className={`q-npill${picked.includes(n) ? ' on' : ''}`}
+                aria-pressed={picked.includes(n)}
+                onClick={() => setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]))}
+              >
+                {picked.includes(n) ? '✓ ' : ''}
+                {n}
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="amber"
+            disabled={picked.length === 0}
+            onClick={() => {
+              judge(unsureFor, { kind: 'unsure', needs: picked });
+              setUnsureFor(null);
+            }}
+          >
+            Mark not sure · next
+          </Button>
+          <button className="q-link" onClick={() => setUnsureFor(null)}>
             Cancel
           </button>
         </div>
       )}
-      {at >= last && waiting ? (
+      {at >= last && unsure.length > 0 ? (
         <div className="q-foot">
-          <PayBar pay={pay} busy={busy} delta={0} materials={materialsOf(lines)} />
-          <Button variant="amber" size="lg" disabled>
-            Waiting on the customer
-          </Button>
-          <button className="q-link">Send without it</button>
+          {!done && (
+            <>
+              <span className="q-later">Your pay shows once every line is ready.</span>
+              <Button variant="amber" size="lg" onClick={() => setDone(chosen)}>
+                {chosen === 'message'
+                  ? 'Send message'
+                  : chosen === 'call'
+                    ? 'Call the customer'
+                    : 'Ask Ben to book a visit'}
+              </Button>
+            </>
+          )}
         </div>
       ) : at >= last ? (
         <Foot lines={lines} pay={<PayBar pay={pay} busy={busy} delta={0} materials={materialsOf(lines)} />} />
@@ -873,15 +1024,23 @@ function B({ full }: { full?: boolean }) {
         <div className="q-foot q-split">
           <button
             className="q-unsure"
-            onClick={() => lines[at] && setAsking(lines[at]!.key)}
-            aria-label={`Not sure: need more info on ${lines[at]?.title ?? 'this line'}`}
+            onClick={() => {
+              if (!current) return;
+              setPicked(verdicts[current.key]?.kind === 'unsure' ? verdicts[current.key]!.needs : []);
+              setUnsureFor(current.key);
+            }}
+            aria-label={`Not sure: need more info on ${current?.title ?? 'this line'}`}
           >
             <span className="q-q" aria-hidden="true">
               ?
             </span>
             Not sure
           </button>
-          <Button variant="amber" size="lg" onClick={() => go(at + 1)}>
+          <Button
+            variant="amber"
+            size="lg"
+            onClick={() => current && judge(current.key, { kind: 'ok', needs: [] })}
+          >
             <span className="q-tick" aria-hidden="true">
               ✓
             </span>

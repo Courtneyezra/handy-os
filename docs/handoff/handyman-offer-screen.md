@@ -138,19 +138,34 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 - **Materials · paid back at cost** (in the materials sheet): each a pill with − and + built in (44px
   each) and its line cost ("£25.00"); nought removes it; a short list of likely materials for the
   job's category with their cost, one tap each, and "Search the full list".
-- **Need more info** (from "Not sure") opens a sheet: ask for a photo, a short video or measurements (the desk asks the
-  customer once, in its own voice), call the customer through the Handy number, "Needs a visit first"
-  (goes to Ben as a survey), or "Something else" (a note to Ben). The line then shows "Waiting on
-  customer"; the reply appears on that line under "The customer replied". On the review page the line
-  reads "1h · waiting" and the button becomes "Waiting on the customer", with "Send without it".
+- **Not sure, sorted at the end.** "Not sure" opens a short sheet, "What would help?", with pills he
+  can pick several of: a photo, a video, measurements, access or parking, a visit, something else.
+  "Mark not sure · next" marks the line and moves on, like a swipe; nothing is sent yet. "Looks
+  right" marks it ready. Each line shows "Looks right" or "Not sure" at the top, and a not-sure line's
+  dot is pale amber. He can go back and change either.
 - **Split bar on each line page, swipe-app style (yes or unsure)**: a smaller outlined "? Not sure"
   (about a third) beside a bigger amber "✓ Looks right" (about two thirds), both 64px tall. "Not
   sure" opens the need-more-info sheet for that line; its accessible name says so. "Looks right"
   moves to the next line, or to review from the last. No skip: the only way to send is through every
   line.
-- **Review page**: the quote as the customer will see it (each line with its time, tap to jump back
-  to it; "Not included"), "+ Add work from the list", then **Send quote** (or "Send to Ben first"
-  when a line is outside) and "Ask Ben".
+- **Review page, all lines ready**: the quote as the customer will see it (each line with its time,
+  tap to jump back; "Not included"), "+ Add work from the list", his pay once ("Your pay £96 + £21.45
+  materials back"), then **Send quote** (or "Send to Ben first" when a line is outside) and "Ask Ben".
+- **Review page, some lines not sure**: two groups, "Ready to quote · 1" (each line with its time)
+  and "Needs more info · 1" (each with "Needs a photo and measurements"); a tap on either jumps back
+  to the line. Then "How should we sort the rest?", one choice:
+  - **Message the customer** (the default): the desk asks for everything in one message, once, in
+    its own voice. He sees the message before it goes, for example "We can price the dripping
+    kitchen tap now. Could you send a photo and measurements of the hallway wall hole? Then we'll
+    send your quote." A checkbox, off by default: "Send the ready item as a quote now" (then the
+    message opens "Your quote for the dripping kitchen tap is on its way" and ends "the rest").
+  - **Call the customer**: through the Handy number; he updates the lines after.
+  - **Book a visit** (the default when any line needs a visit): "We'd like to pop round and take a
+    proper look at the hallway wall hole before we quote. Ben will be in touch with a time." Ben
+    books it.
+  - The button follows the choice: "Send message", "Call the customer", "Ask Ben to book a visit".
+    No pay on this page ("Your pay shows once every line is ready"). Afterwards: "Sent. The desk
+    asked once. The lines come back to you here when there is something new."
 
 Backend this screen needs:
 
@@ -167,14 +182,18 @@ Backend this screen needs:
 5. **Material list costs to the handyman.** Today the view sends names only, on purpose ("No costs").
    Showing what he is paid back needs the list cost per item. Not the customer's marked-up price.
    **Awaiting the founder's yes.**
-6. **Need more info.** The ask recorded on the job with its own event; the desk sends it through the
-   one outbound gate, once, in the desk's voice; the customer's reply attached to that line's task
-   with a notice to the handyman; "Needs a visit" and "Something else" land in Ben's exceptions queue
-   (a visit as a survey job, which ruling 159 already treats as complex).
+6. **Not sure and the three routes.** A per-line verdict (ready, or not sure with what is needed)
+   stored with its event. The desk composes one message from all the not-sure lines and sends it
+   through the one outbound gate, once (rulings: one voice; ask for photos once, do not insist). The
+   customer's replies attach to each line's task, and the handyman is told the lines are back. A
+   visit goes to Ben's exceptions queue as a survey job (ruling 159, complex). The call uses the
+   existing bridged call. "Send the ready items as a quote now" means a partial quote: a quote
+   version holding only the ready lines, with the rest following as extra work or a new version;
+   decide this before building it (see below).
 
 Still open on this screen: material costs to the handyman (5 above); whether the rabbit and tortoise
-become thin outlines; whether "Send without it" stays; whether the customer sees the steps on their
-quote (recommended yes).
+become thin outlines; whether the customer sees the steps on their quote (recommended yes); whether
+a partial quote ("send the ready items now") is allowed, and how the rest joins it.
 
 ## Rules that still apply
 
