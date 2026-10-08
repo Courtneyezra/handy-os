@@ -138,7 +138,7 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   page uses one fixed template, so nothing moves between swipes**:
   - A scrolling top area: "Line n of N" with its pills, the title on one line (ellipsis), the media
     mosaic at a fixed height ("No photos for this line" tile when there are none), Steps capped at
-    four with "+n more", Assumes capped at two with "+n more", then "Back" and "Not needed? Remove".
+    four with "+n more", Assumes capped at two with "+n more", then "Not needed? Remove" (no Back link: he swipes back, or taps a line on the review page).
   - A **pinned decision block** just above the bar, identical on every line: the stepper (fixed-width
     time so the − and + never shift; the label under it a fixed height), the step track, and a
     one-row materials summary ("Materials · 1 × 35mm ceramic tap cartridge · Change") that opens a

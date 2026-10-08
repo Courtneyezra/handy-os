@@ -1193,14 +1193,9 @@ function B({ full }: { full?: boolean }) {
                   </button>
                 }
               />
-              <div className="q-row">
-                <button className="q-link" disabled={i === 0} onClick={() => go(i - 1)}>
-                  Back
-                </button>
-                <button className="q-link" onClick={() => remove(l.key)}>
-                  Not needed? Remove
-                </button>
-              </div>
+              <button className="q-link" style={{ alignSelf: 'flex-start' }} onClick={() => remove(l.key)}>
+                Not needed? Remove
+              </button>
             </div>
             <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
