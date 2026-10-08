@@ -337,8 +337,15 @@ export function AutoVideo({ clip, poster, label }: { clip: string; poster: strin
 }
 
 /** C: Media-led. A swipeable hero of the customer's photos and video; pay right under it. */
+/** Where the accepted offer goes next: the price and scope check. */
+const QUOTE_URL = '/__variants?s=quote&v=b';
+
 /** The moment it is his: amber fills from the button, a tick draws, the job and day settle in. */
 function Accepted({ onReplay }: { onReplay: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(() => location.assign(QUOTE_URL), 2600);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <div className="v-done" role="status" aria-live="polite">
       <svg className="v-tick" viewBox="0 0 64 64" aria-hidden="true">
@@ -348,6 +355,9 @@ function Accepted({ onReplay }: { onReplay: () => void }) {
       <b className="v-done-h">It's yours</b>
       <span className="v-done-s">Fix tap, patch wall hole · £96 · Thu pm</span>
       <span className="v-done-n">Next: check the quote</span>
+      <Button variant="dark" block={false} autoFocus onClick={() => location.assign(QUOTE_URL)}>
+        Check the quote
+      </Button>
       <button className="v-link" onClick={onReplay}>
         Replay
       </button>
