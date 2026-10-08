@@ -685,6 +685,10 @@ own typing is subject to the nudge and hold.
 - Booked: **Move the booking** (plus **Confirm the item is there** when the customer supplies it).
 - On the day: **On my way**, **Running late**, **Arrived**, **Can't get in**.
 - Done: **Job done**.
+- Window shut, any stage: **Ask Alex a question** comes first. It sends the nudge
+  (`handy_handyman_question`) on its own, so he does not have to type first; whatever he then types
+  is held and goes when Alex replies. No general "picking this back up" template: Meta would likely
+  class it as marketing, and ruling 58 declined one.
 
 These are the four presets that exist (`on_my_way`, `running_late`, `arrived`, `need_access` in
 `packages/comms/src/handyman-thread.ts`) and the `HANDYMAN_MESSAGE_TEMPLATES` list, extended with the

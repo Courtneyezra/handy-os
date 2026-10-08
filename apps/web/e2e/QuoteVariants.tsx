@@ -1565,6 +1565,24 @@ function ThreadSheet({
     () => new URLSearchParams(window.location.search).get('window') !== 'shut',
   );
   const [nudged, setNudged] = useState(false);
+  // Window shut: a chip sends the nudge on its own; his question then waits for Alex's reply.
+  const nudgeChip: Chip = {
+    id: 'nudge',
+    label: 'Ask Alex a question',
+    make: () => ({
+      id: 'handy_handyman_question',
+      parts: [
+        'Hi ',
+        { name: 'first_name', value: FIRST_NAME },
+        ", it's ",
+        { name: 'handyman_name', value: HANDYMAN_NAME },
+        ', your handyman. I have a quick question about your ',
+        { name: 'items', value: 'hallway wall hole and dripping kitchen tap' },
+        ". Reply here and I'll send it over.",
+      ],
+      replies: ['Go ahead'],
+    }),
+  };
   const [replied, setReplied] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1643,7 +1661,7 @@ function ThreadSheet({
         ))}
       </div>
       <div className="q-chips" role="group" aria-label="Messages you can send with a tap">
-        {chips.map((c) => (
+        {(!open && !nudged ? [nudgeChip, ...chips] : chips).map((c) => (
           <button
             key={c.id}
             className={`q-chip${c.ready ? ' ready' : ''}`}
@@ -1685,6 +1703,11 @@ function ThreadSheet({
             variant="amber"
             size="lg"
             onClick={() => {
+              if (chip.id === 'nudge') {
+                setNudged(true);
+                setChip(null);
+                return;
+              }
               setSent((all) => [
                 ...all,
                 { text: templateText(chip.make(pick)), held: false, template: true },
