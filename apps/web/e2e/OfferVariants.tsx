@@ -33,7 +33,10 @@ const css = `
 .v-dark{background:var(--slate-900);color:var(--white)}
 .v-pay{font-size:64px;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--amber-400)}
 .v-est{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--slate-400);margin-bottom:4px}
-.v-range{display:block;margin-top:6px;font-size:13px;color:var(--slate-300)}
+.v-range{display:flex;align-items:center;gap:6px;margin-top:8px;width:150px;font-size:11px;color:var(--slate-400)}
+.v-range i{font-style:normal}
+.v-range b{position:relative;flex:1;height:2px;border-radius:var(--radius-bar);background:var(--slate-600)}
+.v-range u{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--amber-400)}
 .v-light .v-pay{color:var(--slate-900)}
 .v-title{font-size:20px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .v-chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -427,7 +430,13 @@ function C(s: S) {
             >
               £96
             </div>
-            <span className="v-range">£88 to £104 after your check</span>
+            <span className="v-range" aria-hidden="true">
+              <i>£88</i>
+              <b>
+                <u style={{ left: `${((96 - 88) / (104 - 88)) * 100}%` }} />
+              </b>
+              <i>£104</i>
+            </span>
           </div>
           {s.media ? (
             <span className="v-mat">+ materials</span>

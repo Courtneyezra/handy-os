@@ -42,7 +42,9 @@ Top to bottom, one full-screen card on a dark background:
    bottom edge, both static (re-rendered each second, never transitioned). Out of hours: "Paused until
    8am" and no bar. The 30-minute working-hours clock is unchanged.
 3. **Pay**, the largest thing on screen, **marked as an estimate**: a small "Estimated" label above
-   "£96", and under it "£88 to £104 after your check", with a small "+ materials" chip. The £96 is
+   "£96", and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
+   small amber dot where £96 sits; no sentence. The accessible name on the pay carries the words
+   ("Estimated pay £96, £88 to £104 after your check"). A small "+ materials" chip. The £96 is
    the draft's pay; the range is what his own check can reach (every line one step down, and every
    line one step up, the edge of his envelope before Ben). Backend: price the draft at both ends
    through the same read-only preview the quote check uses (`handymanQuotePreview`); no new pricing.
