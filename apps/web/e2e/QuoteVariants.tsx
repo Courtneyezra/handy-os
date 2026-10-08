@@ -1193,9 +1193,16 @@ function B({ full }: { full?: boolean }) {
                   </button>
                 }
               />
-              <button className="q-link" style={{ alignSelf: 'flex-start' }} onClick={() => remove(l.key)}>
-                Not needed? Remove
-              </button>
+              <Button
+                variant="red"
+                size="sm"
+                block={false}
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => remove(l.key)}
+                aria-label={`Not needed: remove ${l.title} from the quote`}
+              >
+                Not needed? Remove line
+              </Button>
             </div>
             <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
