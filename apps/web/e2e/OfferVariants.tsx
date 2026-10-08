@@ -120,6 +120,15 @@ const css = `
 .v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
 .v-payside .v-range{width:120px}
 .v-where{font-size:14px;font-weight:600;color:var(--slate-300);margin-top:-8px}
+.v-picks{display:flex;flex-direction:column;gap:6px}
+.v-fitline{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--amber-400)}
+.v-fitline.all{color:var(--good-bg)}
+.v-fitmark{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:var(--amber-400);color:var(--slate-900)}
+.v-fitline.all .v-fitmark{background:var(--good-bg);color:var(--good)}
+.v-vitals li.met{border-color:var(--slate-600)}
+.v-vitals li.miss{border:2px solid var(--amber-400);color:var(--amber-400)}
+.v-vitals li.miss svg{stroke:var(--amber-400)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .v-vitals{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
 .v-vitals li{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:2px 8px 2px 6px;border-radius:var(--radius-pill);border:1px solid var(--slate-700);font-size:12px;font-weight:600;color:var(--slate-200);white-space:nowrap}
 .v-vitals svg{width:16px;height:16px;fill:none;stroke:var(--slate-300);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -432,34 +441,69 @@ const VITAL_ICONS: Record<string, ReactNode> = {
     </>
   ),
   big: <path d="M3 8l9-4 9 4v9l-9 4-9-4zM3 8l9 4 9-4M12 12v9" />,
+  close: <path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" />,
+  short: (
+    <>
+      <circle cx="12" cy="13" r="7" />
+      <path d="M12 10v3l2 2M10 3h4" />
+    </>
+  ),
   ladder: <path d="M8 3v18M16 3v18M8 7h8M8 11h8M8 15h8M8 19h8" />,
   returning: <path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" />,
 };
-const VITALS: Record<string, { icon: string; words: string }[]> = {
-  small: [
-    { icon: 'parking', words: 'Parking' },
-    { icon: 'ground', words: 'Ground floor' },
-    { icon: 'kit', words: 'Usual kit' },
-    { icon: 'clear', words: 'Clear photos' },
-  ],
-  big: [
-    { icon: 'two', words: '2 people' },
-    { icon: 'big', words: 'Big materials' },
-    { icon: 'returning', words: 'Returning' },
-  ],
+/** What he picked at sign-up as mattering most (up to four). Invented for the mock. */
+const HIS_PICKS: { key: string; icon: string; words: string }[] = [
+  { key: 'close', icon: 'close', words: 'Close to home' },
+  { key: 'short', icon: 'short', words: 'Short jobs' },
+  { key: 'parking', icon: 'parking', words: 'Parking' },
+  { key: 'kit', icon: 'kit', words: 'Usual kit' },
+];
+/** How a job meets each pick: met, or missed with the plain reason. */
+const JOB_FIT: Record<'small' | 'big', Record<string, true | string>> = {
+  small: { close: true, short: true, parking: true, kit: true },
+  big: { close: true, short: '2 days', parking: true, kit: 'Big materials' },
 };
-function Vitals({ which }: { which: 'small' | 'big' }) {
+const EXTRAS: Record<'small' | 'big', { icon: string; words: string }[]> = {
+  small: [],
+  big: [{ icon: 'two', words: '2 people' }],
+};
+function Picks({ which }: { which: 'small' | 'big' }) {
+  const fit = JOB_FIT[which];
+  const met = HIS_PICKS.filter((p) => fit[p.key] === true).length;
+  const all = met === HIS_PICKS.length;
   return (
-    <ul className="v-vitals" aria-label="About the job">
-      {VITALS[which]!.map((v) => (
-        <li key={v.words}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            {VITAL_ICONS[v.icon]}
-          </svg>
-          {v.words}
-        </li>
-      ))}
-    </ul>
+    <div className="v-picks">
+      <span className={`v-fitline${all ? ' all' : ''}`}>
+        <span className="v-fitmark" aria-hidden="true">
+          {all ? '✓' : '!'}
+        </span>
+        {all ? `Fits all ${HIS_PICKS.length} of your picks` : `Fits ${met} of your ${HIS_PICKS.length} picks`}
+      </span>
+      {(!all || EXTRAS[which].length > 0) && (
+        <ul className="v-vitals" aria-label="Where this job differs from your picks">
+          {HIS_PICKS.filter((p) => fit[p.key] !== true).map((p) => {
+            const r = fit[p.key];
+            return (
+              <li key={p.key} className={r === true ? 'met' : 'miss'}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {VITAL_ICONS[p.icon]}
+                </svg>
+                {r === true ? p.words : r}
+                <span className="sr">{r === true ? ': yes' : `: not ${p.words.toLowerCase()}`}</span>
+              </li>
+            );
+          })}
+          {EXTRAS[which].map((v) => (
+            <li key={v.words}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                {VITAL_ICONS[v.icon]}
+              </svg>
+              {v.words}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -718,7 +762,7 @@ function C(s: S) {
           {(s.days ?? 1) > 1 ? BIG.title : JOB}
         </h3>
         <span className="v-where">12 min drive · NG5 · wanted this week</span>
-        <Vitals which={(s.days ?? 1) > 1 ? 'big' : 'small'} />
+        <Picks which={(s.days ?? 1) > 1 ? 'big' : 'small'} />
         <Summary lines={(s.days ?? 1) > 1 ? BIG.lines : LINES} />
       </div>
       <Foot onAccept={() => setDone(true)} />
