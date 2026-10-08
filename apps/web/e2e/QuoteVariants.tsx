@@ -998,7 +998,7 @@ const ROUTES: { id: Route; label: string; icon: ReactNode }[] = [
   },
 ];
 const DONE: Record<Route, string> = {
-  message: 'Sent. The desk asked once.',
+  message: 'Sent from you. Alex can reply here.',
   call: 'Calling through the Handy number.',
   visit: 'Sent. They pick a time from the link.',
 };
@@ -1018,6 +1018,7 @@ const thing = (l: Line) => lower(l.title).replace(/^(fix|patch|put up) (the )?/,
 const listWords = (items: string[]) =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 const FIRST_NAME = 'Alex';
+const HANDYMAN_NAME = 'Sam';
 function askTemplate(unsure: Line[], verdicts: Record<string, Verdict>, ready: Line[]): Template {
   const needed = listWords(
     unsure.map(
@@ -1031,9 +1032,11 @@ function askTemplate(unsure: Line[], verdicts: Record<string, Verdict>, ready: L
       parts: [
         'Hi ',
         { name: 'first_name', value: FIRST_NAME },
-        ', we can already price the ',
+        ", it's ",
+        { name: 'handyman_name', value: HANDYMAN_NAME },
+        ', your handyman. I can already price the ',
         { name: 'ready_items', value: listWords(ready.map(thing)) },
-        '. To finish your quote we need ',
+        '. To finish your quote I need ',
         { name: 'needed', value: needed },
         '. You can reply here.',
       ],
@@ -1043,7 +1046,9 @@ function askTemplate(unsure: Line[], verdicts: Record<string, Verdict>, ready: L
     parts: [
       'Hi ',
       { name: 'first_name', value: FIRST_NAME },
-      ', thanks for the details. To finish your quote we need ',
+      ", it's ",
+      { name: 'handyman_name', value: HANDYMAN_NAME },
+      ', your handyman. To finish your quote I need ',
       { name: 'needed', value: needed },
       '. You can reply here.',
     ],
@@ -1055,9 +1060,11 @@ function visitTemplate(unsure: Line[]): Template {
     parts: [
       'Hi ',
       { name: 'first_name', value: FIRST_NAME },
-      ", we'd like to take a proper look at the ",
+      ", it's ",
+      { name: 'handyman_name', value: HANDYMAN_NAME },
+      ", your handyman. I'd like to take a proper look at the ",
       { name: 'items', value: listWords(unsure.map(thing)) },
-      ' before we quote. Tap below to pick a time that suits you.',
+      ' before I quote. Tap below to pick a time that suits you.',
     ],
     button: 'Pick a time',
   };
@@ -1067,7 +1074,7 @@ function visitTemplate(unsure: Line[]): Template {
 function TemplateBubble({ template }: { template: Template }) {
   return (
     <div className="q-tpl">
-      <div className="q-bubble" aria-label="The message the desk will send">
+      <div className="q-bubble" aria-label="The message Alex will get, from you">
         {template.parts.map((p, i) =>
           typeof p === 'string' ? (
             <span key={i}>{p}</span>
@@ -1333,8 +1340,8 @@ function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => v
         ))}
         {nudged && (
           <p className="q-msg desk q-nudge">
-            Hi Alex, Sam, your handyman, has a quick question about your hallway wall hole and dripping
-            kitchen tap. Reply here and we&apos;ll pass it on.
+            Hi Alex, it&apos;s Sam, your handyman. I have a quick question about your hallway wall hole and
+            dripping kitchen tap. Reply here and I&apos;ll send it over.
             <span className="q-via">Nudge · approved WhatsApp message</span>
           </p>
         )}

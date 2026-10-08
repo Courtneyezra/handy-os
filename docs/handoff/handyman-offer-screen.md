@@ -367,10 +367,9 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   visit). "Message ready to send" with three round icons beside it, message lit amber: message,
   call (phone) and book a visit (calendar). A tap on call or visit swaps the draft and the button; no
   radio list and no wording under each choice. The choices behind the icons:
-  - **Message the customer** (the default): the desk asks for everything in one message, once, in
-    its own voice. He sees the message before it goes, for example "We can price the dripping
-    kitchen tap now. Could you send a photo and measurements of the hallway wall hole? Then we'll
-    send your quote." **No partial quotes** (founder, 8 Oct 2026): a quote goes only when every line
+  - **Message the customer** (the default): everything asked in one message, once, **in his voice**
+    (he holds the conversation from acceptance, see "One voice at a time"). He sees the message
+    before it goes. **No partial quotes** (founder, 8 Oct 2026): a quote goes only when every line
     is ready, so there is no "send the ready items now" choice.
   - **Call the customer**: through the Handy number; he updates the lines after.
   - **Book a visit**: the customer books it themselves
@@ -423,16 +422,17 @@ the fixed words must read right for one item or several. Submitting templates is
 action (ruling 54). Drafts, category Utility, language English (UK); in Meta's editor the named
 variables become `{{1}}`, `{{2}}` and so on, each with the sample value shown:
 
-1. `handy_quote_more_info` (nothing ready yet). "Hi {{first_name}}, thanks for the details. To
-   finish your quote we need {{needed}}. You can reply here." Samples: Alex; "a video of the
+1. `handy_quote_more_info` (nothing ready yet). "Hi {{first_name}}, it's {{handyman_name}}, your
+   handyman. To finish your quote I need {{needed}}. You can reply here." Samples: Alex; Sam; "a
+   video of the hallway wall hole".
+2. `handy_quote_more_info_part` (some lines ready, quote held). "Hi {{first_name}}, it's
+   {{handyman_name}}, your handyman. I can already price the {{ready_items}}. To finish your quote I
+   need {{needed}}. You can reply here." Samples: Alex; Sam; "dripping kitchen tap"; "a video of the
    hallway wall hole".
-2. `handy_quote_more_info_part` (some lines ready, quote held). "Hi {{first_name}}, we can already
-   price the {{ready_items}}. To finish your quote we need {{needed}}. You can reply here."
-   Samples: Alex; "dripping kitchen tap"; "a video of the hallway wall hole".
-3. `handy_visit_link` (book a visit; needs the roadmap booking link). "Hi {{first_name}}, we'd like
-   to take a proper look at the {{items}} before we quote. Tap below to pick a time that suits
-   you." URL button "Pick a time" with a dynamic suffix (the visit booking token). Samples: Alex;
-   "hallway wall hole".
+3. `handy_visit_link` (book a visit; needs the roadmap booking link). "Hi {{first_name}}, it's
+   {{handyman_name}}, your handyman. I'd like to take a proper look at the {{items}} before I
+   quote. Tap below to pick a time that suits you." URL button "Pick a time" with a dynamic suffix
+   (the visit booking token). Samples: Alex; Sam; "hallway wall hole".
 4. ~~`handy_quote_part_sent`~~ dropped: no partial quotes (founder, 8 Oct 2026).
 
 Meta's rules the drafts already follow: no variable at the very start or end of the body, no two
@@ -552,8 +552,9 @@ stay in the turn row, never in an event payload.
 
 Template drafts (utility; Meta approval needed; no variable at the start or end, none side by side):
 
-- `handy_handyman_question` (the nudge). "Hi {{first_name}}, {{handyman_name}}, your handyman, has a
-  quick question about your {{items}}. Reply here and we'll pass it on." Quick reply: "Go ahead".
+- `handy_handyman_question` (the nudge). "Hi {{first_name}}, it's {{handyman_name}}, your handyman.
+  I have a quick question about your {{items}}. Reply here and I'll send it over." Quick reply: "Go
+  ahead".
 - `handy_on_my_way`. "Hi {{first_name}}, {{handyman_name}} is on the way and should be with you
   around {{eta}}. Reply here if anything has changed." Quick reply: "See you then".
 - `handy_running_late`. "Hi {{first_name}}, {{handyman_name}} is running about {{minutes}} minutes
@@ -566,6 +567,34 @@ Template drafts (utility; Meta approval needed; no variable at the start or end,
 
 Already covered: asking for more info and the visit link (above), the follow-up after a call
 (`post_call_followup_v1`, ruling 49), and the approved quote link (`quote_ready_link`).
+
+## One voice at a time: he takes over when he accepts (founder, 8 Oct 2026)
+
+The AI and the handyman never speak to the customer in the same stretch. The conversation has one
+holder at a time:
+
+- **The AI scopes** the enquiry and holds the thread until a handyman accepts the offer.
+- **He holds it from acceptance.** One fixed line from Handy tells the customer: "Sam, your
+  handyman, will take it from here." From then on the AI sends nothing in the chat. It works for
+  him instead: it drafts replies he can send with a tap, and updates the quote lines from what the
+  customer says. Every word he sends still goes through the desk's guards and the gate (ruling 262).
+- **Handy's fixed messages still go** while he holds it: the quote link, payment receipt, booking
+  confirmation and reminders. They are system templates, not a voice.
+- **It comes back to the desk** only when his hold ends: he declines, is reassigned, or the offer
+  lapses. The customer is told in one fixed line. Ben can take it over from either holder at any
+  time, as now.
+- **If he is slow,** an unanswered customer message goes to Ben's exceptions queue after a set time
+  (to be set), never back to the AI, so two voices never creep back.
+- Templates sent on his behalf speak as him: "Hi Alex, it's Sam, your handyman."
+
+Backend: the conversation's `control` (today `human` or not, rule 3 in
+`packages/comms/src/gate.ts`) gains a handyman holder, set in the same transaction as the offer's
+acceptance and cleared with its end; the gate refuses an `agent:` send to a customer while a
+handyman holds the thread; the desk's AI turn loop becomes a drafter for him in that state; a
+response clock for his unanswered customer message feeds the exceptions queue.
+
+**Needs the captain's word as a new ruling:** ruling 262 lets the assigned handyman message the
+customer once the job is live; this extends it to before booking, from acceptance.
 
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
