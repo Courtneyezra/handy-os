@@ -3,6 +3,38 @@
 Written 8 Oct 2026 at the end of a design session with the founder. The design below is approved;
 build it into the real page. Delete this file in the PR that ships it.
 
+## Principles (founder audit, 8 Oct 2026): these win over anything below
+
+After a long design session the founder asked to step back and check the work against its goals.
+These came out of it, and where anything later in this document conflicts, these win:
+
+1. **Each screen answers one question.** Offer: "Do I want this job?" Price and scope: "Is each line
+   right?" Review: "Am I happy to send this?" Anything that does not help answer it moves one tap
+   away or goes.
+2. **The handyman does not do the desk's triage.** A vague or out-of-scope request (the noisy fan)
+   is resolved by the desk or agent (ask the customer, or rule it out) before the job is offered.
+   No extra slide type for unquoted requests; the review flag is only a safety net.
+3. **Onboarding covers the rules.** How pay, materials and sign-off work, and what happens after
+   sending, are not repeated on screen.
+4. **One way to each thing.** One route to the conversation on a line page, not three.
+
+What the audit changed (all in the prototype):
+
+- **Offer fits one phone screen with no scroll**: one fit pill "Fits Thu pm · £184 day" beside the
+  pay (the two pills merged); no "+ materials" chip; no "~½ day" chip (each job row shows its time);
+  the AI summary rows are title and time only (the notes live in Why this line after accepting); no
+  site line; the photo area 38% of the screen height.
+- **Line page**: no chat icon in the top bar and no "Whole conversation" link. Opening Why this line
+  shows **the whole conversation in place**, this line's messages highlighted and the rest dimmed,
+  scrolled to this line's part.
+- **Review page fits one screen**: the summary strip; then **flags only** (a request no line covers,
+  with "+ Add it", "Leave it out" and the chat icon to where they said it; a time he changed, tap to
+  go back); or one all-clear row, "Everything they asked for is covered" (or "is sorted" with how many
+  were left out on purpose, which show on their quote under Not included); then "What the customer
+  will see" **collapsed** behind a disclosure; then pay and Send. Removed from the review: the "Your
+  changes" section (now flags), "To pick up" (moves to the job sheet for the day) and "What happens
+  next" (onboarding covers it).
+
 ## Where things stand
 
 | Branch                        | What                                                                                                      | State                                                                                                      |

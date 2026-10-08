@@ -395,6 +395,10 @@ const css = `
 .q-asktext small{font-size:12px;color:var(--slate-400)}
 .q-ask.miss .q-asktext small{color:var(--amber-400);font-weight:700}
 .q-askact{display:flex;gap:12px}
+.q-msg.dim{opacity:.55}
+.q-disclose{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 14px;border-radius:var(--radius-inset);border:1px solid var(--slate-700);background:none;color:var(--white);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.q-disclose:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-ask.q-tap{width:100%;text-align:left;border:0;color:var(--white);font:inherit;cursor:pointer}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -962,13 +966,11 @@ function ReadyReview({
   jump: (i: number) => void;
   openThread: (h: number[]) => void;
 }) {
+  const [view, setView] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const total = lines.reduce((t, l) => t + l.minutes, 0);
-  const changed = lines.filter((l) => l.minutes !== l.ai);
-  const shopping = lines.flatMap((l) => l.materials);
   return (
     <>
-      <AskedFor lines={lines} openThread={openThread} />
       <div className="q-sum" aria-label="The job at a glance">
         <span>
           <b>{lines.length}</b> {lines.length === 1 ? 'line' : 'lines'}
@@ -980,134 +982,101 @@ function ReadyReview({
           Fits <b>Thu pm</b>
         </span>
       </div>
-      <div className="q-group">
-        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-          Your changes
-        </span>
-        {changed.length === 0 ? (
-          <span className="q-none">None. Sending the draft as it was.</span>
-        ) : (
-          changed.map((l) => (
-            <button
-              key={l.key}
-              className="q-tap q-row q-gl"
-              onClick={() => jump(lines.indexOf(l))}
-              aria-label={`Change ${l.title}`}
-            >
-              <span>{l.title}</span>
-              <span className="q-pill">
-                {label(l.ai)} → {label(l.minutes)}
-                {toBen(l) ? ' · Ben' : ''}
-              </span>
-            </button>
-          ))
-        )}
-      </div>
-      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-        What the customer will see
-      </span>
-      <div className="q-paper">
-        {lines.map((x, i) => (
-          <div key={x.key} className="q-pline">
-            <div className="q-row">
-              <button
-                className="q-tap"
-                style={{ fontWeight: 700, flex: 1 }}
-                onClick={() => jump(i)}
-                aria-label={`Change ${x.title}`}
-              >
-                {x.title}
-              </button>
-              <span className="q-pill">{label(x.minutes)}</span>
-            </div>
-            <button
-              className="q-link"
-              style={{ alignSelf: 'flex-start' }}
-              aria-expanded={open === x.key}
-              onClick={() => setOpen(open === x.key ? null : x.key)}
-            >
-              {open === x.key ? 'Hide steps and assumptions' : 'Steps and assumptions'}
-            </button>
-            {open === x.key && (
-              <>
-                <span className="q-sub q-rsteps-h">Steps</span>
-                <ol className="q-steps q-rsteps">
-                  {x.steps.map((t, n) => (
-                    <li
-                      key={t}
-                      style={
-                        {
-                          '--t': `${(n / Math.max(1, x.steps.length - 1)) * 100}%`,
-                          '--t2': `${((n + 1) / Math.max(1, x.steps.length - 1)) * 100}%`,
-                        } as CSSProperties
-                      }
-                    >
-                      <span className="q-sicon" aria-hidden="true" />
-                      {t}
-                    </li>
-                  ))}
-                </ol>
-                <div className="q-rassume">
-                  <span className="q-sub">Assumes</span>
-                  <ul>
-                    {x.assumptions.map((t) => (
-                      <li key={t}>{t}</li>
-                    ))}
-                  </ul>
-                </div>
-              </>
-            )}
-          </div>
-        ))}
-        <div>
-          <span className="q-sub">Not included</span>
-          <ul className="q-list" style={{ listStyle: 'disc' }}>
-            {lines
-              .flatMap((x) => x.excluded)
-              .map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-          </ul>
-        </div>
-      </div>
-      <button className="q-link" style={{ alignSelf: 'flex-start' }}>
-        + Add work from the list
+      <Flags lines={lines} openThread={openThread} jump={jump} />
+      <button className="q-disclose" aria-expanded={view} onClick={() => setView(!view)}>
+        <span>What the customer will see</span>
+        <svg
+          className="q-chev"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          style={view ? { transform: 'rotate(180deg)' } : undefined}
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
       </button>
-      <div className="q-group">
-        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-          To pick up
-        </span>
-        {shopping.length === 0 ? (
-          <span className="q-none">Nothing to buy.</span>
-        ) : (
-          <ul className="q-shop">
-            {shopping.map((m) => (
-              <li key={m.name}>
-                <b>{m.qty} ×</b> {m.name}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="q-group">
-        <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-          What happens next
-        </span>
-        <ol className="q-next">
-          <li>The customer gets the quote link.</li>
-          <li>They pick a day and pay the deposit.</li>
-          <li>It lands in your diary and we tell you.</li>
-        </ol>
-      </div>
+      {view && (
+        <div className="q-paper">
+          {lines.map((x, i) => (
+            <div key={x.key} className="q-pline">
+              <div className="q-row">
+                <button
+                  className="q-tap"
+                  style={{ fontWeight: 700, flex: 1 }}
+                  onClick={() => jump(i)}
+                  aria-label={`Change ${x.title}`}
+                >
+                  {x.title}
+                </button>
+                <span className="q-pill">{label(x.minutes)}</span>
+              </div>
+              <button
+                className="q-link"
+                style={{ alignSelf: 'flex-start' }}
+                aria-expanded={open === x.key}
+                onClick={() => setOpen(open === x.key ? null : x.key)}
+              >
+                {open === x.key ? 'Hide steps and assumptions' : 'Steps and assumptions'}
+              </button>
+              {open === x.key && (
+                <>
+                  <span className="q-sub q-rsteps-h">Steps</span>
+                  <ol className="q-steps q-rsteps">
+                    {x.steps.map((t, n) => (
+                      <li
+                        key={t}
+                        style={
+                          {
+                            '--t': `${(n / Math.max(1, x.steps.length - 1)) * 100}%`,
+                            '--t2': `${((n + 1) / Math.max(1, x.steps.length - 1)) * 100}%`,
+                          } as CSSProperties
+                        }
+                      >
+                        <span className="q-sicon" aria-hidden="true" />
+                        {t}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="q-rassume">
+                    <span className="q-sub">Assumes</span>
+                    <ul>
+                      {x.assumptions.map((t) => (
+                        <li key={t}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+          <div>
+            <span className="q-sub">Not included</span>
+            <ul className="q-list" style={{ listStyle: 'disc' }}>
+              {lines
+                .flatMap((x) => x.excluded)
+                .map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+            </ul>
+          </div>
+          <button className="q-link" style={{ alignSelf: 'flex-start' }}>
+            + Add work from the list
+          </button>
+        </div>
+      )}
     </>
   );
 }
 
-/** The evidence first: what the customer said, then what the line was built from. */
-function Why({ k, openThread }: { k: string; openThread: (highlight: number[]) => void }) {
+/** The evidence first: their words; open it for the whole conversation, this line's part lit. */
+function Why({ k }: { k: string }) {
   const [open, setOpen] = useState(false);
+  const first = useRef<HTMLParagraphElement>(null);
   const w = WHY[k];
+  useEffect(() => {
+    if (open) first.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
   if (!w) return null;
+  const mine = w.msgs ?? [];
   return (
     <div className={`q-why${open ? ' open' : ''}`}>
       <button
@@ -1130,12 +1099,16 @@ function Why({ k, openThread }: { k: string; openThread: (highlight: number[]) =
       {open && (
         <div className="q-whybody">
           <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-            {w.when}
+            {w.when} · details hidden until booked
           </span>
           <div className="q-thread">
-            {(w.msgs ?? []).map((i) => (
-              <p key={i} className={`q-msg ${THREAD[i]!.who}`}>
-                {THREAD[i]!.text}
+            {THREAD.map((m, i) => (
+              <p
+                key={i}
+                ref={i === mine[0] ? first : undefined}
+                className={`q-msg ${m.who}${mine.includes(i) ? ' hl' : ' dim'}`}
+              >
+                {m.text}
               </p>
             ))}
           </div>
@@ -1143,13 +1116,6 @@ function Why({ k, openThread }: { k: string; openThread: (highlight: number[]) =
             How we read it
           </span>
           <p style={{ margin: 0, fontSize: 14, color: 'var(--slate-200)' }}>{w.reasoning}</p>
-          <button
-            className="q-link"
-            style={{ alignSelf: 'flex-start' }}
-            onClick={() => openThread(w.msgs ?? [])}
-          >
-            Whole conversation
-          </button>
         </div>
       )}
     </div>
@@ -1194,46 +1160,82 @@ function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => v
   );
 }
 
-/** Everything the customer asked for, ticked against the line that covers it. */
-function AskedFor({ lines, openThread }: { lines: Line[]; openThread: (h: number[]) => void }) {
+/** Only what needs him: requests no line covers, and times he changed. Otherwise one all-clear. */
+function Flags({
+  lines,
+  openThread,
+  jump,
+}: {
+  lines: Line[];
+  openThread: (h: number[]) => void;
+  jump?: (i: number) => void;
+}) {
   const [left, setLeft] = useState<string[]>([]);
+  const missing = ASKS.filter((a) => !lines.some((l) => l.key === a.line) && !left.includes(a.text));
+  const changed = lines.filter((l) => l.minutes !== l.ai);
+  if (missing.length === 0 && changed.length === 0)
+    return (
+      <div className="q-ask ok">
+        <span className="q-askmark" aria-hidden="true">
+          ✓
+        </span>
+        <span className="q-asktext">
+          <b>
+            {left.length ? 'Everything they asked for is sorted' : 'Everything they asked for is covered'}
+          </b>
+          <small>
+            {left.length
+              ? `${left.length} left out on purpose, shown to them under Not included`
+              : 'Sending the draft times as they were'}
+          </small>
+        </span>
+      </div>
+    );
   return (
     <div className="q-group">
-      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-        What they asked for
-      </span>
-      {ASKS.map((a) => {
-        const line = lines.find((l) => l.key === a.line);
-        const out = left.includes(a.text);
-        return (
-          <div key={a.text} className={`q-ask${line ? ' ok' : out ? '' : ' miss'}`}>
-            <span className="q-askmark" aria-hidden="true">
-              {line ? '✓' : out ? '–' : '!'}
+      {missing.map((a) => (
+        <div key={a.text} className="q-ask miss">
+          <span className="q-askmark" aria-hidden="true">
+            !
+          </span>
+          <span className="q-asktext">
+            <b>{a.text}</b>
+            <small>They asked for this. It is not on the quote.</small>
+            <span className="q-askact">
+              <button className="q-link">+ Add it</button>
+              <button className="q-link" onClick={() => setLeft([...left, a.text])}>
+                Leave it out
+              </button>
             </span>
-            <span className="q-asktext">
-              <b>{a.text}</b>
-              <small>
-                {line ? `Covered by: ${line.title}` : out ? 'Left out on purpose' : 'Not on the quote'}
-              </small>
-              {!line && !out && (
-                <span className="q-askact">
-                  <button className="q-link">+ Add it</button>
-                  <button className="q-link" onClick={() => setLeft([...left, a.text])}>
-                    Leave it out
-                  </button>
-                </span>
-              )}
-            </span>
-            <button
-              className="q-askchat"
-              onClick={() => openThread([a.msg])}
-              aria-label={`See where they said: ${a.text}`}
-            >
-              <ChatIcon />
-            </button>
-          </div>
-        );
-      })}
+          </span>
+          <button
+            className="q-askchat"
+            onClick={() => openThread([a.msg])}
+            aria-label={`See where they said: ${a.text}`}
+          >
+            <ChatIcon />
+          </button>
+        </div>
+      ))}
+      {changed.map((l) => (
+        <button
+          key={l.key}
+          className="q-ask q-tap"
+          onClick={() => jump?.(lines.indexOf(l))}
+          aria-label={`Change ${l.title}`}
+        >
+          <span className="q-askmark" aria-hidden="true">
+            ✎
+          </span>
+          <span className="q-asktext">
+            <b>{l.title}</b>
+            <small>
+              You changed the time: {label(l.ai)} → {label(l.minutes)}
+              {toBen(l) ? ' · goes to Ben' : ''}
+            </small>
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -1300,9 +1302,7 @@ function B({ full }: { full?: boolean }) {
             />
           ))}
         </div>
-        <button className="q-chatbtn" onClick={() => setThreadAt([])} aria-label="The whole conversation">
-          <ChatIcon />
-        </button>
+        <span />
       </div>
       <div
         ref={track}
@@ -1343,7 +1343,7 @@ function B({ full }: { full?: boolean }) {
                 title={l.title}
                 open={(n) => setViewing({ key: l.key, i: n })}
               />
-              <Why k={l.key} openThread={(h) => setThreadAt(h)} />
+              <Why k={l.key} />
               <Capped title="Steps" items={l.steps} max={4} ordered />
               <Capped
                 title="Assumes"
@@ -1382,7 +1382,7 @@ function B({ full }: { full?: boolean }) {
             <ReadyReview lines={lines} jump={go} openThread={(h) => setThreadAt(h)} />
           ) : (
             <>
-              <AskedFor lines={lines} openThread={(h) => setThreadAt(h)} />
+              <Flags lines={lines} openThread={(h) => setThreadAt(h)} jump={go} />
               <div className="q-group">
                 <span className="q-sub q-ok">Ready to quote · {ready.length}</span>
                 {ready.length === 0 && <span className="q-none">Nothing yet</span>}

@@ -83,7 +83,7 @@ const css = `
 .v-open:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
 .v-vidbtn{position:absolute;right:12px;bottom:14px;z-index:2;min-width:64px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .v-vidbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
-.v-pills{display:flex;gap:8px;flex-wrap:wrap;list-style:none;margin:-4px 0 0;padding:0}
+.v-pills{display:flex;gap:8px;flex-wrap:wrap;list-style:none;margin:0;padding:0}
 .v-pill{min-height:30px;display:inline-flex;align-items:center;padding:3px 12px;border-radius:var(--radius-pill);font-size:13px;font-weight:700;background:var(--slate-800);color:var(--white)}
 .v-pill-fit{background:var(--good-bg);color:var(--good)}
 .v-slide:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
@@ -93,7 +93,7 @@ const css = `
 .v-dots i.on{opacity:1}
 .v-herobar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--slate-700)}
 .v-herobar i{display:block;height:100%;background:var(--amber)}
-.v-full .v-hero{height:42dvh}
+.v-full .v-hero{height:38dvh}
 .v-ind{display:flex;flex-direction:column;gap:6px;margin-top:-4px}
 .v-rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
 .v-good{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--good-bg);color:var(--good)}
@@ -140,16 +140,6 @@ const Pin = () => (
     />
   </svg>
 );
-const Clock = () => (
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <path
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 3v3l2 2"
-    />
-  </svg>
-);
 const Cal = () => (
   <svg viewBox="0 0 16 16" aria-hidden="true">
     <path fill="none" stroke="currentColor" strokeWidth="2" d="M3 4h10v9H3zM3 7h10M6 2v3m4-3v3" />
@@ -160,7 +150,6 @@ function Chips({ icons, when }: { icons: boolean; when: boolean }) {
   return (
     <ul className="v-chips" aria-label="About the job" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
       <li className="v-chip">{icons && <Pin />}12 min · NG5</li>
-      <li className="v-chip">{icons && <Clock />}~½ day</li>
       {when && <li className="v-chip">{icons && <Cal />}This week</li>}
     </ul>
   );
@@ -310,14 +299,12 @@ function Summary() {
           <li key={l.title}>
             <span>
               <b>{l.title}</b>
-              <small>{l.note}</small>
             </span>
             <em>{l.time}</em>
           </li>
         ))}
       </ul>
       {more > 0 && <span className="v-site">+{more} more</span>}
-      <span className="v-site">Ground floor · parking outside</span>
     </section>
   );
 }
@@ -326,8 +313,14 @@ function Summary() {
 function Indicator({ show }: { show: string }) {
   return (
     <ul className="v-pills" aria-label="How it fits">
-      <li className="v-pill v-pill-fit">Fits Thu pm</li>
-      {show !== 'fit' && <li className="v-pill">Thu → £184 day</li>}
+      {show === 'one' ? (
+        <li className="v-pill v-pill-fit">Fits Thu pm · £184 day</li>
+      ) : (
+        <>
+          <li className="v-pill v-pill-fit">Fits Thu pm</li>
+          {show !== 'fit' && <li className="v-pill">Thu → £184 day</li>}
+        </>
+      )}
     </ul>
   );
 }
@@ -518,7 +511,7 @@ function C(s: S) {
             </span>
           </div>
           {s.media ? (
-            <span className="v-mat">+ materials</span>
+            <Indicator show="one" />
           ) : (
             <div>
               <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
@@ -526,8 +519,7 @@ function C(s: S) {
             </div>
           )}
         </div>
-        {!s.media && <span className="v-mat">+ materials</span>}
-        <Indicator show={s.ind ?? 'both'} />
+        {!s.media && <Indicator show="one" />}
         <h3 className="v-title" title={JOB}>
           {JOB}
         </h3>
