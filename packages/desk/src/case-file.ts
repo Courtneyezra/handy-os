@@ -1011,6 +1011,18 @@ export function lastTurn(file: CaseFile): Turn | null {
  * record (a person's own words, a reply written before the record) answers everything before it.
  * True when nothing has been sent to the party yet. The one-reply guard's question.
  */
+export const MEDIA_RECEIPT_TEXT = "Got that, thanks. I'll have a look.";
+
+export function isMediaReceipt(turn: Turn): boolean {
+  return (
+    turn.direction === 'outbound' &&
+    turn.approver === 'agent:desk' &&
+    turn.body === MEDIA_RECEIPT_TEXT &&
+    turn.answers?.length === 1 &&
+    turn.answers[0]!.startsWith('media:')
+  );
+}
+
 export function customerTurnUnanswered(file: CaseFile, partyId: string): boolean {
   const upTo = answeredUpTo(file, partyId);
   return (
@@ -1029,7 +1041,7 @@ function answeredUpTo(file: CaseFile, partyId: string): number | null {
   const index = new Map(file.turns.map((t, i) => [t.id, i]));
   let answeredTo: number | null = null;
   file.turns.forEach((t, i) => {
-    if (t.partyId !== partyId || t.direction !== 'outbound') return;
+    if (t.partyId !== partyId || t.direction !== 'outbound' || isMediaReceipt(t)) return;
     const upTo = t.answers ? Math.max(-1, ...t.answers.map((id) => index.get(id) ?? i)) : i;
     answeredTo = Math.max(answeredTo ?? -1, upTo);
   });

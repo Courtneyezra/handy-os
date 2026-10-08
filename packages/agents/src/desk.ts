@@ -88,6 +88,9 @@ import {
   LATE_MEDIA_MS,
   measureSend,
   messagesOf,
+  MEDIA_RECEIPT_TEXT,
+  isMediaReceipt,
+  coveredByReply,
   missingFor,
   moneyPart,
   noFixedLineSource,
@@ -353,6 +356,11 @@ interface HoldOptions {
 type Composed = Awaited<ReturnType<typeof compose>>;
 
 export class Desk implements DeskLike {
+  private readonly receipts = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout> | null; pending?: Promise<void> }
+  >();
+
   private readonly client: ModelClient;
   private readonly deps: DeskDeps;
   private readonly now: () => Date;
@@ -749,6 +757,10 @@ export class Desk implements DeskLike {
     try {
       result = await this.tracedTurn(file, turn, watch, ctx);
     } finally {
+      const receipt = this.receipts.get(runId);
+      if (receipt?.timer) clearTimeout(receipt.timer);
+      await receipt?.pending;
+      this.receipts.delete(runId);
       this.fallbackTurns.delete(turn.id);
     }
     // The run is kept on the conversation whether or not anything went, so a held turn's cost is
@@ -1045,24 +1057,33 @@ export class Desk implements DeskLike {
 
     if (
       turn.media.length &&
-      !file.turns.some((t) => t.direction === 'outbound' && t.answers?.includes(`media:${turn.id}`))
+      !coveredByReply(file, turn) &&
+      !file.turns.some((t) => isMediaReceipt(t) && t.answers?.includes(`media:${turn.id}`))
     ) {
-      const choice = chooseChannel(party, turn, this.now());
-      if (choice.ok) {
-        const ack = await this.send(file, party, {
-          channel: choice.channel,
-          window: windowOf(party, choice.channel, this.now()),
-          bubbles: [{ text: "Got that, thanks. I'll have a look.", gapMs: 0 }],
-          runId: `${runId}:media`,
-          key: `${turn.id}:media-received`,
-          lines: [],
-          factIds: [],
-          kbIds: [],
-          calls: [],
-          answers: [`media:${turn.id}`],
-        });
-        if (ack.ok) ledgerThanked(file, 'media', this.fileDeps());
-      }
+      const receipt: { timer: ReturnType<typeof setTimeout> | null; pending?: Promise<void> } = {
+        timer: null,
+      };
+      receipt.timer = setTimeout(() => {
+        receipt.timer = null;
+        receipt.pending = (async () => {
+          if (controlOn(file) || optOutItem(file) || coveredByReply(file, turn)) return;
+          const choice = chooseChannel(party, turn, this.now());
+          if (!choice.ok) return;
+          await this.send(file, party, {
+            channel: choice.channel,
+            window: windowOf(party, choice.channel, this.now()),
+            bubbles: [{ text: MEDIA_RECEIPT_TEXT, gapMs: 0 }],
+            runId: `${runId}:media`,
+            key: `${turn.id}:media-received`,
+            lines: [],
+            factIds: [],
+            kbIds: [],
+            calls: [],
+            answers: [`media:${turn.id}`],
+          });
+        })().catch((error) => this.log(`media receipt: ${messageOf(error)}`));
+      }, 5_000);
+      this.receipts.set(runId, receipt);
     }
 
     // Rulings 12, 136, 230, 252: a date request sends the diary picker, never moves it in chat.
@@ -2432,6 +2453,12 @@ export class Desk implements DeskLike {
       }
     | { ok: false; reason: string }
   > {
+    const receipt = this.receipts.get(input.runId);
+    if (receipt?.timer) {
+      clearTimeout(receipt.timer);
+      receipt.timer = null;
+    }
+    await receipt?.pending;
     return span(
       'sender',
       'gate',

@@ -2,9 +2,11 @@
  * The desk, driven through the stub door: scripted models, conversations in memory, a gate that
  * records what it was asked to send. No model is called and nothing is spent.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  customerTurnUnanswered,
+  coveredByReply,
   GUARD_NAMES,
   conversationCost,
   invariantViolations,
@@ -1194,7 +1196,9 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
 });
 
 describe('media receipt before analysis', () => {
-  it('acknowledges while a fake photo analyser is still pending', async () => {
+  afterEach(() => vi.useRealTimers());
+  it('sends one receipt during pending analysis, then the composed reply', async () => {
+    vi.useFakeTimers();
     let finish!: () => void;
     let started!: () => void;
     const analysing = new Promise<void>((resolve) => {
@@ -1203,12 +1207,12 @@ describe('media receipt before analysis', () => {
     const pending = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const door = tapDoor(['Got it.'], {
+    const door = tapDoor(["What's the postcode for the job?"], {
       scoping: {
         describe: async () => {
           started();
           await pending;
-          return { ok: false, reason: 'fake analysis unavailable' };
+          return { ok: true, description: 'A tap', confidence: 'high', model: 'fake' };
         },
       },
     });
@@ -1227,10 +1231,54 @@ describe('media receipt before analysis', () => {
       ],
     });
     await analysing;
+    expect(door.gate.sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(door.gate.sent.map((m) => m.body)).toEqual(["Got that, thanks. I'll have a look."]);
     finish();
-    await reply;
+    const completed = await reply;
+    const file = completed.file;
+    const incoming = completed.turn;
+    const receiptOnly = { ...file, turns: file.turns.slice(0, 2) };
+    expect(customerTurnUnanswered(receiptOnly, incoming.partyId)).toBe(true);
+    expect(coveredByReply(receiptOnly, incoming)).toBe(false);
+    expect(completed.result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(door.gate.sent[1]!.body).toMatch(/postcode/);
+    expect(coveredByReply(file, incoming)).toBe(true);
+    await door.desk.handleTurn(file, incoming);
+    expect(door.gate.sent).toHaveLength(2);
     expect(door.gate.sent.filter((m) => m.body === "Got that, thanks. I'll have a look.")).toHaveLength(1);
+  });
+
+  it('sends only the composed reply for promptly answered media with a question', async () => {
+    vi.useFakeTimers();
+    const door = tapDoor(["Got the photo. What's the postcode for the job?"]);
+    const reply = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you fix this tap?',
+      media: [
+        {
+          id: 'prompt-photo',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: null,
+          url: null,
+          description: {
+            kind: 'image',
+            description: 'A tap',
+            confidence: 'high',
+            model: 'fake',
+            at: '2026-10-06T12:00:00Z',
+          },
+        },
+      ],
+    });
+    expect(reply.result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(1);
+    expect(door.gate.sent[0]!.body).toMatch(/photo/);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await door.desk.handleTurn(reply.file, reply.turn);
+    expect(door.gate.sent).toHaveLength(1);
   });
 
   it.each(['image', 'video'] as const)(
@@ -1322,7 +1370,7 @@ describe('media receipt before analysis', () => {
     expect(later.received.join(' ')).toMatch(/wait for the photos/);
   });
 
-  it('acknowledges a video that has no fetched path, once across a retry', async () => {
+  it('uses one composed acknowledgement for a promptly answered video, including retries', async () => {
     const door = tapDoor(['Got it.']);
     const { file, turn } = await door.message({
       from: DRAMA_PHONE,
@@ -1339,6 +1387,6 @@ describe('media receipt before analysis', () => {
       ],
     });
     await door.desk.handleTurn(file, turn);
-    expect(door.gate.sent.filter((m) => m.body === "Got that, thanks. I'll have a look.")).toHaveLength(1);
+    expect(door.gate.sent).toHaveLength(1);
   });
 });
