@@ -478,6 +478,19 @@ button** (the headline carries it) and **no size or week block** (removed). This
 review description further up (summary strip, "2h 30m of work · they pick from your free time"
 block, and "Your pay £63" above Send). In the prototype, pay follows his time at a £200, 8-hour day.
 
+## His quote, skinned as his (founder, 8 Oct 2026)
+
+The review's collapsed section is now "Your quote, as the customer sees it", drawn as a basic quote
+document **from him**, to make him feel it is his work going out: white paper; a navy header with
+the Handy wordmark and "QUOTE"; **his profile** (his photo, the design system's `Avatar` with
+initials when there is none; his name; "Your handyman"; chips "★ 4.9 · 126 jobs", "Vetted by
+Handy", "Insured"); "For Alex · Nottingham NG5" (area only before booking); each line with its time
+and the Steps and assumptions toggle; Not included; and a total row reading "Price shown to the
+customer", because the handyman never sees the customer's price (decision C1). "+ Add work from the
+list" is gone (he never builds a line by hand). This matches signed decision C4 in
+`docs/design/v1-screens.html` (the handyman's name, checks and rating on the quote). Backend: his
+profile photo, rating, job count and check status on the quote view.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two

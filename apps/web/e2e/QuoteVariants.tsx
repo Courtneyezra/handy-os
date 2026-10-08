@@ -3,7 +3,7 @@
  * accepts. Invented data; pay moves by a stand-in rate per step so the layouts can be felt, the real
  * screen asks the engine (handymanQuotePreview). Not shipped.
  */
-import { Button } from '@handy-os/ui';
+import { Avatar, Button, Wordmark } from '@handy-os/ui';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
@@ -427,6 +427,21 @@ const css = `
 .q-qprice{font-size:56px;font-weight:800;line-height:1;color:var(--amber-400);letter-spacing:-1px}
 .q-qwork{font-size:24px;font-weight:800;color:var(--white)}
 .q-qmat{font-size:13px;color:var(--slate-400)}
+.q-doc{padding:0;overflow:hidden;gap:0}
+.q-doc > *{margin:0 14px}
+.q-dochead{display:flex;align-items:center;justify-content:space-between;margin:0;padding:12px 14px;background:var(--navy);color:var(--white)}
+.q-dochead .hs-logo-onlight{color:var(--white)}
+.q-docref{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--amber-400)}
+.q-me{display:flex;gap:12px;align-items:center;padding:14px 0 10px;border-bottom:1px solid var(--slate-200)}
+.q-mewho{display:flex;flex-direction:column;gap:2px;color:var(--slate-900)}
+.q-mewho b{font-size:17px}
+.q-mewho > span{font-size:12px;color:var(--slate-500)}
+.q-mechips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.q-mechips span{font-size:11px;font-weight:700;padding:2px 8px;border-radius:var(--radius-pill);background:var(--slate-100);color:var(--navy)}
+.q-docfor{display:block;font-size:13px;color:var(--slate-500);padding:10px 0 4px}
+.q-doc .q-pline{padding:8px 0}
+.q-doctotal{display:flex;justify-content:space-between;align-items:center;margin:8px 0 0;padding:12px 14px;background:var(--slate-100);font-weight:800;color:var(--navy)}
+.q-docprice{font-size:13px;font-weight:600;color:var(--slate-500)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -1075,7 +1090,7 @@ function ReadyReview({
       </div>
       <Flags lines={lines} openThread={openThread} jump={jump} />
       <button className="q-disclose" aria-expanded={view} onClick={() => setView(!view)}>
-        <span>What the customer will see</span>
+        <span>Your quote, as the customer sees it</span>
         <svg
           className="q-chev"
           viewBox="0 0 24 24"
@@ -1086,7 +1101,24 @@ function ReadyReview({
         </svg>
       </button>
       {view && (
-        <div className="q-paper">
+        <div className="q-paper q-doc">
+          <div className="q-dochead">
+            <Wordmark onLight />
+            <span className="q-docref">Quote</span>
+          </div>
+          <div className="q-me">
+            <Avatar initials="SS" size={48} />
+            <div className="q-mewho">
+              <b>Sam Sample</b>
+              <span>Your handyman</span>
+              <span className="q-mechips">
+                <span>★ 4.9 · 126 jobs</span>
+                <span>Vetted by Handy</span>
+                <span>Insured</span>
+              </span>
+            </div>
+          </div>
+          <span className="q-docfor">For Alex · Nottingham NG5</span>
           {lines.map((x, i) => (
             <div key={x.key} className="q-pline">
               <div className="q-row">
@@ -1149,9 +1181,10 @@ function ReadyReview({
                 ))}
             </ul>
           </div>
-          <button className="q-link" style={{ alignSelf: 'flex-start' }}>
-            + Add work from the list
-          </button>
+          <div className="q-doctotal">
+            <span>Total</span>
+            <span className="q-docprice">Price shown to the customer</span>
+          </div>
         </div>
       )}
     </>
