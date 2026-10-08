@@ -2597,10 +2597,11 @@ describe('customer timeframe on job and offer APIs', () => {
     });
     const work = await read('handymanWork', { as: 'handyman' });
     const offer = work.offers.find((o) => o.job.jobId === jobId)!;
-    expect(offer.customerTimeframe).toEqual(customerTimeframe);
+    expect(offer).not.toHaveProperty('customerTimeframe');
     expect(offer.job.customerTimeframe).toEqual(customerTimeframe);
     expect(offer.payPence).toBeGreaterThan(0);
     const desk = await read('jobSheet', { as: 'operator', jobId });
-    expect(desk.customerTimeframe).toEqual(customerTimeframe);
+    expect(desk.job.customerTimeframe).toEqual(customerTimeframe);
+    expect(desk).not.toHaveProperty('customerTimeframe');
   });
 });

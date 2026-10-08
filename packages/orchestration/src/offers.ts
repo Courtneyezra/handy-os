@@ -44,7 +44,7 @@ import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-o
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
-import { JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
+import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
 import { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES } from './settings';
 
 const { assignments, jobs, offers } = schema;
@@ -252,7 +252,13 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   // The normal matcher still decides vetting, skills, area and capacity. Preference never bypasses it.
   const favourite = candidates.find((candidate) => candidate.contractorPartyId === preferred?.partyId);
   const next =
-    repeat?.customerTimeframe?.urgency === 'urgent' && favourite?.firstFreeDay !== candidates[0]?.firstFreeDay
+    favourite &&
+    candidates[0] &&
+    compareTimeframeDays(
+      repeat?.customerTimeframe ?? null,
+      favourite.firstFreeDay,
+      candidates[0].firstFreeDay,
+    ) > 0
       ? candidates[0]
       : (favourite ?? candidates[0]);
 

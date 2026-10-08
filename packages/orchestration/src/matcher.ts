@@ -6,7 +6,7 @@
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
  * The order is nearest first, then soonest free; urgent work puts the soonest day first.
- * An explicit customer deadline removes later days from the resolver horizon. The filter and the order are lifted from
+ * The filter and the order are lifted from
  * handyservices-app (`server/contractor-matcher.ts`: full coverage only, the service radius by
  * straight-line distance, nearest first with an unknown distance last) with availability read from
  * the resolver rather than left to the date picker.
@@ -190,12 +190,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
       { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
       now,
     );
-    const starts = startDays(
-      needs.customerTimeframe?.byDate
-        ? diary.filter((day) => day.day <= needs.customerTimeframe!.byDate!)
-        : diary,
-      Math.max(needs.minutes, 1),
-    );
+    const starts = startDays(diary, Math.max(needs.minutes, 1));
     const [firstFreeDay] = starts;
     if (!firstFreeDay) continue;
 
@@ -208,7 +203,11 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     });
   }
   const ranked = rankCandidates(candidates);
-  return needs.customerTimeframe?.urgency === 'urgent'
-    ? ranked.sort((a, b) => a.firstFreeDay.localeCompare(b.firstFreeDay))
-    : ranked;
+  return ranked.sort((a, b) => compareTimeframeDays(needs.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 };
+
+export function compareTimeframeDays(timeframe: CustomerTimeframe | null, a: string, b: string): number {
+  if (timeframe?.urgency === 'urgent') return a.localeCompare(b);
+  if (timeframe?.byDate) return Number(a > timeframe.byDate) - Number(b > timeframe.byDate);
+  return 0;
+}

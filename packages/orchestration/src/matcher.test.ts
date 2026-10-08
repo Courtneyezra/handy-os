@@ -298,7 +298,7 @@ describe('the order, and what is left out of it', () => {
 });
 
 describe('timeframe matching', () => {
-  it('prefers soonest for urgent work and excludes availability after an explicit deadline', async () => {
+  it('prefers urgent and by-date availability without excluding later handymen', async () => {
     const skill = newSkill();
     const near = await handyman({ skills: [skill], base: milesNorth(1), days: [3] });
     const soon = await handyman({ skills: [skill], base: milesNorth(3), days: [2] });
@@ -315,13 +315,15 @@ describe('timeframe matching', () => {
           actor: systemActor('test'),
           subjectId: jobId,
           payload: {},
-          idempotencyKey: `test:timeframe:${jobId}:${urgency}`,
+          idempotencyKey: `test:timeframe:${jobId}:${urgency}:${byDate}`,
         });
       });
     await change('urgent', null);
     expect(await ids(jobId)).toEqual([soon, near]);
     await change('by_date', '2026-10-06');
-    expect(await ids(jobId)).toEqual([soon]);
+    expect(await ids(jobId)).toEqual([soon, near]);
+    await change('by_date', '2026-10-05');
+    expect(await ids(jobId)).toEqual([near, soon]);
     await change('flexible', null);
     expect(await ids(jobId)).toEqual([near, soon]);
   });

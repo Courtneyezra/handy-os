@@ -607,6 +607,41 @@ describe('V1 repeat offer chain', () => {
   });
 });
 
+describe('repeat timeframe preference', () => {
+  it('offers a handyman within the preference before a later previous handyman', async () => {
+    const skill = newSkill();
+    const previous = await handyman({ skills: [skill], days: [3] });
+    const available = await handyman({ skills: [skill], days: [2] });
+    const source = await job({ skills: [] });
+    const jobId = await job({ skills: [skill] });
+    const operator = await who(seeded.first.parties.operator);
+    await inFirst((scope) =>
+      assignByOperator(scope, { jobId: source, contractorPartyId: previous, by: operator }, NOW),
+    );
+    await inFirst(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({
+          scope: { repeatJobId: source },
+          customerTimeframe: { urgency: 'by_date', byDate: '2026-10-06', label: 'Invented preference' },
+        })
+        .where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.customer_timeframe_recorded',
+        actor: DESK,
+        subjectId: jobId,
+        payload: {},
+        idempotencyKey: `test:repeat-timeframe:${jobId}`,
+      });
+    });
+    const first = offeredTo(await start(jobId));
+    expect(first.contractorPartyId).toBe(available);
+    const declined = await answer(first.offerId, available, 'declined');
+    if (declined.response !== 'declined') throw new Error('expected decline');
+    expect(offeredTo(declined.next).contractorPartyId).toBe(previous);
+  });
+});
+
 describe('pricing before an offer', () => {
   it('leaves an unpriced manual re-offer waiting without any offer or notification', async () => {
     const skill = newSkill();

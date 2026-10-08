@@ -100,7 +100,6 @@ export type OfferTrail = z.infer<typeof OfferTrail>;
 // ---------------------------------------------------------------- the handyman's list
 
 export const OfferCard = z.object({
-  customerTimeframe: CustomerTimeframe.optional(),
   offerId: id,
   job: JobCard,
   offeredAt: at,
@@ -157,7 +156,6 @@ export const EVENT_ACTOR_KINDS = ['person', 'agent', 'system'] as const;
 export type EventActorKind = (typeof EVENT_ACTOR_KINDS)[number];
 
 export const JobSheet = z.object({
-  customerTimeframe: CustomerTimeframe.optional(),
   job: JobCard,
   viewer: z.enum(JOB_VIEWERS),
   scope: z.object({ summary: z.string().nullable(), version: z.number().int().min(1) }),

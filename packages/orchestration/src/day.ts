@@ -34,7 +34,14 @@ import {
   type HalfDay,
 } from '@handy-os/scheduling';
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
-import { MATCH_HORIZON_DAYS, jobNeeds, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
+import {
+  MATCH_HORIZON_DAYS,
+  compareTimeframeDays,
+  jobNeeds,
+  matchJob,
+  type MatchCandidate,
+  type MatchQuery,
+} from './matcher';
 import { readDayPlanSettings, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
@@ -197,14 +204,15 @@ function pack(
   for (const job of ordered) {
     const scored: Array<{ day: string; grouped: boolean; aimGapPence: number; plan: DayPlan }> = [];
     for (const day of diary) {
-      if (job.customerTimeframe?.byDate && day.day > job.customerTimeframe.byDate) continue;
       if (!canTake(day, job.durationMinutes, used.get(day.day) ?? 0)) continue;
       const existing = (placed.get(day.day)?.jobs ?? []).map(toStop);
       const score = insertionScore(existing, toStop(job), drive, settings, shapeOf(day, now));
       if (!score.fits) continue;
       scored.push({ day: day.day, grouped: score.grouped, aimGapPence: score.aimGapPence, plan: score.plan });
     }
-    const [best] = orderSuggestedDays(scored, settings);
+    const [best] = orderSuggestedDays(scored, settings).sort((a, b) =>
+      compareTimeframeDays(job.customerTimeframe, a.day, b.day),
+    );
     if (!best) continue;
     const previous = placed.get(best.day)?.jobs ?? [];
     placed.set(best.day, { jobs: [...previous, job], plan: best.plan });
@@ -454,7 +462,6 @@ async function bestFit(
   const used = new Map(packed.map((day) => [day.day, day.used]));
   let best: { aimGapPence: number; addedDriveMinutes: number } | null = null;
   for (const day of diary) {
-    if (candidate.customerTimeframe?.byDate && day.day > candidate.customerTimeframe.byDate) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
@@ -509,9 +516,7 @@ export async function routedDayMatch(
     fits.push({ ...fit, matcherRank: index, candidate });
   }
   const result = rankByAim(fits).map((item) => item.candidate);
-  return facts.customerTimeframe?.urgency === 'urgent'
-    ? result.sort((a, b) => a.firstFreeDay.localeCompare(b.firstFreeDay))
-    : result;
+  return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 }
 
 /** The handyman who already holds the job: its live lead, else the one with the open offer. */
@@ -582,7 +587,6 @@ export async function suggestedDates(
   const used = new Map(packed.map((day) => [day.day, day.used]));
   const dates: Required<SuggestedDate>[] = [];
   for (const day of diary) {
-    if (candidate.customerTimeframe?.byDate && day.day > candidate.customerTimeframe.byDate) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
@@ -594,7 +598,9 @@ export async function suggestedDates(
       payPence: score.plan.totalPayPence,
     });
   }
-  return orderSuggestedDays(dates, settings);
+  return orderSuggestedDays(dates, settings).sort((a, b) =>
+    compareTimeframeDays(candidate.customerTimeframe, a.day, b.day),
+  );
 }
 
 const clearDay = (day: string, settings: RoutingSettings): SuggestedDayView => ({

@@ -523,7 +523,7 @@ describe('day settings that cannot be read', () => {
 });
 
 describe('customer timeframe in routed days', () => {
-  it('keeps urgent matching soonest and never suggests or packs a day beyond the customer deadline', async () => {
+  it('ranks preferred days while retaining and packing availability after the preference', async () => {
     const skill = newSkill();
     const near = await handyman({ skills: [skill], base: milesNorth(1), days: [3] });
     const soon = await handyman({ skills: [skill], base: milesNorth(3), days: [2] });
@@ -539,7 +539,7 @@ describe('customer timeframe in routed days', () => {
           actor: FIXTURE,
           subjectId: jobId,
           payload: {},
-          idempotencyKey: `test:timeframe:${jobId}:${urgency}`,
+          idempotencyKey: `test:timeframe:${jobId}:${urgency}:${byDate}`,
         });
       });
     await timing('urgent', null);
@@ -547,10 +547,17 @@ describe('customer timeframe in routed days', () => {
     expect(ranked.map((candidate) => candidate.contractorPartyId)).toEqual([soon, near]);
     await timing('by_date', '2026-10-06');
     const dates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
-    expect(dates.map((date) => date.day)).toEqual(['2026-10-06']);
-    await lead(jobId, soon);
-    const plan = await inFirst((scope) => suggestedDay(scope, soon, NOW));
-    expect(plan.day).toBe('2026-10-06');
+    expect(dates[0]?.day).toBe('2026-10-06');
+    expect(dates.some((date) => date.day > '2026-10-06')).toBe(true);
+    await timing('by_date', '2026-10-05');
+    const later = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW, { persist: false }));
+    expect(later.map((candidate) => candidate.contractorPartyId).sort()).toEqual([near, soon].sort());
+    await lead(jobId, near);
+    const lateDates = await inFirst((scope) => suggestedDates(scope, jobId, NOW));
+    expect(lateDates.length).toBeGreaterThan(0);
+    expect(lateDates.every((date) => date.day > '2026-10-05')).toBe(true);
+    const plan = await inFirst((scope) => suggestedDay(scope, near, NOW));
+    expect(plan.day).toBe('2026-10-07');
     expect(plan.stops.map((stop) => stop.jobId)).toContain(jobId);
   });
 });
