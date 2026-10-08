@@ -408,7 +408,21 @@ const css = `
 .q-gist > span > span{font-size:13px;color:var(--slate-400)}
 .q-gist svg{width:20px;height:20px;flex:none;fill:none;stroke:var(--slate-400);stroke-width:2}
 .q-gist:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
-.q-readydraft{display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--slate-700)}
+.q-stage{display:flex;gap:4px;padding-top:6px;border-top:1px dashed var(--slate-700)}
+.q-stage button{flex:1;min-height:32px;border:1px solid var(--slate-700);border-radius:8px;background:none;color:var(--slate-400);font:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.q-stage button[aria-pressed="true"]{background:var(--slate-700);color:var(--white)}
+.q-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 4px;scrollbar-width:none}
+.q-chip{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border:1px solid var(--slate-500);border-radius:var(--radius-pill);background:var(--slate-800);color:var(--white);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.q-chip.ready{border-color:var(--amber-400)}
+.q-chip i{width:8px;height:8px;border-radius:50%;background:var(--amber-400)}
+.q-chip:focus-visible,.q-pickrow button:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-tplsheet{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;flex-direction:column;gap:10px;padding:16px 18px 20px;background:var(--slate-800);border-radius:20px 20px 0 0;border-top:1px solid var(--slate-600);box-shadow:0 -12px 32px rgba(0,0,0,.4)}
+.q-picks{display:flex;flex-direction:column;gap:6px}
+.q-pickrow{display:flex;gap:8px}
+.q-pickrow button{flex:1;min-height:44px;border:1px solid var(--slate-500);border-radius:12px;background:none;color:var(--white);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.q-pickrow button[aria-checked="true"]{background:var(--amber-400);border-color:var(--amber-400);color:var(--slate-900)}
+.q-treplies{display:flex;gap:6px;flex-wrap:wrap}
+.q-treplies span{padding:6px 12px;border-radius:var(--radius-pill);background:var(--white);color:var(--navy);font-size:13px;font-weight:600}
 .q-topbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:8px 12px 0}
 .q-chatbtn,.q-askchat{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:none;color:var(--slate-300);cursor:pointer;flex:none}
 .q-chatbtn svg,.q-askchat svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
@@ -1068,6 +1082,130 @@ interface Template {
   id: string;
   parts: (string | { name: string; value: string })[];
   button?: string;
+  /** Quick-reply buttons: a tap from the customer opens the window again. */
+  replies?: string[];
+}
+const templateText = (t: Template) => t.parts.map((p) => (typeof p === 'string' ? p : p.value)).join('');
+
+/** The job's stage decides which messages he can tap. Prototype: ?stage=quote|booked|day|after. */
+type Stage = 'quote' | 'booked' | 'day' | 'after';
+const STAGE_NAMES: Record<Stage, string> = {
+  quote: 'Quote',
+  booked: 'Booked',
+  day: 'On the day',
+  after: 'Done',
+};
+const me = (): Template['parts'] => [
+  'Hi ',
+  { name: 'first_name', value: FIRST_NAME },
+  ", it's ",
+  { name: 'handyman_name', value: HANDYMAN_NAME },
+  '. ',
+];
+const clockIn = (minutes: number) =>
+  new Date(Date.now() + minutes * 60000)
+    .toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true })
+    .replace(' ', '');
+/** One tap-to-send message: its name, what he picks to fill the gap, and the template it makes. */
+interface Chip {
+  id: string;
+  label: string;
+  picks?: { label: string; options: string[] };
+  make: (pick: string) => Template;
+  ready?: boolean;
+}
+function chipsFor(stage: Stage, ask: Template | undefined, visit: Template): Chip[] {
+  if (stage === 'quote')
+    return [
+      ...(ask ? [{ id: 'ask', label: "Ask for what's missing", make: () => ask, ready: true }] : []),
+      { id: 'visit', label: 'Send a visit link', make: () => visit },
+    ];
+  if (stage === 'booked')
+    return [
+      {
+        id: 'move',
+        label: 'Move the booking',
+        make: () => ({
+          id: 'handy_move_booking',
+          parts: [
+            ...me(),
+            'I need to move your booking on ',
+            { name: 'day', value: 'Thursday' },
+            ', sorry. Tap below to pick a new time that suits you.',
+          ],
+          button: 'Pick a time',
+        }),
+      },
+    ];
+  if (stage === 'day')
+    return [
+      {
+        id: 'way',
+        label: 'On my way',
+        picks: { label: 'With you in', options: ['10 min', '20 min', '30 min', '45 min'] },
+        make: (pick) => ({
+          id: 'handy_on_my_way',
+          parts: [
+            ...me(),
+            "I'm on my way and should be with you around ",
+            { name: 'eta', value: clockIn(parseInt(pick, 10)) },
+            '. Reply here if anything has changed.',
+          ],
+          replies: ['See you then'],
+        }),
+      },
+      {
+        id: 'late',
+        label: 'Running late',
+        picks: { label: 'Late by', options: ['15 min', '30 min', '45 min'] },
+        make: (pick) => ({
+          id: 'handy_running_late',
+          parts: [
+            ...me(),
+            "I'm running about ",
+            { name: 'minutes', value: String(parseInt(pick, 10)) },
+            " minutes late, sorry. Reply here if that's a problem.",
+          ],
+          replies: ["That's fine", 'Can we move it?'],
+        }),
+      },
+      {
+        id: 'here',
+        label: 'Arrived',
+        make: () => ({
+          id: 'handy_arrived',
+          parts: [...me(), "I'm outside now for your booking. See you in a moment."],
+        }),
+      },
+      {
+        id: 'door',
+        label: "Can't get in",
+        make: () => ({
+          id: 'handy_cant_get_in',
+          parts: [
+            ...me(),
+            "I'm at the door for your booking but can't get in. Reply here or call this number.",
+          ],
+          replies: ['Coming now'],
+        }),
+      },
+    ];
+  return [
+    {
+      id: 'done',
+      label: 'Job done',
+      make: () => ({
+        id: 'handy_job_done',
+        parts: [
+          ...me(),
+          'All done: ',
+          { name: 'items', value: 'the kitchen tap and the hallway wall' },
+          '. Tap below to see the photos and your invoice.',
+        ],
+        button: 'See the job',
+      }),
+    },
+  ];
 }
 const thing = (l: Line) => lower(l.title).replace(/^(fix|patch|put up) (the )?/, '');
 const listWords = (items: string[]) =>
@@ -1141,6 +1279,13 @@ function TemplateBubble({ template }: { template: Template }) {
         )}
         {template.button && <span className="q-tbtn">{template.button}</span>}
       </div>
+      {template.replies && (
+        <span className="q-treplies" aria-label="Quick replies Alex can tap">
+          {template.replies.map((r) => (
+            <span key={r}>{r}</span>
+          ))}
+        </span>
+      )}
       <span className="q-tplid">
         WhatsApp template <code>{template.id}</code> · needs Meta approval
       </span>
@@ -1394,18 +1539,27 @@ function ThreadSheet({
   highlight,
   close,
   ready,
+  visit,
   onReadySent,
 }: {
   highlight: number[];
   close: () => void;
   /** A drafted message for the lines he was not sure about, ready to send with one tap. */
   ready?: Template;
+  visit: Template;
   onReadySent?: () => void;
 }) {
   const [readySent, setReadySent] = useState(false);
+  const [stage, setStage] = useState<Stage>(() => {
+    const s = new URLSearchParams(window.location.search).get('stage');
+    return s === 'booked' || s === 'day' || s === 'after' ? s : 'quote';
+  });
+  const [chip, setChip] = useState<Chip | null>(null);
+  const [pick, setPick] = useState('');
+  const chips = chipsFor(stage, readySent ? undefined : ready, visit);
   const first = useRef<HTMLParagraphElement>(null);
   const [draft, setDraft] = useState('');
-  const [sent, setSent] = useState<{ text: string; held: boolean }[]>([]);
+  const [sent, setSent] = useState<{ text: string; held: boolean; template?: boolean }[]>([]);
   // Prototype: ?window=shut plays the WhatsApp window shut (24 hours since Alex last wrote).
   const [open, setOpen] = useState(
     () => new URLSearchParams(window.location.search).get('window') !== 'shut',
@@ -1467,7 +1621,11 @@ function ThreadSheet({
           <p key={`s${i}`} className={`q-msg desk${m.held ? ' q-held' : ''}`}>
             {m.text}
             <span className="q-via">
-              {m.held ? 'Waiting · goes when Alex replies' : 'From you, through the Handy number'}
+              {m.held
+                ? 'Waiting · goes when Alex replies'
+                : m.template
+                  ? 'Template · from you, through the Handy number'
+                  : 'From you, through the Handy number'}
             </span>
           </p>
         ))}
@@ -1477,28 +1635,72 @@ function ThreadSheet({
           </button>
         )}
       </div>
-      {ready && !readySent && (
-        <div className="q-readydraft">
-          <span className="q-sub" style={{ color: 'var(--amber-400)' }}>
-            Ready to send · for the lines you were not sure about
-          </span>
-          <TemplateBubble template={ready} />
-          <Button
-            variant="amber"
+      <div className="q-stage" role="group" aria-label="Prototype only: the job's stage">
+        {(Object.keys(STAGE_NAMES) as Stage[]).map((k) => (
+          <button key={k} aria-pressed={stage === k} onClick={() => setStage(k)}>
+            {STAGE_NAMES[k]}
+          </button>
+        ))}
+      </div>
+      <div className="q-chips" role="group" aria-label="Messages you can send with a tap">
+        {chips.map((c) => (
+          <button
+            key={c.id}
+            className={`q-chip${c.ready ? ' ready' : ''}`}
             onClick={() => {
-              setReadySent(true);
-              setSent((all) => [
-                ...all,
-                {
-                  text: ready.parts.map((p) => (typeof p === 'string' ? p : p.value)).join(''),
-                  held: false,
-                },
-              ]);
-              onReadySent?.();
+              setPick(c.picks?.options[1] ?? c.picks?.options[0] ?? '');
+              setChip(c);
             }}
           >
-            Send this
+            {c.ready && <i aria-hidden="true" />}
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {chip && (
+        <div
+          className="q-tplsheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label={chip.label}
+          onKeyDown={(e) => e.key === 'Escape' && setChip(null)}
+        >
+          <b style={{ fontSize: 17 }}>{chip.label}</b>
+          {chip.picks && (
+            <div className="q-picks" role="radiogroup" aria-label={chip.picks.label}>
+              <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                {chip.picks.label}
+              </span>
+              <span className="q-pickrow">
+                {chip.picks.options.map((o) => (
+                  <button key={o} role="radio" aria-checked={pick === o} onClick={() => setPick(o)}>
+                    {o}
+                  </button>
+                ))}
+              </span>
+            </div>
+          )}
+          <TemplateBubble template={chip.make(pick)} />
+          <Button
+            variant="amber"
+            size="lg"
+            onClick={() => {
+              setSent((all) => [
+                ...all,
+                { text: templateText(chip.make(pick)), held: false, template: true },
+              ]);
+              if (chip.id === 'ask') {
+                setReadySent(true);
+                onReadySent?.();
+              }
+              setChip(null);
+            }}
+          >
+            Send
           </Button>
+          <button className="q-link" autoFocus onClick={() => setChip(null)}>
+            Cancel
+          </button>
         </div>
       )}
       <span className={`q-window${open ? ' open' : ''}`} role="status">
@@ -1893,7 +2095,8 @@ function B({ full }: { full?: boolean }) {
         <ThreadSheet
           highlight={threadAt}
           close={() => setThreadAt(null)}
-          ready={lean && unsure.length && !done ? askTemplate(unsure, verdicts, ready) : undefined}
+          ready={unsure.length && !done ? askTemplate(unsure, verdicts, ready) : undefined}
+          visit={visitTemplate(unsure.length ? unsure : lines)}
           onReadySent={() => setDone('message')}
         />
       )}

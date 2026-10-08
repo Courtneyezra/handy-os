@@ -570,15 +570,21 @@ Template drafts (utility; Meta approval needed; no variable at the start or end,
 - `handy_handyman_question` (the nudge). "Hi {{first_name}}, it's {{handyman_name}}, your handyman.
   I have a quick question about your {{items}}. Reply here and I'll send it over." Quick reply: "Go
   ahead".
-- `handy_on_my_way`. "Hi {{first_name}}, {{handyman_name}} is on the way and should be with you
-  around {{eta}}. Reply here if anything has changed." Quick reply: "See you then".
-- `handy_running_late`. "Hi {{first_name}}, {{handyman_name}} is running about {{minutes}} minutes
-  late. Sorry for the wait. Reply here if that is a problem." Quick replies: "That's fine", "Can we
-  move it?".
-- `handy_cant_get_in`. "Hi {{first_name}}, {{handyman_name}} is at the door for your booking but
-  can't get in. Reply here or call this number." Quick reply: "Coming now".
-- `handy_move_booking`. "Hi {{first_name}}, {{handyman_name}} needs to move your booking on {{day}}.
-  Tap below to pick a new time that suits you." URL button "Pick a time".
+- `handy_on_my_way`. "Hi {{first_name}}, it's {{handyman_name}}. I'm on my way and should be with
+  you around {{eta}}. Reply here if anything has changed." Quick reply: "See you then".
+- `handy_running_late`. "Hi {{first_name}}, it's {{handyman_name}}. I'm running about {{minutes}}
+  minutes late, sorry. Reply here if that's a problem." Quick replies: "That's fine", "Can we move
+  it?".
+- `handy_arrived`. "Hi {{first_name}}, it's {{handyman_name}}. I'm outside now for your booking. See
+  you in a moment."
+- `handy_cant_get_in`. "Hi {{first_name}}, it's {{handyman_name}}. I'm at the door for your booking
+  but can't get in. Reply here or call this number." Quick reply: "Coming now".
+- `handy_move_booking`. "Hi {{first_name}}, it's {{handyman_name}}. I need to move your booking on
+  {{day}}, sorry. Tap below to pick a new time that suits you." URL button "Pick a time".
+- `handy_job_done`. "Hi {{first_name}}, it's {{handyman_name}}. All done: {{items}}. Tap below to see
+  the photos and your invoice." URL button "See the job".
+
+All speak as him (V1: he holds the thread from acceptance).
 
 Already covered: asking for more info and the visit link (above), the follow-up after a call
 (`post_call_followup_v1`, ruling 49), and the approved quote link (`quote_ready_link`).
@@ -664,6 +670,26 @@ marker. Day, never hour (handymen think in day rates).
 £250 high) are invented stand-ins in `AREA_DAY`. Real ones need a defensible source per area:
 our own paid jobs once there are enough, before that a published survey of handyman day rates.
 The tag must never be wrong in his disfavour, so with no source the scale is hidden, not guessed.
+
+## Templated messages: tap-to-send chips in the conversation (founder, 8 Oct 2026)
+
+Above the "Write to Alex" box, a row of chips for the messages that fit the job's stage. A tap
+opens a small sheet: the message exactly as Alex will see it (the fixed words Meta approved, the
+variables marked), any gap filled by picking, never typing ("With you in: 10, 20, 30, 45 min";
+"Late by: 15, 30, 45 min"), the quick replies Alex will get, then Send. It lands in the thread as
+"Template · from you, through the Handy number". Chips always deliver, window open or shut; only his
+own typing is subject to the nudge and hold.
+
+- Checking the quote: **Ask for what's missing** (amber dot when a line is not sure; it is the
+  drafted ask and replaces the old "ready to send" block), **Send a visit link**.
+- Booked: **Move the booking** (plus **Confirm the item is there** when the customer supplies it).
+- On the day: **On my way**, **Running late**, **Arrived**, **Can't get in**.
+- Done: **Job done**.
+
+These are the four presets that exist (`on_my_way`, `running_late`, `arrived`, `need_access` in
+`packages/comms/src/handyman-thread.ts`) and the `HANDYMAN_MESSAGE_TEMPLATES` list, extended with the
+drafts above: one list, not a second. Prototype: the conversation sheet has a "Prototype only"
+stage switch, or `&stage=booked|day|after`.
 
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
