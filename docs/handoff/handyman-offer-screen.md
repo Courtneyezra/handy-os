@@ -138,7 +138,9 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   page uses one fixed template, so nothing moves between swipes**:
   - A scrolling top area: "Line n of N" with its pills, the title on one line (ellipsis), the media
     mosaic at a fixed height ("No photos for this line" tile when there are none), Steps capped at
-    four with "+n more", Assumes capped at two with "+n more", then a small red outline button "Not needed? Remove line" (the design system's red variant, 44px; no Back link: he swipes back, or taps a line on the review page).
+    four with "+n more", Assumes capped at two with "+n more", and no Back link (he swipes back, or taps a line on the review page). **Remove is a bin icon**, a
+    44px outline circle at the top right of the "Line n of N" row, no words; its accessible name is
+    "Not needed: remove <line> from the quote".
   - A **pinned decision block** just above the bar, identical on every line: the stepper (fixed-width
     time so the − and + never shift; the label under it a fixed height), the step track, and a
     one-row materials summary ("Materials · 1 × 35mm ceramic tap cartridge · Change") that opens a
@@ -152,11 +154,13 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   Swiping happens only in the viewer, so it never competes with the line swipe.
 - **Why this line** (between the media and Steps): the order follows how tradespeople decide
   (recognition-primed decision making, Klein): evidence first, then run the job in the head (steps),
-  then what might not fit (assumes), then judge the time against what is typical. A block with an
-  amber left edge: "Why this line", the customer's own words in quotes clamped to two lines, and
-  "Their message · 3 photos · 1 video · See context". The tap opens a sheet with the part of the
-  thread this line came from (their messages and the desk's, as bubbles, with the date) and "How we
-  read it", one or two sentences of the reasoning. Focus to Close; Esc closes.
+  then what might not fit (assumes), then judge the time against what is typical. A box with an
+  amber left edge: "Why this line", the customer's own words in quotes clamped to two lines, "Their
+  message · 3 photos · 1 video", and a **down chevron** on the right. Tapping the box opens the
+  conversation **in place** (no sheet, no "See context" text): the part of the thread this line came
+  from as bubbles with the date, then "How we read it". The chevron flips up; tapping again closes.
+  Accessible name says "Show/Hide the conversation"; `aria-expanded` set. It sits in the scrolling
+  area, so the pinned decision block never moves.
 - **Steps**: a short ordered list, each with a solid dot, the dots and the line joining them flowing
   in colour from amber (first) to green (last), blended from the tokens with `color-mix`. No symbols
   or icons. Read-only for him (recommended).
@@ -311,6 +315,15 @@ price.
 
 Until then: "Not sure" covers it (ask for a photo of the tap body, or a visit), and once on site the
 existing extra-work flow covers a tap that turns out to need replacing.
+
+## Symbols over words, taught by onboarding
+
+Founder, 8 Oct 2026: controls the handyman uses on every job can be symbols rather than explaining
+text, because an **onboarding wizard will show handymen how to navigate the app** (a separate piece
+of work; not built yet). So far that means: the bin to remove a line, the chevron to open the
+conversation, the rabbit and tortoise, the step dots. Each still has a full accessible name, a 44px
+target and a visible focus ring. The wizard must cover each of them; until it exists, consider a
+one-time hint on first use.
 
 ## Rules that still apply
 

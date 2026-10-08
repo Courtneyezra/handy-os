@@ -328,12 +328,18 @@ const css = `
 .q-paper .q-link{font-size:13px}
 .q-shop{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--slate-200)}
 .q-next{margin:0;padding-left:20px;list-style:decimal;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--slate-300)}
-.q-why{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:var(--slate-800);border:0;border-left:3px solid var(--amber-400);border-radius:0 var(--radius-inset) var(--radius-inset) 0;padding:10px 12px;color:var(--white);font:inherit;cursor:pointer;min-height:44px}
-.q-why:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-why{background:var(--slate-800);border-left:3px solid var(--amber-400);border-radius:0 var(--radius-inset) var(--radius-inset) 0}
+.q-whyhead{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;padding:10px 12px;color:var(--white);font:inherit;cursor:pointer;min-height:44px}
+.q-whytext{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.q-chev{flex:none;width:22px;height:22px;fill:none;stroke:var(--slate-300);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.q-why.open .q-chev{transform:rotate(180deg)}
+.q-whybody{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
+.q-bin{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:none;color:var(--slate-300);cursor:pointer;flex:none}
+.q-bin svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.q-bin:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-whyhead:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
 .q-said{font-size:14px;line-height:1.4;color:var(--slate-100);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .q-from{font-size:12px;color:var(--slate-400)}
-.q-from b{color:var(--amber-400);text-decoration:underline;margin-left:6px}
-.q-whysheet{top:48px;overflow-y:auto}
 .q-thread{display:flex;flex-direction:column;gap:6px}
 .q-msg{margin:0;max-width:85%;padding:8px 12px;border-radius:14px;font-size:14px;line-height:1.4}
 .q-msg.customer{align-self:flex-start;background:var(--white);color:var(--slate-900);border-bottom-left-radius:4px}
@@ -1043,58 +1049,47 @@ function ReadyReview({ lines, jump }: { lines: Line[]; jump: (i: number) => void
 }
 
 /** The evidence first: what the customer said, then what the line was built from. */
-function Why({ k, open }: { k: string; open: () => void }) {
+function Why({ k }: { k: string }) {
+  const [open, setOpen] = useState(false);
   const w = WHY[k];
   if (!w) return null;
   return (
-    <button
-      className="q-why"
-      onClick={open}
-      aria-label={`Why this line: they said ${w.said} See the full context`}
-    >
-      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-        Why this line
-      </span>
-      <q className="q-said">{w.said}</q>
-      <span className="q-from">
-        {w.from.join(' · ')} <b>See context</b>
-      </span>
-    </button>
-  );
-}
-
-/** The full context: their words in the thread, and how the line was reasoned. */
-function WhySheet({ k, close }: { k: string; close: () => void }) {
-  const w = WHY[k];
-  if (!w) return null;
-  return (
-    <div
-      className="q-sheet q-whysheet"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Why this line"
-      onKeyDown={(e) => e.key === 'Escape' && close()}
-    >
-      <div className="q-row">
-        <b style={{ fontSize: 17 }}>Why this line</b>
-        <Button variant="slate" block={false} autoFocus onClick={close}>
-          Close
-        </Button>
-      </div>
-      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-        {w.when}
-      </span>
-      <div className="q-thread">
-        {w.thread.map((m, i) => (
-          <p key={i} className={`q-msg ${m.who}`}>
-            {m.text}
-          </p>
-        ))}
-      </div>
-      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-        How we read it
-      </span>
-      <p style={{ margin: 0, fontSize: 14, color: 'var(--slate-200)' }}>{w.reasoning}</p>
+    <div className={`q-why${open ? ' open' : ''}`}>
+      <button
+        className="q-whyhead"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        aria-label={`Why this line: they said ${w.said} ${open ? 'Hide' : 'Show'} the conversation`}
+      >
+        <span className="q-whytext">
+          <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+            Why this line
+          </span>
+          <q className="q-said">{w.said}</q>
+          <span className="q-from">{w.from.join(' · ')}</span>
+        </span>
+        <svg className="q-chev" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="q-whybody">
+          <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+            {w.when}
+          </span>
+          <div className="q-thread">
+            {w.thread.map((m, i) => (
+              <p key={i} className={`q-msg ${m.who}`}>
+                {m.text}
+              </p>
+            ))}
+          </div>
+          <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+            How we read it
+          </span>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--slate-200)' }}>{w.reasoning}</p>
+        </div>
+      )}
     </div>
   );
 }
@@ -1118,7 +1113,6 @@ function B({ full }: { full?: boolean }) {
   const [unsureFor, setUnsureFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [viewing, setViewing] = useState<{ key: string; i: number } | null>(null);
-  const [whyFor, setWhyFor] = useState<string | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
   const [sendReady, setSendReady] = useState(false);
@@ -1171,6 +1165,15 @@ function B({ full }: { full?: boolean }) {
                 <span style={{ display: 'flex', gap: 6 }}>
                   <VerdictPill verdict={verdicts[l.key]} />
                   <BenPill line={l} />
+                  <button
+                    className="q-bin"
+                    onClick={() => remove(l.key)}
+                    aria-label={`Not needed: remove ${l.title} from the quote`}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+                    </svg>
+                  </button>
                 </span>
               </div>
               <p className="q-lt q-one" title={l.title}>
@@ -1181,7 +1184,7 @@ function B({ full }: { full?: boolean }) {
                 title={l.title}
                 open={(n) => setViewing({ key: l.key, i: n })}
               />
-              <Why k={l.key} open={() => setWhyFor(l.key)} />
+              <Why k={l.key} />
               <Capped title="Steps" items={l.steps} max={4} ordered />
               <Capped
                 title="Assumes"
@@ -1193,16 +1196,6 @@ function B({ full }: { full?: boolean }) {
                   </button>
                 }
               />
-              <Button
-                variant="red"
-                size="sm"
-                block={false}
-                style={{ alignSelf: 'flex-start' }}
-                onClick={() => remove(l.key)}
-                aria-label={`Not needed: remove ${l.title} from the quote`}
-              >
-                Not needed? Remove line
-              </Button>
             </div>
             <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
@@ -1314,7 +1307,6 @@ function B({ full }: { full?: boolean }) {
           )}
         </section>
       </div>
-      {whyFor && <WhySheet k={whyFor} close={() => setWhyFor(null)} />}
       {viewing && (
         <Viewer items={MEDIA[viewing.key] ?? []} start={viewing.i} close={() => setViewing(null)} />
       )}
