@@ -1,0 +1,630 @@
+/**
+ * Preview only, at /__variants: three layouts for the handyman's offer, side by side, plus the
+ * heads-up banner. Invented data and the repository's free-licence test photos. Not shipped.
+ */
+import { Button, OfferClock } from '@handy-os/ui';
+import { useEffect, useRef, useState } from 'react';
+import tap from './media/dripping-tap.jpg';
+import hole from './media/hole-in-wall.png';
+import mould from './media/mould-on-grout.jpg';
+import groutPan from './media/grout-pan.mp4';
+
+const MEDIA = [
+  { src: tap, alt: 'Customer photo: the dripping tap', video: null, clip: null },
+  { src: mould, alt: 'Customer video: the shower grout, 6 seconds', video: '0:06', clip: groutPan },
+  { src: hole, alt: 'Customer photo: the hole in the wall', video: null, clip: null },
+];
+const JOB = 'Fix tap, patch wall hole';
+
+const css = `
+.v-page{display:flex;flex-direction:column;gap:20px;padding:16px;background:var(--slate-100);min-height:100vh}
+.v-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.v-grid{display:flex;flex-wrap:nowrap;gap:24px;align-items:flex-start;transform-origin:top left}
+.v-ringonly{flex-direction:column;align-items:center;gap:2px}
+.v-ringonly > div{display:none}
+.v-ringcap{font-size:12px;font-weight:600;text-align:center;opacity:.8}
+.v-det summary::after{content:'+';margin-left:8px}
+.v-det[open] summary::after{content:'-'}
+.v-col{display:flex;flex-direction:column;gap:8px;width:360px;max-width:100%}
+.v-col h2{font-size:15px;margin:0}
+.v-col p.v-why{font-size:12px;color:var(--slate-600);margin:0}
+.v-phone{position:relative;width:360px;max-width:100%;height:700px;border-radius:32px;overflow:hidden;border:6px solid var(--slate-900);background:var(--slate-50);display:flex;flex-direction:column}
+.v-card{flex:1;display:flex;flex-direction:column;gap:14px;padding:18px 18px 0;overflow:auto}
+.v-dark{background:var(--slate-900);color:var(--white)}
+.v-pay{font-size:64px;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--amber-400)}
+.v-light .v-pay{color:var(--slate-900)}
+.v-title{font-size:20px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-chips{display:flex;gap:8px;flex-wrap:wrap}
+.v-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:var(--radius-pill);font-size:14px;font-weight:600;background:var(--slate-800);color:var(--white)}
+.v-light .v-chip{background:var(--white);color:var(--slate-900);border:1px solid var(--slate-200)}
+.v-chip svg{width:16px;height:16px;flex:none}
+.v-mat{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--amber-100);color:var(--amber-800);align-self:flex-start}
+.v-strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -18px;padding:0 18px}
+.v-th{position:relative;flex:none;width:112px;height:112px;border-radius:var(--radius-inset);overflow:hidden;scroll-snap-align:start;border:0;padding:0;background:var(--slate-700);cursor:pointer}
+.v-th img{width:100%;height:100%;object-fit:cover;display:block}
+.v-play{position:absolute;inset:auto 6px 6px auto;background:var(--slate-900);color:var(--white);font-size:11px;font-weight:700;border-radius:var(--radius-pill);padding:2px 8px}
+.v-th:focus-visible,.v-link:focus-visible,.v-sum:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.v-light .v-th:focus-visible,.v-light .v-link:focus-visible,.v-light .v-sum:focus-visible{outline-color:var(--navy)}
+.v-foot{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 18px 16px}
+.v-foot .hs-btn{width:100%;min-height:60px;font-size:20px}
+.v-link{min-height:44px;min-width:88px;background:none;border:0;color:inherit;font:inherit;font-size:14px;text-decoration:underline;opacity:.8;cursor:pointer}
+.v-det summary{min-height:44px;display:flex;align-items:center;font-weight:600;font-size:14px;cursor:pointer}
+.v-det ul{margin:0;padding-left:18px;font-size:14px}
+.v-bar{height:8px;border-radius:var(--radius-bar);background:var(--slate-200);overflow:hidden}
+.v-bar i{display:block;height:100%;background:var(--amber)}
+.v-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.v-hero{position:relative;height:260px;flex:none;background:var(--slate-800);overflow:hidden}
+.v-hero img{width:100%;height:100%;object-fit:cover;display:block}
+.v-hero .v-count{position:absolute;right:12px;top:12px;background:var(--slate-900);color:var(--white);font-size:12px;font-weight:700;padding:4px 10px;border-radius:var(--radius-pill)}
+.v-hero .v-ring{position:absolute;left:12px;top:12px;background:var(--slate-900);border-radius:var(--radius-inset);padding:6px 10px;color:var(--white);font-weight:700;font-size:14px}
+.v-sheet{position:absolute;left:0;right:0;bottom:0;background:var(--slate-900);color:var(--white);border-radius:20px 20px 0 0;padding:14px 18px 18px;display:flex;flex-direction:column;gap:10px}
+.v-full{width:100%;height:100dvh;border:0;border-radius:0}
+.v-swipe{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.v-slide{position:relative;flex:none;width:100%;height:100%;scroll-snap-align:start;border:0;padding:0;background:var(--slate-800);cursor:pointer}
+.v-slide img,.v-slide video{width:100%;height:100%;object-fit:cover;display:block}
+.v-open{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;padding:0;cursor:zoom-in}
+.v-open:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
+.v-vidbtn{position:absolute;right:12px;bottom:14px;z-index:2;min-width:64px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.v-vidbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.v-pills{display:flex;gap:8px;flex-wrap:wrap;list-style:none;margin:-4px 0 0;padding:0}
+.v-pill{min-height:30px;display:inline-flex;align-items:center;padding:3px 12px;border-radius:var(--radius-pill);font-size:13px;font-weight:700;background:var(--slate-800);color:var(--white)}
+.v-pill-fit{background:var(--good-bg);color:var(--good)}
+.v-slide:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
+.v-play-big{inset:auto auto 14px 12px;font-size:13px;padding:4px 10px}
+.v-dots{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.v-dots i{width:7px;height:7px;border-radius:50%;background:var(--white);opacity:.45}
+.v-dots i.on{opacity:1}
+.v-herobar{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--slate-700)}
+.v-herobar i{display:block;height:100%;background:var(--amber)}
+.v-full .v-hero{height:42dvh}
+.v-ind{display:flex;flex-direction:column;gap:6px;margin-top:-4px}
+.v-rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
+.v-good{font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--radius-pill);background:var(--good-bg);color:var(--good)}
+.v-fit{font-size:14px;color:var(--slate-300)}
+.v-fit b{color:var(--white)}
+.v-sum-ai{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800)}
+.v-sum-ai p{margin:0;font-size:14px;line-height:1.45;color:var(--slate-200)}
+.v-ai{align-self:flex-start;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--amber-400)}
+.v-done{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:var(--amber);color:var(--slate-900);clip-path:circle(150% at 50% 92%);animation:v-fill .45s cubic-bezier(.2,.7,.2,1) both}
+.v-tick{width:96px;height:96px;fill:none;stroke:var(--slate-900);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.v-tick circle{stroke-dasharray:183;stroke-dashoffset:183;animation:v-draw .5s .35s ease-out forwards}
+.v-tick path{stroke-dasharray:40;stroke-dashoffset:40;animation:v-draw .3s .75s ease-out forwards}
+.v-done-h{font-size:34px;font-weight:800;opacity:0;animation:v-up .35s .9s ease-out forwards}
+.v-done-s{font-size:16px;font-weight:600;opacity:0;animation:v-up .35s 1.05s ease-out forwards}
+.v-done-n{font-size:13px;font-weight:600;opacity:0;animation:v-up .35s 1.2s ease-out forwards}
+.v-done .v-link{color:var(--slate-900)}
+.v-done .v-link:focus-visible{outline-color:var(--navy)}
+@keyframes v-fill{from{clip-path:circle(0% at 50% 92%)}to{clip-path:circle(150% at 50% 92%)}}
+@keyframes v-draw{to{stroke-dashoffset:0}}
+@keyframes v-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.v-done,.v-tick circle,.v-tick path,.v-done-h,.v-done-s,.v-done-n{animation:none;opacity:1;stroke-dashoffset:0;clip-path:none}}
+.v-job{flex:1;padding:18px;display:flex;flex-direction:column;gap:10px}
+`;
+
+const Pin = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M8 1a5 5 0 0 0-5 5c0 3.8 5 9 5 9s5-5.2 5-9a5 5 0 0 0-5-5Zm0 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"
+    />
+  </svg>
+);
+const Clock = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 3v3l2 2"
+    />
+  </svg>
+);
+const Cal = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path fill="none" stroke="currentColor" strokeWidth="2" d="M3 4h10v9H3zM3 7h10M6 2v3m4-3v3" />
+  </svg>
+);
+
+function Chips({ icons, when }: { icons: boolean; when: boolean }) {
+  return (
+    <ul className="v-chips" aria-label="About the job" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+      <li className="v-chip">{icons && <Pin />}12 min · NG5</li>
+      <li className="v-chip">{icons && <Clock />}~½ day</li>
+      {when && <li className="v-chip">{icons && <Cal />}This week</li>}
+    </ul>
+  );
+}
+
+function Strip({ show, onOpen }: { show: boolean; onOpen: (i: number) => void }) {
+  if (!show) return null;
+  return (
+    <div className="v-strip" role="list" aria-label="Customer photos and video">
+      {MEDIA.map((m, i) => (
+        <button
+          key={m.src}
+          role="listitem"
+          className="v-th"
+          onClick={() => onOpen(i)}
+          aria-label={`Open ${m.alt}`}
+        >
+          <img src={m.src} alt="" />
+          {m.video && <span className="v-play">▶ {m.video}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Details() {
+  return (
+    <details className="v-det">
+      <summary className="v-sum">Details</summary>
+      <ul>
+        <li>Kitchen mixer tap drips at the base</li>
+        <li>Fist-sized hole in hallway plasterboard</li>
+        <li>Customer has the replacement cartridge</li>
+      </ul>
+    </details>
+  );
+}
+
+function Foot({ onAccept }: { onAccept?: () => void }) {
+  return (
+    <div className="v-foot">
+      <Button variant="amber" size="lg" onClick={onAccept}>
+        Accept · £96
+      </Button>
+      <button className="v-link">Decline</button>
+    </div>
+  );
+}
+
+type S = {
+  ind?: string;
+  full?: boolean;
+  paused: boolean;
+  media: boolean;
+  when: boolean;
+  icons: boolean;
+  open: (i: number) => void;
+};
+const SECONDS = 24 * 60 + 18;
+
+/** A: Uber classic. Dark card, pay and ring side by side at the top. */
+function A(s: S) {
+  return (
+    <div className="v-phone v-dark">
+      <div className="v-card">
+        <div className="v-row">
+          <div>
+            <div className="v-pay">£96</div>
+            <span className="v-mat">+ materials</span>
+          </div>
+          <div>
+            <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
+            <div className="v-ringcap">{s.paused ? 'Paused until 8am' : 'to decide'}</div>
+          </div>
+        </div>
+        <h3 className="v-title" title={JOB}>
+          {JOB}
+        </h3>
+        <Chips icons={s.icons} when={s.when} />
+        <Strip show={s.media} onOpen={s.open} />
+        <Details />
+      </div>
+      <Foot />
+    </div>
+  );
+}
+
+/** B: Light and centred. A thin clock bar across the top, pay centred. */
+function B(s: S) {
+  return (
+    <div className="v-phone v-light">
+      <div className="v-card" style={{ alignItems: 'stretch' }}>
+        <div>
+          <div className="v-bar" role="img" aria-label={s.paused ? 'Paused until 8am' : '24 minutes left'}>
+            <i style={{ width: s.paused ? '100%' : `${(SECONDS / 1800) * 100}%` }} />
+          </div>
+          <div className="v-row" style={{ marginTop: 6 }}>
+            <span className="hs-tiny">{s.paused ? 'Paused until 8am' : '24 min to decide'}</span>
+            <span className="hs-tiny hs-mut">New offer</span>
+          </div>
+        </div>
+        <div style={{ textAlign: 'center', marginTop: 12 }}>
+          <div className="v-pay" style={{ fontSize: 72 }}>
+            £96
+          </div>
+          <span className="v-mat" style={{ display: 'inline-block', marginTop: 6 }}>
+            + materials
+          </span>
+        </div>
+        <h3 className="v-title" style={{ textAlign: 'center' }} title={JOB}>
+          {JOB}
+        </h3>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <Chips icons={s.icons} when={s.when} />
+        </div>
+        <Strip show={s.media} onOpen={s.open} />
+        <Details />
+      </div>
+      <Foot />
+    </div>
+  );
+}
+
+function Summary() {
+  return (
+    <section className="v-sum-ai" aria-label="AI summary of the job">
+      <span className="v-ai">AI summary</span>
+      <p>
+        Kitchen mixer tap drips at the base; the customer has the new cartridge. Fist-sized hole in the
+        hallway plasterboard to patch, ready for paint. Ground floor, parking outside.
+      </p>
+    </section>
+  );
+}
+
+/** Where the job lands in his week, as two short pills. */
+function Indicator({ show }: { show: string }) {
+  return (
+    <ul className="v-pills" aria-label="How it fits">
+      <li className="v-pill v-pill-fit">Fits Thu pm</li>
+      {show !== 'fit' && <li className="v-pill">Thu → £184 day</li>}
+    </ul>
+  );
+}
+
+/** A customer video: plays muted on a loop while mostly in view, unless he prefers less motion. */
+function AutoVideo({ clip, poster, label }: { clip: string; poster: string; label: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) setPaused(true);
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting && !still && !video.dataset.held) void video.play().catch(() => undefined);
+        else video.pause();
+      },
+      { threshold: 0.6 },
+    );
+    seen.observe(video);
+    return () => seen.disconnect();
+  }, []);
+  const toggle = () => {
+    const video = ref.current;
+    if (!video) return;
+    if (video.paused) {
+      delete video.dataset.held;
+      void video.play();
+      setPaused(false);
+    } else {
+      video.dataset.held = '1';
+      video.pause();
+      setPaused(true);
+    }
+  };
+  return (
+    <>
+      <video
+        ref={ref}
+        src={clip}
+        poster={poster}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        aria-label={label}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+      />
+      <button
+        className="v-vidbtn"
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle();
+        }}
+        aria-label={playing ? 'Pause video' : 'Play video'}
+      >
+        {playing ? 'Pause' : paused ? 'Play' : 'Play'}
+      </button>
+    </>
+  );
+}
+
+/** C: Media-led. A swipeable hero of the customer's photos and video; pay right under it. */
+/** The moment it is his: amber fills from the button, a tick draws, the job and day settle in. */
+function Accepted({ onReplay }: { onReplay: () => void }) {
+  return (
+    <div className="v-done" role="status" aria-live="polite">
+      <svg className="v-tick" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="29" />
+        <path d="M19 33l9 9 17-19" />
+      </svg>
+      <b className="v-done-h">It's yours</b>
+      <span className="v-done-s">Fix tap, patch wall hole · £96 · Thu pm</span>
+      <span className="v-done-n">Next: check the quote</span>
+      <button className="v-link" onClick={onReplay}>
+        Replay
+      </button>
+    </div>
+  );
+}
+
+function C(s: S) {
+  const [at, setAt] = useState(0);
+  const [done, setDone] = useState(false);
+  return (
+    <div className={`v-phone v-dark${s.full ? ' v-full' : ''}`}>
+      {done && <Accepted onReplay={() => setDone(false)} />}
+      {s.media && (
+        <div className="v-hero">
+          <div
+            className="v-swipe"
+            role="list"
+            aria-label="Customer photos and video"
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              setAt(Math.round(el.scrollLeft / el.clientWidth));
+            }}
+          >
+            {MEDIA.map((m, i) => (
+              <div key={m.src} role="listitem" className="v-slide">
+                {m.clip ? (
+                  <AutoVideo clip={m.clip} poster={m.src} label={m.alt} />
+                ) : (
+                  <img src={m.src} alt="" />
+                )}
+                <button
+                  className="v-open"
+                  onClick={() => s.open(i)}
+                  aria-label={`Open ${m.alt} full screen`}
+                />
+                {m.video && <span className="v-play v-play-big">▶ {m.video}</span>}
+              </div>
+            ))}
+          </div>
+          <span className="v-ring">{s.paused ? 'Paused until 8am' : '24:18 left'}</span>
+          <span className="v-count" aria-hidden="true">
+            {at + 1} / {MEDIA.length}
+          </span>
+          <div className="v-dots" aria-hidden="true">
+            {MEDIA.map((m, i) => (
+              <i key={m.src} className={i === at ? 'on' : ''} />
+            ))}
+          </div>
+          {!s.paused && (
+            <div className="v-herobar" role="img" aria-label="24 minutes left to decide">
+              <i style={{ width: `${(SECONDS / 1800) * 100}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+      <div className="v-card">
+        <div className="v-row">
+          <div className="v-pay" style={{ fontSize: 60 }}>
+            £96
+          </div>
+          {s.media ? (
+            <span className="v-mat">+ materials</span>
+          ) : (
+            <div>
+              <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
+              <div className="v-ringcap">{s.paused ? 'Paused until 8am' : 'to decide'}</div>
+            </div>
+          )}
+        </div>
+        {!s.media && <span className="v-mat">+ materials</span>}
+        <Indicator show={s.ind ?? 'both'} />
+        <h3 className="v-title" title={JOB}>
+          {JOB}
+        </h3>
+        <Chips icons={s.icons} when={s.when} />
+        <Summary />
+      </div>
+      <Foot onAccept={() => setDone(true)} />
+    </div>
+  );
+}
+
+/** Heads-up: he is on a job; the next offer waits as a bottom sheet. */
+function HeadsUp({ icons }: { icons: boolean }) {
+  return (
+    <div className="v-phone v-light">
+      <div className="v-job">
+        <span className="hs-ey">On site now</span>
+        <h3 className="v-title">Re-grout bathroom tiles</h3>
+        <p className="hs-tiny hs-mut">Arrived 10:02 · about 1h left</p>
+      </div>
+      <div className="v-sheet" role="region" aria-label="Next job offer">
+        <div className="v-row">
+          <span className="hs-ey" style={{ color: 'var(--amber-400)' }}>
+            Next job · 24 min to decide
+          </span>
+        </div>
+        <div className="v-row">
+          <b style={{ fontSize: 17 }}>Fix tap, patch wall hole</b>
+          <b style={{ fontSize: 28, color: 'var(--amber-400)' }}>£96</b>
+        </div>
+        <span className="hs-tiny">{icons ? '⟶ ' : ''}12 min after this job · ~½ day · This week</span>
+        <div className="v-row">
+          <button className="v-link" style={{ color: 'var(--white)' }}>
+            See it
+          </button>
+          <Button variant="amber" style={{ flex: 1 }}>
+            Accept next
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) {
+  return (
+    <Button
+      size="sm"
+      variant={on ? 'amber' : 'ghost'}
+      block={false}
+      aria-pressed={on}
+      onClick={() => set(!on)}
+    >
+      {label}: {on ? 'on' : 'off'}
+    </Button>
+  );
+}
+
+export function OfferVariants() {
+  const [paused, setPaused] = useState(false);
+  const [media, setMedia] = useState(true);
+  const [when, setWhen] = useState(true);
+  const [icons, setIcons] = useState(true);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const s: S = { paused, media, when, icons, open: setViewing };
+  const shown = viewing === null ? null : MEDIA[viewing]!;
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const fit = () => setScale(Math.min(1, (window.innerWidth - 32) / 1560));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  const params = new URLSearchParams(location.search);
+  if (params.get('v') === 'c') {
+    const flag = (name: string, on: boolean) => (params.has(name) ? params.get(name) === '1' : on);
+    return (
+      <>
+        <style>{css}</style>
+        <C
+          full
+          ind={params.get('ind') ?? 'both'}
+          paused={flag('paused', false)}
+          media={flag('media', true)}
+          when={flag('when', true)}
+          icons={flag('icons', true)}
+          open={setViewing}
+        />
+        {shown && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={shown.alt}
+            onKeyDown={(e) => e.key === 'Escape' && setViewing(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'var(--slate-900)',
+              display: 'flex',
+              flexDirection: 'column',
+              zIndex: 10,
+            }}
+          >
+            <Button
+              variant="slate"
+              block={false}
+              autoFocus
+              onClick={() => setViewing(null)}
+              style={{ margin: 12, alignSelf: 'flex-end' }}
+            >
+              Close
+            </Button>
+            {shown.clip ? (
+              <video
+                src={shown.clip}
+                poster={shown.src}
+                controls
+                autoPlay
+                muted
+                loop
+                playsInline
+                aria-label={shown.alt}
+                style={{ flex: 1, minHeight: 0, objectFit: 'contain' }}
+              />
+            ) : (
+              <img src={shown.src} alt={shown.alt} style={{ flex: 1, minHeight: 0, objectFit: 'contain' }} />
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+  return (
+    <main className="v-page">
+      <style>{css}</style>
+      <h1 style={{ margin: 0, fontSize: 20 }}>Offer layouts: pick one</h1>
+      <div className="v-ctl">
+        <Toggle label="Out of hours" on={paused} set={setPaused} />
+        <Toggle label="Photos" on={media} set={setMedia} />
+        <Toggle label="Timeframe" on={when} set={setWhen} />
+        <Toggle label="Icons" on={icons} set={setIcons} />
+      </div>
+      <div className="v-grid" style={{ zoom: scale }}>
+        <section className="v-col">
+          <h2>A · Classic</h2>
+          <p className="v-why">Pay and clock share the top line. Dark, like the driver app.</p>
+          <A {...s} />
+        </section>
+        <section className="v-col">
+          <h2>B · Centred</h2>
+          <p className="v-why">Thin clock bar, pay centred and biggest. Light card.</p>
+          <B {...s} />
+        </section>
+        <section className="v-col">
+          <h2>C · Photo first</h2>
+          <p className="v-why">The customer's photo leads; pay right under it.</p>
+          <C {...s} />
+        </section>
+        <section className="v-col">
+          <h2>Heads-up</h2>
+          <p className="v-why">On a job: the next offer as a bottom sheet.</p>
+          <HeadsUp icons={icons} />
+        </section>
+      </div>
+      {shown && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={shown.alt}
+          onKeyDown={(e) => e.key === 'Escape' && setViewing(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'var(--slate-900)',
+            display: 'flex',
+            flexDirection: 'column',
+            zIndex: 10,
+          }}
+        >
+          <Button
+            variant="slate"
+            block={false}
+            autoFocus
+            onClick={() => setViewing(null)}
+            style={{ margin: 12, alignSelf: 'flex-end' }}
+          >
+            Close
+          </Button>
+          {shown.clip ? (
+            <video
+              src={shown.clip}
+              poster={shown.src}
+              controls
+              autoPlay
+              muted
+              loop
+              playsInline
+              aria-label={shown.alt}
+              style={{ flex: 1, minHeight: 0, objectFit: 'contain' }}
+            />
+          ) : (
+            <img src={shown.src} alt={shown.alt} style={{ flex: 1, minHeight: 0, objectFit: 'contain' }} />
+          )}
+        </div>
+      )}
+    </main>
+  );
+}

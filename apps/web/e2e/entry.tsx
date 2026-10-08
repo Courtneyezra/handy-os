@@ -10,13 +10,16 @@ import { QuoteApp, quoteTokenOf } from '../src/quote/QuoteApp';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
+import { OfferVariants } from './OfferVariants';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
 const token = quoteTokenOf(location.pathname);
 const enquiry = enquiryBusinessIdOf(location.pathname);
 createRoot(document.getElementById('root')!).render(
   <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
-    {token ? (
+    {location.pathname === '/__variants' ? (
+      <OfferVariants />
+    ) : token ? (
       <QuoteApp token={token} search={location.search} />
     ) : enquiry ? (
       <EnquireApp businessId={enquiry} />
