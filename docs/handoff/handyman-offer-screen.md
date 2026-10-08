@@ -293,11 +293,14 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
     materials sheet (the − / + pills, the quick-add list, "Search the full list", Done).
   - Proven in the prototype: on both lines the title, the mosaic, the stepper buttons, the track and
     the materials row sit at the same pixel positions. Keep that as a browser test.
-- **Media mosaic** (a line may have several photos and videos; they carry a `taskId`): one large tile
-  and up to two small ones, "+n" on the last when there are more. Video tiles show "▶ 0:06"; a video
-  in the large tile autoplays muted (same rules as the offer). A tap opens a full-screen viewer that
-  starts on that item and swipes through the line's media, with "3 / 4" and a caption; Close and Esc.
-  Swiping happens only in the viewer, so it never competes with the line swipe.
+- **Photos and video swiped in place** (founder, 8 Oct 2026, replacing the mosaic and its full-screen
+  viewer): one strip at a fixed 180px height, each photo or video full width, swiped with scroll snap,
+  a "2 / 4" counter top right and dots at the bottom; a video shows "▶ 0:06" and plays muted while in
+  view, with a Pause button (same rules as the offer). **The strip contains its own swipe**
+  (`overscroll-behavior-x: contain`): a swipe on the photo moves the photos and stops at the last
+  one; a swipe anywhere else moves to the next line. Prove this on a real iPhone (the iPhone
+  journeys), not only in desktop emulation. No photos: a "No photos for this line" tile of the same
+  height. AI marks show on these photos too.
 - **Why this line** (between the media and Steps): the order follows how tradespeople decide
   (recognition-primed decision making, Klein): evidence first, then run the job in the head (steps),
   then what might not fit (assumes), then judge the time against what is typical. A box with an

@@ -402,6 +402,14 @@ const css = `
 .q-cover{font-size:12px;color:var(--slate-400);padding-left:2px}
 .q-day{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800)}
 .q-dayline{font-size:20px;font-weight:800}
+.q-strip{position:relative;height:180px;flex:none;border-radius:var(--radius-inset);overflow:hidden;background:var(--slate-800)}
+.q-strack{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+.q-sslide{position:relative;flex:none;width:100%;height:100%;scroll-snap-align:start}
+.q-sslide img,.q-sslide video{width:100%;height:100%;object-fit:cover;display:block}
+.q-scount{position:absolute;right:10px;top:10px;font-size:12px;font-weight:700;padding:2px 9px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--white)}
+.q-sdots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:5px;pointer-events:none}
+.q-sdots i{width:7px;height:7px;border-radius:50%;background:var(--white);opacity:.45}
+.q-sdots i.on{opacity:1}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -655,9 +663,12 @@ function MatChip({ name, qty, set }: { name: string; qty: number; set: (q: numbe
 }
 
 /** One big tile and up to two small ones; the last says how many more. Tap opens the viewer. */
-function Mosaic({ items, title, open }: { items: Media[]; title: string; open: (i: number) => void }) {
-  const shown = items.slice(0, 3);
-  const more = items.length - shown.length;
+/**
+ * The line's photos and video, swiped in place. The strip keeps its own swipe (overscroll is
+ * contained), so a swipe on the photo moves the photos and a swipe elsewhere moves the line.
+ */
+function PhotoStrip({ items, title }: { items: Media[]; title: string }) {
+  const [at, setAt] = useState(0);
   if (!items.length)
     return (
       <div className="q-mosaic q-m1 q-empty" role="note">
@@ -665,86 +676,32 @@ function Mosaic({ items, title, open }: { items: Media[]; title: string; open: (
       </div>
     );
   return (
-    <div
-      className={`q-mosaic q-m${shown.length}`}
-      role="list"
-      aria-label={`${items.length} customer photos and videos of ${title}`}
-    >
-      {shown.map((m, i) => (
-        <div key={i} role="listitem" className={`q-tile${i === 0 ? ' lead' : ''}`}>
-          {i === 0 && m.clip ? (
-            <AutoVideo clip={m.clip} poster={m.src} label={m.alt} />
-          ) : (
-            <img src={m.src} alt="" />
-          )}
-          <button
-            className="q-tileopen"
-            onClick={() => open(i)}
-            aria-label={`Open ${m.alt}, ${i + 1} of ${items.length}`}
-          />
-          {m.clip && <span className="q-len">▶ {m.length}</span>}
-          {i === shown.length - 1 && more > 0 && (
-            <span className="q-more-n" aria-hidden="true">
-              +{more}
-            </span>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Full screen, swiped through the line's media; nothing here competes with the line swipe. */
-function Viewer({ items, start, close }: { items: Media[]; start: number; close: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState(start);
-  useEffect(() => {
-    const el = ref.current;
-    if (el) el.scrollTo({ left: start * el.clientWidth, behavior: 'instant' });
-  }, [start]);
-  return (
-    <div
-      className="q-viewer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Customer photos and video"
-      onKeyDown={(e) => e.key === 'Escape' && close()}
-    >
-      <div className="q-row" style={{ padding: '8px 12px' }}>
-        <span aria-live="polite">
-          {at + 1} / {items.length}
-        </span>
-        <Button variant="slate" block={false} autoFocus onClick={close}>
-          Close
-        </Button>
-      </div>
+    <div className="q-strip">
       <div
-        ref={ref}
-        className="q-vtrack"
+        className="q-strack"
+        role="list"
+        aria-label={`${items.length} customer photos and videos of ${title}, swipe to see them`}
         onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
       >
         {items.map((m, i) => (
-          <div key={i} className="q-vslide">
+          <div key={i} role="listitem" className="q-sslide">
             {m.clip ? (
-              <video
-                src={m.clip}
-                poster={m.src}
-                controls
-                autoPlay={i === at}
-                muted
-                loop
-                playsInline
-                aria-label={m.alt}
-              />
+              <AutoVideo clip={m.clip} poster={m.src} label={m.alt} />
             ) : (
               <img src={m.src} alt={m.alt} />
             )}
+            {m.clip && <span className="q-len">▶ {m.length}</span>}
           </div>
         ))}
       </div>
-      <p style={{ margin: 0, padding: '8px 16px 16px', fontSize: 14, color: 'var(--slate-300)' }}>
-        {items[at]?.alt}
-      </p>
+      <span className="q-scount" aria-hidden="true">
+        {at + 1} / {items.length}
+      </span>
+      <span className="q-sdots" aria-hidden="true">
+        {items.map((_, i) => (
+          <i key={i} className={i === at ? 'on' : ''} />
+        ))}
+      </span>
     </div>
   );
 }
@@ -1269,7 +1226,6 @@ function B({ full }: { full?: boolean }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [unsureFor, setUnsureFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
-  const [viewing, setViewing] = useState<{ key: string; i: number } | null>(null);
   const [threadAt, setThreadAt] = useState<number[] | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
@@ -1341,11 +1297,7 @@ function B({ full }: { full?: boolean }) {
               <p className="q-lt q-one" title={l.title}>
                 {l.title}
               </p>
-              <Mosaic
-                items={MEDIA[l.key] ?? []}
-                title={l.title}
-                open={(n) => setViewing({ key: l.key, i: n })}
-              />
+              <PhotoStrip items={MEDIA[l.key] ?? []} title={l.title} />
               <Why k={l.key} />
               <Capped title="Steps" items={l.steps} max={4} ordered />
               <Capped
@@ -1469,9 +1421,6 @@ function B({ full }: { full?: boolean }) {
         </section>
       </div>
       {threadAt && <ThreadSheet highlight={threadAt} close={() => setThreadAt(null)} />}
-      {viewing && (
-        <Viewer items={MEDIA[viewing.key] ?? []} start={viewing.i} close={() => setViewing(null)} />
-      )}
       {adding && lines.find((x) => x.key === adding) && (
         <div
           className="q-sheet"
