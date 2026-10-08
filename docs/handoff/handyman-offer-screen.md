@@ -568,16 +568,16 @@ Template drafts (utility; Meta approval needed; no variable at the start or end,
 Already covered: asking for more info and the visit link (above), the follow-up after a call
 (`post_call_followup_v1`, ruling 49), and the approved quote link (`quote_ready_link`).
 
-## One voice at a time: he takes over when he accepts (founder, 8 Oct 2026)
+## One voice at a time: V1, the agent stops when he accepts (founder, 8 Oct 2026)
 
 The AI and the handyman never speak to the customer in the same stretch. The conversation has one
 holder at a time:
 
 - **The AI scopes** the enquiry and holds the thread until a handyman accepts the offer.
 - **He holds it from acceptance.** One fixed line from Handy tells the customer: "Sam, your
-  handyman, will take it from here." From then on the AI sends nothing in the chat. It works for
-  him instead: it drafts replies he can send with a tap, and updates the quote lines from what the
-  customer says. Every word he sends still goes through the desk's guards and the gate (ruling 262).
+  handyman, will take it from here." From then on the AI sends nothing in the chat and drafts
+  nothing: V1 stops it outright. He uses the four preset taps that exist (on my way, running late,
+  arrived, need access), the not-sure taps, his own words, or the call. Every word he sends still goes through the desk's guards and the gate (ruling 262).
 - **Handy's fixed messages still go** while he holds it: the quote link, payment receipt, booking
   confirmation and reminders. They are system templates, not a voice.
 - **It comes back to the desk** only when his hold ends: he declines, is reassigned, or the offer
@@ -590,11 +590,34 @@ holder at a time:
 Backend: the conversation's `control` (today `human` or not, rule 3 in
 `packages/comms/src/gate.ts`) gains a handyman holder, set in the same transaction as the offer's
 acceptance and cleared with its end; the gate refuses an `agent:` send to a customer while a
-handyman holds the thread; the desk's AI turn loop becomes a drafter for him in that state; a
+handyman holds the thread, and the worker does not start a desk turn for that customer; a
 response clock for his unanswered customer message feeds the exceptions queue.
 
 **Needs the captain's word as a new ruling:** ruling 262 lets the assigned handyman message the
 customer once the job is live; this extends it to before booking, from acceptance.
+
+### After V1: his assistant, earned in stages, each behind green journeys
+
+The goal (founder, 8 Oct 2026): Handy OS empowers the handyman, so the customer deals with **Sam
+and Sam's assistant at Handy**: his name and relationship, none of the admin. The assistant never
+starts a question, answers only from facts on the job, sends what his taps asked for, turns anything
+else into a one-tap card for him (price disputes and complaints to Ben), stays silent on a topic he
+is handling, and never contradicts him. He sets how much it does at onboarding ("Answer booking and
+payment questions for me", "Ask me before saying yes to extra work", always on).
+
+1. **Drafts only (shadow).** The assistant writes a reply to each customer message; he sends it with
+   one tap, edits it, or ignores it. Nothing reaches the customer without his tap. This cuts his
+   work at once and measures the assistant on real threads: how often he sends a draft unchanged.
+2. **Speaks for routine, his settings on.** Booking, payment and what-is-included answers go
+   without him, in the assistant's own name. Switched on only when stage 1's unchanged-send rate is
+   high and the journeys for it are green.
+3. **Voice.** He says what he wants; the assistant proposes it; he approves with one tap (see
+   "Roadmap, not this build").
+
+Each stage needs: a desk guard that refuses an assistant question not traced to his tap; journeys
+covering the switch (he speaks, the assistant yields; the customer asks something off the facts; he
+is slow); and the captain's ruling. The templates' voice follows the stage: V1 speaks as him ("it's
+Sam, your handyman"); stage 2 adds "Sam's assistant at Handy" for the routine ones.
 
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
