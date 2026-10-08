@@ -7,13 +7,8 @@
  */
 import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { allowedMinutes, handymanPayPence, stepMinutesFor, vatWithin } from '@handy-os/domain';
-import {
-  loadPricingSettings,
-  loadQuoteForJob,
-  loadQuoteVersion,
-  type QuoteVersionView,
-} from '@handy-os/quoting';
+import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
+import { payOf, loadPricingSettings, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DraftQuoteSource } from './handyman';
 
@@ -55,22 +50,7 @@ async function isLead(scope: BusinessScope, jobId: string, partyId: string): Pro
   return Boolean(lead);
 }
 
-/** His pay for a version: his share of the labour net of VAT, plus what a receipt cost him. */
-export function payOf(version: QuoteVersionView, sharePercent: number): number {
-  const labourPence = version.lines.reduce((sum, line) => sum + line.labourPence, 0);
-  const vatPence = version.lines.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0);
-  const receiptCostPence = version.lines.reduce(
-    (sum, line) =>
-      sum +
-      line.materials.reduce(
-        (materials, material) =>
-          materials + (material.receiptDocumentId ? material.unitCostPence * material.quantity : 0),
-        0,
-      ),
-    0,
-  );
-  return handymanPayPence({ labourPence, vatPence, sharePercent, receiptCostPence });
-}
+export { payOf } from '@handy-os/quoting';
 
 /** The quote the assigned lead may approve. Null when it is not his, or there is nothing to show. */
 export async function quoteForHandyman(

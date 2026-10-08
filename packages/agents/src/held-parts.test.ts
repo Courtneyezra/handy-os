@@ -25,7 +25,7 @@ const kb: KbReader = {
 };
 
 /** A first message that leaves Scoping nothing to ask: the job, a full postcode, and no photos. */
-const SETTLED = 'Leaking kitchen tap at NG9 2AB. No photos, sorry.';
+const SETTLED = 'Leaking kitchen tap at NG9 2AB. No photos, sorry. No rush.';
 const SETTLED_FACTS = [
   { key: 'job_type', value: 'leaking kitchen tap' },
   { key: 'location', value: 'NG9 2AB' },
@@ -60,6 +60,7 @@ function door(script: {
         if (/^You check a customer's question/.test(system)) return { id: script.pick ?? null };
         const question = script.questions?.[scoped++] ?? null;
         return scopingReading({
+          customerTimeframe: { urgency: 'flexible', byDate: null, label: 'No rush.' },
           facts: SETTLED_FACTS,
           answeredSubjects: ['job', 'postcode', 'media'],
           knowledgeQuestion: question,
@@ -311,5 +312,40 @@ describe("the composer's empty reply", () => {
       /guards failed on the reply sent back for being empty: /,
     );
     expect(out.file.flags.some((f) => f.kind === 'refused_reply')).toBe(true);
+  });
+});
+
+describe('the light timeframe question on a real desk turn', () => {
+  it('sends it once through the guards and captures the answer after the job becomes ready', async () => {
+    let writes = 0;
+    const d = new StubDoor({
+      models: {
+        router: () => routerReading(),
+        specialist: () =>
+          scopingReading({
+            facts: SETTLED_FACTS,
+            answeredSubjects: ['job', 'postcode', 'media'],
+            customerTimeframe: { urgency: 'this_week', byDate: null, label: 'This week please' },
+          }),
+        composer: () =>
+          composerWrites(
+            writes++ === 0 ? 'Is this urgent or any time in the next couple of weeks?' : 'Thanks.',
+          ),
+      },
+    });
+    const first = await d.message({
+      from: DRAMA_PHONE,
+      text: 'Leaking kitchen tap at NG9 2AB. No photos, sorry.',
+    });
+    expect(first.result.delivered).toBe(true);
+    expect(first.file.ledger.find((entry) => entry.subject === 'timeframe')?.askCount).toBe(1);
+    expect(first.file.stage).toBe('ready');
+    expect(first.file.held).toEqual([]);
+    const second = await d.message({ from: DRAMA_PHONE, text: 'This week please' });
+    expect(
+      JSON.parse(second.file.facts.findLast((fact) => fact.key === 'customer_timeframe')!.value),
+    ).toEqual({ urgency: 'this_week', byDate: null, label: 'This week please' });
+    expect(second.file.ledger.find((entry) => entry.subject === 'timeframe')?.askCount).toBe(1);
+    expect(second.file.ledger.find((entry) => entry.subject === 'timeframe')?.answeredAt).not.toBeNull();
   });
 });

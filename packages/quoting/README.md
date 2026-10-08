@@ -80,6 +80,11 @@ the existing offer chain (`startDraftOfferChain`); acceptance queues the current
 notice for the assigned handyman. Assigned jobs receive that notice directly when the draft is
 written, and a job a handyman accepted before the worker ran gets it from the worker instead.
 
+Offers require a current priced quote with at least one line; the database also guards offer
+insertion. An unpriced job stops the offer chain without matching or escalation. Ben's reassign
+API reports `pricing_required` in that case. Offer API pay is required and uses `payOf`, the same
+calculation as the handyman's quote check; an offer whose pay cannot be loaded is omitted.
+
 On approval, by the handyman or by Ben from his queue, the quote link is sent to the customer through
 the outbound gate (`deliverApprovedQuote`).
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.

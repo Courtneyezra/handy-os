@@ -4,6 +4,7 @@
  * for production.
  */
 import { randomUUID } from 'node:crypto';
+import type { BusinessScope } from '@handy-os/db';
 import { refuseProductionHost } from '@handy-os/contracts';
 import { FIXTURE_SKUS, type SkuFixture } from '@handy-os/db/testing';
 import type { AgentRunner, AgentRunRequest, AgentTool, ModelClient, StructuredRequest } from './model';
@@ -146,5 +147,44 @@ export function createFixtureSkuLookup(fixtures: readonly SkuFixture[] = FIXTURE
       isActive: sku.isActive ?? true,
       createdAt: new Date(0),
     })),
+  );
+}
+
+/** Price an invented fixture through the engine and the one writer, before making an offer. */
+export async function priceTestJob(scope: BusinessScope, jobId: string, minutes = 60): Promise<void> {
+  const { draftQuoteInTestScope } = await import('./price-writer');
+  await draftQuoteInTestScope(
+    scope,
+    {
+      jobId,
+      estimate: {
+        status: 'complete',
+        confidence: 'high',
+        model: 'fake',
+        job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },
+        lines: [
+          {
+            lineId: 'fixture',
+            title: 'Synthetic repair',
+            category: 'general_fixing',
+            minutesLow: minutes,
+            minutesHigh: minutes,
+            minutesPoint: minutes,
+            materials: [],
+            flags: [],
+            confidence: 'high',
+            reasoning: 'invented fixture',
+            timeSource: 'model',
+            unresolved: null,
+            procedure: [],
+            assumptions: [],
+            notIncluded: [],
+            modelMinutes: minutes,
+            addedFromThread: false,
+          },
+        ],
+      },
+    },
+    { llm: createFakeModel(), retryDelayMs: 0 },
   );
 }

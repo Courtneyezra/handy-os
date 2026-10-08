@@ -918,6 +918,9 @@ The desk answers on its own. A handyman is offered the job, accepts, and approve
 The customer gets one link, picks a date and pays the deposit. Both dashboards exist: his list of
 offers and drafts, and Ben's exceptions.
 
+Scoping can collect an optional [customer timeframe](docs/customer-timeframe.md) to help choose
+the handyman; it does not promise a booking date. [Pricing precedes the offer](packages/quoting/README.md#from-a-scoped-job-to-an-approved-quote).
+
 **Done when** a lead is scoped, matched, accepted, approved inside the step limit and sent; an edit
 past the limit waits for Ben and the customer does not see it first; a decline or a 30-minute silence
 offers the next handyman and then Ben; she can pay the deposit against a real slot.

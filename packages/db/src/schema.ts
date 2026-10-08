@@ -33,6 +33,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import {
+  type CustomerTimeframe,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_RELEASE_REASONS,
@@ -409,6 +410,7 @@ export const jobs = pgTable(
     /** The current scope; a change is a new version, never an edit of a sent one. */
     scope: jsonb('scope').notNull().default({}),
     scopeVersion: integer('scope_version').notNull().default(1),
+    customerTimeframe: jsonb('customer_timeframe').$type<CustomerTimeframe>(),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),

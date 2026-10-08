@@ -51,6 +51,7 @@ export class DeskActionError extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 502 | 503,
     readonly code:
+      | 'pricing_required'
       | 'bad_request'
       | 'forbidden'
       | 'not_found'
@@ -417,6 +418,7 @@ export async function reassignDeskException(
       const step = await withBusiness(db, principal, (scope) =>
         startOfferChain(scope, { jobId, by: partyActor(principal.partyId) }, now),
       );
+      if (step.outcome === 'stopped') throw new DeskActionError(400, 'pricing_required');
       return { id: exceptionId, outcome: step.outcome === 'offered' ? 'reoffered' : 'escalated' };
     } catch (error) {
       const mapped = badRequest(error);

@@ -206,6 +206,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
+  'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
   'job.stage_changed': {
     subject: 'jobs',
     version: 1,

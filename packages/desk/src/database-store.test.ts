@@ -16,7 +16,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { holdItem, setStage } from './case-file';
+import { holdItem, setStage, recordFact } from './case-file';
 import { listOpenExceptions, resolveException } from './exceptions';
 import {
   CaseFileConflictError,
@@ -26,6 +26,7 @@ import {
   noteScopingBegun,
   openCaseFileOf,
   openEnquiryJob,
+  recordJobCustomerTimeframe,
   saveCaseFile,
 } from './database-store';
 import { openConversation } from './testing';
@@ -369,5 +370,88 @@ describe('V1 completed job to repeat enquiry', () => {
     );
     const [unbound] = await t.admin('select property_id, scope from jobs where id = $1', [stranger.jobId]);
     expect(unbound).toMatchObject({ property_id: null, scope: {} });
+  });
+});
+
+describe('job timeframe persistence', () => {
+  it('saves a recovered stale conversation without replaying an equal-value intermediate fact', async () => {
+    const held = await kept(seeded.second.parties.owner, seeded.second);
+    const original = { urgency: 'flexible', byDate: null, label: 'No rush' };
+    const latest = { urgency: 'by_date', byDate: '2026-10-20', label: 'Before 20 October' };
+    recordFact(held.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(original),
+      source: { kind: 'thread', turnId: held.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    const firstSaved = await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }), seeded.second);
+    const repeated = recordFact(firstSaved.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(original),
+      source: { kind: 'thread', turnId: firstSaved.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!repeated.ok) throw new Error(repeated.reason);
+    await inBusiness((scope) => saveCaseFile(scope, firstSaved, { by: TEST }), seeded.second);
+    const newer = recordFact(held.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(latest),
+      source: { kind: 'thread', turnId: held.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!newer.ok) throw new Error(newer.reason);
+    await inBusiness(
+      (scope) => recordJobCustomerTimeframe(scope, { jobId: held.jobId!, fact: newer.value, by: TEST }),
+      seeded.second,
+    );
+    const recovered = await inBusiness((scope) => loadCaseFile(scope, held.file.id), seeded.second);
+    expect(
+      JSON.parse(recovered!.file.facts.findLast((fact) => fact.key === 'customer_timeframe')!.value),
+    ).toEqual(original);
+    expect(recovered!.file.facts.findLast((fact) => fact.key === 'customer_timeframe')!.id).toBe(
+      repeated.value.id,
+    );
+    const saved = await inBusiness((scope) => saveCaseFile(scope, recovered!, { by: TEST }), seeded.second);
+    await inBusiness((scope) => saveCaseFile(scope, saved, { by: TEST }), seeded.second);
+    await inBusiness(
+      (scope) => recordJobCustomerTimeframe(scope, { jobId: held.jobId!, fact: newer.value, by: TEST }),
+      seeded.second,
+    );
+    const [job] = await t.admin<{ customer_timeframe: unknown }>(
+      'select customer_timeframe from jobs where id = $1',
+      [held.jobId],
+    );
+    expect(job!.customer_timeframe).toEqual(latest);
+    const recorded = await t.admin<{ payload: unknown }>(
+      "select payload from events where subject_id = $1 and type = 'job.customer_timeframe_recorded'",
+      [held.jobId],
+    );
+    expect(recorded).toEqual([{ payload: {} }, { payload: {} }, { payload: {} }]);
+    const reloaded = await inBusiness((scope) => loadCaseFile(scope, held.file.id), seeded.second);
+    expect(reloaded!.revision).toBe(saved.revision + 1);
+  });
+
+  it('persists customer words on the job, emits an empty event, and does not repeat it on a retry', async () => {
+    const held = await kept(seeded.first.parties.vatContractor);
+    const timeframe = { urgency: 'by_date', byDate: '2026-10-20', label: 'before 20 October' };
+    recordFact(held.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(timeframe),
+      source: { kind: 'thread', turnId: held.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    const saved = await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }));
+    await inBusiness((scope) => saveCaseFile(scope, saved, { by: TEST }));
+    const [job] = await t.admin<{ customer_timeframe: unknown }>(
+      'select customer_timeframe from jobs where id = $1',
+      [held.jobId],
+    );
+    expect(job!.customer_timeframe).toEqual(timeframe);
+    const recorded = await t.admin<{ payload: unknown }>(
+      "select payload from events where subject_id = $1 and type = 'job.customer_timeframe_recorded'",
+      [held.jobId],
+    );
+    expect(recorded).toEqual([{ payload: {} }]);
+    expect(await withBusiness(t.db, seeded.second, (scope) => loadCaseFile(scope, held.file.id))).toBeNull();
   });
 });

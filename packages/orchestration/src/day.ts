@@ -7,7 +7,7 @@
  * only packed onto a day it does not know about, so the packer does. Travel is not capacity. A job longer than one working
  * day is left off this single-day plan; booking it across days comes later.
  */
-import type { SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
+import type { CustomerTimeframe, SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
 import { JOB_STAGES } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
@@ -34,7 +34,14 @@ import {
   type HalfDay,
 } from '@handy-os/scheduling';
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
-import { MATCH_HORIZON_DAYS, jobNeeds, matchJob, type MatchCandidate, type MatchQuery } from './matcher';
+import {
+  MATCH_HORIZON_DAYS,
+  compareTimeframeDays,
+  jobNeeds,
+  matchJob,
+  type MatchCandidate,
+  type MatchQuery,
+} from './matcher';
 import { readDayPlanSettings, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
@@ -53,6 +60,7 @@ export interface DayOptions {
 }
 
 interface JobFacts {
+  customerTimeframe: CustomerTimeframe | null;
   jobId: string;
   title: string;
   postcode: string | null;
@@ -202,7 +210,9 @@ function pack(
       if (!score.fits) continue;
       scored.push({ day: day.day, grouped: score.grouped, aimGapPence: score.aimGapPence, plan: score.plan });
     }
-    const [best] = orderSuggestedDays(scored, settings);
+    const [best] = orderSuggestedDays(scored, settings).sort((a, b) =>
+      compareTimeframeDays(job.customerTimeframe, a.day, b.day),
+    );
     if (!best) continue;
     const previous = placed.get(best.day)?.jobs ?? [];
     placed.set(best.day, { jobs: [...previous, job], plan: best.plan });
@@ -248,6 +258,7 @@ async function loadJobFacts(scope: BusinessScope, jobId: string): Promise<JobFac
   const [row] = await scope.tx
     .select({
       jobId: jobs.id,
+      customerTimeframe: jobs.customerTimeframe,
       title: objectives.title,
       postcode: properties.postcode,
       latitude: properties.latitude,
@@ -265,6 +276,7 @@ async function loadJobFacts(scope: BusinessScope, jobId: string): Promise<JobFac
   const minutes = await durations(scope, [jobId]);
   return {
     jobId: row.jobId,
+    customerTimeframe: row.customerTimeframe,
     title: row.title,
     postcode: row.postcode,
     latitude: row.latitude,
@@ -285,6 +297,7 @@ async function loadOpenWork(
   const offered = await scope.tx
     .select({
       jobId: jobs.id,
+      customerTimeframe: jobs.customerTimeframe,
       title: objectives.title,
       postcode: properties.postcode,
       latitude: properties.latitude,
@@ -313,6 +326,7 @@ async function loadOpenWork(
   const held = await scope.tx
     .select({
       jobId: jobs.id,
+      customerTimeframe: jobs.customerTimeframe,
       title: objectives.title,
       postcode: properties.postcode,
       latitude: properties.latitude,
@@ -341,6 +355,7 @@ async function loadOpenWork(
   const remember = (
     row: {
       jobId: string;
+      customerTimeframe: CustomerTimeframe | null;
       title: string;
       postcode: string | null;
       latitude: number | null;
@@ -354,6 +369,7 @@ async function loadOpenWork(
     if (row.jobId === except) return;
     byJob.set(row.jobId, {
       jobId: row.jobId,
+      customerTimeframe: row.customerTimeframe,
       title: row.title,
       postcode: row.postcode,
       latitude: row.latitude,
@@ -499,7 +515,8 @@ export async function routedDayMatch(
     const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
     fits.push({ ...fit, matcherRank: index, candidate });
   }
-  return rankByAim(fits).map((item) => item.candidate);
+  const result = rankByAim(fits).map((item) => item.candidate);
+  return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 }
 
 /** The handyman who already holds the job: its live lead, else the one with the open offer. */
@@ -581,7 +598,9 @@ export async function suggestedDates(
       payPence: score.plan.totalPayPence,
     });
   }
-  return orderSuggestedDays(dates, settings);
+  return orderSuggestedDays(dates, settings).sort((a, b) =>
+    compareTimeframeDays(candidate.customerTimeframe, a.day, b.day),
+  );
 }
 
 const clearDay = (day: string, settings: RoutingSettings): SuggestedDayView => ({

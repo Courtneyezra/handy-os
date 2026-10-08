@@ -6,7 +6,8 @@
  * adapters in @handy-os/agents, or a fake a test hands in.
  */
 import { and, eq } from 'drizzle-orm';
-import type { CaseFile } from '@handy-os/desk';
+import { recordJobCustomerTimeframe, type CaseFile, type Fact } from '@handy-os/desk';
+import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
   draftQuoteFromIntake,
@@ -44,9 +45,18 @@ export async function jobIdOf(
 export async function draftScopedQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; lines: IntakeLine[] },
+  input: { jobId: string; lines: IntakeLine[]; customerTimeframeFact?: Fact },
   deps: DraftFromIntakeDeps,
 ): Promise<DraftedLines> {
+  const customerTimeframeFact = input.customerTimeframeFact;
+  if (customerTimeframeFact)
+    await withBusiness(db, context, (scope) =>
+      recordJobCustomerTimeframe(scope, {
+        jobId: input.jobId,
+        fact: customerTimeframeFact,
+        by: systemActor('desk-intake'),
+      }),
+    );
   const drafted = await draftQuoteFromIntake(
     db,
     context,
@@ -79,7 +89,11 @@ export function quotingLane(db: Database, context: BusinessContext, client: Desk
         draftScopedQuote(
           db,
           context,
-          { jobId: input.jobId, lines: input.lines },
+          {
+            jobId: input.jobId,
+            lines: input.lines,
+            ...(input.customerTimeframeFact ? { customerTimeframeFact: input.customerTimeframeFact } : {}),
+          },
           { llm: asQuotingModel(client), runner: asEstimatorRunner(client) },
         ),
     },

@@ -95,6 +95,7 @@ export async function loadJobs(
       closedAt: jobs.closedAt,
       scope: jobs.scope,
       scopeVersion: jobs.scopeVersion,
+      customerTimeframe: jobs.customerTimeframe,
       createdAt: jobs.createdAt,
       title: objectives.title,
       customerName: parties.displayName,
@@ -143,6 +144,7 @@ export async function loadJobs(
     records.set(row.id, {
       card: {
         jobId: row.id,
+        ...(row.customerTimeframe ? { customerTimeframe: row.customerTimeframe } : {}),
         title: row.title,
         stage: row.stage,
         area: areaOf(address),

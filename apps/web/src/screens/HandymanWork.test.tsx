@@ -155,43 +155,13 @@ describe('the handyman’s list', () => {
     expect(screen.queryByRole('region', { name: 'New job offer' })).not.toBeInTheDocument();
   });
 
-  it('shows no pay figure when the quote is not drafted yet', async () => {
+  it('shows no offer while the backend waits for a priced draft', async () => {
     renderApp({
-      answers: {
-        ...ME,
-        ...answer('handymanWork', {
-          offers: [offerCard(1)],
-          toApprove: [],
-          quoted: [],
-          booked: [],
-        }),
-      },
+      answers: { ...ME, ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }) },
     });
-    const panel = await screen.findByRole('region', { name: 'New job offer' });
-    expect(panel).toHaveTextContent('You check what you earn next.');
-    expect(panel).not.toHaveTextContent('£');
-    expect(panel).not.toHaveTextContent('1 of');
-  });
-
-  it('accepts an offer with no drafted quote into the job sheet, not a quote that is not there', async () => {
-    const body = sheet();
-    const offer = offerCard(1, { job: { ...job(1), jobId: body.job.jobId } });
-    const { path } = renderApp({
-      answers: {
-        ...ME,
-        ...answer('handymanWork', { offers: [offer], toApprove: [], quoted: [], booked: [] }),
-        ...answer(
-          'offerRespond',
-          { response: 'accepted', changed: true, jobId: body.job.jobId },
-          { offerId: offer.offerId },
-        ),
-        ...answer('jobSheet', body, { jobId: body.job.jobId }),
-      },
-    });
-    await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
-    expect(await screen.findByRole('heading', { level: 1, name: body.job.title })).toBeInTheDocument();
-    expect(path()).toBe(`/jobs/${body.job.jobId}`);
-    expect(screen.queryByText(/Could not load the quote/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'New job offer' })).not.toBeInTheDocument();
+    expect(screen.queryByText('You check what you earn next.')).not.toBeInTheDocument();
   });
 
   it('shows an out-of-hours offer as paused, with its working time left and not the hours until morning', async () => {

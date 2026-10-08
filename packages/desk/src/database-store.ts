@@ -16,10 +16,10 @@
  * A stored row is read through `upgradeCaseFile`, so a record written in an older shape is read in
  * the current one and no row is migrated.
  */
-import { isUuid, type Actor } from '@handy-os/contracts';
+import { CustomerTimeframe, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
-import { isClosed, snapshot, upgradeCaseFile, type CaseFile } from './case-file';
+import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { raiseConversationHolds } from './exceptions';
 
 const { caseFiles, events, invoices, jobs, objectives } = schema;
@@ -162,6 +162,8 @@ export async function saveCaseFile(
     ...(held.jobId ? { jobId: held.jobId } : {}),
     ...(about.runId ? { runId: about.runId } : {}),
   });
+  const fact = file.facts.findLast((f) => f.key === 'customer_timeframe');
+  if (held.jobId && fact) await recordJobCustomerTimeframe(scope, { jobId: held.jobId, fact, by: about.by });
   await raiseConversationHolds(scope, {
     jobId: held.jobId,
     conversationId: held.conversationId,
@@ -170,6 +172,50 @@ export async function saveCaseFile(
     at: about.now,
   });
   return { ...held, revision };
+}
+
+/** The one timeframe writer, shared by the durable save and the pre-pricing handoff. */
+export async function recordJobCustomerTimeframe(
+  scope: BusinessScope,
+  input: { jobId: string; fact: Fact; by: Actor },
+): Promise<void> {
+  if (input.fact.key !== 'customer_timeframe') return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input.fact.value);
+  } catch {
+    parsed = null;
+  }
+  const timeframe = CustomerTimeframe.safeParse(parsed);
+  if (timeframe.success) {
+    const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+    const [job] = await scope.tx
+      .select({ customerTimeframe: jobs.customerTimeframe })
+      .from(jobs)
+      .where(mine)
+      .for('update');
+    const idempotencyKey = `job.customer_timeframe_recorded:${input.jobId}:${input.fact.id}`;
+    const [recorded] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+    if (!job || recorded) return;
+    if (
+      job.customerTimeframe?.urgency !== timeframe.data.urgency ||
+      job.customerTimeframe?.byDate !== timeframe.data.byDate ||
+      job.customerTimeframe?.label !== timeframe.data.label
+    ) {
+      await scope.tx.update(jobs).set({ customerTimeframe: timeframe.data }).where(mine);
+    }
+    await appendEvent(scope, {
+      type: 'job.customer_timeframe_recorded',
+      actor: input.by,
+      subjectId: input.jobId,
+      payload: {},
+      idempotencyKey,
+      jobId: input.jobId,
+    });
+  }
 }
 
 // ---------------------------------------------------------------- the job a conversation is about

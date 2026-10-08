@@ -314,7 +314,7 @@ describe('GET /v1/handyman/work', () => {
       workingSecondsLeft: 1200,
       workingSecondsTotal: 1800,
       clockAt: NOW.toISOString(),
-      payPence: null,
+      payPence: expect.any(Number),
       materialsBackPence: null,
     });
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
@@ -476,13 +476,16 @@ describe('GET /v1/jobs/:jobId', () => {
       'task.created',
       'document.recorded',
       'document.recorded',
+      'quote.opened',
+      'quote.version_drafted',
+      'quote.line_priced',
       'offer.made',
       'offer.responded',
       'offer.made',
       'offer.responded',
       'exception.raised',
     ]);
-    expect(new Set(sheet.timeline.map((event) => event.actor))).toEqual(new Set(['system']));
+    expect(new Set(sheet.timeline.map((event) => event.actor))).toEqual(new Set(['system', 'agent']));
   });
 
   it('lists the tasks in the order they were recorded, though one transaction wrote them at one moment', async () => {
@@ -2255,6 +2258,7 @@ describe('POST /v1/offers/:offerId/respond', () => {
 
   async function offeredJob(at: Date = NOW): Promise<{ jobId: string; offerId: string }> {
     const jobId = await addTestJob(t.db, seeded.first, {
+      priced: true,
       customerPartyId: seeded.first.parties.customer,
       skills: ['general'],
     });
@@ -2563,5 +2567,41 @@ describe('opening invoice payment-link desk action', () => {
   it('rejects an invalid preview and refuses collection without configured providers', async () => {
     expect((await ask(path, { as: 'operator', method: 'POST', body: { dryRun: 'false' } })).status).toBe(400);
     expect((await ask(path, { as: 'operator', method: 'POST', body: { dryRun: true } })).status).toBe(503);
+  });
+});
+
+describe('customer timeframe on job and offer APIs', () => {
+  it('refuses a manual re-offer until pricing exists', async () => {
+    const key = `unassigned:${fixtures.first.jobs.window}`;
+    const response = await ask(API_ROUTES.reassignException.path.replace(':exceptionId', key), {
+      as: 'operator',
+      method: 'POST',
+      body: { reoffer: true },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'pricing_required' });
+  });
+
+  it('shows the same preference to the offered handyman and Ben', async () => {
+    const jobId = fixtures.first.jobs.doors;
+    const customerTimeframe = { urgency: 'flexible' as const, byDate: null, label: 'No rush' };
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.update(schema.jobs).set({ customerTimeframe }).where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.customer_timeframe_recorded',
+        actor: systemActor('test'),
+        subjectId: jobId,
+        payload: {},
+        idempotencyKey: `test:timeframe:${jobId}`,
+      });
+    });
+    const work = await read('handymanWork', { as: 'handyman' });
+    const offer = work.offers.find((o) => o.job.jobId === jobId)!;
+    expect(offer).not.toHaveProperty('customerTimeframe');
+    expect(offer.job.customerTimeframe).toEqual(customerTimeframe);
+    expect(offer.payPence).toBeGreaterThan(0);
+    const desk = await read('jobSheet', { as: 'operator', jobId });
+    expect(desk.job.customerTimeframe).toEqual(customerTimeframe);
+    expect(desk).not.toHaveProperty('customerTimeframe');
   });
 });

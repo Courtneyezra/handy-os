@@ -931,15 +931,17 @@ export function buildComposerUser(input: ComposeInput): string {
     // A returning person is never asked what the job is as if they were new (answer 148): with their earlier job or quote speakable, the job question asks whether this is about that, whatever Scoping still lists as unknown.
     const returning = !file.job.type && citable.some((f) => f.source.kind === 'person_context');
     const question = q
-      ? q.subject === 'anything_else'
-        ? `whether that is everything, in these words: "${JOB_LIST_QUESTION}"`
-        : q.subject === 'postcode'
-          ? 'their location (postcode)'
-          : q.subject === 'media'
-            ? 'a photo, if easy, once'
-            : returning
-              ? 'whether this is about their earlier job or quote, naming it from the earlier_ facts, or something new; never ask what the job is as if they were new'
-              : `the job: ${q.unknowns.length > 1 ? `only one of these, the one that matters most, and leave the rest for later turns: ${q.unknowns.join('; ')}` : (q.unknowns[0] ?? 'more detail')}`
+      ? q.subject === 'timeframe'
+        ? 'their timeframe, lightly: "Is this urgent or any time in the next couple of weeks?". Their answer is optional and does not hold up the quote; promise no date'
+        : q.subject === 'anything_else'
+          ? `whether that is everything, in these words: "${JOB_LIST_QUESTION}"`
+          : q.subject === 'postcode'
+            ? 'their location (postcode)'
+            : q.subject === 'media'
+              ? 'a photo, if easy, once'
+              : returning
+                ? 'whether this is about their earlier job or quote, naming it from the earlier_ facts, or something new; never ask what the job is as if they were new'
+                : `the job: ${q.unknowns.length > 1 ? `only one of these, the one that matters most, and leave the rest for later turns: ${q.unknowns.join('; ')}` : (q.unknowns[0] ?? 'more detail')}`
       : null;
     if (question) lines.push(`- this turn: ask one question about ${question}`);
     else if (

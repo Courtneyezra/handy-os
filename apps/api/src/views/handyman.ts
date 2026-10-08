@@ -115,6 +115,7 @@ export async function handymanWork(
     if (!record) continue;
     const version = versions.get(offer.jobId);
     const payPence = version && settings ? payOf(version, settings.handymanLabourSharePercent) : null;
+    if (payPence === null) continue;
     view.offers.push({
       offerId: offer.offerId,
       job: record.card,

@@ -12,6 +12,7 @@ import { openEnquiryJob } from '@handy-os/desk';
 import { loadV1Journeys, playJourney, type JourneyDoor, type BeatObservation } from '@handy-os/evals';
 import { loadPrincipal } from '@handy-os/identity';
 import { startOfferChain, respondToOffer, type JobMatcher, type ChainStep } from '@handy-os/orchestration';
+import { priceTestJob } from '@handy-os/quoting/testing';
 import { eq } from 'drizzle-orm';
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -87,6 +88,7 @@ it('plays the completed-job rebooking journey', async () => {
         expect(await t.admin('select id from quotes where job_id = $1', [newJobId])).toEqual([]);
         expect(await t.admin('select id from tasks where job_id = $1', [newJobId])).toEqual([]);
       } else if (beat.do === 'run') {
+        await inBusiness((scope) => priceTestJob(scope, newJobId));
         offer = await inBusiness((scope) =>
           startOfferChain(scope, { jobId: newJobId, by: BY }, NOW, { match }),
         );
