@@ -94,6 +94,48 @@ prototype has a first heads-up mock in the side-by-side view; it was not iterate
 - On a small phone the AI summary runs under the Accept bar. Options: merge the pills and chips into
   one row (recommended), cap the summary at two lines, or drop the day-total pill.
 
+## Then: the price and scope screen (after he accepts)
+
+Approved the same day, after the offer. The prototype is `apps/web/e2e/QuoteVariants.tsx`; open
+`http://127.0.0.1:4173/__variants?s=quote&v=b` at phone width (`?s=quote` alone shows the three
+layouts compared; the founder chose B, one line at a time). It replaces today's quote check on the
+same `/jobs/:id` page. The pay in the prototype moves by a stand-in amount; the real screen calls the
+live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
+
+- **Header**: "Price and scope", his pay large and live, a "+£15" / "−£8" pill for the change, the
+  job in a few words. Never the customer's price.
+- **One line per page, swiped** (scroll snap, like the offer's photos), with progress dots and
+  "Line 1 of 2". Each page: the line title, the customer's photo for that line (photos carry a
+  `taskId`), what is included as the customer will read it, a big time stepper, then materials.
+- **Step track** under the stepper: five marks, two steps either side of the usual time. The inner
+  marks show their times; the outer two show their times with a rabbit (shorter) and a tortoise
+  (longer) under them, greyed until reached. The outer marks are outside his envelope: reaching one
+  puts a "Goes to Ben" pill on the line.
+- **The usual time is worded around other handymen**: "Most handymen take this" / "Most handymen
+  take 1h", and "Most · 1h" on the track, but only when real data backs it (below). Otherwise "Usually
+  takes 1h" and "Usual · 1h". Never claim what other handymen do from the AI estimate alone.
+- **Materials**, labelled "paid back to you" (they do not change his pay): each a pill with − and +
+  built in (44px each), nought removes it. "+ Add" opens a short list of likely materials for the
+  job's category, one tap each, and "Search the full list" under them.
+- "Back" and "Not needed? Remove" at the foot of each page.
+- **Primary button**: "Looks right · next line", then "Looks right · review" on the last line. No
+  skip: the only way to send is through every line.
+- **Review page**: the quote as the customer will see it (each line with its time, tap to jump back
+  to it; "Not included"), "+ Add work from the list", then **Send quote** (or "Send to Ben first"
+  when a line is outside) and "Ask Ben".
+
+Backend this screen needs, all small and read-only except the first:
+
+1. **Typical real time per kind of work.** From the progress events (arrived, signed off), the median
+   time handymen actually took, per SKU or job category. Count only jobs where the time can be
+   attributed: single-line jobs, or apportion multi-line jobs by estimate. Expose it with the number
+   of jobs behind it; the screen says "Most handymen" only above a threshold (suggest 10 jobs).
+2. **Per line wording** on `HandymanQuoteView`: what is included and what is not (the engine already
+   stores assumptions and not-included; the view does not send them).
+3. **A services catalogue** on the view for "Add work from the list" (today `catalogue` is materials
+   only). The decision route already accepts `add`, `remove`, `assumptions` and `notIncluded`.
+4. **Likely materials** per job category, for the quick-add list (the price list, filtered).
+
 ## Rules that still apply
 
 `AGENTS.md` throughout. packages/ui components and tokens only, 44px targets, visible focus, never
