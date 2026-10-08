@@ -158,7 +158,7 @@ const MEDIA: Record<string, Media[]> = {
   ],
   wall: [{ src: holePhoto, alt: 'The hole in the hallway wall' }],
 };
-const BASE = 8800;
+const BASE = 6250; // 2h 30m at a £200, 8-hour day
 const PER_STEP = 750;
 const QUICK: Record<string, string[]> = {
   tap: ['PTFE tape, 12m roll', 'Tap washers, pack of 10', 'Flexible tap connector'],

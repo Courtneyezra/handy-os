@@ -110,6 +110,8 @@ const css = `
 .v-dayhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:-6px}
 .v-fill{white-space:nowrap;font-size:28px;font-weight:800;line-height:1.1;color:var(--white)}
 .v-payside{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.v-paybig{font-size:30px;font-weight:800;line-height:1;color:var(--amber-400)}
+.v-paynote{font-size:12px;color:var(--slate-400)}
 .v-payline{font-size:12px;color:var(--slate-400)}
 .v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
 .v-payside .v-range{width:120px}
@@ -607,30 +609,14 @@ function C(s: S) {
         <div className="v-dayhead">
           <span className="v-est">Wanted this week</span>
           {(s.days ?? 1) > 1 ? (
-            <div className="v-payside" aria-label="Estimated pay £400, £350 to £450 after your check">
-              <span className="v-payline">
-                <b>£400</b> est.
-              </span>
-              <span className="v-range" aria-hidden="true">
-                <i>£350</i>
-                <b>
-                  <u style={{ left: '50%' }} />
-                </b>
-                <i>£450</i>
-              </span>
+            <div className="v-payside" aria-label="Estimated pay £400 at your Standard day rate">
+              <b className="v-paybig">£400</b>
+              <span className="v-paynote">est. · Standard day rate</span>
             </div>
           ) : (
-            <div className="v-payside" aria-label="Estimated pay £96, £88 to £104 after your check">
-              <span className="v-payline">
-                <b>£96</b> est.
-              </span>
-              <span className="v-range" aria-hidden="true">
-                <i>£88</i>
-                <b>
-                  <u style={{ left: `${((96 - 88) / (104 - 88)) * 100}%` }} />
-                </b>
-                <i>£104</i>
-              </span>
+            <div className="v-payside" aria-label="Estimated pay £63 at your Standard day rate">
+              <b className="v-paybig">£63</b>
+              <span className="v-paynote">est. · Standard day rate</span>
             </div>
           )}
         </div>
