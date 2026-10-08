@@ -138,23 +138,25 @@ const moment: OfferMoment = {
 
 describe('the words', () => {
   it('names a day once and drops ":00" from a time on the hour', () => {
-    expect(slotsInWords(slots(TUESDAY))).toBe('Tuesday 29 September at 10:30am, 11am or 11:30am');
+    expect(slotsInWords(slots(TUESDAY))).toBe('Tuesday 29 September about 10:30am, 11am or 11:30am');
     // Friday late afternoon runs over the weekend into Monday.
-    expect(slotsInWords(slots(FRIDAY))).toBe('Friday 2 October at 5pm or 5:30pm, or Monday 5 October at 8am');
+    expect(slotsInWords(slots(FRIDAY))).toBe(
+      'Friday 2 October about 5pm or 5:30pm, or Monday 5 October about 8am',
+    );
   });
 
   it('offers now only when it can ring, and photos always', () => {
     const s = slots(TUESDAY);
     expect(offerLineText(true, s)).toBe(
-      "Would a quick call help? I can ring you now, or on Tuesday 29 September at 10:30am, 11am or 11:30am. Or if it's easier, send a few photos here instead.",
+      "Want me to give you a call? I could ring Tuesday 29 September about 10:30am, 11am or 11:30am, or now if that suits. Or if it's easier, send a few photos here instead.",
     );
     expect(offerLineText(false, s)).toBe(
-      "Would a quick call help? I can ring you on Tuesday 29 September at 10:30am, 11am or 11:30am. Or if it's easier, send a few photos here instead.",
+      "Want me to give you a call? I could ring Tuesday 29 September about 10:30am, 11am or 11:30am. Or if it's easier, send a few photos here instead.",
     );
     expect(pickLineText(s, true)).toBe(
-      'Sorry, that time has just gone. Which time suits you: Tuesday 29 September at 10:30am, 11am or 11:30am?',
+      'Sorry, that time has just gone. Which time suits you: Tuesday 29 September about 10:30am, 11am or 11:30am?',
     );
-    expect(bookedLineText(s[1]!)).toBe("Great, I'll ring you on Tuesday 29 September at 11am.");
+    expect(bookedLineText(s[1]!)).toBe("Great, I'll ring you on Tuesday 29 September about 11am.");
   });
 });
 
@@ -659,5 +661,17 @@ describe('saying when they are free is an answer to the offer (ranked fix 7)', (
       ),
     ).toBeNull();
     expect(readOfferAnswer('It is the kitchen one', offer)).toBeNull();
+  });
+});
+
+describe('casual hour replies', () => {
+  it('reads about 10, 10am and 10 as the offered hour without ringing now', () => {
+    const ten = slot('2026-09-29T09:00:00.000Z', 'Tuesday 29 September, 10:00am');
+    const file = fileWith();
+    recordOffer(file, { at: TUESDAY, turnId: 'outbound', nowOffered: true, slots: [ten] });
+    for (const answer of ['about 10', '10am', '10'])
+      expect(readOfferAnswer(answer, file.callOffer!)).toEqual({ kind: 'slot', slot: ten });
+    for (const answer of ['ten', 'about ten', 'ten am'])
+      expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
   });
 });

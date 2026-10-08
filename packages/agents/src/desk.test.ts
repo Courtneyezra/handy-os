@@ -2,9 +2,11 @@
  * The desk, driven through the stub door: scripted models, conversations in memory, a gate that
  * records what it was asked to send. No model is called and nothing is spent.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  customerTurnUnanswered,
+  coveredByReply,
   GUARD_NAMES,
   conversationCost,
   invariantViolations,
@@ -183,7 +185,13 @@ describe('what stops a turn before anything is composed', () => {
     const door = tapDoor(['never written'], {
       detectOptOut: (body) => (/^\s*stop\s*$/i.test(body) ? { keyword: 'STOP' } : null),
     });
-    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'STOP' });
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'STOP',
+      media: [
+        { id: 'stop-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
 
     expect(result.decision).toBe('hold');
     expect(door.models.calls).toHaveLength(0);
@@ -222,7 +230,20 @@ describe('what stops a turn before anything is composed', () => {
       since: new Date().toISOString(),
     };
     const calls = door.models.calls.length;
-    const second = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+    const second = await door.message({
+      from: DRAMA_PHONE,
+      text: 'NG9 2AB',
+      media: [
+        {
+          id: 'controlled-photo',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: null,
+          url: null,
+          description: null,
+        },
+      ],
+    });
 
     expect(second.result.delivered).toBe(false);
     expect(second.result.note).toMatch(/in control of this customer/);
@@ -444,9 +465,9 @@ describe('a subject for a lane that is not built yet', () => {
 
 const SLOTS: CallSlot[] = [
   {
-    startsAt: '2026-10-07T09:30:00.000Z',
+    startsAt: '2026-10-07T09:00:00.000Z',
     endsAt: '2026-10-07T10:00:00.000Z',
-    label: 'Wednesday 7 October, 10:30am',
+    label: 'Wednesday 7 October, 10:00am',
   },
   {
     startsAt: '2026-10-07T10:00:00.000Z',
@@ -514,8 +535,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
 
     expect(second.result.delivered).toBe(true);
-    expect(second.received.join('\n')).toMatch(/Would a quick call help\?/);
-    expect(second.received.join('\n')).toMatch(/Wednesday 7 October at 10:30am or 11am/);
+    expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
+    expect(second.received.join('\n')).toMatch(/Wednesday 7 October about 10am or 11am/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
     expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
     // The offer is this turn's one question: the postcode is not asked beside it.
@@ -569,7 +590,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       takenAs: 'slot',
       slotStartsAt: SLOTS[1]!.startsAt,
     });
-    expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October at 11am/);
+    expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October about 11am/);
   });
 
   it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
@@ -593,7 +614,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
 
     expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
-    expect(second.received.join('\n')).toMatch(/Would a quick call help\?/);
+    expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered' });
   });
 
@@ -650,7 +671,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(offer.booked).toEqual([SLOTS[1]]);
     expect(result.joined).toEqual(['turn_late']);
     expect(result.delivered).toBe(true);
-    expect(door.gate.sent.at(-1)!.body).toMatch(/I'll ring you on Wednesday 7 October at 11am/);
+    expect(door.gate.sent.at(-1)!.body).toMatch(/I'll ring you on Wednesday 7 October about 11am/);
   });
 
   it('holds the booked slot for a person to tell them when nothing can carry it', async () => {
@@ -669,9 +690,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
   it('records the reply that went, its offer and the times it showed, when the redelivered attempt reads the turn differently', async () => {
     const later: CallSlot[] = [
       {
-        startsAt: '2026-10-08T09:30:00.000Z',
+        startsAt: '2026-10-08T09:00:00.000Z',
         endsAt: '2026-10-08T10:00:00.000Z',
-        label: 'Thursday 8 October, 10:30am',
+        label: 'Thursday 8 October, 10:00am',
       },
     ];
     let reads = 0;
@@ -763,7 +784,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
-    expect(unsaved.turns.at(-1)!.body).toMatch(/Would a quick call help\?/);
+    expect(unsaved.turns.at(-1)!.body).toMatch(/Want me to give you a call\?/);
   });
 
   it("records a redelivered reply as gone, and its offer as made, when the gate's duplicate carries no words or lines", async () => {
@@ -939,9 +960,7 @@ describe('a customer asks whether the desk is a real person', () => {
   it('offers the next slots, not now, when no call can ring now', async () => {
     const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
     const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
-    expect(received.join(' ')).toBe(
-      'Would you like a call with Ben on Wednesday 7 October at 10:30am or 11am?',
-    );
+    expect(received.join(' ')).toBe('Want me to give you a call Wednesday 7 October about 10am or 11am?');
     expect(result.calls).toEqual([]);
     expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
@@ -955,7 +974,7 @@ describe('a customer asks whether the desk is a real person', () => {
     const door = tapDoor(['Yes I am a person.'], { callOffer: offer });
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
     expect(received.join(' ')).toBe(
-      'Would you like a call with Ben now, or on Wednesday 7 October at 10:30am or 11am?',
+      'Want me to give you a call Wednesday 7 October about 10am or 11am, or now if that suits?',
     );
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
   });
@@ -1173,5 +1192,208 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
     expect(asked).toBe(1);
     expect(result.decision).toBe('none');
     expect(door.gate.sent).toHaveLength(sentBefore);
+  });
+});
+
+describe('media receipt before analysis', () => {
+  afterEach(() => vi.useRealTimers());
+  it('sends one receipt during pending analysis, then the composed reply', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    let started!: () => void;
+    const analysing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const door = tapDoor(["What's the postcode for the job?"], {
+      scoping: {
+        describe: async () => {
+          started();
+          await pending;
+          return {
+            ok: true,
+            description: 'A tap',
+            confidence: 'high',
+            model: 'fake',
+            usage: null,
+            durationMs: 0,
+          };
+        },
+      },
+    });
+    const reply = door.message({
+      from: DRAMA_PHONE,
+      text: '',
+      media: [
+        {
+          id: 'photo-receipt',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: '/tmp/fake-photo',
+          url: null,
+          description: null,
+        },
+      ],
+    });
+    await analysing;
+    expect(door.gate.sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(door.gate.sent.map((m) => m.body)).toEqual(["Got that, thanks. I'll have a look."]);
+    finish();
+    const completed = await reply;
+    const file = completed.file;
+    const incoming = completed.turn;
+    const receiptOnly = { ...file, turns: file.turns.slice(0, 2) };
+    expect(customerTurnUnanswered(receiptOnly, incoming.partyId)).toBe(true);
+    expect(coveredByReply(receiptOnly, incoming)).toBe(false);
+    expect(completed.result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(door.gate.sent[1]!.body).toMatch(/postcode/);
+    expect(coveredByReply(file, incoming)).toBe(true);
+    await door.desk.handleTurn(file, incoming);
+    expect(door.gate.sent).toHaveLength(2);
+    expect(door.gate.sent.filter((m) => m.body === "Got that, thanks. I'll have a look.")).toHaveLength(1);
+  });
+
+  it('sends only the composed reply for promptly answered media with a question', async () => {
+    vi.useFakeTimers();
+    const door = tapDoor(["Got the photo. What's the postcode for the job?"]);
+    const reply = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you fix this tap?',
+      media: [
+        {
+          id: 'prompt-photo',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: null,
+          url: null,
+          description: {
+            kind: 'image',
+            description: 'A tap',
+            confidence: 'high',
+            model: 'fake',
+            at: '2026-10-06T12:00:00Z',
+          },
+        },
+      ],
+    });
+    expect(reply.result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(1);
+    expect(door.gate.sent[0]!.body).toMatch(/photo/);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await door.desk.handleTurn(reply.file, reply.turn);
+    expect(door.gate.sent).toHaveLength(1);
+  });
+
+  it.each(['image', 'video'] as const)(
+    'allows a promise of more photos alongside a received %s',
+    async (kind) => {
+      const door = tapDoor(["No rush, I'll wait for the photos."], {
+        models: { router: () => routerReading({ turnKind: 'promise_of_more' }) },
+      });
+      const reply = await door.message({
+        from: DRAMA_PHONE,
+        text: "I'll send photos of the other room later",
+        media: [
+          {
+            id: 'received-media',
+            kind,
+            mime: kind === 'image' ? 'image/jpeg' : 'video/mp4',
+            path: null,
+            url: null,
+            description: {
+              kind,
+              description: 'A room',
+              confidence: 'high',
+              model: 'fake',
+              at: '2026-10-06T12:00:00Z',
+            },
+          },
+        ],
+      });
+      expect(reply.result, JSON.stringify(reply.result)).toMatchObject({ delivered: true });
+      expect(reply.result.composerCalls).toBe(1);
+      expect(reply.received.join(' ')).toMatch(/wait for the photos/);
+      expect(reply.file.held).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    { intent: 'stop_messaging', party: 'customer' },
+    { intent: 'not_a_customer', party: 'someone_else' },
+    { intent: 'sales', party: 'someone_else' },
+  ])('sends no receipt when the router reads $intent', async ({ intent, party }) => {
+    let analysed = false;
+    const door = tapDoor(['never written'], {
+      models: {
+        router: () => routerReading({ intent, party, asks: [{ intent, words: 'do not contact me again' }] }),
+      },
+      scoping: {
+        describe: async () => {
+          analysed = true;
+          return { ok: false, reason: 'fake analysis unavailable' };
+        },
+      },
+    });
+    const reply = await door.message({
+      from: DRAMA_PHONE,
+      text: 'The damage shown in this picture covers the whole room and I have already made other arrangements to repair it, so do not contact me again.',
+      media: [
+        {
+          id: 'silent-media',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: '/tmp/fake-photo',
+          url: null,
+          description: null,
+        },
+      ],
+    });
+    expect(reply.result.delivered).toBe(false);
+    expect(door.gate.asked).toHaveLength(0);
+    expect(door.calls('specialist')).toBe(0);
+    expect(door.calls('composer')).toBe(0);
+    expect(analysed).toBe(false);
+  });
+
+  it('allows waiting for another angle after an earlier photo arrived', async () => {
+    const door = tapDoor(['Got it.', "No rush, I'll wait for the photos."], {
+      models: {
+        router: ({ n }) => routerReading({ turnKind: n === 1 ? 'enquiry' : 'promise_of_more' }),
+      },
+    });
+    await door.message({
+      from: DRAMA_PHONE,
+      text: '',
+      media: [
+        { id: 'earlier-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
+    const later = await door.message({ from: DRAMA_PHONE, text: "I'll send another angle" });
+    expect(later.result.delivered).toBe(true);
+    expect(later.received.join(' ')).toMatch(/wait for the photos/);
+  });
+
+  it('uses one composed acknowledgement for a promptly answered video, including retries', async () => {
+    const door = tapDoor(['Got it.']);
+    const { file, turn } = await door.message({
+      from: DRAMA_PHONE,
+      text: '',
+      media: [
+        {
+          id: 'video-receipt',
+          kind: 'video',
+          mime: 'video/mp4',
+          path: null,
+          url: null,
+          description: null,
+        },
+      ],
+    });
+    await door.desk.handleTurn(file, turn);
+    expect(door.gate.sent).toHaveLength(1);
   });
 });

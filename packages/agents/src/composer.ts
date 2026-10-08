@@ -249,7 +249,7 @@ export const COMPOSER_SYSTEM = [
   '- Never say or hint that you are an assistant, a bot, AI or automated. No disclosure line.',
   '',
   'How to sound:',
-  "- Like a person typing on WhatsApp: warm, plain, brief. Mirror the customer's language and register. Contractions are fine.",
+  "- Like a person typing on WhatsApp: warm, plain, brief. Sound like a friendly UK handyman. Use contractions and everyday words: 'Got that', 'No worries', 'give you a ring'. Mirror the customer's language without adding promises.",
   '- Not a paragraph. Break the reply into bubbles the way a person separates messages: put a blank line between bubbles.',
   '- A thanks or an ok gets one bubble of a few words, about 60 characters. One answer or one question gets at most two bubbles and about 230 characters in all. Three bubbles only when you are answering two things. Each bubble is one thought.',
   "- A question turn is a few words of acknowledgement, then the question: two bubbles at most. A photo mention rides at the end of the question's bubble, never in a bubble of its own.",
@@ -910,6 +910,8 @@ export function buildComposerUser(input: ComposeInput): string {
   lines.push(
     `Turn kind: ${route.turnKind}. Subjects: ${route.subjects.join(', ')}. Exceptions: ${route.exceptions.join(', ') || 'none'}.`,
   );
+  if (turn.media.length)
+    lines.push(`Media received on this turn: ${mediaCountLabel(turn.media)}. Analysis may still be pending.`);
   // Greet once per conversation (T11): whether anything has already gone to them on this file is read from the thread, not left to the model.
   // On email the sender writes the greeting.
   if (composerChannelFor(party, turn, input.now ?? new Date(), input.channel) !== 'email')

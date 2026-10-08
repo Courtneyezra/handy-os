@@ -658,7 +658,7 @@ describe('lexicon', () => {
       expect(offersCall(past), past).toBeNull();
     expect(scopingQuestionCount('As we spoke about on the phone, could you send a photo?')).toBe(1);
     expect(scopingQuestionCount('As we talked about on the phone, could you send a photo?')).toBe(1);
-    expect(scopingQuestionCount('Would a quick call help?')).toBe(0);
+    expect(scopingQuestionCount('Want me to give you a call?')).toBe(0);
     expect(textAsks('If it is easy, could you send a photo?', 'media')).toBe(true);
     expect(textAsks('No worries about photos, what size is the tile?', 'media')).toBe(false);
     // Thanks for media in one clause and a job question in another is no ask for media.

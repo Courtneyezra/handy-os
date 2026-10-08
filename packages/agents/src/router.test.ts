@@ -1372,7 +1372,7 @@ describe("the composer's brief", () => {
 describe('a photo and a video in one customer turn', () => {
   // Round 8: the customer sends a photo, then a video of the leak, inside the quiet window, so the desk reads one turn.
   // The thread named only the first kind ("[2 images: ...]"), so the reply thanked for two photos.
-  const shot = (id: string, kind: TurnMedia['kind'], description: string): TurnMedia => ({
+  const shot = (id: string, kind: 'image' | 'video', description: string): TurnMedia => ({
     id,
     kind,
     mime: kind === 'image' ? 'image/jpeg' : 'video/mp4',

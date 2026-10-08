@@ -1,3 +1,4 @@
+import { withoutDashPunctuation } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -327,7 +328,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       purpose,
     });
 
-  const body = message.body.trim();
+  let body = message.body.trim();
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
@@ -395,6 +396,19 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     }
   }
 
+  if (
+    (message.sender === 'agent.desk' || message.sender === 'system.call_bridge') &&
+    (channel === 'whatsapp' || channel === 'sms')
+  ) {
+    const keep = [
+      ...lines.data.filter((line) => line.kbId !== null).map((line) => line.text),
+      ...Object.values(message.template?.variables ?? {}),
+    ];
+    body = withoutDashPunctuation(body, keep);
+    lines.data = lines.data.map((line) =>
+      line.kbId !== null ? line : { ...line, text: withoutDashPunctuation(line.text, keep) },
+    );
+  }
   const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to

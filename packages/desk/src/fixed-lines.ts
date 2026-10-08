@@ -85,7 +85,7 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // admin has reviewed the `MISSED_CALL_LINE_ID` row. It is the one line that does promise to come
   // back, because the page requires it and a reminder on Ben's list keeps it (`§missed`, X39,
   // answer 162); it carries no timing word, and it is the any-admin class, so it never waits on Ben.
-  missed_call: 'Sorry we missed your call, this is Handy Services. We will call you back.',
+  missed_call: "Sorry we missed your call, this is Handy Services. We'll call you back.",
   // The two lines after a bridged call that did not connect (bridge/bridge-follow-up.ts; the
   // captain's answer 250, 28 Sep 2026): Ben missed the ring and the one retry, so the customer is
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked

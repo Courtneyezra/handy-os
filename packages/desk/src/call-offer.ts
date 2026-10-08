@@ -158,7 +158,7 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
     if (last && last.day === day) last.times.push(time);
     else days.push({ day, times: [time] });
   }
-  const each = days.map((d) => `${d.day} at ${joinOr(d.times)}`);
+  const each = days.map((d) => `${d.day} about ${joinOr(d.times)}`);
   return each.length <= 1 ? (each[0] ?? '') : `${each.slice(0, -1).join(', ')}, or ${each[each.length - 1]}`;
 }
 
@@ -167,22 +167,21 @@ export const PHOTOS_INSTEAD = "Or if it's easier, send a few photos here instead
 
 function callWhen(nowOk: boolean, slots: readonly CallSlot[]): string {
   const times = slotsInWords(slots);
-  return nowOk ? (times ? `now, or on ${times}` : 'now') : `on ${times}`;
+  return nowOk ? (times ? `${times}, or now if that suits` : 'now if that suits') : `${times}`;
 }
 
 /** The offer (answer 250): the call now where it can ring, the three slots, or photos. */
 export function offerLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  return `Would a quick call help? I can ring you ${callWhen(nowOk, slots)}. ${PHOTOS_INSTEAD}`;
+  return `Want me to give you a call? I could ring ${callWhen(nowOk, slots)}. ${PHOTOS_INSTEAD}`;
 }
 
 /** A question about whether we are a real person, answered with a call with Ben: now where it can ring, else the slots. */
 export function realPersonLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  return `Would you like a call with Ben ${callWhen(nowOk, slots)}?`;
+  return `Want me to give you a call ${callWhen(nowOk, slots)}?`;
 }
 
 /** The one gentle nudge (answer 250: "call or photos"). */
-export const CALL_OFFER_NUDGE_LINE =
-  'Just checking in: would a quick call suit you, or would you rather send a few photos here?';
+export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call, or would photos be easier?';
 /** A call now, rung. */
 export const CALL_NOW_LINE = "Great, I'll give you a ring now.";
 
@@ -193,13 +192,13 @@ export function pickLineText(slots: readonly CallSlot[], slotGone: boolean): str
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
 export function benOnAJobLineText(slots: readonly CallSlot[]): string {
-  return `Sorry, Ben's on a job right now. ${pickLineText(slots, false)} ${PHOTOS_INSTEAD}`;
+  return `Sorry, I'm on a job right now. ${pickLineText(slots, false)} ${PHOTOS_INSTEAD}`;
 }
 
 /** The slot, booked. */
 export function bookedLineText(slot: CallSlot): string {
   const { day, time } = slotParts(slot);
-  return `Great, I'll ring you on ${day} at ${time}.`;
+  return `Great, I'll ring you on ${day} about ${time}.`;
 }
 
 export function callOfferLine(kind: CallOfferLineKind, text: string): FixedLine {
@@ -392,6 +391,9 @@ const RE_BARE_NUMBER = /^\s*(?:option\s*|number\s*)?([1-3])\s*[.!]?\s*(?:please)
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
+function callTimeWords(text: string): string {
+  return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
+}
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 /** What a slot pick names: a time, a day or an ordinal, taken out before `slotPickOnly` reads the rest. */
 const RE_SLOT_NAMING = new RegExp(
@@ -421,6 +423,7 @@ const SLOT_WORDS = new Set([
 
 /** Whether the turn is only a slot picked: a bare 1, 2 or 3, or once one call phrase and the time, day or ordinal is out, every word left is a yes, politeness or a slot word. */
 function slotPickOnly(text: string): boolean {
+  text = callTimeWords(text);
   if (RE_BARE_NUMBER.test(text)) return true;
   const rest = normalised(text.replace(RE_TIME, ' ').replace(RE_SLOT_NAMING, ' '))
     .replace(RE_CALL_PHRASE, ' ')
@@ -434,6 +437,7 @@ function slotPickOnly(text: string): boolean {
 
 /** Every hour and minute the text names, each with whether it said am or pm. */
 function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
+  text = callTimeWords(text);
   const out: Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> = [];
   for (const m of Array.from(text.matchAll(RE_TIME))) {
     if (m[1]) out.push({ hour: Number(m[2]), minute: 30, meridiem: null });

@@ -1003,13 +1003,26 @@ export function lastTurn(file: CaseFile): Turn | null {
   return file.turns[file.turns.length - 1] ?? null;
 }
 
+export const MEDIA_RECEIPT_TEXT = "Got that, thanks. I'll have a look.";
+
+export function isMediaReceipt(turn: Turn): boolean {
+  return (
+    turn.direction === 'outbound' &&
+    turn.approver === 'agent:desk' &&
+    turn.body === MEDIA_RECEIPT_TEXT &&
+    turn.answers?.length === 1 &&
+    turn.answers[0]!.startsWith('media:')
+  );
+}
+
 /**
  * Whether the party has written something the desk's replies to them have not answered: an inbound
  * turn after the newest turn any reply to them answered. A reply the desk wrote records the messages
  * it answered (`Turn.answers`), so a message that landed while that reply was being written - after
  * the turn it answers, before it was sent, so before it on the file - still counts; a reply with no
  * record (a person's own words, a reply written before the record) answers everything before it.
- * True when nothing has been sent to the party yet. The one-reply guard's question.
+ * A media receipt acknowledges arrival only and does not answer the turn.
+ * True when no answering reply has been sent to the party yet. The one-reply guard's question.
  */
 export function customerTurnUnanswered(file: CaseFile, partyId: string): boolean {
   const upTo = answeredUpTo(file, partyId);
@@ -1029,7 +1042,7 @@ function answeredUpTo(file: CaseFile, partyId: string): number | null {
   const index = new Map(file.turns.map((t, i) => [t.id, i]));
   let answeredTo: number | null = null;
   file.turns.forEach((t, i) => {
-    if (t.partyId !== partyId || t.direction !== 'outbound') return;
+    if (t.partyId !== partyId || t.direction !== 'outbound' || isMediaReceipt(t)) return;
     const upTo = t.answers ? Math.max(-1, ...t.answers.map((id) => index.get(id) ?? i)) : i;
     answeredTo = Math.max(answeredTo ?? -1, upTo);
   });
