@@ -78,6 +78,33 @@ interface Media {
 }
 /** The customer's photos and video for each line: a line may have several. */
 /** Why each line exists: the customer's own words and what the line was built from. Invented. */
+/** The whole conversation, redacted until the job is booked. Invented. */
+type Msg = { who: 'customer' | 'desk'; text: string };
+const THREAD: Msg[] = [
+  {
+    who: 'customer',
+    text: 'Hi, can you help with a few jobs? The kitchen tap has been dripping from the base for about a week, even when it is off.',
+  },
+  { who: 'desk', text: 'Yes, we can help. Could you send a photo of the tap and one under the sink?' },
+  { who: 'customer', text: 'Here you go. There is a little valve under there too.' },
+  {
+    who: 'customer',
+    text: 'Also, someone put a door handle through the hallway wall, about the size of a fist.',
+  },
+  { who: 'desk', text: 'Thanks. Do you want it painted too, or just made good?' },
+  {
+    who: 'customer',
+    text: 'Just patched please, I will paint it. Oh and the bathroom fan is really noisy, not sure if that is something you do?',
+  },
+  { who: 'desk', text: 'We can look at that too. Which area are you in?' },
+  { who: 'customer', text: '[Address hidden until the job is booked]' },
+];
+/** What the customer asked for, read from the whole thread, and the line that covers each. */
+const ASKS: { text: string; line: string | null; msg: number }[] = [
+  { text: 'Fix the dripping kitchen tap', line: 'tap', msg: 0 },
+  { text: 'Patch the hole in the hallway wall', line: 'wall', msg: 3 },
+  { text: 'The bathroom fan is really noisy', line: null, msg: 5 },
+];
 const WHY: Record<
   string,
   {
@@ -86,11 +113,13 @@ const WHY: Record<
     from: string[];
     reasoning: string;
     thread: { who: 'customer' | 'desk'; text: string }[];
+    msgs?: number[];
   }
 > = {
   tap: {
     said: 'The kitchen tap has been dripping from the base for about a week, even when it is off.',
     when: 'Their WhatsApp, Mon 5 Oct',
+    msgs: [0, 1, 2],
     from: ['Their message', '3 photos', '1 video'],
     reasoning:
       'A drip from the base when off usually means a worn cartridge. The photos show a single-lever mixer, so a 35mm cartridge swap.',
@@ -106,6 +135,7 @@ const WHY: Record<
   wall: {
     said: 'Someone put a door handle through the hallway wall, about the size of a fist.',
     when: 'Their WhatsApp, Mon 5 Oct',
+    msgs: [3, 4, 5],
     from: ['Their message', '1 photo'],
     reasoning:
       'A fist-sized hole in plasterboard is a patch, fill and sand. They did not ask for painting, so it is not included.',
@@ -349,6 +379,22 @@ const css = `
 .q-rassume{background:var(--amber-100);border-radius:10px;padding:8px 12px;margin-bottom:6px}
 .q-rassume .q-sub{color:var(--amber-800)}
 .q-rassume ul{margin:4px 0 0;padding-left:18px;list-style:disc;font-size:14px;color:var(--amber-800);display:flex;flex-direction:column;gap:2px}
+.q-topbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:8px 12px 0}
+.q-chatbtn,.q-askchat{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:none;color:var(--slate-300);cursor:pointer;flex:none}
+.q-chatbtn svg,.q-askchat svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.q-chatbtn:focus-visible,.q-askchat:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-full-sheet{top:0;border-radius:0;overflow-y:auto}
+.q-thread-all{padding-bottom:12px}
+.q-msg.hl{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-ask{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:var(--radius-inset);background:var(--slate-800)}
+.q-ask.miss{border:2px solid var(--amber-400)}
+.q-askmark{flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;background:var(--slate-700);color:var(--white)}
+.q-ask.ok .q-askmark{background:var(--good-bg);color:var(--good)}
+.q-ask.miss .q-askmark{background:var(--amber-400);color:var(--slate-900)}
+.q-asktext{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.q-asktext small{font-size:12px;color:var(--slate-400)}
+.q-ask.miss .q-asktext small{color:var(--amber-400);font-weight:700}
+.q-askact{display:flex;gap:12px}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -907,13 +953,22 @@ function TemplateBubble({ template }: { template: Template }) {
 }
 
 /** Everything he wants to see before he commits: size, his changes, the promise, the shopping, what next. */
-function ReadyReview({ lines, jump }: { lines: Line[]; jump: (i: number) => void }) {
+function ReadyReview({
+  lines,
+  jump,
+  openThread,
+}: {
+  lines: Line[];
+  jump: (i: number) => void;
+  openThread: (h: number[]) => void;
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const total = lines.reduce((t, l) => t + l.minutes, 0);
   const changed = lines.filter((l) => l.minutes !== l.ai);
   const shopping = lines.flatMap((l) => l.materials);
   return (
     <>
+      <AskedFor lines={lines} openThread={openThread} />
       <div className="q-sum" aria-label="The job at a glance">
         <span>
           <b>{lines.length}</b> {lines.length === 1 ? 'line' : 'lines'}
@@ -1049,7 +1104,7 @@ function ReadyReview({ lines, jump }: { lines: Line[]; jump: (i: number) => void
 }
 
 /** The evidence first: what the customer said, then what the line was built from. */
-function Why({ k }: { k: string }) {
+function Why({ k, openThread }: { k: string; openThread: (highlight: number[]) => void }) {
   const [open, setOpen] = useState(false);
   const w = WHY[k];
   if (!w) return null;
@@ -1078,9 +1133,9 @@ function Why({ k }: { k: string }) {
             {w.when}
           </span>
           <div className="q-thread">
-            {w.thread.map((m, i) => (
-              <p key={i} className={`q-msg ${m.who}`}>
-                {m.text}
+            {(w.msgs ?? []).map((i) => (
+              <p key={i} className={`q-msg ${THREAD[i]!.who}`}>
+                {THREAD[i]!.text}
               </p>
             ))}
           </div>
@@ -1088,9 +1143,106 @@ function Why({ k }: { k: string }) {
             How we read it
           </span>
           <p style={{ margin: 0, fontSize: 14, color: 'var(--slate-200)' }}>{w.reasoning}</p>
+          <button
+            className="q-link"
+            style={{ alignSelf: 'flex-start' }}
+            onClick={() => openThread(w.msgs ?? [])}
+          >
+            Whole conversation
+          </button>
         </div>
       )}
     </div>
+  );
+}
+
+/** The whole conversation, opened from anywhere; the part a line came from is highlighted. */
+function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => void }) {
+  const first = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    first.current?.scrollIntoView({ block: 'center' });
+  }, []);
+  return (
+    <div
+      className="q-sheet q-full-sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-label="The whole conversation"
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+    >
+      <div className="q-row">
+        <b style={{ fontSize: 17 }}>Conversation</b>
+        <Button variant="slate" block={false} autoFocus onClick={close}>
+          Close
+        </Button>
+      </div>
+      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+        Their WhatsApp · details hidden until booked
+      </span>
+      <div className="q-thread q-thread-all">
+        {THREAD.map((m, i) => (
+          <p
+            key={i}
+            ref={i === highlight[0] ? first : undefined}
+            className={`q-msg ${m.who}${highlight.includes(i) ? ' hl' : ''}`}
+          >
+            {m.text}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Everything the customer asked for, ticked against the line that covers it. */
+function AskedFor({ lines, openThread }: { lines: Line[]; openThread: (h: number[]) => void }) {
+  const [left, setLeft] = useState<string[]>([]);
+  return (
+    <div className="q-group">
+      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+        What they asked for
+      </span>
+      {ASKS.map((a) => {
+        const line = lines.find((l) => l.key === a.line);
+        const out = left.includes(a.text);
+        return (
+          <div key={a.text} className={`q-ask${line ? ' ok' : out ? '' : ' miss'}`}>
+            <span className="q-askmark" aria-hidden="true">
+              {line ? '✓' : out ? '–' : '!'}
+            </span>
+            <span className="q-asktext">
+              <b>{a.text}</b>
+              <small>
+                {line ? `Covered by: ${line.title}` : out ? 'Left out on purpose' : 'Not on the quote'}
+              </small>
+              {!line && !out && (
+                <span className="q-askact">
+                  <button className="q-link">+ Add it</button>
+                  <button className="q-link" onClick={() => setLeft([...left, a.text])}>
+                    Leave it out
+                  </button>
+                </span>
+              )}
+            </span>
+            <button
+              className="q-askchat"
+              onClick={() => openThread([a.msg])}
+              aria-label={`See where they said: ${a.text}`}
+            >
+              <ChatIcon />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChatIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5h16v11H9l-5 4z" />
+    </svg>
   );
 }
 
@@ -1113,6 +1265,7 @@ function B({ full }: { full?: boolean }) {
   const [unsureFor, setUnsureFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [viewing, setViewing] = useState<{ key: string; i: number } | null>(null);
+  const [threadAt, setThreadAt] = useState<number[] | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
   const [sendReady, setSendReady] = useState(false);
@@ -1137,13 +1290,19 @@ function B({ full }: { full?: boolean }) {
   const current = lines[at];
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
-      <div className="q-dots" aria-hidden="true" style={{ padding: '16px 0 0' }}>
-        {[...lines, null].map((l, i) => (
-          <i
-            key={i}
-            className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
-          />
-        ))}
+      <div className="q-topbar">
+        <span />
+        <div className="q-dots" aria-hidden="true">
+          {[...lines, null].map((l, i) => (
+            <i
+              key={i}
+              className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
+            />
+          ))}
+        </div>
+        <button className="q-chatbtn" onClick={() => setThreadAt([])} aria-label="The whole conversation">
+          <ChatIcon />
+        </button>
       </div>
       <div
         ref={track}
@@ -1184,7 +1343,7 @@ function B({ full }: { full?: boolean }) {
                 title={l.title}
                 open={(n) => setViewing({ key: l.key, i: n })}
               />
-              <Why k={l.key} />
+              <Why k={l.key} openThread={(h) => setThreadAt(h)} />
               <Capped title="Steps" items={l.steps} max={4} ordered />
               <Capped
                 title="Assumes"
@@ -1220,9 +1379,10 @@ function B({ full }: { full?: boolean }) {
         ))}
         <section className="q-body q-slide" aria-label="Review">
           {unsure.length === 0 ? (
-            <ReadyReview lines={lines} jump={go} />
+            <ReadyReview lines={lines} jump={go} openThread={(h) => setThreadAt(h)} />
           ) : (
             <>
+              <AskedFor lines={lines} openThread={(h) => setThreadAt(h)} />
               <div className="q-group">
                 <span className="q-sub q-ok">Ready to quote · {ready.length}</span>
                 {ready.length === 0 && <span className="q-none">Nothing yet</span>}
@@ -1307,6 +1467,7 @@ function B({ full }: { full?: boolean }) {
           )}
         </section>
       </div>
+      {threadAt && <ThreadSheet highlight={threadAt} close={() => setThreadAt(null)} />}
       {viewing && (
         <Viewer items={MEDIA[viewing.key] ?? []} start={viewing.i} close={() => setViewing(null)} />
       )}

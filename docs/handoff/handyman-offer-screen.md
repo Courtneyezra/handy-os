@@ -230,6 +230,29 @@ until the job is booked (decision C5 and the data protection rules), since custo
 address into the thread. The customer's words live in the conversation record, never in an event
 payload.
 
+### The whole conversation: where it is reachable
+
+Placed by the handyman's order of thinking (founder, 8 Oct 2026):
+
+- **Offer: not at all.** The AI summary is enough to decide, and before acceptance the thread is
+  bloat and a privacy risk.
+- **Each line: the excerpt** in Why this line, and at its end a **"Whole conversation"** link that
+  opens the full thread with this line's messages highlighted and scrolled into view.
+- **Anywhere in price and scope: a chat icon** (44px outline circle) at the right of the top bar,
+  beside the progress dots, opening the full thread. A symbol the onboarding wizard teaches.
+- **Review (both the ready and the not-sure versions): "What they asked for"** at the top. Every
+  request the customer made in the thread, each with: a tick and "Covered by: <line>"; or, when no
+  line covers it, an amber border, "!" and "Not on the quote" with "+ Add it" and "Leave it out"
+  ("Left out on purpose" afterwards). Each has a chat icon that opens the thread at the message it
+  came from. Removing a line turns its request into "Not on the quote". This is the check that
+  catches missed work before the quote goes.
+- **On the day: the full thread on the job sheet**, unredacted once booked.
+
+The full thread shown before booking is redacted (no address, full postcode, phone or email), shown
+as "[Address hidden until the job is booked]". Backend: scoping lists the customer's requests from
+the whole thread with the message each came from, and maps each to the quote line that covers it
+(or none); the view sends the requests, the mapping and the redacted thread.
+
 ### WhatsApp templates to submit for approval
 
 Every message on the not-sure routes leaves through the one outbound gate as an approved WhatsApp
