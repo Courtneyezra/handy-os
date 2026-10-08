@@ -300,7 +300,10 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   (`overscroll-behavior-x: contain`): a swipe on the photo moves the photos and stops at the last
   one; a swipe anywhere else moves to the next line. Prove this on a real iPhone (the iPhone
   journeys), not only in desktop emulation. No photos: a "No photos for this line" tile of the same
-  height. AI marks show on these photos too.
+  height. Each photo and video has a **full-screen button** (an expand icon, 44px, dark circle, top left;
+  accessible name "Full screen: <caption>"): it opens full screen at that item, swiped through the
+  rest with a "3 / 4" counter and the caption, video with controls; Close (focused on open) and Esc
+  close it. AI marks show on these photos too.
 - **Why this line** (between the media and Steps): the order follows how tradespeople decide
   (recognition-primed decision making, Klein): evidence first, then run the job in the head (steps),
   then what might not fit (assumes), then judge the time against what is typical. A box with an
@@ -493,7 +496,7 @@ existing extra-work flow covers a tap that turns out to need replacing.
 
 Founder, 8 Oct 2026: controls the handyman uses on every job can be symbols rather than explaining
 text, because an **onboarding wizard will show handymen how to navigate the app** (a separate piece
-of work; not built yet). So far that means: the bin to remove a line, the pencil to change materials,
+of work; not built yet). So far that means: the bin to remove a line, the pencil to change materials, the expand icon for full screen,
 the chevron to open the conversation, the rabbit and tortoise, the step dots. Each still has a full accessible name, a 44px
 target and a visible focus ring. The wizard must cover each of them; until it exists, consider a
 one-time hint on first use.

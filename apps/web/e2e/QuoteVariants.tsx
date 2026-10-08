@@ -410,6 +410,10 @@ const css = `
 .q-sdots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:5px;pointer-events:none}
 .q-sdots i{width:7px;height:7px;border-radius:50%;background:var(--white);opacity:.45}
 .q-sdots i.on{opacity:1}
+.q-expand{position:absolute;left:8px;top:8px;z-index:2;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--slate-900);color:var(--white);cursor:pointer}
+.q-expand svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.q-expand:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-fullview{position:fixed;inset:0;z-index:20;background:var(--slate-900);display:flex;flex-direction:column;color:var(--white)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -667,8 +671,64 @@ function MatChip({ name, qty, set }: { name: string; qty: number; set: (q: numbe
  * The line's photos and video, swiped in place. The strip keeps its own swipe (overscroll is
  * contained), so a swipe on the photo moves the photos and a swipe elsewhere moves the line.
  */
+/** Full screen over the whole phone, swiped through the line's photos and video. */
+function FullView({ items, start, close }: { items: Media[]; start: number; close: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(start);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTo({ left: start * el.clientWidth, behavior: 'instant' });
+  }, [start]);
+  return (
+    <div
+      className="q-fullview"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Customer photos and video, full screen"
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+    >
+      <div className="q-row" style={{ padding: '8px 12px' }}>
+        <span aria-live="polite">
+          {at + 1} / {items.length}
+        </span>
+        <Button variant="slate" block={false} autoFocus onClick={close}>
+          Close
+        </Button>
+      </div>
+      <div
+        ref={ref}
+        className="q-vtrack"
+        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+      >
+        {items.map((m, i) => (
+          <div key={i} className="q-vslide">
+            {m.clip ? (
+              <video
+                src={m.clip}
+                poster={m.src}
+                controls
+                autoPlay={i === start}
+                muted
+                loop
+                playsInline
+                aria-label={m.alt}
+              />
+            ) : (
+              <img src={m.src} alt={m.alt} />
+            )}
+          </div>
+        ))}
+      </div>
+      <p style={{ margin: 0, padding: '8px 16px 16px', fontSize: 14, color: 'var(--slate-300)' }}>
+        {items[at]?.alt}
+      </p>
+    </div>
+  );
+}
+
 function PhotoStrip({ items, title }: { items: Media[]; title: string }) {
   const [at, setAt] = useState(0);
+  const [full, setFull] = useState<number | null>(null);
   if (!items.length)
     return (
       <div className="q-mosaic q-m1 q-empty" role="note">
@@ -691,9 +751,15 @@ function PhotoStrip({ items, title }: { items: Media[]; title: string }) {
               <img src={m.src} alt={m.alt} />
             )}
             {m.clip && <span className="q-len">▶ {m.length}</span>}
+            <button className="q-expand" onClick={() => setFull(i)} aria-label={`Full screen: ${m.alt}`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+              </svg>
+            </button>
           </div>
         ))}
       </div>
+      {full !== null && <FullView items={items} start={full} close={() => setFull(null)} />}
       <span className="q-scount" aria-hidden="true">
         {at + 1} / {items.length}
       </span>
