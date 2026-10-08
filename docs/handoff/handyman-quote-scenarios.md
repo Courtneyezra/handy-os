@@ -232,3 +232,24 @@ His corrections are the scoping score: per task type, how often he taps Looks ri
 why he did not (wrong fix, a missing photo, a time change). Low scores point at the task type whose
 scoping questions need fixing. The 25 scenarios become scoping journeys first, handyman journeys
 second.
+
+## Scoping cannot know everything, so the quote carries the uncertainty (founder, 8 Oct 2026)
+
+A customer knows what they see, not what is behind the wall, and every question costs them effort.
+The aim is not certainty before the offer; it is **enough to price the likely case, with agreed rules
+for the rest**. For each thing a task type needs, the registry says which of three it is:
+
+1. **Ask**, only when it changes the price a lot and is easy for them: a photo of something they can
+   see ("the wall where the TV goes", "under the sink"), a product link, a yes or no. At most one
+   or two asks per enquiry, chosen by how much they move the price. Never a question a layperson
+   cannot answer ("is it plasterboard?").
+2. **Infer**, from what is already there: the photos, the house's age and type, what is usual for
+   this kind of job, and later what our finished jobs showed. Shown to him as an assumption.
+3. **Assume and cover**: price the likely case, write the assumption on the quote, and attach a
+   fallback the customer agrees to up front ("if there is no stud, heavy-duty fixings, about ½ hour
+   more"). Nobody is surprised and he has no reason to pad.
+
+Then **confirm on arrival**: in his first minutes on site he ticks the assumptions or taps the
+fallback that applies, and the customer approves it in one tap on their phone. Unknown-until-opened
+jobs sell as **inspect and fix if small**. Each finished job feeds back what was true, so the infer
+tier grows and the ask tier shrinks over time.
