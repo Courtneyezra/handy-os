@@ -112,6 +112,11 @@ const css = `
 .v-paybig{font-size:30px;font-weight:800;line-height:1;color:var(--amber-400)}
 .v-paynote{font-size:12px;color:var(--slate-400)}
 .v-priceunit{display:flex;flex-direction:column;gap:2px}
+.v-split{border:0;border-top:1px solid var(--slate-700);width:100%;margin:2px 0}
+.v-head-a .v-title{font-size:18px;color:var(--slate-200)}
+.v-head-b .v-priceunit{background:var(--slate-800);border-radius:var(--radius-inset);padding:12px 14px}
+.v-head-b .v-title{font-size:18px}
+.v-jobeyebrow{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--slate-300);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:-6px}
 .v-priceline{display:flex;align-items:baseline;gap:8px}
 .v-about{font-size:22px;font-weight:700;color:var(--amber-400)}
 .v-pricebig{font-size:56px;font-weight:800;line-height:1;color:var(--amber-400);letter-spacing:-1px}
@@ -227,6 +232,7 @@ function Foot({ onAccept }: { onAccept?: () => void }) {
 
 type S = {
   days?: number;
+  head?: string;
   ind?: string;
   full?: boolean;
   paused: boolean;
@@ -759,7 +765,12 @@ function C(s: S) {
           )}
         </div>
       )}
-      <div className="v-card">
+      <div className={`v-card v-head-${s.head ?? 'c'}`}>
+        {s.head === 'c' && (
+          <span className="v-jobeyebrow" title={(s.days ?? 1) > 1 ? BIG.title : JOB}>
+            {(s.days ?? 1) > 1 ? BIG.title : JOB}
+          </span>
+        )}
         <div
           className="v-priceunit"
           aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}.`}
@@ -776,9 +787,12 @@ function C(s: S) {
             <div className="v-ringcap">{s.paused ? 'Paused until 8am' : 'to decide'}</div>
           </div>
         )}
-        <h3 className="v-title" title={(s.days ?? 1) > 1 ? BIG.title : JOB}>
-          {(s.days ?? 1) > 1 ? BIG.title : JOB}
-        </h3>
+        {s.head === 'a' && <hr className="v-split" aria-hidden="true" />}
+        {s.head !== 'c' && (
+          <h3 className="v-title" title={(s.days ?? 1) > 1 ? BIG.title : JOB}>
+            {(s.days ?? 1) > 1 ? BIG.title : JOB}
+          </h3>
+        )}
         <span className="v-where">12 min drive · NG5 · wanted this week</span>
         <Picks which={(s.days ?? 1) > 1 ? 'big' : 'small'} />
         <Summary lines={(s.days ?? 1) > 1 ? BIG.lines : LINES} />
@@ -859,6 +873,7 @@ export function OfferVariants() {
         <C
           full
           days={Number(params.get('days') ?? 1)}
+          head={params.get('head') ?? 'c'}
           ind={params.get('ind') ?? 'both'}
           paused={flag('paused', false)}
           media={flag('media', true)}

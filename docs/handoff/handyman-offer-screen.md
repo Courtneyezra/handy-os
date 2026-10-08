@@ -24,7 +24,10 @@ These came out of it, and where anything later in this document conflicts, these
    `workWords(minutes)` gives the "for ..." form of the same plain scale ("an hour's work", "half a
    day's work", "a full day's work", "2 days' work"). The review then shows the final figure plainly,
    "Your pay £57", with no "about". The customer's timeframe sits in the location line ("12 min
-   drive · NG5 · wanted this week"). This replaces the top-right pay, the "est." notes and the
+   drive · NG5 · wanted this week"). **The job name sits above the price as a small uppercase label**
+   ("FIX TAP, PATCH WALL HOLE", 13px, heaviest weight, muted, one line), so the price is the only
+   headline and the block reads top to bottom as one sentence: the job, about £63 for 2½ hours'
+   work, 12 min away (founder chose this over a divider or a price panel, 8 Oct 2026). This replaces the top-right pay, the "est." notes and the
    separate time headline.
    **Pay shows as a plain number at his day rate** (founder, 8 Oct 2026, leaning to Handy-set
    tiered day rates: see the money decision note). Top right of the offer: "£63" (30px, heaviest
