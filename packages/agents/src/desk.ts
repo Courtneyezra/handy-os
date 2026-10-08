@@ -1959,7 +1959,7 @@ export class Desk implements DeskLike {
       const n = scopingQuestionCount(text);
       const failures = [...g.failures];
       if (
-        mediaReceived(file) &&
+        turn.media.length > 0 &&
         /\b(?:wait(?:ing)?\s+(?:for\s+)?(?:the\s+|your\s+)?(?:photos?|pictures?|images?|files?)|send\s+(?:the\s+|your\s+)?(?:photos?|pictures?|images?|files?))\b/i.test(
           text,
         )

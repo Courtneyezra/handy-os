@@ -126,6 +126,119 @@ function expectRefused(result: SendResult, reason: string) {
   expect(result).toMatchObject({ outcome: 'refused', reason });
 }
 
+describe('outbound punctuation at the one gate', () => {
+  const body = 'Got that — thanks. A follow-up - about 9–5, at NG9-2AB. Yes – fine.';
+  const expected = 'Got that, thanks. A follow-up, about 9-5, at NG9-2AB. Yes, fine.';
+
+  it.each(['whatsapp', 'sms'] as const)(
+    'normalizes automated desk text on %s and preserves signed lines',
+    async (channel) => {
+      const customer = await whatsappCustomer(seeded.first);
+      const signed = 'Sorry — that needs Ben.';
+      const message = reply(customer.partyId, {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'tone-test',
+        channel,
+        body: `${body}\n\n${signed}`,
+        lines: [{ kind: 'complaint', text: signed, kbId: 'signed' }],
+      });
+      const result = await send(message, seeded.first);
+      expect(result.outcome).toBe('sent');
+      expect(providers.messaging.sent.at(-1)?.body).toBe(`${expected}\n\n${signed}`);
+      if (result.outcome !== 'sent') return;
+      const [row] = await t.admin('select body, lines from turns where id = $1', [result.turnId]);
+      expect(row).toMatchObject({ body: `${expected}\n\n${signed}`, lines: [{ text: signed }] });
+      expect(await send(message, seeded.first)).toMatchObject({
+        duplicate: true,
+        body: `${expected}\n\n${signed}`,
+      });
+    },
+  );
+
+  it.each(['whatsapp', 'sms'] as const)('preserves human text on %s', async (channel) => {
+    const customer = await whatsappCustomer();
+    expect((await send(reply(customer.partyId, { channel, body }))).outcome).toBe('sent');
+    expect(providers.messaging.sent.at(-1)?.body).toBe(body);
+  });
+
+  it('preserves a handyman’s own words', async () => {
+    expect(
+      (
+        await send(
+          reply(seeded.first.parties.customer, {
+            sender: 'contractor.message',
+            approver: partyActor(seeded.first.parties.contractor),
+            channel: 'sms',
+            body,
+          }),
+          seeded.first,
+        )
+      ).outcome,
+    ).toBe('sent');
+    expect(providers.messaging.sent.at(-1)?.body).toBe(body);
+  });
+
+  it('normalizes default fixed-line text and keeps it on an SMS fallback', async () => {
+    const customer = await whatsappCustomer(seeded.first);
+    providers.messaging.failNext('whatsapp', customer.phone, 63003);
+    const result = await send(
+      reply(customer.partyId, {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        runId: 'fallback-tone-test',
+        body,
+        lines: [{ kind: 'call_offer', text: body, kbId: null }],
+      }),
+      seeded.first,
+    );
+    expect(result).toMatchObject({ outcome: 'sent', channel: 'sms', fellBack: true });
+    expect(providers.messaging.sent.at(-1)?.body).toBe(expected);
+  });
+
+  it('preserves automated email bodies and subjects', async () => {
+    const partyId = await typedParty([{ kind: 'email', value: 'tone-test@example.invalid' }]);
+    const subject = 'A tap — and a door';
+    expect(
+      (
+        await send(
+          reply(partyId, {
+            sender: 'system.call_bridge',
+            approver: systemActor('call_bridge'),
+            channel: 'email',
+            body,
+            subject,
+          }),
+        )
+      ).outcome,
+    ).toBe('sent');
+    expect(providers.email.sent.at(-1)).toMatchObject({ text: body, subject });
+  });
+
+  it('preserves template variables in the template and rendered body', async () => {
+    const customer = await whatsappCustomer(seeded.first);
+    const variable = 'Tap — kitchen';
+    expect(
+      (
+        await send(
+          reply(customer.partyId, {
+            sender: 'agent.desk',
+            approver: agentActor('desk'),
+            runId: 'template-tone-test',
+            body: `Got that — thanks. ${variable}`,
+            template: { id: 'tone-template', variables: { job: variable } },
+          }),
+          seeded.first,
+        )
+      ).outcome,
+    ).toBe('sent');
+    expect(providers.messaging.sent.at(-1)).toMatchObject({
+      body: `Got that, thanks. ${variable}`,
+      template: { variables: { job: variable } },
+    });
+  });
+});
+
 describe('a send that goes', () => {
   it('leaves from the business number, as WhatsApp inside the window, and is on the record before and after the wire', async () => {
     const customer = await whatsappCustomer();
@@ -937,24 +1050,5 @@ describe('what the provider reports afterwards', () => {
     );
     expect(elsewhere).toEqual({ outcome: 'unknown' });
     expect(wires(sent.phone)).toEqual(['whatsapp']);
-  });
-});
-
-describe('outbound punctuation at the one gate', () => {
-  it('normalizes manual and signed words on the wire, persisted lines and retries, preserving word and numeric hyphens', async () => {
-    const customer = await whatsappCustomer();
-    const body = 'Got that — thanks. A follow-up - about 9–5, at NG9-2AB. Yes – fine.';
-    const expected = 'Got that, thanks. A follow-up, about 9-5, at NG9-2AB. Yes, fine.';
-    const message = reply(customer.partyId, {
-      body,
-      lines: [{ kind: 'complaint', text: body, kbId: 'signed' }],
-    });
-    const result = await send(message);
-    expect(result.outcome).toBe('sent');
-    expect(providers.messaging.sent.at(-1)?.body).toBe(expected);
-    if (result.outcome !== 'sent') return;
-    const [row] = await t.admin('select body, lines from turns where id = $1', [result.turnId]);
-    expect(row).toMatchObject({ body: expected, lines: [{ text: expected }] });
-    expect(await send(message)).toMatchObject({ duplicate: true, body: expected });
   });
 });

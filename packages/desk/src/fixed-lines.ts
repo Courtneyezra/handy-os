@@ -3,9 +3,9 @@
  *
  * Five are Ben's own lines for what the desk does not take on or answer itself (behaviour.md answers
  * 21, 89, 169): gas, asbestos, a complaint, a refund, a trust doubt. Their reviewed wording lives in the
- * knowledge base (ported/knowledge-base.ts getFixedLine, reviewed rows only). The wording stays
- * as Ben signed it; the outbound gate normalizes dash punctuation for every sender. The guards
- * do not police his words. The defaults here stand in dry run until Ben has reviewed one; live,
+ * knowledge base (ported/knowledge-base.ts getFixedLine, reviewed rows only) and goes out exactly as
+ * Ben signed it, dashes and all (answer 205): no worker rewrites a sentence he approved, and the
+ * guards do not police his words. The defaults here stand in dry run until Ben has reviewed one; live,
  * the sender refuses a default for those five, so only words from his rows reach a customer. The gas,
  * complaint, refund and trust defaults are the words the captain chose for them (answer 89); the
  * asbestos default mirrors the gas line until Ben writes his own (A2). The Goal 1 lines below them are
@@ -239,9 +239,7 @@ export function mediaNoun(media: readonly TurnMedia[]): string | null {
     const n = media.filter((m) => m.kind === kind).length;
     return n === 0 ? null : n === 1 ? one : `${one}s`;
   };
-  const parts = [count('image', 'photo'), count('video', 'video'), count('file', 'file')].filter(
-    (p): p is string => !!p,
-  );
+  const parts = [count('image', 'photo'), count('video', 'video')].filter((p): p is string => !!p);
   return parts.length ? parts.join(' and the ') : null;
 }
 

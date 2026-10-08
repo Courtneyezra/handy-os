@@ -910,9 +910,9 @@ export function buildComposerUser(input: ComposeInput): string {
   lines.push(
     `Turn kind: ${route.turnKind}. Subjects: ${route.subjects.join(', ')}. Exceptions: ${route.exceptions.join(', ') || 'none'}.`,
   );
-  if (file.turns.some((t) => t.direction === 'inbound' && t.media.length))
+  if (turn.media.length)
     lines.push(
-      "Media has already arrived on this conversation, even if it hasn't been analysed. Never say you're waiting for photos or files, or ask them to send those again. An earlier promise to send photos has been fulfilled.",
+      "Photos or videos arrived on this turn, even if they haven't been analysed. Acknowledge this receipt; do not say you're waiting for this media or ask them to send it again. They may still promise to send more media later.",
     );
   // Greet once per conversation (T11): whether anything has already gone to them on this file is read from the thread, not left to the model.
   // On email the sender writes the greeting.

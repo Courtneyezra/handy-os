@@ -111,7 +111,6 @@ export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 export const DOCUMENT_KINDS = [
   'customer_photo',
   'customer_video',
-  'customer_file',
   'before',
   'after',
   'signature',

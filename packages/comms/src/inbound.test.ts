@@ -229,7 +229,7 @@ describe('an inbound WhatsApp or SMS', () => {
         ],
       }),
     );
-    expect(result).toMatchObject({ outcome: 'recorded', documents: 3, mediaSkipped: 0 });
+    expect(result).toMatchObject({ outcome: 'recorded', documents: 2, mediaSkipped: 1 });
     if (result.outcome !== 'recorded') return;
     const [turn] = await t.admin<{ media: string[] }>(`select media from turns where id = $1`, [
       result.turnId,
@@ -248,12 +248,6 @@ describe('an inbound WhatsApp or SMS', () => {
       {
         kind: 'customer_video',
         storage_key: 'provider/twilio/messages/MM1/media/ME2',
-        durability: 'local_only',
-        party_id: result.partyId,
-      },
-      {
-        kind: 'customer_file',
-        storage_key: 'provider/twilio/messages/MM1/media/ME3',
         durability: 'local_only',
         party_id: result.partyId,
       },
@@ -493,7 +487,7 @@ describe('an inbound email', () => {
         ],
       }),
     );
-    expect(withMedia).toMatchObject({ outcome: 'recorded', documents: 2, mediaSkipped: 0 });
+    expect(withMedia).toMatchObject({ outcome: 'recorded', documents: 1, mediaSkipped: 1 });
     const [turn] = await t.admin(`select body from turns where id = $1`, [
       (withMedia as { turnId: string }).turnId,
     ]);

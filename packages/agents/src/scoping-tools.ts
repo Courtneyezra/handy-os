@@ -98,7 +98,7 @@ export async function readTurnMedia(turn: Turn, deps: DescribeDeps = {}): Promis
   // Described together, not one after another (three photos took 27 seconds in a row on 16 Sep 2026); recorded in the turn's order.
   const results = await Promise.all(
     turn.media.map(async (m) => {
-      if (m.kind === 'file' || m.description || !m.path) return null;
+      if (m.description || !m.path) return null;
       const t0 = Date.now();
       const r = await describe({
         path: m.path,
@@ -111,7 +111,6 @@ export async function readTurnMedia(turn: Turn, deps: DescribeDeps = {}): Promis
     }),
   );
   turn.media.forEach((m, i) => {
-    if (m.kind === 'file') return;
     if (m.description) {
       out.described.push({
         mediaId: m.id,

@@ -1214,16 +1214,34 @@ describe('media receipt before analysis', () => {
     expect(door.gate.sent.map((m) => m.body).join(' ')).not.toMatch(/wait for the photos/);
   });
 
-  it('acknowledges a file that has no analyser or fetched path, once across a retry', async () => {
+  it('allows waiting for another angle after an earlier photo arrived', async () => {
+    const door = tapDoor(['Got it.', "No rush, I'll wait for the photos."], {
+      models: {
+        router: ({ n }) => routerReading({ turnKind: n === 1 ? 'enquiry' : 'promise_of_more' }),
+      },
+    });
+    await door.message({
+      from: DRAMA_PHONE,
+      text: '',
+      media: [
+        { id: 'earlier-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
+      ],
+    });
+    const later = await door.message({ from: DRAMA_PHONE, text: "I'll send another angle" });
+    expect(later.result.delivered).toBe(true);
+    expect(later.received.join(' ')).toMatch(/wait for the photos/);
+  });
+
+  it('acknowledges a video that has no fetched path, once across a retry', async () => {
     const door = tapDoor(['Got it.']);
     const { file, turn } = await door.message({
       from: DRAMA_PHONE,
       text: '',
       media: [
         {
-          id: 'file-receipt',
-          kind: 'file',
-          mime: 'application/pdf',
+          id: 'video-receipt',
+          kind: 'video',
+          mime: 'video/mp4',
           path: null,
           url: null,
           description: null,

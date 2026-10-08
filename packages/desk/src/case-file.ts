@@ -136,7 +136,7 @@ export type Direction = 'inbound' | 'outbound';
 
 export interface TurnMedia {
   id: string;
-  kind: 'image' | 'video' | 'file';
+  kind: 'image' | 'video';
   mime: string;
   /** Local path once downloaded; the adapter downloads on arrival. */
   path: string | null;
@@ -249,10 +249,10 @@ export function failedMediaFields(
  * and composer a video was a photo.
  */
 export function mediaCountLabel(media: readonly Pick<TurnMedia, 'kind'>[]): string {
-  return (['image', 'video', 'file'] as const)
+  return (['image', 'video'] as const)
     .map((kind) => {
       const n = media.filter((m) => m.kind === kind).length;
-      const noun = kind === 'image' ? 'photo' : kind === 'video' ? 'video' : 'file';
+      const noun = kind === 'image' ? 'photo' : 'video';
       return n ? `${n} ${noun}${n > 1 ? 's' : ''}` : '';
     })
     .filter(Boolean)

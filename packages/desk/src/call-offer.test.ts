@@ -665,11 +665,13 @@ describe('saying when they are free is an answer to the offer (ranked fix 7)', (
 });
 
 describe('casual hour replies', () => {
-  it('reads about 10, 10am and ten as the offered hour without ringing now', () => {
+  it('reads about 10, 10am and 10 as the offered hour without ringing now', () => {
     const ten = slot('2026-09-29T09:00:00.000Z', 'Tuesday 29 September, 10:00am');
     const file = fileWith();
     recordOffer(file, { at: TUESDAY, turnId: 'outbound', nowOffered: true, slots: [ten] });
-    for (const answer of ['about 10', '10am', 'ten'])
+    for (const answer of ['about 10', '10am', '10'])
       expect(readOfferAnswer(answer, file.callOffer!)).toEqual({ kind: 'slot', slot: ten });
+    for (const answer of ['ten', 'about ten', 'ten am'])
+      expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
   });
 });

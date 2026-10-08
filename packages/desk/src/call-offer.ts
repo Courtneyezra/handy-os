@@ -392,26 +392,7 @@ const RE_BARE_NUMBER = /^\s*(?:option\s*|number\s*)?([1-3])\s*[.!]?\s*(?:please)
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
 function callTimeWords(text: string): string {
-  const hours = [
-    'one',
-    'two',
-    'three',
-    'four',
-    'five',
-    'six',
-    'seven',
-    'eight',
-    'nine',
-    'ten',
-    'eleven',
-    'twelve',
-  ];
-  return text
-    .replace(
-      /\b(four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
-      (word) => `at ${hours.indexOf(word.toLowerCase()) + 1}`,
-    )
-    .replace(/\babout\s+(?=\d)/gi, 'at ');
+  return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 /** What a slot pick names: a time, a day or an ordinal, taken out before `slotPickOnly` reads the rest. */
