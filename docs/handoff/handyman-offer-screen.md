@@ -511,7 +511,7 @@ The whole ready review page **is the quote document**, always open (no disclosur
 headline at the top): any flag (a request no line covers) above it; then the paper quote from him:
 navy header with the wordmark and "QUOTE", his profile, "For Alex · Nottingham NG5", each line with
 its time and the Steps and assumptions toggle, Not included; and at the bottom, in place of a total,
-**his earnings in a dark band: "You earn · only you see this", "About £63", "for 2½ hours' work",
+**his earnings printed on the quote itself where a total would sit, under a navy rule, not in a separate band (founder, 8 Oct 2026): "You earn · only you see this", "About £63", "for 2½ hours' work",
 "+ £21.45 materials paid back"**, moving with his steps and redrafts. The customer's price never
 appears. The green all-clear row is gone (the quote itself shows all is well). Then **Send quote
 only** (no Ask Ben), in a bar exactly the same size and position as the line pages' Not sure /

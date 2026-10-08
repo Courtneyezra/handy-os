@@ -466,10 +466,12 @@ const css = `
 .q-doc .q-pline{padding:8px 0}
 .q-doctotal{display:flex;justify-content:space-between;align-items:center;margin:8px 0 0;padding:12px 14px;background:var(--slate-100);font-weight:800;color:var(--navy)}
 .q-docprice{font-size:13px;font-weight:600;color:var(--slate-500)}
-.q-docearn{display:flex;flex-direction:column;gap:2px;margin:10px 0 0;padding:14px;background:var(--slate-900);color:var(--white)}
-.q-earnlabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--slate-400)}
-.q-docearn .q-qprice{font-size:44px}
-.q-earnwork{font-size:20px;font-weight:800}
+.q-docearn{display:flex;flex-direction:column;gap:2px;margin:4px 14px 0;padding:12px 0 16px;border-top:2px solid var(--navy);color:var(--navy)}
+.q-earnlabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--slate-500)}
+.q-docearn .q-qabout{color:var(--amber-700)}
+.q-docearn .q-qprice{font-size:44px;color:var(--navy)}
+.q-earnwork{font-size:18px;font-weight:800}
+.q-docearn .q-qmat{color:var(--slate-500)}
 .q-fullquote{padding:0;gap:0;background:var(--white)}
 .q-fullquote .q-doc{border-radius:0;flex:1}
 .q-fullquote > .q-group{padding:10px 12px;background:var(--slate-900)}
