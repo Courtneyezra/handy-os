@@ -141,7 +141,7 @@ const ask = (
     photos: files,
     ...(sources ? { exceptionSources: sources } : {}),
     ...(drafts ? { draftQuotes: drafts } : {}),
-    ...(deliver ? { delivery: deliver } : {}),
+    ...(deliver ? { delivery: { ...deliver, publicSiteOrigin: 'https://quotes.example.invalid' } } : {}),
   }).request(`${ORIGIN}${path}`, {
     ...(method ? { method } : {}),
     headers: {
@@ -1731,8 +1731,8 @@ describe('the handyman’s quote', () => {
       },
     );
     expect(result).toMatchObject({ status: 'approved', sent: true });
-    expect(providers.messaging.sent).toEqual([]);
-    expect(providers.email.sent).toHaveLength(1);
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect(providers.email.sent).toHaveLength(0);
     const [link] = await withBusiness(t.db, seeded.first, (scope) =>
       scope.tx
         .select({ token: schema.quoteLinks.token })
@@ -1741,9 +1741,11 @@ describe('the handyman’s quote', () => {
           and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
         ),
     );
-    expect(providers.email.sent[0]).toMatchObject({
-      subject: 'Your quote',
-      text: `Your quote is ready: ${quoteLink(link!.token)}`,
+    expect(providers.messaging.sent[0]).toMatchObject({
+      template: {
+        id: 'HXe181e8dc98db5977824e58d7190b7af1',
+        variables: { '2': quoteLink(link!.token, 'https://quotes.example.invalid') },
+      },
     });
     expect(JSON.stringify(providers.email.sent)).not.toMatch(/£/);
   });
@@ -1857,8 +1859,13 @@ describe('the handyman’s quote', () => {
           and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
         ),
     );
-    expect(providers.email.sent).toHaveLength(1);
-    expect(providers.email.sent[0]).toMatchObject({ text: `Your quote is ready: ${quoteLink(link!.token)}` });
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect(providers.messaging.sent[0]).toMatchObject({
+      template: {
+        id: 'HXe181e8dc98db5977824e58d7190b7af1',
+        variables: { '2': quoteLink(link!.token, 'https://quotes.example.invalid') },
+      },
+    });
     const after = await read('deskExceptions', { as: 'operator' });
     const flagged = after.items.filter((item) => item.job?.jobId === jobId);
     expect(flagged.map((item) => item.kind)).toEqual(['receipt_to_check']);

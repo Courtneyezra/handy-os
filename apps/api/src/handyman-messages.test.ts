@@ -267,15 +267,14 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     const sent = HandymanMessageResult.parse(await preset.json());
     expect(sent).toMatchObject({
       outcome: 'sent',
-      channel: 'whatsapp',
+      channel: 'sms',
       body: 'On my way.',
       fellBackToSms: false,
     });
     expect(providers.messaging.sent.at(-1)).toMatchObject({
-      channel: 'whatsapp',
+      channel: 'sms',
       from: seeded.first.businessPhone,
       body: 'On my way.',
-      template: { id: 'on_my_way' },
     });
   });
 

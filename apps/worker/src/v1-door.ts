@@ -291,6 +291,7 @@ export function createV1Door(
     play.partyId = arrived.partyId;
     for (let pass = 0; pass < 3; pass++) {
       const done = await workDeskQueue(db, business, {
+        publicBaseUrl: 'https://quotes.example.invalid',
         providers,
         now,
         bridge,
@@ -747,6 +748,7 @@ export function createV1Door(
         if (decision.status === 'held') play.heldVersionId = decision.versionId;
         if (decision.status === 'approved') {
           const delivered = await deliverApprovedQuote(db, business, {
+            publicSiteOrigin: 'https://quotes.example.invalid',
             providers,
             now: now(),
             quoteId: decision.quoteId,
@@ -769,6 +771,7 @@ export function createV1Door(
         play.jobId = decision.jobId;
         if (beat.decision === 'approve' && decision.status === 'approved') {
           const delivered = await deliverApprovedQuote(db, business, {
+            publicSiteOrigin: 'https://quotes.example.invalid',
             providers,
             now: now(),
             quoteId: decision.quoteId,

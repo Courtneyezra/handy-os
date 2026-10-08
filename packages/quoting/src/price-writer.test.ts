@@ -1397,7 +1397,60 @@ describe('a receipt', () => {
 });
 
 describe('sending the approved quote', () => {
-  it('sends the link by email when WhatsApp is shut, with no price, and only once', async () => {
+  it('preserves free-text quote delivery within an open WhatsApp session', async () => {
+    const { jobId, quoteId, versionId } = await draftedJob();
+    const providers = createFakeProviders('session-quote-');
+    expect(
+      await deliverApprovedQuote(t.db, seeded.first, {
+        providers,
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: new Date(),
+      }),
+    ).toBe(true);
+    const wire = providers.messaging.sent[0];
+    expect(wire).toMatchObject({
+      channel: 'whatsapp',
+      body: expect.stringMatching(/^Your quote is ready: https:\/\/quotes\.example\.invalid\/q\//),
+    });
+    expect(wire).not.toHaveProperty('template');
+  });
+
+  it('refuses delivery with no public origin and creates no quote token', async () => {
+    const { jobId, quoteId, versionId } = await draftedJob();
+    const providers = createFakeProviders();
+    expect(await deliverApprovedQuote(t.db, seeded.first, { providers, jobId, quoteId, versionId })).toBe(
+      false,
+    );
+    expect(providers.messaging.sent).toEqual([]);
+    expect(providers.email.sent).toEqual([]);
+    const links = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select()
+        .from(schema.quoteLinks)
+        .where(
+          and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
+        ),
+    );
+    expect(links).toHaveLength(0);
+  });
+
+  it('builds links only from explicit public origins', () => {
+    expect(quoteLink('token', 'https://quotes.example.invalid/')).toBe(
+      'https://quotes.example.invalid/q/token',
+    );
+    for (const origin of [
+      '',
+      'javascript:alert(1)',
+      'https://quotes.example.invalid/path',
+      'https://user:password@quotes.example.invalid',
+    ])
+      expect(() => quoteLink('token', origin)).toThrow();
+  });
+
+  it('sends the approved link template when WhatsApp is shut, with no price, and only once', async () => {
     const { jobId, quoteId, versionId } = await draftedJob();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
@@ -1405,6 +1458,7 @@ describe('sending the approved quote', () => {
     });
     const providers = createFakeProviders();
     const input = {
+      publicSiteOrigin: 'https://quotes.example.invalid',
       providers,
       now: new Date(Date.now() + 48 * 60 * 60 * 1000),
       quoteId,
@@ -1412,8 +1466,8 @@ describe('sending the approved quote', () => {
       jobId,
     };
     expect(await deliverApprovedQuote(t.db, seeded.first, input)).toBe(true);
-    expect(providers.messaging.sent).toEqual([]);
-    expect(providers.email.sent).toHaveLength(1);
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect(providers.email.sent).toHaveLength(0);
     const [link] = await withBusiness(t.db, seeded.first, (scope) =>
       scope.tx
         .select({ token: schema.quoteLinks.token })
@@ -1422,13 +1476,15 @@ describe('sending the approved quote', () => {
           and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
         ),
     );
-    expect(providers.email.sent[0]).toMatchObject({
-      subject: 'Your quote',
-      text: `Your quote is ready: ${quoteLink(link!.token)}`,
+    expect(providers.messaging.sent[0]).toMatchObject({
+      template: {
+        id: 'HXe181e8dc98db5977824e58d7190b7af1',
+        variables: { '2': quoteLink(link!.token, 'https://quotes.example.invalid') },
+      },
     });
     expect(JSON.stringify(providers.email.sent)).not.toMatch(/£/);
     expect(await deliverApprovedQuote(t.db, seeded.first, input)).toBe(true);
-    expect(providers.email.sent).toHaveLength(1);
-    expect(providers.messaging.sent).toEqual([]);
+    expect(providers.email.sent).toHaveLength(0);
+    expect(providers.messaging.sent).toHaveLength(1);
   });
 });

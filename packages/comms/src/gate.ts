@@ -1,3 +1,4 @@
+import { resolveApprovedTemplate } from './approved-templates';
 import { withoutDashPunctuation } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
@@ -137,7 +138,7 @@ export interface OutboundMessage {
   body: string;
   /** An email's subject; by default the thread's. */
   subject?: string;
-  /** An approved WhatsApp template, which may go outside the 24-hour window. */
+  /** An approved registry purpose and numbered variables; the gate renders and resolves it. */
   template?: TemplateRef;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
@@ -306,7 +307,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   if (!entry)
     return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
-  const purpose = entry.purpose;
+  const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
+  const template = approved?.template ?? null;
+  const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
   if (entry.kind === 'agent' && !isRunId(message.runId))
@@ -328,7 +331,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       purpose,
     });
 
-  let body = message.body.trim();
+  let body = approved?.body ?? message.body.trim();
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
@@ -387,7 +390,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
           purpose,
         });
       from.whatsapp = own.address;
-      if (!message.template && !(await whatsappWindowOpen(scope, target, now)))
+      if (!template && !(await whatsappWindowOpen(scope, target, now)))
         return refuse(
           'window_shut',
           'more than 24 hours since their last WhatsApp message: only an approved template may be sent, and free text does not go by SMS instead',
@@ -397,13 +400,11 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   }
 
   if (
+    !template &&
     (message.sender === 'agent.desk' || message.sender === 'system.call_bridge') &&
     (channel === 'whatsapp' || channel === 'sms')
   ) {
-    const keep = [
-      ...lines.data.filter((line) => line.kbId !== null).map((line) => line.text),
-      ...Object.values(message.template?.variables ?? {}),
-    ];
+    const keep = lines.data.filter((line) => line.kbId !== null).map((line) => line.text);
     body = withoutDashPunctuation(body, keep);
     lines.data = lines.data.map((line) =>
       line.kbId !== null ? line : { ...line, text: withoutDashPunctuation(line.text, keep) },
@@ -429,7 +430,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     lines: lines.data,
     approver: who,
     runId: message.runId ?? null,
-    templateId: message.template?.id ?? null,
+    templateId: template?.id ?? null,
     retentionClass: 'conversation',
     jobId,
     occurredAt: now,
@@ -460,7 +461,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       to: target.value,
       body,
       subject,
-      template: message.template ?? null,
+      template,
       entry,
       sender: message.sender,
       from,

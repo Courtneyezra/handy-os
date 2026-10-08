@@ -159,7 +159,10 @@ describe('the balance reminder on the queue', () => {
       await setMoneySetting(
         scope,
         'invoice.whatsapp_template',
-        { id: 'HXinvoice', variables: { '1': 'number', '2': 'balance', '3': 'due_on', '4': 'pay_url' } },
+        {
+          id: 'HX00000000000000000000000000000003',
+          variables: { '1': 'number', '2': 'balance', '3': 'due_on', '4': 'pay_url' },
+        },
         TEST,
       );
     });
@@ -193,7 +196,7 @@ describe('the balance reminder on the queue', () => {
       expect.objectContaining({
         channel: 'whatsapp',
         template: {
-          id: 'HXinvoice',
+          id: 'HX00000000000000000000000000000003',
           variables: {
             '1': notice!.fields.number,
             '2': '£60.00',
@@ -224,7 +227,7 @@ describe('the balance reminder on the queue', () => {
       setMoneySetting(
         scope,
         'invoice.reminder_whatsapp_template',
-        { id: 'HXreminder', variables: { '1': 'number' } },
+        { id: 'HX00000000000000000000000000000004', variables: { '1': 'number' } },
         TEST,
       ),
     );

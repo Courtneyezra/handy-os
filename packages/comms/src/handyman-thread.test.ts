@@ -427,15 +427,14 @@ describe("the assigned handyman's message", () => {
     const preset = await send({ jobId: business().jobId, preset: 'arrived' }, shutAt());
     expect(preset).toMatchObject({
       outcome: 'sent',
-      channel: 'whatsapp',
+      channel: 'sms',
       fellBackToSms: false,
       body: "I've arrived.",
     });
     expect(wiresTo(business().customerPhone).at(-1)).toMatchObject({
-      channel: 'whatsapp',
+      channel: 'sms',
       from: business().businessPhone,
       body: "I've arrived.",
-      template: { id: 'arrived' },
     });
   });
 

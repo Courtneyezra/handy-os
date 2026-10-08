@@ -19,5 +19,6 @@ export * from './queue';
 export * from './roles';
 export * from './send-lines';
 export * from './vocabulary';
+export * from './approved-templates';
 
 export { CustomerTimeframe } from './customer-timeframe';

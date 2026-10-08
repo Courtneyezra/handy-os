@@ -61,8 +61,8 @@ const TEXT_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 const VISIBLE_STATUSES = ['received', 'pending', 'sent', 'delivered'] as const;
 
 /**
- * The only templates a handyman may send, and the only words that may go when WhatsApp is shut.
- * The id is what the provider is asked for. The body is the words, exactly.
+ * The fixed quick replies a handyman may send. When WhatsApp is shut they go by SMS.
+ * These symbolic ids are app choices, never Twilio ContentSids.
  */
 export const HANDYMAN_MESSAGE_TEMPLATES: readonly HandymanPreset[] = [
   { id: 'on_my_way', label: 'On my way', body: 'On my way.' },
@@ -540,7 +540,7 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
     message: {
       body: check.bubbles.map((bubble) => bubble.text).join('\n'),
       channel: check.channel,
-      ...(preset && reach.state === 'shut' ? { template: { id: preset.id } } : {}),
+      ...(preset && reach.state === 'shut' ? { channel: 'sms' as const } : {}),
       ...(preset ? { lines: [{ kind: 'handyman_preset', text: preset.body, kbId: null }] } : {}),
     },
   };

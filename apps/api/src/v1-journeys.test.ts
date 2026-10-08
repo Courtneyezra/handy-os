@@ -200,6 +200,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             );
             expect(approved.status).toBe('approved');
             const delivered = await deliverApprovedQuote(t.db, business, {
+              publicSiteOrigin: 'https://quotes.example.invalid',
               providers,
               now: NOW,
               quoteId: approved.quoteId,

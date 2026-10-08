@@ -19,7 +19,7 @@ export class ProviderSendError extends Error {
   }
 }
 
-/** A pre-approved WhatsApp template, by the provider's id for it, with the values of its variables. */
+/** A template purpose (or configured invoice ContentSid). The gate resolves its business ContentSid. */
 export interface TemplateRef {
   id: string;
   variables?: Readonly<Record<string, string>>;

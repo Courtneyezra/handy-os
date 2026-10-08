@@ -99,7 +99,7 @@ export function createProductionApp(
     ...(payments ? { payments } : {}),
     providers,
     notices: { providers },
-    delivery: { providers },
+    delivery: { providers, publicSiteOrigin: config.webBaseUrl },
     calls: {
       voice: allow ? stagingVoice(voice, allow) : voice,
       publicBaseUrl: config.publicBaseUrl,

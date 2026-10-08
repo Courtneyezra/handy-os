@@ -925,7 +925,7 @@ export type SuggestedDatesView = z.infer<typeof SuggestedDatesView>;
 // ---------------------------------------------------------------- the handyman's messages
 
 /**
- * The only templates a handyman may send, and the only words that may go when the customer's
+ * The fixed quick replies a handyman may send, and the only words that may go when the customer's
  * WhatsApp window is shut. The bodies live with the sender (`HANDYMAN_MESSAGE_TEMPLATES` in
  * @handy-os/comms); these are the ids the request may name.
  */

@@ -53,8 +53,7 @@ describe('notifyHandyman', () => {
     expect(result.outcome).toBe('sent');
     const sent = providers.messaging.sent.at(-1);
     expect(sent).toMatchObject({
-      channel: 'whatsapp',
-      template: { id: 'handy_handyman_notice' },
+      channel: 'sms',
     });
     expect(sent?.body).toContain('A job has been offered to you.');
     expect(sent?.body).toContain('Fix the dripping kitchen tap');

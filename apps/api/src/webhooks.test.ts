@@ -309,7 +309,7 @@ describe('the Twilio status webhooks', () => {
         toPartyId: business.parties.customer,
         channel: 'whatsapp',
         body: 'Your invoice is ready.',
-        template: { id: 'HXinvoice', variables: { '1': 'INV-1' } },
+        template: { id: 'HX00000000000000000000000000000003', variables: { '1': 'INV-1' } },
         idempotencyKey: `invoice.balance:${invoiceId}:whatsapp`,
         jobId,
       },

@@ -11,6 +11,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  APPROVED_TEMPLATES,
+  APPROVED_TEMPLATE_SETTING,
   refuseProductionHost,
   systemActor,
   type EventPayload,
@@ -535,6 +537,16 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       })
       .where(and(eq(s.exceptions.businessId, businessId), eq(s.exceptions.id, exceptionId)));
     await record('exception.resolved', exceptionId, { resolution: 'checked' }, { jobId });
+
+    const templateSettingId = randomUUID();
+    await tx.insert(s.settings).values({
+      id: templateSettingId,
+      businessId,
+      key: APPROVED_TEMPLATE_SETTING,
+      value: APPROVED_TEMPLATES,
+      changedBy: SEED,
+    });
+    await record('setting.changed', templateSettingId, { key: APPROVED_TEMPLATE_SETTING });
 
     const settingId = randomUUID();
     await tx.insert(s.settings).values({
