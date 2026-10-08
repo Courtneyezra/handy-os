@@ -391,6 +391,24 @@ const css = `
 .q-rassume{background:var(--amber-100);border-radius:10px;padding:8px 12px;margin-bottom:6px}
 .q-rassume .q-sub{color:var(--amber-800)}
 .q-rassume ul{margin:4px 0 0;padding-left:18px;list-style:disc;font-size:14px;color:var(--amber-800);display:flex;flex-direction:column;gap:2px}
+.q-topbar-lean{grid-template-columns:1fr auto 1fr;gap:6px}
+.q-who{font-size:13px;font-weight:700;color:var(--slate-300);white-space:nowrap}
+.q-topicons{display:flex;justify-content:flex-end;gap:2px}
+.q-topicon{position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:none;color:var(--white);cursor:pointer}
+.q-topicon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.q-topicon:focus-visible{outline:3px solid var(--amber-400);outline-offset:-2px}
+.q-badge{position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--amber-400);box-shadow:0 0 0 2px var(--slate-900)}
+.q-strip.q-tall{height:clamp(180px,31dvh,280px)}
+.q-saidbtn{position:absolute;left:8px;bottom:8px;z-index:2;min-height:44px;display:flex;align-items:center;gap:6px;padding:0 14px 0 12px;border:0;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.q-saidbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.q-saidbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-gist{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;padding:10px 12px;border:0;border-radius:var(--radius-inset);background:var(--slate-800);color:var(--white);font:inherit;text-align:left;cursor:pointer}
+.q-gist > span{display:flex;flex-direction:column;gap:2px}
+.q-gist b{font-size:15px}
+.q-gist > span > span{font-size:13px;color:var(--slate-400)}
+.q-gist svg{width:20px;height:20px;flex:none;fill:none;stroke:var(--slate-400);stroke-width:2}
+.q-gist:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-readydraft{display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--slate-700)}
 .q-topbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:8px 12px 0}
 .q-chatbtn,.q-askchat{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:none;color:var(--slate-300);cursor:pointer;flex:none}
 .q-chatbtn svg,.q-askchat svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
@@ -770,7 +788,18 @@ function FullView({ items, start, close }: { items: Media[]; start: number; clos
   );
 }
 
-function PhotoStrip({ items, title }: { items: Media[]; title: string }) {
+function PhotoStrip({
+  items,
+  title,
+  tall,
+  said,
+}: {
+  items: Media[];
+  title: string;
+  tall?: boolean;
+  /** Opens the customer's own words for this line. */
+  said?: () => void;
+}) {
   const [at, setAt] = useState(0);
   const [full, setFull] = useState<number | null>(null);
   if (!items.length)
@@ -780,7 +809,7 @@ function PhotoStrip({ items, title }: { items: Media[]; title: string }) {
       </div>
     );
   return (
-    <div className="q-strip">
+    <div className={`q-strip${tall ? ' q-tall' : ''}`}>
       <div
         className="q-strack"
         role="list"
@@ -804,6 +833,16 @@ function PhotoStrip({ items, title }: { items: Media[]; title: string }) {
         ))}
       </div>
       {full !== null && <FullView items={items} start={full} close={() => setFull(null)} />}
+      {said && (
+        <button
+          className="q-saidbtn"
+          onClick={said}
+          aria-label="Their words: open the conversation at this line"
+        >
+          <ChatIcon />
+          Their words
+        </button>
+      )}
       <span className="q-scount" aria-hidden="true">
         {at + 1} / {items.length}
       </span>
@@ -1099,11 +1138,13 @@ function ReadyReview({
   jump,
   openThread,
   pay,
+  contact = true,
 }: {
   lines: Line[];
   jump: (i: number) => void;
   openThread: (h: number[]) => void;
   pay: number;
+  contact?: boolean;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const minutes = lines.reduce((t, l) => t + l.minutes, 0);
@@ -1131,20 +1172,22 @@ function ReadyReview({
           </div>
           <div className="q-docfor">
             <span>For Alex · Nottingham NG5</span>
-            <span className="q-contact">
-              <button
-                className="q-cbtn"
-                onClick={() => openThread([])}
-                aria-label="Conversation with Alex: read and write"
-              >
-                <ChatIcon />
-              </button>
-              <button className="q-cbtn" aria-label="Call Alex through the Handy number">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M6 3h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
-                </svg>
-              </button>
-            </span>
+            {contact && (
+              <span className="q-contact">
+                <button
+                  className="q-cbtn"
+                  onClick={() => openThread([])}
+                  aria-label="Conversation with Alex: read and write"
+                >
+                  <ChatIcon />
+                </button>
+                <button className="q-cbtn" aria-label="Call Alex through the Handy number">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 3h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
+                  </svg>
+                </button>
+              </span>
+            )}
           </div>
           {lines.map((x, i) => (
             <div key={x.key} className="q-pline">
@@ -1285,7 +1328,19 @@ function Why({ k }: { k: string }) {
 }
 
 /** The whole conversation, opened from anywhere; the part a line came from is highlighted. */
-function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => void }) {
+function ThreadSheet({
+  highlight,
+  close,
+  ready,
+  onReadySent,
+}: {
+  highlight: number[];
+  close: () => void;
+  /** A drafted message for the lines he was not sure about, ready to send with one tap. */
+  ready?: Template;
+  onReadySent?: () => void;
+}) {
+  const [readySent, setReadySent] = useState(false);
   const first = useRef<HTMLParagraphElement>(null);
   const [draft, setDraft] = useState('');
   const [sent, setSent] = useState<{ text: string; held: boolean }[]>([]);
@@ -1360,6 +1415,30 @@ function ThreadSheet({ highlight, close }: { highlight: number[]; close: () => v
           </button>
         )}
       </div>
+      {ready && !readySent && (
+        <div className="q-readydraft">
+          <span className="q-sub" style={{ color: 'var(--amber-400)' }}>
+            Ready to send · for the lines you were not sure about
+          </span>
+          <TemplateBubble template={ready} />
+          <Button
+            variant="amber"
+            onClick={() => {
+              setReadySent(true);
+              setSent((all) => [
+                ...all,
+                {
+                  text: ready.parts.map((p) => (typeof p === 'string' ? p : p.value)).join(''),
+                  held: false,
+                },
+              ]);
+              onReadySent?.();
+            }}
+          >
+            Send this
+          </Button>
+        </div>
+      )}
       <span className={`q-window${open ? ' open' : ''}`} role="status">
         <i aria-hidden="true" />
         {open
@@ -1506,6 +1585,10 @@ function B({ full }: { full?: boolean }) {
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
   const [done, setDone] = useState<Route | null>(null);
+  // Prototype: ?lean=1 plays the leaner pages: contact in the top bar, one summary line per line.
+  const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') === '1');
+  const [detailFor, setDetailFor] = useState<string | null>(null);
+  const [visitOpen, setVisitOpen] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
   const go = (n: number) => {
@@ -1525,8 +1608,8 @@ function B({ full }: { full?: boolean }) {
   const current = lines[at];
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
-      <div className="q-topbar">
-        <span />
+      <div className={`q-topbar${lean ? ' q-topbar-lean' : ''}`}>
+        {lean ? <span className="q-who">Alex · NG5</span> : <span />}
         <div className="q-dots" aria-hidden="true">
           {[...lines, null].map((l, i) => (
             <i
@@ -1535,7 +1618,27 @@ function B({ full }: { full?: boolean }) {
             />
           ))}
         </div>
-        <span />
+        {lean ? (
+          <span className="q-topicons" role="group" aria-label="Contact Alex">
+            {ROUTES.map((r) => (
+              <button
+                key={r.id}
+                className="q-topicon"
+                aria-label={r.id === 'message' && unsure.length ? `${r.label}: a message is ready` : r.label}
+                onClick={() =>
+                  r.id === 'message' ? setThreadAt([]) : r.id === 'visit' ? setVisitOpen(true) : undefined
+                }
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {r.icon}
+                </svg>
+                {r.id === 'message' && unsure.length > 0 && <i className="q-badge" aria-hidden="true" />}
+              </button>
+            ))}
+          </span>
+        ) : (
+          <span />
+        )}
       </div>
       <div
         ref={track}
@@ -1572,15 +1675,40 @@ function B({ full }: { full?: boolean }) {
               <p className="q-lt q-one" title={l.title}>
                 {l.title}
               </p>
-              <PhotoStrip items={MEDIA[l.key] ?? []} title={l.title} />
-              <Why k={l.key} />
-              <Capped title="Steps" items={l.steps} max={4} ordered />
-              <Capped
-                title="Assumes"
-                items={l.assumptions}
-                max={2}
-                note="If any of these turn out wrong, you are covered."
+              <PhotoStrip
+                items={MEDIA[l.key] ?? []}
+                title={l.title}
+                tall={lean}
+                said={lean && WHY[l.key] ? () => setThreadAt(WHY[l.key]!.msgs ?? []) : undefined}
               />
+              {lean ? (
+                <button
+                  className="q-gist"
+                  onClick={() => setDetailFor(l.key)}
+                  aria-label={`Steps and assumptions for ${l.title}: ${l.steps.length} steps, ${l.assumptions.length} assumptions`}
+                >
+                  <span>
+                    {l.included[0] && <b>{l.included[0]}</b>}
+                    <span>
+                      {l.steps.length} steps · {l.assumptions.length} assumptions
+                    </span>
+                  </span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </button>
+              ) : (
+                <>
+                  <Why k={l.key} />
+                  <Capped title="Steps" items={l.steps} max={4} ordered />
+                  <Capped
+                    title="Assumes"
+                    items={l.assumptions}
+                    max={2}
+                    note="If any of these turn out wrong, you are covered."
+                  />
+                </>
+              )}
             </div>
             <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
@@ -1607,7 +1735,13 @@ function B({ full }: { full?: boolean }) {
         ))}
         <section className={`q-body q-slide${unsure.length === 0 ? ' q-fullquote' : ''}`} aria-label="Review">
           {unsure.length === 0 ? (
-            <ReadyReview lines={lines} jump={go} openThread={(h) => setThreadAt(h)} pay={pay} />
+            <ReadyReview
+              lines={lines}
+              jump={go}
+              openThread={(h) => setThreadAt(h)}
+              pay={pay}
+              contact={!lean}
+            />
           ) : (
             <>
               <Flags lines={lines} openThread={(h) => setThreadAt(h)} jump={go} />
@@ -1650,30 +1784,36 @@ function B({ full }: { full?: boolean }) {
                 </div>
               ) : (
                 <div className="q-routes">
-                  <div className="q-row">
+                  {lean ? (
                     <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                      {chosen === 'message'
-                        ? 'Message ready to send'
-                        : chosen === 'call'
-                          ? 'Call Alex'
-                          : 'Visit link ready to send'}
+                      Message ready to send
                     </span>
-                    <span className="q-ricons" role="group" aria-label="How to sort the rest">
-                      {ROUTES.map((r) => (
-                        <button
-                          key={r.id}
-                          className={`q-ricon${chosen === r.id ? ' on' : ''}`}
-                          aria-pressed={chosen === r.id}
-                          aria-label={r.label}
-                          onClick={() => setRoute(r.id)}
-                        >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            {r.icon}
-                          </svg>
-                        </button>
-                      ))}
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="q-row">
+                      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                        {chosen === 'message'
+                          ? 'Message ready to send'
+                          : chosen === 'call'
+                            ? 'Call Alex'
+                            : 'Visit link ready to send'}
+                      </span>
+                      <span className="q-ricons" role="group" aria-label="How to sort the rest">
+                        {ROUTES.map((r) => (
+                          <button
+                            key={r.id}
+                            className={`q-ricon${chosen === r.id ? ' on' : ''}`}
+                            aria-pressed={chosen === r.id}
+                            aria-label={r.label}
+                            onClick={() => setRoute(r.id)}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              {r.icon}
+                            </svg>
+                          </button>
+                        ))}
+                      </span>
+                    </div>
+                  )}
                   {chosen === 'call' && (
                     <span className="q-rsub">
                       Through the Handy number, your number hidden. Update the lines after.
@@ -1692,7 +1832,65 @@ function B({ full }: { full?: boolean }) {
           )}
         </section>
       </div>
-      {threadAt && <ThreadSheet highlight={threadAt} close={() => setThreadAt(null)} />}
+      {threadAt && (
+        <ThreadSheet
+          highlight={threadAt}
+          close={() => setThreadAt(null)}
+          ready={lean && unsure.length && !done ? askTemplate(unsure, verdicts, ready) : undefined}
+          onReadySent={() => setDone('message')}
+        />
+      )}
+      {detailFor &&
+        lines
+          .filter((x) => x.key === detailFor)
+          .map((x) => (
+            <div
+              key={x.key}
+              className="q-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Steps and assumptions: ${x.title}`}
+              onKeyDown={(e) => e.key === 'Escape' && setDetailFor(null)}
+            >
+              <b style={{ fontSize: 17 }}>{x.title}</b>
+              <Capped title="Steps" items={x.steps} max={99} ordered />
+              <Capped
+                title="Assumes"
+                items={x.assumptions}
+                max={99}
+                note="If any of these turn out wrong, you are covered."
+              />
+              <Button variant="slate" autoFocus onClick={() => setDetailFor(null)}>
+                Done
+              </Button>
+            </div>
+          ))}
+      {visitOpen && (
+        <div
+          className="q-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Book a visit"
+          onKeyDown={(e) => e.key === 'Escape' && setVisitOpen(false)}
+        >
+          <b style={{ fontSize: 17 }}>Book a visit</b>
+          <span className="q-rsub">Alex picks a time from the link.</span>
+          <TemplateBubble template={visitTemplate(unsure.length ? unsure : lines)} />
+          <Button
+            variant="amber"
+            size="lg"
+            onClick={() => {
+              setVisitOpen(false);
+              if (unsure.length) setDone('visit');
+            }}
+          >
+            Send visit link
+          </Button>
+          <button className="q-link" autoFocus onClick={() => setVisitOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
       {adding && lines.find((x) => x.key === adding) && (
         <div
           className="q-sheet"

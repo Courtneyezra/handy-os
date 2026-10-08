@@ -634,6 +634,21 @@ covering the switch (he speaks, the assistant yields; the customer asks somethin
 is slow); and the captain's ruling. The templates' voice follows the stage: V1 speaks as him ("it's
 Sam, your handyman"); stage 2 adds "Sam's assistant at Handy" for the routine ones.
 
+## Leaner pages, on trial (founder, 8 Oct 2026)
+
+Prototype switch `&lean=1` (`/__variants?s=quote&v=b&lean=1`) plays both changes beside the current
+pages, for the founder to choose:
+
+- **Contact in one place:** a slim top bar on every page, "Alex · NG5", the page dots, then three
+  icons: message, call, book a visit. The message icon carries an amber dot when a line is not sure;
+  it opens the whole conversation with the drafted ask ready above the box ("Send this"). Visit opens
+  a sheet with the visit-link message. The icons leave the quote paper, so the quote is only the
+  quote, and the not-sure page shows the drafted message alone.
+- **Line pages show less:** title, a taller photo strip with a "Their words" button over it (opens
+  the conversation at this line's messages), one summary row ("Isolate water and swap the
+  cartridge · 4 steps · 2 assumptions", arrow) that opens the steps and assumptions in a sheet, then
+  the time, materials and the two buttons as before. About three lines of text instead of fifteen.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
