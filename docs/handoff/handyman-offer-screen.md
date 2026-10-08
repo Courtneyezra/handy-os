@@ -467,6 +467,17 @@ Backend this screen needs:
 Still open on this screen: material costs to the handyman (5 above); whether the customer sees the steps on their quote (recommended yes); whether
 a partial quote ("send the ready items now") is allowed, and how the rest joins it.
 
+## Review page headline (founder, 8 Oct 2026)
+
+The ready review opens with **the same headline as the offer, for the whole quote**: a small amber
+"About", the total pay big and bold ("£63"), then "for 2½ hours' work" (the total of his line times
+in the plain scale), then small "+ £21.45 materials paid back". It moves with his steps and any
+Wrong-fix redraft (a redrafted tap took it to "About £75 / for 3 hours' work"). Below it: the flags,
+"What the customer will see" (collapsed), then Send quote and Ask Ben, with **no pay line by the
+button** (the headline carries it) and **no size or week block** (removed). This supersedes the
+review description further up (summary strip, "2h 30m of work · they pick from your free time"
+block, and "Your pay £63" above Send). In the prototype, pay follows his time at a £200, 8-hour day.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two

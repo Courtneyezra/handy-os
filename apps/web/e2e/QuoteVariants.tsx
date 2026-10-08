@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
 import groutPan from './media/grout-pan.mp4';
-import { AutoVideo, WeekStrip, sizeWords } from './OfferVariants';
+import { AutoVideo, workWords } from './OfferVariants';
 import holePhoto from './media/hole-in-wall.png';
 
 interface Line {
@@ -161,7 +161,6 @@ const MEDIA: Record<string, Media[]> = {
   wall: [{ src: holePhoto, alt: 'The hole in the hallway wall' }],
 };
 const BASE = 6250; // 2h 30m at a £200, 8-hour day
-const PER_STEP = 750;
 const QUICK: Record<string, string[]> = {
   tap: ['PTFE tape, 12m roll', 'Tap washers, pack of 10', 'Flexible tap connector'],
   wall: ['Easy-sand filler, 1kg', 'Jointing tape, 20m', 'Plasterboard screws, 100'],
@@ -192,7 +191,8 @@ const stepsOff = (l: Line) => (l.minutes - l.ai) / l.step;
 const toBen = (l: Line) => Math.abs(stepsOff(l)) > 1;
 
 function usePay(lines: Line[]) {
-  const target = BASE + lines.reduce((sum, l) => sum + stepsOff(l) * PER_STEP, 0);
+  // Stand-in for the engine: his time at a £200, 8-hour day rate.
+  const target = Math.round((lines.reduce((sum, l) => sum + l.minutes, 0) * 20000) / 480);
   const [shown, setShown] = useState(target);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -421,6 +421,12 @@ const css = `
 .q-expand svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .q-expand:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-fullview{position:fixed;inset:0;z-index:20;background:var(--slate-900);display:flex;flex-direction:column;color:var(--white)}
+.q-quotehead{display:flex;flex-direction:column;gap:2px;padding:4px 2px 8px}
+.q-qline{display:flex;align-items:baseline;gap:8px}
+.q-qabout{font-size:22px;font-weight:700;color:var(--amber-400)}
+.q-qprice{font-size:56px;font-weight:800;line-height:1;color:var(--amber-400);letter-spacing:-1px}
+.q-qwork{font-size:24px;font-weight:800;color:var(--white)}
+.q-qmat{font-size:13px;color:var(--slate-400)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -498,34 +504,6 @@ function Foot({ lines, pay }: { lines: Line[]; pay?: ReactNode }) {
         {ben ? 'Send to Ben first' : 'Send quote'}
       </Button>
       <button className="q-link">Ask Ben</button>
-    </div>
-  );
-}
-
-/** His pay, slim, above the button: it moves as he steps. */
-function PayBar({
-  pay,
-  busy,
-  delta,
-  materials,
-}: {
-  pay: number;
-  busy: boolean;
-  delta: number;
-  materials: number;
-}) {
-  return (
-    <div className="q-paybar" aria-live="polite">
-      <span>Your pay</span>
-      <b>{pounds(pay)}</b>
-      {materials > 0 && <span className="q-matsum">+ {pence(materials)} materials back</span>}
-      {delta !== 0 && (
-        <span className="q-delta">
-          {delta > 0 ? '+' : '−'}
-          {pounds(Math.abs(delta))}
-          {busy ? ' …' : ''}
-        </span>
-      )}
     </div>
   );
 }
@@ -1068,23 +1046,32 @@ function ReadyReview({
   lines,
   jump,
   openThread,
+  pay,
 }: {
   lines: Line[];
   jump: (i: number) => void;
   openThread: (h: number[]) => void;
+  pay: number;
 }) {
   const [view, setView] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const total = lines.reduce((t, l) => t + l.minutes, 0);
+  const minutes = lines.reduce((t, l) => t + l.minutes, 0);
+  const materials = materialsOf(lines);
   return (
     <>
-      <div className="q-day">
-        <b className="q-dayline">{sizeWords(total)}</b>
-        <span className="q-none">
-          {label(total)} of work · {lines.length} {lines.length === 1 ? 'line' : 'lines'} · they pick from
-          your free time
+      <div
+        className="q-quotehead"
+        aria-live="polite"
+        aria-label={`About ${pounds(pay)} for ${workWords(minutes)}`}
+      >
+        <span className="q-qline" aria-hidden="true">
+          <span className="q-qabout">About</span>
+          <b className="q-qprice">{pounds(pay)}</b>
         </span>
-        <WeekStrip />
+        <span className="q-qwork" aria-hidden="true">
+          for {workWords(minutes)}
+        </span>
+        {materials > 0 && <span className="q-qmat">+ {pence(materials)} materials paid back</span>}
       </div>
       <Flags lines={lines} openThread={openThread} jump={jump} />
       <button className="q-disclose" aria-expanded={view} onClick={() => setView(!view)}>
@@ -1366,7 +1353,7 @@ function VerdictPill({ verdict }: { verdict?: Verdict }) {
 function B({ full }: { full?: boolean }) {
   const { lines, setMinutes, remove, setQty, redraft } = useLines();
   const [altsFor, setAltsFor] = useState<string | null>(null);
-  const { pay, busy } = usePay(lines);
+  const { pay } = usePay(lines);
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [unsureFor, setUnsureFor] = useState<string | null>(null);
@@ -1478,7 +1465,7 @@ function B({ full }: { full?: boolean }) {
         ))}
         <section className="q-body q-slide" aria-label="Review">
           {unsure.length === 0 ? (
-            <ReadyReview lines={lines} jump={go} openThread={(h) => setThreadAt(h)} />
+            <ReadyReview lines={lines} jump={go} openThread={(h) => setThreadAt(h)} pay={pay} />
           ) : (
             <>
               <Flags lines={lines} openThread={(h) => setThreadAt(h)} jump={go} />
@@ -1697,7 +1684,7 @@ function B({ full }: { full?: boolean }) {
           )}
         </div>
       ) : at >= last ? (
-        <Foot lines={lines} pay={<PayBar pay={pay} busy={busy} delta={0} materials={materialsOf(lines)} />} />
+        <Foot lines={lines} />
       ) : (
         <div className="q-foot q-split">
           <button
