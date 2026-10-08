@@ -420,8 +420,7 @@ export function createV1Door(
       );
       handymanPhones.set(partyId, phone);
     }
-    for (const phone of handymanPhones.values())
-      await openHandymanSession(phone);
+    for (const phone of handymanPhones.values()) await openHandymanSession(phone);
   };
 
   const prepareDraft = async (existingJobId?: string): Promise<void> => {
