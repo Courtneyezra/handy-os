@@ -1003,14 +1003,6 @@ export function lastTurn(file: CaseFile): Turn | null {
   return file.turns[file.turns.length - 1] ?? null;
 }
 
-/**
- * Whether the party has written something the desk's replies to them have not answered: an inbound
- * turn after the newest turn any reply to them answered. A reply the desk wrote records the messages
- * it answered (`Turn.answers`), so a message that landed while that reply was being written - after
- * the turn it answers, before it was sent, so before it on the file - still counts; a reply with no
- * record (a person's own words, a reply written before the record) answers everything before it.
- * True when nothing has been sent to the party yet. The one-reply guard's question.
- */
 export const MEDIA_RECEIPT_TEXT = "Got that, thanks. I'll have a look.";
 
 export function isMediaReceipt(turn: Turn): boolean {
@@ -1023,6 +1015,15 @@ export function isMediaReceipt(turn: Turn): boolean {
   );
 }
 
+/**
+ * Whether the party has written something the desk's replies to them have not answered: an inbound
+ * turn after the newest turn any reply to them answered. A reply the desk wrote records the messages
+ * it answered (`Turn.answers`), so a message that landed while that reply was being written - after
+ * the turn it answers, before it was sent, so before it on the file - still counts; a reply with no
+ * record (a person's own words, a reply written before the record) answers everything before it.
+ * A media receipt acknowledges arrival only and does not answer the turn.
+ * True when no answering reply has been sent to the party yet. The one-reply guard's question.
+ */
 export function customerTurnUnanswered(file: CaseFile, partyId: string): boolean {
   const upTo = answeredUpTo(file, partyId);
   return (

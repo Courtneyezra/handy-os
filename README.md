@@ -868,10 +868,16 @@ The handyman's primary action is a full-width button. Decline is always availabl
 
 ### Notification and message tone
 
-Customer messages sound like a person at the business: warm, brief, and specific to what she just said.
+Customer messages sound like a friendly UK handyman: warm, brief, and specific to what she just said.
+Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
+WhatsApp delivery fallback to SMS. Human-authored messages, email subjects, signed knowledge-base
+lines and template variables retain their punctuation.
 
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
-- One light detail from a photo, then move on (ruling 92).
+- One light detail from a photo, then move on (ruling 92). If an image or video turn is still
+  waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
+  the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
+  Opt-out, routing silence and human control still apply.
 - No price and no date until they are on a quote the business has approved. Anything said about money after that is a figure on her quote, to the penny (ruling 35).
 - No parking, keys, access or who will be in before she has accepted (ruling 257).
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
@@ -880,6 +886,8 @@ Customer messages sound like a person at the business: warm, brief, and specific
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - An emergency gets safety advice and the offer of a call now. No arrival time, no "within the hour", no price (ruling 256).
 - A call is offered once the job is described, to someone who has not already spoken to a person (rulings 258 and 259). A quote of £300 or more can carry the offer to talk it through (ruling 250).
+  Scheduled call options start on the hour and are phrased as “about 10am”; the reserved slot
+  remains half an hour. Replies such as “about 10”, “10” and “10am” can select an offered time.
 - The handyman's presets stay: On my way, Running late, Arrived, Need access. He can also write, and the checks run first (ruling 262).
 - He sees the exact words she will get for a progress update before they send.
 - A blocked message tells him why, in plain words, and lets him repair it (S9).
