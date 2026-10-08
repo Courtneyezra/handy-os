@@ -113,6 +113,7 @@ const css = `
 .v-payline{font-size:12px;color:var(--slate-400)}
 .v-payline b{font-size:24px;font-weight:800;color:var(--amber-400)}
 .v-payside .v-range{width:120px}
+.v-where{font-size:14px;font-weight:600;color:var(--slate-300);margin-top:-8px}
 .v-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .v-lines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--slate-700)}
 .v-lines li:first-child{border-top:0;padding-top:2px}
@@ -206,6 +207,7 @@ function Foot({ onAccept }: { onAccept?: () => void }) {
 }
 
 type S = {
+  days?: number;
   ind?: string;
   full?: boolean;
   paused: boolean;
@@ -292,13 +294,14 @@ const LINES = [
     time: '1h 30m',
   },
 ];
-function Summary() {
-  const shown = LINES.slice(0, 3);
-  const more = LINES.length - shown.length;
+function Summary({ lines = LINES }: { lines?: { title: string; time: string }[] }) {
+  const shown = lines.slice(0, 2);
+  const more = lines.length - shown.length;
   return (
     <section className="v-sum-ai" aria-label="AI summary of the job">
       <span className="v-ai">
-        AI summary · {LINES.length} {LINES.length === 1 ? 'job' : 'jobs'}
+        AI summary · {lines.length} {lines.length === 1 ? 'job' : 'jobs'}
+        {more > 0 ? ` · +${more} more` : ''}
       </span>
       <ul className="v-lines">
         {shown.map((l) => (
@@ -310,12 +313,76 @@ function Summary() {
           </li>
         ))}
       </ul>
-      {more > 0 && <span className="v-site">+{more} more</span>}
     </section>
   );
 }
 
+/** A two-day job, invented, to show how the offer reads past one day. */
+const BIG = {
+  title: 'Fit a new kitchen worktop',
+  lines: [
+    { title: 'Remove the old worktop', time: '½ day' },
+    { title: 'Cut, fit and join the new worktop', time: '1 day' },
+    { title: 'Seal, fit the sink back, tidy up', time: '½ day' },
+  ],
+};
+const WEEK: { day: string; booked: number; job: number }[] = [
+  { day: 'Mon', booked: 1, job: 0 },
+  { day: 'Tue', booked: 0.5, job: 0 },
+  { day: 'Wed', booked: 1, job: 0 },
+  { day: 'Thu', booked: 0, job: 1 },
+  { day: 'Fri', booked: 0, job: 1 },
+];
+
+/** His week as five small day bars: what is booked, what this job fills, what is free. */
+export function WeekStrip({ caption }: { caption: string }) {
+  return (
+    <div className="v-week">
+      <style>{DAYBAR_CSS}</style>
+      <div
+        className="v-wdays"
+        role="img"
+        aria-label={`${WEEK.map((d) => `${d.day}: ${d.job ? 'this job' : d.booked === 1 ? 'booked' : d.booked ? 'half booked' : 'free'}`).join(', ')}. Your week would reach ${caption}`}
+      >
+        {WEEK.map((d) => (
+          <div key={d.day} className={`v-wday${d.job ? ' job' : ''}`}>
+            <span className="v-wbar">
+              {d.booked > 0 && <i className="booked" style={{ flexGrow: d.booked }} />}
+              {d.job > 0 && <i className="this" style={{ flexGrow: d.job }} />}
+              {d.booked + d.job < 1 && <i className="free" style={{ flexGrow: 1 - d.booked - d.job }} />}
+            </span>
+            <b>{d.day}</b>
+          </div>
+        ))}
+      </div>
+      <div className="v-dkey">
+        <span aria-hidden="true">
+          <i className="booked" /> Booked
+        </span>
+        <span aria-hidden="true">
+          <i className="this" /> This job
+        </span>
+        <span aria-hidden="true">
+          <i className="free" /> Free
+        </span>
+        <b className="v-dcap" aria-hidden="true">
+          {caption}
+        </b>
+      </div>
+    </div>
+  );
+}
+
 const DAYBAR_CSS = `
+.v-week{display:flex;flex-direction:column;gap:6px}
+.v-wdays{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.v-wday{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--slate-400)}
+.v-wday.job b{color:var(--amber-400)}
+.v-wbar{display:flex;flex-direction:column-reverse;gap:2px;width:100%;height:22px}
+.v-wbar i{display:block;border-radius:4px;min-height:4px}
+.v-wbar i.booked{background:var(--slate-500)}
+.v-wbar i.this{background:var(--amber-400)}
+.v-wbar i.free{background:none;border:1px dashed var(--slate-600)}
 .v-daybar{display:flex;flex-direction:column;gap:6px}
 .v-dbar{display:flex;gap:3px;height:14px}
 .v-dbar i{display:block;border-radius:4px;min-width:6px}
@@ -537,41 +604,69 @@ function C(s: S) {
         </div>
       )}
       <div className="v-card">
-        <div className="v-dayhead">
-          <span className="v-est">Thursday afternoon</span>
-          <div className="v-payside" aria-label="Estimated pay £96, £88 to £104 after your check">
-            <span className="v-payline">
-              <b>£96</b> est.
-            </span>
-            <span className="v-range" aria-hidden="true">
-              <i>£88</i>
-              <b>
-                <u style={{ left: `${((96 - 88) / (104 - 88)) * 100}%` }} />
-              </b>
-              <i>£104</i>
-            </span>
-          </div>
-        </div>
-        <div className="v-fill">A third of your day</div>
-        <DayBar
-          segments={[
-            { label: 'Booked: re-grout, 9 to 12', minutes: 180, kind: 'booked' },
-            { label: 'This job, 12:30 to 3', minutes: 150, kind: 'this' },
-            { label: 'Free', minutes: 150, kind: 'free' },
-          ]}
-          caption="£184 of £200"
-        />
+        {(s.days ?? 1) > 1 ? (
+          <>
+            <div className="v-dayhead">
+              <span className="v-est">Thursday and Friday</span>
+              <div className="v-payside" aria-label="Estimated pay £400, £350 to £450 after your check">
+                <span className="v-payline">
+                  <b>£400</b> est.
+                </span>
+                <span className="v-range" aria-hidden="true">
+                  <i>£350</i>
+                  <b>
+                    <u style={{ left: '50%' }} />
+                  </b>
+                  <i>£450</i>
+                </span>
+              </div>
+            </div>
+            <div className="v-fill">2 days, back to back</div>
+            <WeekStrip caption="£900 of £1,000" />
+          </>
+        ) : (
+          <>
+            <div className="v-dayhead">
+              <span className="v-est">Thursday afternoon</span>
+              <div className="v-payside" aria-label="Estimated pay £96, £88 to £104 after your check">
+                <span className="v-payline">
+                  <b>£96</b> est.
+                </span>
+                <span className="v-range" aria-hidden="true">
+                  <i>£88</i>
+                  <b>
+                    <u style={{ left: `${((96 - 88) / (104 - 88)) * 100}%` }} />
+                  </b>
+                  <i>£104</i>
+                </span>
+              </div>
+            </div>
+            <div className="v-fill">A third of your day</div>
+            <DayBar
+              segments={[
+                { label: 'Booked: re-grout, 9 to 12', minutes: 180, kind: 'booked' },
+                { label: 'This job, 12:30 to 3', minutes: 150, kind: 'this' },
+                { label: 'Free', minutes: 150, kind: 'free' },
+              ]}
+              caption="£184 of £200"
+            />
+          </>
+        )}
         {!s.media && (
           <div>
             <OfferClock seconds={SECONDS} paused={s.paused} className="v-ringonly" />
             <div className="v-ringcap">{s.paused ? 'Paused until 8am' : 'to decide'}</div>
           </div>
         )}
-        <h3 className="v-title" title={JOB}>
-          {JOB}
+        <h3 className="v-title" title={(s.days ?? 1) > 1 ? BIG.title : JOB}>
+          {(s.days ?? 1) > 1 ? BIG.title : JOB}
         </h3>
-        <Chips icons={s.icons} when={s.when} />
-        <Summary />
+        {(s.days ?? 1) > 1 ? (
+          <span className="v-where">12 min drive · NG5</span>
+        ) : (
+          <Chips icons={s.icons} when={s.when} />
+        )}
+        <Summary lines={(s.days ?? 1) > 1 ? BIG.lines : LINES} />
       </div>
       <Foot onAccept={() => setDone(true)} />
     </div>
@@ -648,6 +743,7 @@ export function OfferVariants() {
         <style>{css}</style>
         <C
           full
+          days={Number(params.get('days') ?? 1)}
           ind={params.get('ind') ?? 'both'}
           paused={flag('paused', false)}
           media={flag('media', true)}

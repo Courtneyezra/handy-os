@@ -62,6 +62,27 @@ once sent, with small uplifts for hard conditions; and a matching loop that lear
 preferences from accepts, declines and an optional one-tap decline reason. Until it is decided, the
 prototype's pay figures are stand-ins and may not match a day rate.
 
+## Jobs over a day (founder, 8 Oct 2026)
+
+Past one day the unit moves from the day to the **week**. Prototype: `/__variants?v=c&days=2`.
+
+- **Offer, multi-day**: "THURSDAY AND FRIDAY"; "2 days, back to back" (say plainly when the days are
+  not consecutive, e.g. "Thu, then Mon morning"); a **week strip**, Mon to Fri, each day a small
+  stacked bar (booked grey, this job amber, free dashed) with the job's days labelled in amber; the
+  key and "£900 of £1,000" (his week against five aim days) on one row; "£400 est." top right with
+  its range. The title, then one small line "12 min drive · NG5" in place of the chip row (the
+  dates already answer the timeframe). The AI summary shows at most two rows with "+n more" in its
+  heading. Fits one phone screen.
+- **Time steps past a day are half-days** (1½ days, 2 days, 2½ days): extend the `timeSteps` table.
+  The track, "Most popular" and the rabbit and tortoise work as before.
+- **Ben sees multi-day jobs without anyone doing anything**: ruling 159 already counts a booking of
+  two days or more as complex.
+
+For the money decision note (not this build): pay **by the day or by stage** on multi-day jobs (each
+day's share released when he marks the day done), so a week-long job does not mean a week without
+pay; and a **materials advance** from the deposit, or Handy buying and delivering, for large
+materials, so his cash flow is not at risk.
+
 ## Where things stand
 
 | Branch                        | What                                                                                                      | State                                                                                                      |
