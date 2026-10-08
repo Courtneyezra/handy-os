@@ -553,8 +553,8 @@ approved template may go at any time; the bridged call works whatever the window
    risk), and no typing at all once shut.
 3. **Replies keep the window open**: every template carries quick-reply buttons.
 
-On the message box one line says which it is: "Alex gets this now" (green dot), "We'll nudge Alex.
-Your message goes when they reply." or, after the nudge, "Alex has been nudged. Your messages go when
+On the message box one line says which it is: "Alex gets this now" (green dot), "Alex hasn't
+written for a while. Nudge them first." (Send greyed, Nudge beside it) or, after the nudge, "Alex has been nudged. Your messages go when
 they reply." (amber dot). Prototype: `/__variants?s=quote&v=b&window=shut`, with a "Prototype only:
 Alex replies" link to play the reply.
 
@@ -685,10 +685,12 @@ own typing is subject to the nudge and hold.
 - Booked: **Move the booking** (plus **Confirm the item is there** when the customer supplies it).
 - On the day: **On my way**, **Running late**, **Arrived**, **Can't get in**.
 - Done: **Job done**.
-- Window shut, any stage: **Ask Alex a question** comes first. It sends the nudge
-  (`handy_handyman_question`) on its own, so he does not have to type first; whatever he then types
-  is held and goes when Alex replies. No general "picking this back up" template: Meta would likely
-  class it as marketing, and ruling 58 declined one.
+- Window shut, any stage: **Send is greyed and a Nudge button sits beside it** (founder, 8 Oct
+  2026; replaces the "Ask Alex a question" chip). The status reads "Alex hasn't written for a while.
+  Nudge them first." One tap sends the nudge (`handy_handyman_question`) and holds whatever he had
+  typed; Nudge then goes and Send comes back, every further message held until Alex replies. No
+  general "picking this back up" template: Meta would likely class it as marketing, and ruling 58
+  declined one.
 
 These are the four presets that exist (`on_my_way`, `running_late`, `arrived`, `need_access` in
 `packages/comms/src/handyman-thread.ts`) and the `HANDYMAN_MESSAGE_TEMPLATES` list, extended with the

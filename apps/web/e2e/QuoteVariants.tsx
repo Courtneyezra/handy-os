@@ -511,6 +511,10 @@ const css = `
 .q-compose{display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:8px}
 .q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.q-sendbtn[aria-disabled="true"]{background:var(--slate-600);color:var(--slate-400);cursor:not-allowed}
+.q-nudgebtn{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-pill);background:var(--amber-400);color:var(--slate-900);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.q-nudgebtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.q-nudgebtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-window{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--amber-400);padding-top:8px}
 .q-window i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
@@ -1565,32 +1569,18 @@ function ThreadSheet({
     () => new URLSearchParams(window.location.search).get('window') !== 'shut',
   );
   const [nudged, setNudged] = useState(false);
-  // Window shut: a chip sends the nudge on its own; his question then waits for Alex's reply.
-  const nudgeChip: Chip = {
-    id: 'nudge',
-    label: 'Ask Alex a question',
-    make: () => ({
-      id: 'handy_handyman_question',
-      parts: [
-        'Hi ',
-        { name: 'first_name', value: FIRST_NAME },
-        ", it's ",
-        { name: 'handyman_name', value: HANDYMAN_NAME },
-        ', your handyman. I have a quick question about your ',
-        { name: 'items', value: 'hallway wall hole and dripping kitchen tap' },
-        ". Reply here and I'll send it over.",
-      ],
-      replies: ['Go ahead'],
-    }),
-  };
   const [replied, setReplied] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (sent.length) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [sent, replied]);
-  const send = (text: string) => {
-    if (!open && !nudged) setNudged(true);
-    setSent((all) => [...all, { text, held: !open }]);
+  const send = (text: string) => setSent((all) => [...all, { text, held: !open }]);
+  // Window shut: Send is off until he nudges. The nudge goes at once; anything typed waits for Alex.
+  const shut = !open && !nudged;
+  const nudge = () => {
+    setNudged(true);
+    if (draft.trim()) send(draft.trim());
+    setDraft('');
   };
   const reply = () => {
     setReplied(true);
@@ -1661,7 +1651,7 @@ function ThreadSheet({
         ))}
       </div>
       <div className="q-chips" role="group" aria-label="Messages you can send with a tap">
-        {(!open && !nudged ? [nudgeChip, ...chips] : chips).map((c) => (
+        {chips.map((c) => (
           <button
             key={c.id}
             className={`q-chip${c.ready ? ' ready' : ''}`}
@@ -1703,11 +1693,6 @@ function ThreadSheet({
             variant="amber"
             size="lg"
             onClick={() => {
-              if (chip.id === 'nudge') {
-                setNudged(true);
-                setChip(null);
-                return;
-              }
               setSent((all) => [
                 ...all,
                 { text: templateText(chip.make(pick)), held: false, template: true },
@@ -1732,12 +1717,13 @@ function ThreadSheet({
           ? 'Alex gets this now'
           : nudged
             ? 'Alex has been nudged. Your messages go when they reply.'
-            : "We'll nudge Alex. Your message goes when they reply."}
+            : "Alex hasn't written for a while. Nudge them first."}
       </span>
       <form
         className="q-compose"
         onSubmit={(e) => {
           e.preventDefault();
+          if (shut) return;
           if (draft.trim()) send(draft.trim());
           setDraft('');
         }}
@@ -1752,7 +1738,19 @@ function ThreadSheet({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button className="q-sendbtn" aria-label="Send to Alex">
+        {shut && (
+          <button type="button" className="q-nudgebtn" onClick={nudge}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />
+            </svg>
+            Nudge
+          </button>
+        )}
+        <button
+          className="q-sendbtn"
+          aria-disabled={shut}
+          aria-label={shut ? 'Send is off until you nudge Alex' : 'Send to Alex'}
+        >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 12l16-8-6 16-2-6z" />
           </svg>
