@@ -199,23 +199,22 @@ export async function recordJobCustomerTimeframe(
       .select({ id: events.id })
       .from(events)
       .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
-    if (recorded) return;
+    if (!job || recorded) return;
     if (
-      job &&
-      (job.customerTimeframe?.urgency !== timeframe.data.urgency ||
-        job.customerTimeframe?.byDate !== timeframe.data.byDate ||
-        job.customerTimeframe?.label !== timeframe.data.label)
+      job.customerTimeframe?.urgency !== timeframe.data.urgency ||
+      job.customerTimeframe?.byDate !== timeframe.data.byDate ||
+      job.customerTimeframe?.label !== timeframe.data.label
     ) {
       await scope.tx.update(jobs).set({ customerTimeframe: timeframe.data }).where(mine);
-      await appendEvent(scope, {
-        type: 'job.customer_timeframe_recorded',
-        actor: input.by,
-        subjectId: input.jobId,
-        payload: {},
-        idempotencyKey,
-        jobId: input.jobId,
-      });
     }
+    await appendEvent(scope, {
+      type: 'job.customer_timeframe_recorded',
+      actor: input.by,
+      subjectId: input.jobId,
+      payload: {},
+      idempotencyKey,
+      jobId: input.jobId,
+    });
   }
 }
 

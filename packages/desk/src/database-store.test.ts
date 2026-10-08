@@ -374,7 +374,7 @@ describe('V1 completed job to repeat enquiry', () => {
 });
 
 describe('job timeframe persistence', () => {
-  it('saves a recovered stale conversation without replaying an older committed timeframe', async () => {
+  it('saves a recovered stale conversation without replaying an equal-value intermediate fact', async () => {
     const held = await kept(seeded.second.parties.owner, seeded.second);
     const original = { urgency: 'flexible', byDate: null, label: 'No rush' };
     const latest = { urgency: 'by_date', byDate: '2026-10-20', label: 'Before 20 October' };
@@ -384,7 +384,15 @@ describe('job timeframe persistence', () => {
       source: { kind: 'thread', turnId: held.file.turns[0]!.id },
       by: 'scoping',
     });
-    await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }), seeded.second);
+    const firstSaved = await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }), seeded.second);
+    const repeated = recordFact(firstSaved.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(original),
+      source: { kind: 'thread', turnId: firstSaved.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!repeated.ok) throw new Error(repeated.reason);
+    await inBusiness((scope) => saveCaseFile(scope, firstSaved, { by: TEST }), seeded.second);
     const newer = recordFact(held.file, {
       key: 'customer_timeframe',
       value: JSON.stringify(latest),
@@ -400,6 +408,9 @@ describe('job timeframe persistence', () => {
     expect(
       JSON.parse(recovered!.file.facts.findLast((fact) => fact.key === 'customer_timeframe')!.value),
     ).toEqual(original);
+    expect(recovered!.file.facts.findLast((fact) => fact.key === 'customer_timeframe')!.id).toBe(
+      repeated.value.id,
+    );
     const saved = await inBusiness((scope) => saveCaseFile(scope, recovered!, { by: TEST }), seeded.second);
     await inBusiness((scope) => saveCaseFile(scope, saved, { by: TEST }), seeded.second);
     await inBusiness(
@@ -415,7 +426,7 @@ describe('job timeframe persistence', () => {
       "select payload from events where subject_id = $1 and type = 'job.customer_timeframe_recorded'",
       [held.jobId],
     );
-    expect(recorded).toEqual([{ payload: {} }, { payload: {} }]);
+    expect(recorded).toEqual([{ payload: {} }, { payload: {} }, { payload: {} }]);
     const reloaded = await inBusiness((scope) => loadCaseFile(scope, held.file.id), seeded.second);
     expect(reloaded!.revision).toBe(saved.revision + 1);
   });
