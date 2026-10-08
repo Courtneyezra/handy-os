@@ -109,7 +109,7 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   offer screen still shows pay: that is where he decides whether he wants the job. The live preview
   route still prices the edited quote for the review page. Never the customer's price.
 - **One line per page, swiped** (scroll snap), with progress dots and "Line 1 of 2". Each page, top to
-  bottom: the line title, the media mosaic, "Need more info?", Steps, Assumes, the time stepper and
+  bottom: the line title, the media mosaic, Steps, Assumes, the time stepper and
   track, Materials, then "Back" and "Not needed? Remove".
 - **Media mosaic** (a line may have several photos and videos; they carry a `taskId`): one large tile
   and up to two small ones, "+n" on the last when there are more. Video tiles show "▶ 0:06"; a video
@@ -130,13 +130,16 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 - **Materials · paid back at cost**: each a pill with − and + built in (44px each) and its line cost
   ("£25.00"); nought removes it. "+ Add" opens a short list of likely materials for the job's
   category with their cost, one tap each, and "Search the full list".
-- **Need more info?** opens a sheet: ask for a photo, a short video or measurements (the desk asks the
+- **Need more info** (from "Not sure") opens a sheet: ask for a photo, a short video or measurements (the desk asks the
   customer once, in its own voice), call the customer through the Handy number, "Needs a visit first"
   (goes to Ben as a survey), or "Something else" (a note to Ben). The line then shows "Waiting on
   customer"; the reply appears on that line under "The customer replied". On the review page the line
   reads "1h · waiting" and the button becomes "Waiting on the customer", with "Send without it".
-- **Primary button**: "Looks right · next line", then "Looks right · review" on the last line. No
-  skip: the only way to send is through every line.
+- **Split bar on each line page, swipe-app style (yes or unsure)**: a smaller outlined "? Not sure"
+  (about a third) beside a bigger amber "✓ Looks right" (about two thirds), both 64px tall. "Not
+  sure" opens the need-more-info sheet for that line; its accessible name says so. "Looks right"
+  moves to the next line, or to review from the last. No skip: the only way to send is through every
+  line.
 - **Review page**: the quote as the customer will see it (each line with its time, tap to jump back
   to it; "Not included"), "+ Add work from the list", then **Send quote** (or "Send to Ben first"
   when a line is outside) and "Ask Ben".

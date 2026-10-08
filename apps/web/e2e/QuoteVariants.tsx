@@ -223,6 +223,12 @@ const css = `
 .q-popular{font-size:13px;font-weight:800;color:var(--white)}
 .q-g .q-gmid{font-size:14px;font-weight:700;color:var(--slate-200)}
 .q-g.on .q-gmid{color:var(--white)}
+.q-split{flex-direction:row;align-items:stretch;gap:10px}
+.q-split .hs-btn{flex:2;width:auto;min-height:64px;font-size:20px}
+.q-unsure{flex:1;min-width:0;white-space:nowrap;min-height:64px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;border-radius:var(--radius-pill);border:2px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.q-unsure:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-q{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--slate-700);font-size:16px;font-weight:800}
+.q-tick{margin-right:8px;font-weight:800}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -614,26 +620,19 @@ function B({ full }: { full?: boolean }) {
                 />
               </div>
             )}
-            {!asks[l.key] ? (
-              <button className="q-more" onClick={() => setAsking(l.key)}>
-                Need more info?
-              </button>
-            ) : (
-              !asks[l.key]!.replied &&
-              asks[l.key]!.what !== 'call' && (
-                <div className="q-row">
-                  <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
-                    The desk has asked them for {asks[l.key]!.what}. It shows here when they reply.
-                  </span>
-                  <button
-                    className="q-link"
-                    style={{ flex: 'none' }}
-                    onClick={() => setAsks((all) => ({ ...all, [l.key]: { ...all[l.key]!, replied: true } }))}
-                  >
-                    Preview reply
-                  </button>
-                </div>
-              )
+            {asks[l.key] && !asks[l.key]!.replied && asks[l.key]!.what !== 'call' && (
+              <div className="q-row">
+                <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
+                  The desk has asked them for {asks[l.key]!.what}. It shows here when they reply.
+                </span>
+                <button
+                  className="q-link"
+                  style={{ flex: 'none' }}
+                  onClick={() => setAsks((all) => ({ ...all, [l.key]: { ...all[l.key]!, replied: true } }))}
+                >
+                  Preview reply
+                </button>
+              </div>
             )}
             <div className="q-scope">
               <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
@@ -796,9 +795,22 @@ function B({ full }: { full?: boolean }) {
       ) : at >= last ? (
         <Foot lines={lines} pay={<PayBar pay={pay} busy={busy} delta={0} materials={materialsOf(lines)} />} />
       ) : (
-        <div className="q-foot">
+        <div className="q-foot q-split">
+          <button
+            className="q-unsure"
+            onClick={() => lines[at] && setAsking(lines[at]!.key)}
+            aria-label={`Not sure: need more info on ${lines[at]?.title ?? 'this line'}`}
+          >
+            <span className="q-q" aria-hidden="true">
+              ?
+            </span>
+            Not sure
+          </button>
           <Button variant="amber" size="lg" onClick={() => go(at + 1)}>
-            {at === last - 1 ? 'Looks right · review' : 'Looks right · next line'}
+            <span className="q-tick" aria-hidden="true">
+              ✓
+            </span>
+            Looks right
           </Button>
         </div>
       )}
