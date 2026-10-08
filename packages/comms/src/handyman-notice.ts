@@ -1,7 +1,7 @@
 /**
  * A notice to a handyman: an offer, a quote ready for him, or a change to a job he holds.
  *
- * It leaves through the one outbound gate, as a WhatsApp template (or SMS, when the gate carries
+ * It leaves through the one outbound gate, as WhatsApp text (or SMS, when the gate carries
  * it that way). The words are a lead, the job's title, the area, and a link into his app. Never
  * the customer's price, the door, or the full postcode: those stay off the message until the job
  * is booked, and this notice does not wait for that.
@@ -14,7 +14,6 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { and, eq } from 'drizzle-orm';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
-/** Reserved purpose; no approved ContentSid exists yet, so notices use session text or SMS. */
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
 
 const PUBLIC_ORIGIN = 'app.public_origin';
@@ -144,16 +143,5 @@ export async function notifyHandyman(
   });
   if ('skip' in prepared && prepared.skip) return { outcome: 'skipped', reason: prepared.skip };
   if (!('message' in prepared)) return { outcome: 'skipped', reason: 'no_job' };
-  const first = await sendMessage(db, context, prepared.message, deps);
-  if (first.outcome !== 'refused' || first.reason !== 'window_shut') return first;
-  return sendMessage(
-    db,
-    context,
-    {
-      ...prepared.message,
-      channel: 'sms',
-      idempotencyKey: `${notice.idempotencyKey}:sms`,
-    },
-    deps,
-  );
+  return sendMessage(db, context, prepared.message, deps);
 }

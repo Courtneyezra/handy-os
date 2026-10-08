@@ -410,7 +410,7 @@ describe("the assigned handyman's message", () => {
     expect(wire && 'template' in wire ? wire.template : undefined).toBeUndefined();
   });
 
-  it('refuses typed words once WhatsApp is shut, and sends a quick message as that template', async () => {
+  it('refuses typed words and quick replies once WhatsApp is shut', async () => {
     const sentBefore = providers.messaging.sent.length;
     const typed = await send(
       { jobId: business().jobId, text: 'Morning, the isolator is under the sink.' },
@@ -418,24 +418,17 @@ describe("the assigned handyman's message", () => {
     );
     expect(typed).toMatchObject({
       outcome: 'blocked',
-      explanations: [
-        'WhatsApp is closed until they message. Pick a quick message. A message you type does not go by text instead.',
-      ],
+      explanations: ['WhatsApp is closed until they message. Messages do not go by text instead.'],
     });
     expect(providers.messaging.sent.length).toBe(sentBefore);
 
-    const preset = await send({ jobId: business().jobId, preset: 'arrived' }, shutAt());
-    expect(preset).toMatchObject({
-      outcome: 'sent',
-      channel: 'sms',
-      fellBackToSms: false,
-      body: "I've arrived.",
-    });
-    expect(wiresTo(business().customerPhone).at(-1)).toMatchObject({
-      channel: 'sms',
-      from: business().businessPhone,
-      body: "I've arrived.",
-    });
+    for (const preset of ['on_my_way', 'running_late', 'arrived', 'need_access'] as const) {
+      expect(await send({ jobId: business().jobId, preset }, shutAt())).toMatchObject({
+        outcome: 'blocked',
+        explanations: ['WhatsApp is closed until they message. Messages do not go by text instead.'],
+      });
+    }
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
   });
 
   it('is absent when the job is not his', async () => {
