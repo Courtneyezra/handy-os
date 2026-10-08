@@ -904,6 +904,30 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
+    // Receipt is acknowledged before any model or media analysis runs. The stable send key
+    // recovers an acknowledgement after a worker crash without sending it twice.
+    if (
+      turn.media.length &&
+      !file.turns.some((t) => t.direction === 'outbound' && t.answers?.includes(`media:${turn.id}`))
+    ) {
+      const choice = chooseChannel(party, turn, this.now());
+      if (choice.ok) {
+        const ack = await this.send(file, party, {
+          channel: choice.channel,
+          window: windowOf(party, choice.channel, this.now()),
+          bubbles: [{ text: "Got that, thanks. I'll have a look.", gapMs: 0 }],
+          runId: `${runId}:media`,
+          key: `${turn.id}:media-received`,
+          lines: [],
+          factIds: [],
+          kbIds: [],
+          calls: [],
+          answers: [`media:${turn.id}`],
+        });
+        if (ack.ok) ledgerThanked(file, 'media', this.fileDeps());
+      }
+    }
+
     // A question about whether we are a real person is held for Ben, never denied, and offered a
     // call under the call offer's own rules (rulings 250, 259): none while call-first is off, to a
     // customer who has rung, or where an offer has already been made.
@@ -1934,6 +1958,13 @@ export class Desk implements DeskLike {
     const withOneThing = (g: GuardOutcome, text: string): GuardOutcome => {
       const n = scopingQuestionCount(text);
       const failures = [...g.failures];
+      if (
+        mediaReceived(file) &&
+        /\b(?:wait(?:ing)?\s+(?:for\s+)?(?:the\s+|your\s+)?(?:photos?|pictures?|images?|files?)|send\s+(?:the\s+|your\s+)?(?:photos?|pictures?|images?|files?))\b/i.test(
+          text,
+        )
+      )
+        failures.push('Media has already arrived. Do not wait for or request it again.');
       const own = fixedLines.reduce((t, f) => t.split(f.text).join(' '), text);
       if (quietTurn && scopingQuestionCount(own) > 0)
         failures.push(

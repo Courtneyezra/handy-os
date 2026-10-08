@@ -274,9 +274,9 @@ describe('a worker that is stopping', () => {
 describe('a worker that stops between the send and the record', () => {
   const SLOTS: CallSlot[] = [
     {
-      startsAt: '2026-10-07T09:30:00.000Z',
+      startsAt: '2026-10-07T09:00:00.000Z',
       endsAt: '2026-10-07T10:00:00.000Z',
-      label: 'Wednesday 7 October, 10:30am',
+      label: 'Wednesday 7 October, 10:00am',
     },
     {
       startsAt: '2026-10-07T10:00:00.000Z',
@@ -286,9 +286,9 @@ describe('a worker that stops between the send and the record', () => {
   ];
   const OTHER_DAY: CallSlot[] = [
     {
-      startsAt: '2026-10-08T09:30:00.000Z',
+      startsAt: '2026-10-08T09:00:00.000Z',
       endsAt: '2026-10-08T10:00:00.000Z',
-      label: 'Thursday 8 October, 10:30am',
+      label: 'Thursday 8 October, 10:00am',
     },
   ];
 
@@ -353,8 +353,8 @@ describe('a worker that stops between the send and the record', () => {
     void runDeskQueue(t.db, business, { desk: dying, now });
     await went;
     const offered = only(wiresTo(phone).slice(1));
-    expect(offered.body).toMatch(/Would a quick call help\?/);
-    expect(offered.body).toMatch(/Wednesday 7 October at 10:30am or 11am/);
+    expect(offered.body).toMatch(/Want me to give you a call\?/);
+    expect(offered.body).toMatch(/Wednesday 7 October about 10am or 11am/);
 
     // Nothing of that run reached the desk's record, and the turn is still on the queue.
     const before = await storedFor(lead.partyId);

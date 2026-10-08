@@ -101,7 +101,7 @@ describe('production call-first', () => {
         .filter((message) => message.to === phone)
         .map((message) => message.body)
         .join(' '),
-    ).not.toContain('Would a quick call help?');
+    ).not.toContain('Want me to give you a call?');
     await write(phone, 'It drips when closed, the mixer tap.');
     await work(client);
     expect(
@@ -109,7 +109,7 @@ describe('production call-first', () => {
         .filter((message) => message.to === phone)
         .map((message) => message.body)
         .join(' '),
-    ).toContain('Would a quick call help?');
+    ).toContain('Want me to give you a call?');
     await write(phone, 'Now please');
     await work(client);
     expect(voice.placed.at(-1)).toMatchObject({
@@ -154,7 +154,7 @@ describe('production call-first', () => {
       sentTo()
         .slice(before)
         .map((message) => message.body),
-    ).toEqual([expect.stringMatching(/^Sorry, Ben's on a job right now\. Which time suits you: .+\?/)]);
+    ).toEqual([expect.stringMatching(/^Sorry, I'm on a job right now\. Which time suits you: .+\?/)]);
     expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
     expect(await callBackNow()).toHaveLength(1);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -210,6 +210,10 @@ describe('production call-first', () => {
     const b = await write(`+447700900${n++}`, 'Need a door fixed.');
     const slots = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
     expect(slots).toHaveLength(3);
+    for (const offered of slots) {
+      expect(new Date(offered.startsAt).getUTCMinutes()).toBe(0);
+      expect(offered.label).not.toMatch(/:30|between/);
+    }
     const slot = slots[0]!;
     expect(
       await withBusiness(t.db, seeded.first, (scope) => bookCallback(scope, a.conversationId, slot, now())),
@@ -313,7 +317,7 @@ describe('production call-first', () => {
     await write(phone, 'Are you a real person?', seeded.second);
     await work(models(), seeded.second);
     const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
-    expect(offer).toEqual([expect.stringMatching(/^Would you like a call with Ben on .+\?$/)]);
+    expect(offer).toEqual([expect.stringMatching(/^Want me to give you a call .+\?$/)]);
     expect(offer[0]).not.toContain('now');
 
     const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);

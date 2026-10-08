@@ -35,7 +35,7 @@
               "id": "call-offered",
               "title": "A call is offered after he has described the job",
               "replied": true,
-              "says": ["Would a quick call help?"],
+              "says": ["Want me to give you a call?"],
               "rulings": [250, 258]
             }
           ]

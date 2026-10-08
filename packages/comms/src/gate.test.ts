@@ -185,7 +185,7 @@ describe('a send that goes', () => {
     const customer = await whatsappCustomer();
     const offer = {
       kind: 'call_offer',
-      text: 'Would a quick call help? I can ring you on Wednesday 7 October at 10:30am.',
+      text: 'Want me to give you a call? I could ring Wednesday 7 October at 10:30am.',
       kbId: null,
       offer: {
         nowOffered: false,
@@ -937,5 +937,24 @@ describe('what the provider reports afterwards', () => {
     );
     expect(elsewhere).toEqual({ outcome: 'unknown' });
     expect(wires(sent.phone)).toEqual(['whatsapp']);
+  });
+});
+
+describe('outbound punctuation at the one gate', () => {
+  it('normalizes manual and signed words on the wire, persisted lines and retries, preserving word and numeric hyphens', async () => {
+    const customer = await whatsappCustomer();
+    const body = 'Got that — thanks. A follow-up - about 9–5, at NG9-2AB. Yes – fine.';
+    const expected = 'Got that, thanks. A follow-up, about 9-5, at NG9-2AB. Yes, fine.';
+    const message = reply(customer.partyId, {
+      body,
+      lines: [{ kind: 'complaint', text: body, kbId: 'signed' }],
+    });
+    const result = await send(message);
+    expect(result.outcome).toBe('sent');
+    expect(providers.messaging.sent.at(-1)?.body).toBe(expected);
+    if (result.outcome !== 'sent') return;
+    const [row] = await t.admin('select body, lines from turns where id = $1', [result.turnId]);
+    expect(row).toMatchObject({ body: expected, lines: [{ text: expected }] });
+    expect(await send(message)).toMatchObject({ duplicate: true, body: expected });
   });
 });

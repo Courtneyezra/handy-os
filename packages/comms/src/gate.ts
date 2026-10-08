@@ -1,3 +1,4 @@
+import { withoutDashPunctuation } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
  * `deliveryReported` sends in a failed WhatsApp's place). Nothing else in the repository calls a
@@ -252,6 +253,27 @@ export async function sendMessage(
   message: OutboundMessage,
   deps: GateDeps,
 ): Promise<SendResult> {
+  message = {
+    ...message,
+    body: withoutDashPunctuation(message.body),
+    ...(message.subject ? { subject: withoutDashPunctuation(message.subject) } : {}),
+    lines: message.lines?.map((line) => ({ ...line, text: withoutDashPunctuation(line.text) })),
+    ...(message.template
+      ? {
+          template: {
+            ...message.template,
+            variables:
+              message.template.variables &&
+              Object.fromEntries(
+                Object.entries(message.template.variables).map(([key, value]) => [
+                  key,
+                  withoutDashPunctuation(value),
+                ]),
+              ),
+          },
+        }
+      : {}),
+  };
   const now = (deps.now ?? (() => new Date()))();
   const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
   if (!decision.go) return decision.result;
@@ -395,6 +417,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     }
   }
 
+  if (subject) subject = withoutDashPunctuation(subject);
   const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to

@@ -7,6 +7,7 @@ import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
 
 const { businesses, exceptions } = schema;
 const CALLBACK = systemActor('call_first');
+const HOUR = 60 * 60_000;
 const HALF_HOUR = 30 * 60_000;
 export interface CallbackSlot {
   startsAt: string;
@@ -45,10 +46,10 @@ function occupied(rows: Awaited<ReturnType<typeof reservations>>, start: number,
     return callback && Date.parse(callback.startsAt) < end && Date.parse(callback.endsAt) > start;
   });
 }
-/** The next three free half-hour callbacks, in Ben's working hours. */
+/** The next three free on-the-hour callbacks, in Ben's working hours. */
 export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise<CallbackSlot[]> {
   const rows = await reservations(scope);
-  let cursor = Math.ceil((at.getTime() + 1) / HALF_HOUR) * HALF_HOUR;
+  let cursor = Math.ceil((at.getTime() + 1) / HOUR) * HOUR;
   const slots: CallbackSlot[] = [];
   for (let i = 0; i < 336 && slots.length < 3; i++) {
     const start = nextWorkingSlot(new Date(cursor), OFFICE_HOURS);
@@ -62,7 +63,7 @@ export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise
         endsAt: end.toISOString(),
         label: `${day.format(start)}, ${time.format(start).replace(/\s/g, '').toLowerCase()}`,
       });
-    cursor = end.getTime();
+    cursor = start.getTime() + HOUR;
   }
   return slots;
 }

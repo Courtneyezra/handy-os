@@ -595,8 +595,9 @@ async function mediaOf(scope: BusinessScope, rows: TurnRow[]): Promise<Map<strin
       row.id,
       idsOf(row).flatMap((id): TurnMedia[] => {
         const doc = byId.get(id);
-        if (!doc || (doc.kind !== 'customer_photo' && doc.kind !== 'customer_video')) return [];
-        const kind = doc.kind === 'customer_photo' ? 'image' : 'video';
+        if (!doc || !['customer_photo', 'customer_video', 'customer_file'].includes(doc.kind)) return [];
+        const kind =
+          doc.kind === 'customer_photo' ? 'image' : doc.kind === 'customer_video' ? 'video' : 'file';
         return [
           {
             id,

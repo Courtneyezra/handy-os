@@ -91,7 +91,7 @@ export type InboundOutcome =
       newParty: boolean;
       /** The opt-out its words were, when they were one. */
       optOut: ConsentScope | null;
-      /** Photos and videos kept as documents, and attachments of any other kind that were not. */
+      /** Photos, videos and files kept as documents; unsupported channel attachments are counted. */
       documents: number;
       mediaSkipped: number;
     }
@@ -129,11 +129,15 @@ export interface InboundMedia {
   ref: string;
 }
 
-const mediaKind = (contentType: string): DocumentKind | null =>
-  /^image\//i.test(contentType) ? 'customer_photo' : /^video\//i.test(contentType) ? 'customer_video' : null;
+const mediaKind = (contentType: string): DocumentKind =>
+  /^image\//i.test(contentType)
+    ? 'customer_photo'
+    : /^video\//i.test(contentType)
+      ? 'customer_video'
+      : 'customer_file';
 
 /**
- * Keep each photo and video as a document that points at the provider's copy. `local_only` says the
+ * Keep each photo, video and file as a document that points at the provider's copy. `local_only` says the
  * durable file store does not hold it yet; fetching it there is the media store's job, not built.
  */
 async function recordMedia(
@@ -141,13 +145,9 @@ async function recordMedia(
   about: { partyId: string; jobId: string | null; media: readonly InboundMedia[] },
 ): Promise<{ documentIds: string[]; skipped: number }> {
   const documentIds: string[] = [];
-  let skipped = 0;
+  const skipped = 0;
   for (const item of about.media) {
     const kind = mediaKind(item.contentType);
-    if (!kind) {
-      skipped += 1;
-      continue;
-    }
     const id = randomUUID();
     await scope.tx.insert(documents).values({
       id,
@@ -389,7 +389,7 @@ function emailMedia(email: ReceivedEmail): { media: InboundMedia[]; skipped: num
   let skipped = 0;
   for (const a of email.attachments) {
     if (/^image\//i.test(a.contentType) && a.inline && a.size < MIN_INLINE_IMAGE_BYTES) continue;
-    if (!mediaKind(a.contentType) || media.length >= MAX_EMAIL_MEDIA) skipped += 1;
+    if (media.length >= MAX_EMAIL_MEDIA) skipped += 1;
     else media.push({ contentType: a.contentType, ref: `resend/emails/${email.id}/attachments/${a.id}` });
   }
   return { media, skipped };
