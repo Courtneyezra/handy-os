@@ -1353,11 +1353,6 @@ function B({ full }: { full?: boolean }) {
                 items={l.assumptions}
                 max={2}
                 note="If any of these turn out wrong, you are covered."
-                action={
-                  <button className="q-link" aria-label={`Edit the assumptions for ${l.title}`}>
-                    Edit
-                  </button>
-                }
               />
             </div>
             <div className="q-pinned">

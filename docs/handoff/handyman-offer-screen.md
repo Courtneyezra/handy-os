@@ -309,8 +309,9 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 - **Steps**: a short ordered list, each with a solid dot, the dots and the line joining them flowing
   in colour from amber (first) to green (last), blended from the tokens with `color-mix`. No symbols
   or icons. Read-only for him (recommended).
-- **Assumes**: bullet list of what the time depends on, with "Edit" (his wording edits already go
-  through the decision route).
+- **Assumes**: bullet list of what the time depends on, read-only (no Edit: founder removed it, 8 Oct
+  2026; changing the wording is for the agent later, and "Not sure" covers doubt), with the quiet line
+  "If any of these turn out wrong, you are covered."
 - **Time stepper**: the big time, and under it **"Most popular"** in bold (or "Most popular: 1h" when
   he has stepped away), only when real data backs it (backend 1). Otherwise "Usually takes 1h".
 - **Step track**: five marks, two steps either side of the usual time, each labelled with its time
