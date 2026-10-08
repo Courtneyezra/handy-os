@@ -318,7 +318,7 @@ const css = `
 .q-empty{display:flex;align-items:center;justify-content:center;background:var(--slate-800);color:var(--slate-400);font-size:14px}
 .q-matrow{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;background:none;border:0;border-top:1px solid var(--slate-800);padding:6px 0 0;color:var(--white);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .q-matrow span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--slate-200)}
-.q-matrow b{color:var(--amber-400);text-decoration:underline}
+.q-pen{flex:none;width:32px;height:32px;padding:6px;box-sizing:border-box;border-radius:50%;border:1px solid var(--slate-600);fill:none;stroke:var(--slate-300);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .q-matrow:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-dots i.unsure{background:var(--amber-100)}
 .q-group{display:flex;flex-direction:column;gap:6px}
@@ -1371,7 +1371,9 @@ function B({ full }: { full?: boolean }) {
                     ? l.materials.map((m) => `${m.qty} × ${m.name}`).join(', ')
                     : 'None yet'}
                 </span>
-                <b>Change</b>
+                <svg className="q-pen" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+                </svg>
               </button>
             </div>
           </section>

@@ -288,7 +288,8 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
     "Not needed: remove <line> from the quote".
   - A **pinned decision block** just above the bar, identical on every line: the stepper (fixed-width
     time so the − and + never shift; the label under it a fixed height), the step track, and a
-    one-row materials summary ("Materials · 1 × 35mm ceramic tap cartridge · Change") that opens a
+    one-row materials summary ("Materials · 1 × 35mm ceramic tap cartridge" and a pencil icon in an
+    outline circle, no "Change" text) that opens a
     materials sheet (the − / + pills, the quick-add list, "Search the full list", Done).
   - Proven in the prototype: on both lines the title, the mosaic, the stepper buttons, the track and
     the materials row sit at the same pixel positions. Keep that as a browser test.
@@ -489,8 +490,8 @@ existing extra-work flow covers a tap that turns out to need replacing.
 
 Founder, 8 Oct 2026: controls the handyman uses on every job can be symbols rather than explaining
 text, because an **onboarding wizard will show handymen how to navigate the app** (a separate piece
-of work; not built yet). So far that means: the bin to remove a line, the chevron to open the
-conversation, the rabbit and tortoise, the step dots. Each still has a full accessible name, a 44px
+of work; not built yet). So far that means: the bin to remove a line, the pencil to change materials,
+the chevron to open the conversation, the rabbit and tortoise, the step dots. Each still has a full accessible name, a 44px
 target and a visible focus ring. The wizard must cover each of them; until it exists, consider a
 one-time hint on first use.
 
