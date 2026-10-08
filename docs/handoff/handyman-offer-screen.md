@@ -124,6 +124,13 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   in the large tile autoplays muted (same rules as the offer). A tap opens a full-screen viewer that
   starts on that item and swipes through the line's media, with "3 / 4" and a caption; Close and Esc.
   Swiping happens only in the viewer, so it never competes with the line swipe.
+- **Why this line** (between the media and Steps): the order follows how tradespeople decide
+  (recognition-primed decision making, Klein): evidence first, then run the job in the head (steps),
+  then what might not fit (assumes), then judge the time against what is typical. A block with an
+  amber left edge: "Why this line", the customer's own words in quotes clamped to two lines, and
+  "Their message · 3 photos · 1 video · See context". The tap opens a sheet with the part of the
+  thread this line came from (their messages and the desk's, as bubbles, with the date) and "How we
+  read it", one or two sentences of the reasoning. Focus to Close; Esc closes.
 - **Steps**: a short ordered list, each with a solid dot, the dots and the line joining them flowing
   in colour from amber (first) to green (last), blended from the tokens with `color-mix`. No symbols
   or icons. Read-only for him (recommended).
@@ -183,6 +190,14 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
   - The button follows the choice: "Send message", "Call the customer", "Send visit link".
     No pay on this page ("Your pay shows once every line is ready"). Afterwards: "Sent. The desk
     asked once. The lines come back to you here when there is something new."
+
+Backend for Why this line: when scoping and the estimator build a line, record its evidence with
+it: the source message ids, the media ids and a one or two sentence rationale. The view sends the
+handyman the line's quoted words, the excerpt of the thread and the rationale. **The excerpt must be
+redacted before it reaches him**: no address, postcode beyond the district, phone number or email
+until the job is booked (decision C5 and the data protection rules), since customers often type their
+address into the thread. The customer's words live in the conversation record, never in an event
+payload.
 
 ### WhatsApp templates to submit for approval
 

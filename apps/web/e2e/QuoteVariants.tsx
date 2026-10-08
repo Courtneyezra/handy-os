@@ -77,6 +77,48 @@ interface Media {
   length?: string;
 }
 /** The customer's photos and video for each line: a line may have several. */
+/** Why each line exists: the customer's own words and what the line was built from. Invented. */
+const WHY: Record<
+  string,
+  {
+    said: string;
+    when: string;
+    from: string[];
+    reasoning: string;
+    thread: { who: 'customer' | 'desk'; text: string }[];
+  }
+> = {
+  tap: {
+    said: 'The kitchen tap has been dripping from the base for about a week, even when it is off.',
+    when: 'Their WhatsApp, Mon 5 Oct',
+    from: ['Their message', '3 photos', '1 video'],
+    reasoning:
+      'A drip from the base when off usually means a worn cartridge. The photos show a single-lever mixer, so a 35mm cartridge swap.',
+    thread: [
+      {
+        who: 'customer',
+        text: 'Hi, can you help with a few jobs? The kitchen tap has been dripping from the base for about a week, even when it is off.',
+      },
+      { who: 'desk', text: 'Yes, we can help. Could you send a photo of the tap and one under the sink?' },
+      { who: 'customer', text: 'Here you go. There is a little valve under there too.' },
+    ],
+  },
+  wall: {
+    said: 'Someone put a door handle through the hallway wall, about the size of a fist.',
+    when: 'Their WhatsApp, Mon 5 Oct',
+    from: ['Their message', '1 photo'],
+    reasoning:
+      'A fist-sized hole in plasterboard is a patch, fill and sand. They did not ask for painting, so it is not included.',
+    thread: [
+      {
+        who: 'customer',
+        text: 'Also, someone put a door handle through the hallway wall, about the size of a fist.',
+      },
+      { who: 'desk', text: 'Thanks. Do you want it painted too, or just made good?' },
+      { who: 'customer', text: 'Just patched please, I will paint it.' },
+    ],
+  },
+};
 const MEDIA: Record<string, Media[]> = {
   tap: [
     { src: tapPhoto, alt: 'The tap, dripping at the base' },
@@ -286,6 +328,16 @@ const css = `
 .q-paper .q-link{font-size:13px}
 .q-shop{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--slate-200)}
 .q-next{margin:0;padding-left:20px;list-style:decimal;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--slate-300)}
+.q-why{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:var(--slate-800);border:0;border-left:3px solid var(--amber-400);border-radius:0 var(--radius-inset) var(--radius-inset) 0;padding:10px 12px;color:var(--white);font:inherit;cursor:pointer;min-height:44px}
+.q-why:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-said{font-size:14px;line-height:1.4;color:var(--slate-100);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.q-from{font-size:12px;color:var(--slate-400)}
+.q-from b{color:var(--amber-400);text-decoration:underline;margin-left:6px}
+.q-whysheet{top:48px;overflow-y:auto}
+.q-thread{display:flex;flex-direction:column;gap:6px}
+.q-msg{margin:0;max-width:85%;padding:8px 12px;border-radius:14px;font-size:14px;line-height:1.4}
+.q-msg.customer{align-self:flex-start;background:var(--white);color:var(--slate-900);border-bottom-left-radius:4px}
+.q-msg.desk{align-self:flex-end;background:var(--slate-700);color:var(--white);border-bottom-right-radius:4px}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -970,6 +1022,63 @@ function ReadyReview({ lines, jump }: { lines: Line[]; jump: (i: number) => void
   );
 }
 
+/** The evidence first: what the customer said, then what the line was built from. */
+function Why({ k, open }: { k: string; open: () => void }) {
+  const w = WHY[k];
+  if (!w) return null;
+  return (
+    <button
+      className="q-why"
+      onClick={open}
+      aria-label={`Why this line: they said ${w.said} See the full context`}
+    >
+      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+        Why this line
+      </span>
+      <q className="q-said">{w.said}</q>
+      <span className="q-from">
+        {w.from.join(' · ')} <b>See context</b>
+      </span>
+    </button>
+  );
+}
+
+/** The full context: their words in the thread, and how the line was reasoned. */
+function WhySheet({ k, close }: { k: string; close: () => void }) {
+  const w = WHY[k];
+  if (!w) return null;
+  return (
+    <div
+      className="q-sheet q-whysheet"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Why this line"
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+    >
+      <div className="q-row">
+        <b style={{ fontSize: 17 }}>Why this line</b>
+        <Button variant="slate" block={false} autoFocus onClick={close}>
+          Close
+        </Button>
+      </div>
+      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+        {w.when}
+      </span>
+      <div className="q-thread">
+        {w.thread.map((m, i) => (
+          <p key={i} className={`q-msg ${m.who}`}>
+            {m.text}
+          </p>
+        ))}
+      </div>
+      <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+        How we read it
+      </span>
+      <p style={{ margin: 0, fontSize: 14, color: 'var(--slate-200)' }}>{w.reasoning}</p>
+    </div>
+  );
+}
+
 /** Looks right or not sure, in words, at the top of the line. */
 function VerdictPill({ verdict }: { verdict?: Verdict }) {
   if (!verdict) return null;
@@ -989,6 +1098,7 @@ function B({ full }: { full?: boolean }) {
   const [unsureFor, setUnsureFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [viewing, setViewing] = useState<{ key: string; i: number } | null>(null);
+  const [whyFor, setWhyFor] = useState<string | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
   const [sendReady, setSendReady] = useState(false);
@@ -1051,6 +1161,7 @@ function B({ full }: { full?: boolean }) {
                 title={l.title}
                 open={(n) => setViewing({ key: l.key, i: n })}
               />
+              <Why k={l.key} open={() => setWhyFor(l.key)} />
               <Capped title="Steps" items={l.steps} max={4} ordered />
               <Capped
                 title="Assumes"
@@ -1181,6 +1292,7 @@ function B({ full }: { full?: boolean }) {
           )}
         </section>
       </div>
+      {whyFor && <WhySheet k={whyFor} close={() => setWhyFor(null)} />}
       {viewing && (
         <Viewer items={MEDIA[viewing.key] ?? []} start={viewing.i} close={() => setViewing(null)} />
       )}
