@@ -362,19 +362,23 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
     already carry, except steps (backend 2).
 - **Review page, some lines not sure**: two groups, "Ready to quote · 1" (each line with its time)
   and "Needs more info · 1" (each with "Needs a photo and measurements"); a tap on either jumps back
-  to the line. Then "How should we sort the rest?", one choice:
+  to the line. Then **the message, already written and ready to send** (founder, 8 Oct 2026: the
+  message is the priority whenever any line is not sure, always the default, even when a line needs a
+  visit). "Message ready to send" with three round icons beside it, message lit amber: message,
+  call (phone) and book a visit (calendar). A tap on call or visit swaps the draft and the button; no
+  radio list and no wording under each choice. The choices behind the icons:
   - **Message the customer** (the default): the desk asks for everything in one message, once, in
     its own voice. He sees the message before it goes, for example "We can price the dripping
     kitchen tap now. Could you send a photo and measurements of the hallway wall hole? Then we'll
     send your quote." A checkbox, off by default: "Send the ready item as a quote now" (then the
     message opens "Your quote for the dripping kitchen tap is on its way" and ends "the rest").
   - **Call the customer**: through the Handy number; he updates the lines after.
-  - **Book a visit** (the default when any line needs a visit): the customer books it themselves
+  - **Book a visit**: the customer books it themselves
     from a link; Ben is not involved. "We'd like to pop round and take a proper look at the hallway
     wall hole before we quote. Pick a time that suits you here: [link]". Afterwards: "Sent. They
     pick a time from the link." **The visit booking link is a roadmap item** (founder, 8 Oct 2026):
     until it exists, keep this route out of the build or hide it.
-  - The button follows the choice: "Send message", "Call the customer", "Send visit link".
+  - The button follows the choice: "Send message", "Call Alex", "Send visit link".
     No pay on this page ("Your pay shows once every line is ready"). Afterwards: "Sent. The desk
     asked once. The lines come back to you here when there is something new."
 

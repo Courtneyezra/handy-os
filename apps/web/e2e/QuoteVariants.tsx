@@ -338,6 +338,11 @@ const css = `
 .q-needs{font-size:13px;font-weight:400;color:var(--slate-300)}
 .q-routes{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .q-routes legend{margin-bottom:8px}
+.q-ricons{display:flex;gap:8px}
+.q-ricon{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:none;color:var(--slate-300);cursor:pointer}
+.q-ricon.on{background:var(--amber-400);border-color:var(--amber-400);color:var(--slate-900)}
+.q-ricon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.q-ricon:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-route{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 12px;border-radius:var(--radius-inset);border:2px solid var(--slate-700);cursor:pointer}
 .q-route.on{border-color:var(--amber-400)}
 .q-route input,.q-check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--amber-400);flex:none}
@@ -961,10 +966,29 @@ const NEED_ICONS: Record<string, { word: string; icon: ReactNode }> = {
     ),
   },
 };
-const ROUTES: { id: Route; title: string; sub: string }[] = [
-  { id: 'message', title: 'Message the customer', sub: 'The desk asks for everything in one message.' },
-  { id: 'call', title: 'Call the customer', sub: 'Through the Handy number. Update the lines after.' },
-  { id: 'visit', title: 'Book a visit', sub: 'We send them a link to pick a time that suits.' },
+const ROUTES: { id: Route; label: string; icon: ReactNode }[] = [
+  {
+    id: 'message',
+    label: 'Message Alex',
+    icon: <path d="M4 5h16v11H9l-5 4z" />,
+  },
+  {
+    id: 'call',
+    label: 'Call Alex through the Handy number',
+    icon: (
+      <path d="M6 3h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
+    ),
+  },
+  {
+    id: 'visit',
+    label: 'Book a visit: Alex picks a time from a link',
+    icon: (
+      <>
+        <rect x="4" y="5" width="16" height="15" rx="2" />
+        <path d="M4 10h16M9 3v4M15 3v4" />
+      </>
+    ),
+  },
 ];
 const DONE: Record<Route, string> = {
   message: 'Sent. The desk asked once.',
@@ -1460,8 +1484,7 @@ function B({ full }: { full?: boolean }) {
   };
   const ready = lines.filter((l) => verdicts[l.key]?.kind !== 'unsure');
   const unsure = lines.filter((l) => verdicts[l.key]?.kind === 'unsure');
-  const needsVisit = unsure.some((l) => verdicts[l.key]?.needs.includes('a visit'));
-  const chosen: Route = route ?? (needsVisit ? 'visit' : 'message');
+  const chosen: Route = route ?? 'message';
   const current = lines[at];
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
@@ -1589,24 +1612,36 @@ function B({ full }: { full?: boolean }) {
                   <span>The lines come back to you here when there is something new.</span>
                 </div>
               ) : (
-                <fieldset className="q-routes">
-                  <legend className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                    How should we sort the rest?
-                  </legend>
-                  {ROUTES.map((r) => (
-                    <label key={r.id} className={`q-route${chosen === r.id ? ' on' : ''}`}>
-                      <input
-                        type="radio"
-                        name="route"
-                        checked={chosen === r.id}
-                        onChange={() => setRoute(r.id)}
-                      />
-                      <span>
-                        <b>{r.title}</b>
-                        <span className="q-rsub">{r.sub}</span>
-                      </span>
-                    </label>
-                  ))}
+                <div className="q-routes">
+                  <div className="q-row">
+                    <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                      {chosen === 'message'
+                        ? 'Message ready to send'
+                        : chosen === 'call'
+                          ? 'Call Alex'
+                          : 'Visit link ready to send'}
+                    </span>
+                    <span className="q-ricons" role="group" aria-label="How to sort the rest">
+                      {ROUTES.map((r) => (
+                        <button
+                          key={r.id}
+                          className={`q-ricon${chosen === r.id ? ' on' : ''}`}
+                          aria-pressed={chosen === r.id}
+                          aria-label={r.label}
+                          onClick={() => setRoute(r.id)}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            {r.icon}
+                          </svg>
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                  {chosen === 'call' && (
+                    <span className="q-rsub">
+                      Through the Handy number, your number hidden. Update the lines after.
+                    </span>
+                  )}
                   {chosen !== 'call' && (
                     <TemplateBubble
                       template={
@@ -1629,7 +1664,7 @@ function B({ full }: { full?: boolean }) {
                       </span>
                     </label>
                   )}
-                </fieldset>
+                </div>
               )}
             </>
           )}
@@ -1756,11 +1791,7 @@ function B({ full }: { full?: boolean }) {
             <>
               <span className="q-later">Your pay shows once every line is ready.</span>
               <Button variant="amber" size="lg" onClick={() => setDone(chosen)}>
-                {chosen === 'message'
-                  ? 'Send message'
-                  : chosen === 'call'
-                    ? 'Call the customer'
-                    : 'Send visit link'}
+                {chosen === 'message' ? 'Send message' : chosen === 'call' ? 'Call Alex' : 'Send visit link'}
               </Button>
             </>
           )}
