@@ -38,6 +38,14 @@ Top to bottom, one full-screen card on a dark background:
      view (IntersectionObserver). A 44px Pause/Play button on it (WCAG 2.2.2). With
      `prefers-reduced-motion: reduce` it does not autoplay. The full-screen viewer plays it with
      controls. A "▶ 0:24" badge shows the length (see data gaps).
+   - **AI marks on the photos**: one or two amber rings per photo, each with a short dark label
+     ("Drip at base", "Single-lever mixer", "Hole, fist-sized"), drawn over the photo and never
+     baked into it. A "Hide marks" / "Show marks" button (44px) on photos that have marks, so he can
+     always see the original. No guessed measurements. Each mark belongs to a line. Backend: during
+     scoping the vision model returns, per finding, its position on the photo (a point and size as
+     a share of the original image) and a label; stored as an overlay with the photo. The screen
+     must map positions through the same cropping the photo is shown with (cover) so a ring lands
+     on the right spot. The same marks show in the quote screen's mosaic and full-screen viewer.
 2. **Time left** on the hero: a "24:18 left" pill top-left and a thin amber bar along the hero's
    bottom edge, both static (re-rendered each second, never transitioned). Out of hours: "Paused until
    8am" and no bar. The 30-minute working-hours clock is unchanged.

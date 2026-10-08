@@ -15,6 +15,15 @@ const MEDIA = [
   { src: hole, alt: 'Customer photo: the hole in the wall', video: null, clip: null },
 ];
 const JOB = 'Fix tap, patch wall hole';
+/** The AI's marks on each photo: where the finding is (per cent of the picture) and a short label. Invented. */
+const MARKS: { x: number; y: number; r: number; label: string; line: string }[][] = [
+  [
+    { x: 49, y: 70, r: 10, label: 'Drip at base', line: 'Tap' },
+    { x: 42, y: 30, r: 8, label: 'Single-lever mixer', line: 'Tap' },
+  ],
+  [],
+  [{ x: 50, y: 47, r: 18, label: 'Hole, fist-sized', line: 'Wall' }],
+];
 
 const css = `
 .v-page{display:flex;flex-direction:column;gap:20px;padding:16px;background:var(--slate-100);min-height:100vh}
@@ -90,6 +99,11 @@ const css = `
 .v-sum-ai{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800)}
 .v-sum-ai p{margin:0;font-size:14px;line-height:1.45;color:var(--slate-200)}
 .v-card > *{flex:none}
+.v-mark{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.v-mark i{display:block;border:3px solid var(--amber-400);border-radius:50%}
+.v-mark b{margin-top:4px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--amber-400);font-size:12px;white-space:nowrap}
+.v-marks{position:absolute;right:12px;top:52px;z-index:3;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.v-marks:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .v-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .v-lines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--slate-700)}
 .v-lines li:first-child{border-top:0;padding-top:2px}
@@ -406,6 +420,7 @@ function Accepted({ onReplay }: { onReplay: () => void }) {
 }
 
 function C(s: S) {
+  const [marksOn, setMarksOn] = useState(true);
   const [at, setAt] = useState(0);
   const [done, setDone] = useState(false);
   return (
@@ -435,10 +450,34 @@ function C(s: S) {
                   aria-label={`Open ${m.alt} full screen`}
                 />
                 {m.video && <span className="v-play v-play-big">▶ {m.video}</span>}
+                {marksOn &&
+                  (MARKS[i] ?? []).map((k) => (
+                    <span
+                      key={k.label}
+                      className="v-mark"
+                      style={{ left: `${k.x}%`, top: `${k.y}%` }}
+                      aria-hidden="true"
+                    >
+                      <i
+                        style={{
+                          width: `${k.r * 2}vw`,
+                          height: `${k.r * 2}vw`,
+                          maxWidth: k.r * 8,
+                          maxHeight: k.r * 8,
+                        }}
+                      />
+                      <b>{k.label}</b>
+                    </span>
+                  ))}
               </div>
             ))}
           </div>
           <span className="v-ring">{s.paused ? 'Paused until 8am' : '24:18 left'}</span>
+          {(MARKS[at] ?? []).length > 0 && (
+            <button className="v-marks" aria-pressed={marksOn} onClick={() => setMarksOn(!marksOn)}>
+              {marksOn ? 'Hide marks' : 'Show marks'}
+            </button>
+          )}
           <span className="v-count" aria-hidden="true">
             {at + 1} / {MEDIA.length}
           </span>
