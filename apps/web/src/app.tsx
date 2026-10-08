@@ -24,7 +24,7 @@ import { HandymanWork } from './screens/HandymanWork';
 import { JobMessages } from './screens/JobMessages';
 import { QuoteApproval } from './screens/QuoteApproval';
 import { SuggestedDay } from './screens/SuggestedDay';
-import { JobSheet } from './screens/JobSheet';
+import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { navFor } from './shell/nav';
@@ -141,7 +141,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/jobs/:jobId">
         {({ jobId }) => (
           <Gate me={me} route="jobSheet">
-            <JobSheet jobId={jobId} backHref={home?.href ?? '/'} />
+            <JobPage
+              jobId={jobId}
+              backHref={home?.href ?? '/'}
+              handyman={routeOpenTo('handymanWork', me.capabilities)}
+            />
           </Gate>
         )}
       </Route>

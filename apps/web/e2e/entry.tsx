@@ -9,6 +9,7 @@ import { App } from '../src/app';
 import { QuoteApp, quoteTokenOf } from '../src/quote/QuoteApp';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
+import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
 const token = quoteTokenOf(location.pathname);
@@ -20,9 +21,12 @@ createRoot(document.getElementById('root')!).render(
     ) : enquiry ? (
       <EnquireApp businessId={enquiry} />
     ) : (
-      <FakeSession session={fakeSignedIn({ businessId: fixture.businessId, getToken: async () => person })}>
-        <App />
-      </FakeSession>
+      <>
+        <RoleSwitcher person={person} />
+        <FakeSession session={fakeSignedIn({ businessId: fixture.businessId, getToken: async () => person })}>
+          <App />
+        </FakeSession>
+      </>
     )}
   </ClockProvider>,
 );

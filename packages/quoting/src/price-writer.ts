@@ -78,6 +78,7 @@ import {
   UnknownReceiptError,
   validateQuoteEdit,
   type BaseLine,
+  type EditPlan,
   type Editor,
   type LineFacts,
   type PlannedLine,
@@ -90,6 +91,7 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
+import { handymanPayOf } from './pay';
 import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 
@@ -886,6 +888,143 @@ async function receiptIds(scope: BusinessScope, jobId: string): Promise<Set<stri
   return new Set(rows.map((row) => row.id));
 }
 
+/** An edit priced by the engine, and what deciding it would do. Nothing is written. */
+interface PricedEdit {
+  base: QuoteVersionView;
+  editor: Editor;
+  by: Actor;
+  settings: PricingSettings;
+  baseLines: BaseLine[];
+  record: z.infer<typeof PricingRecord>;
+  batchDiscountPercent: number;
+  plan: EditPlan;
+  totals: PricedTotals;
+  envelope: EnvelopeResult;
+}
+
+/**
+ * Price a person's edit of the version that stands, as `approveOrEditQuote` and
+ * `previewQuoteEdit` both do: the same checks, the same plan, the same engine, the same envelope.
+ * It reads and never writes.
+ */
+async function priceEdit(scope: BusinessScope, input: ApproveOrEditInput): Promise<PricedEdit> {
+  const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!base) throw new QuoteVersionNotFoundError(input.versionId);
+  const editor = await authorise(scope, input.byPartyId, base.jobId);
+  if (base.status !== 'draft' && base.status !== 'approved')
+    throw new StaleQuoteVersionError(base.id, base.status, 'the version that stands');
+  const by = partyActor(input.byPartyId);
+  const { settings } = await loadPricingSettings(scope);
+
+  const baseLines = baseLinesOf(base);
+  const checked = validateQuoteEdit(
+    input.edit,
+    baseLines.map((l) => l.lineKey),
+  );
+  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
+  const record = PricingRecord.parse(base.pricing);
+  const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
+  const receipts = await receiptIds(scope, base.jobId);
+  const plan = await planEdit(baseLines, checked.edit, {
+    skuLookup: await loadSkuLookup(scope),
+    editor,
+    scheduledDate: record.scheduledDate,
+    hasReceipt: (documentId) => receipts.has(documentId),
+  }).catch((error: unknown) => {
+    // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
+    if (
+      error instanceof UnknownMaterialError ||
+      error instanceof SkuResolutionError ||
+      error instanceof UnknownReceiptError
+    )
+      throw new QuoteEditRejectedError([error.message]);
+    throw error;
+  });
+
+  // Extra work found on site needs the line that was found. Approving the quote as it stands is the other path.
+  const extra = input.kind === 'extra_work';
+  if (extra && !plan.changed) throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
+  // A new on-site line has no AI estimate. It is measured from the minutes he stepped, so the time
+  // band holds it by construction. An existing line keeps the estimate it was priced from.
+  if (extra) {
+    for (const line of plan.lines) {
+      if (line.facts.aiMinutes == null) line.facts.aiMinutes = line.facts.minutes;
+    }
+  }
+
+  const totals = reprice(
+    {
+      lines: plan.lines.map((l) => l.reprice),
+      signals: record.signals,
+      batchDiscountPercent,
+      ...(record.batchDiscountReasoning ? { batchDiscountReasoning: record.batchDiscountReasoning } : {}),
+      ...(record.visitCount != null ? { visitCount: record.visitCount } : {}),
+      ...(record.travelDistanceMiles != null ? { travelDistanceMiles: record.travelDistanceMiles } : {}),
+    },
+    settings,
+  );
+  const envelope = checkEnvelope({
+    timeSteps: settings.timeSteps,
+    maxSteps: settings.handymanMaxSteps,
+    lines: plan.lines.map((l) => ({
+      lineKey: l.facts.lineKey,
+      aiMinutes: l.facts.aiMinutes,
+      minutes: l.facts.minutes,
+    })),
+  });
+  return { base, editor, by, settings, baseLines, record, batchDiscountPercent, plan, totals, envelope };
+}
+
+/** What deciding a priced edit does: approved, offered to the customer, or held for the operator. */
+function decisionOf(input: ApproveOrEditInput, editor: Editor, envelope: EnvelopeResult) {
+  const extra = input.kind === 'extra_work';
+  // Extra work never replaces the quote that stands, not even when the operator proposes it.
+  const approves = !extra && (editor === 'operator' || envelope.check === 'inside');
+  const written: 'approved' | 'held' | 'offered' = extra
+    ? envelope.check === 'inside'
+      ? 'offered'
+      : 'held'
+    : approves
+      ? 'approved'
+      : 'held';
+  return { extra, approves, written };
+}
+
+export interface QuoteEditPreview {
+  /** What deciding this edit now would do. `held` waits for the operator. */
+  status: 'approved' | 'held' | 'offered';
+  /** The handyman's pay for the result. Never the customer's price. */
+  payPence: number;
+}
+
+/**
+ * What `approveOrEditQuote` would make of this edit, priced the same way and written nowhere: no
+ * version, no row, no event. Approving a version as it stands keeps its stored prices, so the pay
+ * shown is that version's; any other edit is the engine's new result.
+ */
+export async function previewQuoteEdit(
+  db: Database,
+  context: BusinessContext,
+  input: ApproveOrEditInput,
+): Promise<QuoteEditPreview> {
+  return withBusiness(db, context, async (scope) => {
+    const { base, editor, settings, plan, totals, envelope } = await priceEdit(scope, input);
+    const { approves, written } = decisionOf(input, editor, envelope);
+    const share = settings.handymanLabourSharePercent;
+    if (!plan.changed && approves) return { status: written, payPence: handymanPayOf(base.lines, share) };
+    const vatRateBps = await vatRateFor(scope, settings);
+    const payPence = handymanPayOf(
+      totals.lineItems.map((line) => ({
+        labourPence: line.guardedPricePence,
+        vatRateBps,
+        materials: line.materials,
+      })),
+      share,
+    );
+    return { status: written, payPence };
+  });
+}
+
 /**
  * The assigned handyman approves the quote, or changes its inputs and approves the result.
  *
@@ -905,80 +1044,9 @@ export async function approveOrEditQuote(
   now: Date = new Date(),
 ): Promise<QuoteDecision> {
   return withBusiness(db, context, async (scope) => {
-    const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
-    if (!base) throw new QuoteVersionNotFoundError(input.versionId);
-    const editor = await authorise(scope, input.byPartyId, base.jobId);
-    if (base.status !== 'draft' && base.status !== 'approved')
-      throw new StaleQuoteVersionError(base.id, base.status, 'the version that stands');
-    const by = partyActor(input.byPartyId);
-    const { settings } = await loadPricingSettings(scope);
-
-    const baseLines = baseLinesOf(base);
-    const checked = validateQuoteEdit(
-      input.edit,
-      baseLines.map((l) => l.lineKey),
-    );
-    if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
-    const record = PricingRecord.parse(base.pricing);
-    const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
-    const receipts = await receiptIds(scope, base.jobId);
-    const plan = await planEdit(baseLines, checked.edit, {
-      skuLookup: await loadSkuLookup(scope),
-      editor,
-      scheduledDate: record.scheduledDate,
-      hasReceipt: (documentId) => receipts.has(documentId),
-    }).catch((error: unknown) => {
-      // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
-      if (
-        error instanceof UnknownMaterialError ||
-        error instanceof SkuResolutionError ||
-        error instanceof UnknownReceiptError
-      )
-        throw new QuoteEditRejectedError([error.message]);
-      throw error;
-    });
-
-    // Extra work found on site needs the line that was found. Approving the quote as it stands is the other path.
-    const extra = input.kind === 'extra_work';
-    if (extra && !plan.changed)
-      throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
-    // A new on-site line has no AI estimate. It is measured from the minutes he stepped, so the time
-    // band holds it by construction. An existing line keeps the estimate it was priced from.
-    if (extra) {
-      for (const line of plan.lines) {
-        if (line.facts.aiMinutes == null) line.facts.aiMinutes = line.facts.minutes;
-      }
-    }
-
-    const totals = reprice(
-      {
-        lines: plan.lines.map((l) => l.reprice),
-        signals: record.signals,
-        batchDiscountPercent,
-        ...(record.batchDiscountReasoning ? { batchDiscountReasoning: record.batchDiscountReasoning } : {}),
-        ...(record.visitCount != null ? { visitCount: record.visitCount } : {}),
-        ...(record.travelDistanceMiles != null ? { travelDistanceMiles: record.travelDistanceMiles } : {}),
-      },
-      settings,
-    );
-    const envelope = checkEnvelope({
-      timeSteps: settings.timeSteps,
-      maxSteps: settings.handymanMaxSteps,
-      lines: plan.lines.map((l) => ({
-        lineKey: l.facts.lineKey,
-        aiMinutes: l.facts.aiMinutes,
-        minutes: l.facts.minutes,
-      })),
-    });
-    // Extra work never replaces the quote that stands, not even when the operator proposes it.
-    const approves = !extra && (editor === 'operator' || envelope.check === 'inside');
-    const written: 'approved' | 'held' | 'offered' = extra
-      ? envelope.check === 'inside'
-        ? 'offered'
-        : 'held'
-      : approves
-        ? 'approved'
-        : 'held';
+    const { base, editor, by, settings, baseLines, record, batchDiscountPercent, plan, totals, envelope } =
+      await priceEdit(scope, input);
+    const { extra, approves, written } = decisionOf(input, editor, envelope);
 
     // Nothing changed and it is his to approve: the version that stands is approved as it stands.
     if (!plan.changed && approves) {

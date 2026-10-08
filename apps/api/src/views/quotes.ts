@@ -7,8 +7,9 @@
  */
 import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { allowedMinutes, handymanPayPence, stepMinutesFor, vatWithin } from '@handy-os/domain';
+import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
 import {
+  handymanPayOf,
   loadPricingSettings,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -55,21 +56,9 @@ async function isLead(scope: BusinessScope, jobId: string, partyId: string): Pro
   return Boolean(lead);
 }
 
-/** His pay for a version: his share of the labour net of VAT, plus what a receipt cost him. */
+/** His pay for a version: the quoting package's one reckoning of it. */
 export function payOf(version: QuoteVersionView, sharePercent: number): number {
-  const labourPence = version.lines.reduce((sum, line) => sum + line.labourPence, 0);
-  const vatPence = version.lines.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0);
-  const receiptCostPence = version.lines.reduce(
-    (sum, line) =>
-      sum +
-      line.materials.reduce(
-        (materials, material) =>
-          materials + (material.receiptDocumentId ? material.unitCostPence * material.quantity : 0),
-        0,
-      ),
-    0,
-  );
-  return handymanPayPence({ labourPence, vatPence, sharePercent, receiptCostPence });
+  return handymanPayOf(version.lines, sharePercent);
 }
 
 /** The quote the assigned lead may approve. Null when it is not his, or there is nothing to show. */

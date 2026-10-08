@@ -226,10 +226,16 @@ describe('every route under /v1', () => {
       ['jobFileUpload', 'customer'],
       ['jobFileStored', 'operator'],
       ['jobFileStored', 'customer'],
+      ['handymanQuotePreview', 'operator'],
+      ['handymanQuotePreview', 'customer'],
     ];
     for (const [key, as] of refused) {
       const post =
-        key === 'offerRespond' || key === 'jobReceipt' || key === 'jobFileUpload' || key === 'jobFileStored';
+        key === 'offerRespond' ||
+        key === 'jobReceipt' ||
+        key === 'jobFileUpload' ||
+        key === 'jobFileStored' ||
+        key === 'handymanQuotePreview';
       const response = await ask(pathOf(key, seeded.first.jobId), {
         as,
         ...(post ? { method: 'POST' as const, body: {} } : {}),
@@ -1868,6 +1874,112 @@ describe('the handyman’s quote', () => {
     expect(photo.headers.get('content-type')).toBe('image/jpeg');
     expect(new Uint8Array(await photo.arrayBuffer())).toEqual(bytes);
     expect(JSON.stringify(flagged)).not.toMatch(PRICE_LEAK);
+  });
+});
+
+/** Every event and quote version in both businesses: a preview adds to neither. */
+async function recordSize() {
+  let events = 0;
+  let versions = 0;
+  for (const business of [seeded.first, seeded.second]) {
+    await withBusiness(t.db, business, async (scope) => {
+      events += (await scope.tx.select({ id: schema.events.id }).from(schema.events)).length;
+      versions += (await scope.tx.select({ id: schema.quoteVersions.id }).from(schema.quoteVersions)).length;
+    });
+  }
+  return { events, versions };
+}
+
+describe('the handyman’s pay preview', () => {
+  it('answers the pay of the version as it stands, the same as the quote shows', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    const preview = await command('handymanQuotePreview', { versionId }, { as: 'handyman', jobId });
+    expect(preview).toEqual({ payPence: quote.payPence, needsBen: false });
+    const decided = await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId });
+    expect(decided.payPence).toBe(preview.payPence);
+  });
+
+  it('answers one step up as the pay approving it gives, and writes nothing', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    const edit = { versionId, lines: [{ lineKey: 'line_1', minutes: 75 }] };
+    const before = await recordSize();
+    const preview = await command('handymanQuotePreview', edit, { as: 'handyman', jobId });
+    const twice = await command('handymanQuotePreview', edit, { as: 'handyman', jobId });
+    expect(await recordSize()).toEqual(before);
+    expect(twice).toEqual(preview);
+    expect(preview.needsBen).toBe(false);
+    expect(preview.payPence).toBeGreaterThan(quote.payPence);
+    expect(JSON.stringify(preview)).not.toMatch(PRICE_LEAK);
+    expect(await read('handymanQuote', { as: 'handyman', jobId })).toMatchObject({
+      versionId,
+      status: 'draft',
+    });
+
+    const decided = await command('handymanQuoteDecision', edit, { as: 'handyman', jobId });
+    expect(decided).toMatchObject({ status: 'approved', payPence: preview.payPence });
+  });
+
+  it('says Ben is needed for a time past the steps, as the decision then holds it', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const edit = { versionId, lines: [{ lineKey: 'line_1', minutes: 90 }] };
+    const before = await recordSize();
+    const preview = await command('handymanQuotePreview', edit, { as: 'handyman', jobId });
+    expect(await recordSize()).toEqual(before);
+    expect(preview.needsBen).toBe(true);
+    const decided = await command('handymanQuoteDecision', edit, { as: 'handyman', jobId });
+    expect(decided).toMatchObject({ status: 'held', payPence: preview.payPence });
+  });
+
+  it('refuses a stale version, an edit that types a price, another business’s job, and anyone but the lead', async () => {
+    const { jobId, versionId } = await freshDraft();
+    await command(
+      'handymanQuoteDecision',
+      { versionId, lines: [{ lineKey: 'line_1', minutes: 75 }] },
+      { as: 'handyman', jobId },
+    );
+    const stale = await ask(pathOf('handymanQuotePreview', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId },
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: 'stale' });
+
+    const fresh = await freshDraft();
+    const priced = await ask(pathOf('handymanQuotePreview', fresh.jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId: fresh.versionId, lines: [{ lineKey: 'line_1', pricePence: 1 }] },
+    });
+    expect(priced.status).toBe(400);
+    expect(await priced.json()).toEqual({ error: 'rejected' });
+
+    const elsewhere = await freshDraft(seeded.second);
+    const across = await ask(pathOf('handymanQuotePreview', elsewhere.jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId: elsewhere.versionId },
+    });
+    expect(across.status).toBe(404);
+    expect(await across.json()).toEqual({ error: 'not_found' });
+
+    const notLead = await ask(pathOf('handymanQuotePreview', fresh.jobId), {
+      as: 'other',
+      method: 'POST',
+      body: { versionId: fresh.versionId },
+    });
+    expect(notLead.status).toBe(404);
+    for (const as of ['operator', 'customer'] as const) {
+      const refused = await ask(pathOf('handymanQuotePreview', fresh.jobId), {
+        as,
+        method: 'POST',
+        body: { versionId: fresh.versionId },
+      });
+      expect(refused.status, as).toBe(403);
+      expect(await refused.json()).toEqual({ error: 'forbidden' });
+    }
   });
 });
 

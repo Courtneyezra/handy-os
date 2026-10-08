@@ -65,6 +65,7 @@ import {
   JobNotFoundError,
   loadPricingSettings,
   loadQuoteVersion,
+  previewQuoteEdit,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
@@ -387,6 +388,26 @@ export function createApp({
     return isUuid(jobId) ? quoteForHandyman(scope, principal.partyId, jobId) : null;
   });
 
+  /**
+   * The version and edit a quote decision or preview names, once the version is the one standing
+   * on his job and any receipt photo in it is uploaded. Refuses as the decision always has.
+   */
+  const standingEdit = async (principal: Principal, jobId: string, body: unknown) => {
+    const parsed = editOf(body);
+    const gate = await withBusiness(auth.db, principal, (scope) =>
+      standingForLead(scope, principal.partyId, jobId, parsed.versionId),
+    );
+    if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
+    if (gate.state === 'stale')
+      throw new StaleQuoteVersionError(parsed.versionId, gate.status, 'the version that stands');
+    await requireReceiptObjects(auth.db, principal, jobId, parsed.edit, photos);
+    return {
+      versionId: parsed.versionId,
+      byPartyId: principal.partyId,
+      ...(parsed.edit ? { edit: parsed.edit } : {}),
+    };
+  };
+
   const quoteDecision = API_ROUTES.handymanQuoteDecision;
   app.post(quoteDecision.path, async (c) => {
     const principal = c.get('principal');
@@ -396,20 +417,8 @@ export function createApp({
     if (!isUuid(jobId)) return refuse(404, 'not_found');
     const now = auth.now?.() ?? new Date();
     try {
-      const body: unknown = await c.req.json();
-      const parsed = editOf(body);
-      const gate = await withBusiness(auth.db, principal, (scope) =>
-        standingForLead(scope, principal.partyId, jobId, parsed.versionId),
-      );
-      if (gate.state === 'missing') return refuse(404, 'not_found');
-      if (gate.state === 'stale')
-        throw new StaleQuoteVersionError(parsed.versionId, gate.status, 'the version that stands');
-      await requireReceiptObjects(auth.db, principal, jobId, parsed.edit, photos);
-      const decision = await approveOrEditQuote(auth.db, principal, {
-        versionId: parsed.versionId,
-        byPartyId: principal.partyId,
-        ...(parsed.edit ? { edit: parsed.edit } : {}),
-      });
+      const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
+      const decision = await approveOrEditQuote(auth.db, principal, edit);
       const sent = await sendLink(auth.db, principal, delivery, now, decision);
       const payPence = await withBusiness(auth.db, principal, async (scope) => {
         const version = await loadQuoteVersion(scope, decision.versionId);
@@ -418,6 +427,26 @@ export function createApp({
         return payOf(version, settings.handymanLabourSharePercent);
       });
       return c.json(quoteDecision.response.parse({ status: decision.status, payPence, sent }));
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
+
+  /** His pay for an edit before he decides it, priced as the decision prices it. Writes nothing. */
+  const quotePreview = API_ROUTES.handymanQuotePreview;
+  app.post(quotePreview.path, async (c) => {
+    const principal = c.get('principal');
+    if (!quotePreview.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    try {
+      const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
+      const preview = await previewQuoteEdit(auth.db, principal, edit);
+      return c.json(
+        quotePreview.response.parse({ payPence: preview.payPence, needsBen: preview.status === 'held' }),
+      );
     } catch (error) {
       const refused = refusalOf(error);
       if (refused) return refused;

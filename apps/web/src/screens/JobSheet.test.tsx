@@ -213,7 +213,14 @@ describe('the job sheet', () => {
       answers: {
         ...answer('me', meAs('contractor')),
         ...answer('jobSheet', body, { jobId: JOB_ID }),
-        ...answer('handymanQuote', handymanQuote(JOB_ID, { payPence: 8800 }), { jobId: JOB_ID }),
+        // A booked job's quote is already approved, so it is not his to check any more.
+        ...answer(
+          'handymanQuote',
+          handymanQuote(JOB_ID, { payPence: 8800, editable: false, status: 'approved' }),
+          {
+            jobId: JOB_ID,
+          },
+        ),
         ...answer(
           'handymanThread',
           {

@@ -1,0 +1,32 @@
+/**
+ * The handyman's pay for a set of priced lines: his share of the labour net of VAT, plus what a
+ * receipt cost him. One reckoning for a stored version and for an edit that is only previewed.
+ */
+import { handymanPayPence, vatWithin } from '@handy-os/domain';
+
+export interface PayLine {
+  /** The line's labour as priced, with the VAT inside it. */
+  labourPence: number;
+  vatRateBps: number;
+  materials: ReadonlyArray<{
+    quantity: number;
+    unitCostPence: number;
+    receiptDocumentId?: string | null;
+  }>;
+}
+
+export function handymanPayOf(lines: readonly PayLine[], sharePercent: number): number {
+  const labourPence = lines.reduce((sum, line) => sum + line.labourPence, 0);
+  const vatPence = lines.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0);
+  const receiptCostPence = lines.reduce(
+    (sum, line) =>
+      sum +
+      line.materials.reduce(
+        (materials, material) =>
+          materials + (material.receiptDocumentId ? material.unitCostPence * material.quantity : 0),
+        0,
+      ),
+    0,
+  );
+  return handymanPayPence({ labourPence, vatPence, sharePercent, receiptCostPence });
+}

@@ -1118,6 +1118,87 @@ export const HandymanQuoteView = z.object({
 });
 export type HandymanQuoteView = z.infer<typeof HandymanQuoteView>;
 
+// ---------------------------------------------------------------- a change to a quote's inputs
+
+/** The longest a line's time on site may be, in minutes. */
+export const MAX_LINE_MINUTES = 6_000;
+/** The most of one material a line may carry. */
+export const MAX_MATERIAL_QUANTITY = 500;
+export const MAX_MATERIALS_PER_LINE = 60;
+export const MAX_TITLE_LENGTH = 160;
+
+const editWords = (max: number, items: number) => z.array(z.string().trim().min(1).max(max)).max(items);
+const editMinutes = z.number().int().min(1).max(MAX_LINE_MINUTES);
+
+/** A material from the price list, by its code. */
+export const QuoteEditSkuMaterial = z.strictObject({
+  skuCode: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
+});
+/** A material he bought, priced from the receipt photo already on the job. */
+export const QuoteEditReceiptMaterial = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
+  receiptUnitPence: z.number().int().min(1).max(100_000_000),
+  receiptDocumentId: z.uuid(),
+});
+
+/**
+ * One line's change. A person changes the inputs and never the price: there is no field a price
+ * could be sent in, and the strict shape refuses one anyway. `materials`, when given, is the line's
+ * whole list as it should now stand.
+ */
+export const QuoteLineEdit = z.strictObject({
+  lineKey: z.string().trim().min(1).max(80),
+  remove: z.literal(true).optional(),
+  minutes: editMinutes.optional(),
+  materials: z
+    .array(z.union([QuoteEditSkuMaterial, QuoteEditReceiptMaterial]))
+    .max(MAX_MATERIALS_PER_LINE)
+    .optional(),
+  assumptions: editWords(240, 12).optional(),
+  notIncluded: editWords(120, 8).optional(),
+  add: z
+    .union([
+      z.strictObject({
+        title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
+        category: z.enum(JOB_CATEGORIES),
+        minutes: editMinutes,
+      }),
+      z.strictObject({
+        skuCode: z.string().trim().min(1).max(80),
+        unitCount: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY).optional(),
+        selectedTier: z.string().trim().min(1).max(80).optional(),
+      }),
+    ])
+    .optional(),
+});
+export type QuoteLineEdit = z.infer<typeof QuoteLineEdit>;
+
+/** A change to a quote's inputs: the lines it touches. A line not named is left as it is. */
+export const QuoteEditRequest = z.strictObject({ lines: z.array(QuoteLineEdit).max(100) });
+export type QuoteEditRequest = z.infer<typeof QuoteEditRequest>;
+
+/**
+ * What the handyman sends to approve or edit a quote, and to preview an edit: the version on his
+ * screen and, when he changed anything, the lines he changed. No lines approves it as it stands.
+ */
+export const HandymanQuoteDecisionRequest = z.strictObject({
+  versionId: id,
+  lines: QuoteEditRequest.shape.lines.optional(),
+});
+export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
+
+/**
+ * What his edit would pay him, priced by the same engine as the decision and written nowhere.
+ * `needsBen` is whether deciding it now would be held for Ben. Never the customer's price.
+ */
+export const HandymanQuotePreview = z.object({
+  payPence: z.number().int().nonnegative(),
+  needsBen: z.boolean(),
+});
+export type HandymanQuotePreview = z.infer<typeof HandymanQuotePreview>;
+
 /** What approving or editing answered: where the quote stands, his pay, and whether the link went. */
 export const QuoteApprovalResult = z.object({
   status: z.enum(['approved', 'held']),
@@ -1304,7 +1385,16 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/quote',
     method: 'POST',
     anyOf: ['quotes.approve_within_guardrails'],
+    body: HandymanQuoteDecisionRequest,
     response: QuoteApprovalResult,
+  },
+  /** What an edit would pay him, before he decides it. Reads and writes nothing else. */
+  handymanQuotePreview: {
+    path: '/v1/jobs/:jobId/quote/preview',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails'],
+    body: HandymanQuoteDecisionRequest,
+    response: HandymanQuotePreview,
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
   openingBalances: {

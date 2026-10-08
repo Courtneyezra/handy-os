@@ -819,3 +819,340 @@
     box-shadow: inset 0 -3px 0 var(--amber-400);
   }
 }
+
+/* Job page. Pay first and biggest; everything else is plain text, in rows, not boxes. */
+.hs-pay {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.05;
+}
+.hs-pay-lab {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slate-400);
+}
+.hs-pay-amt {
+  font-size: 56px;
+  letter-spacing: -0.02em;
+  color: var(--amber-400);
+}
+.hs-pay-next {
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--amber-400);
+}
+.hs-pay-card {
+  background: var(--slate-900);
+  color: var(--white);
+  border-radius: var(--radius-card);
+  padding: 16px;
+}
+.hs-pay-card p,
+.hs-pay-card h1 {
+  margin: 0;
+}
+.hs-note {
+  font-size: 12px;
+  color: var(--slate-500);
+  margin: 0;
+}
+.hs-dark .hs-note,
+.hs-pay-card .hs-note {
+  color: var(--slate-400);
+}
+.hs-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0;
+}
+.hs-trunc,
+.hs-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-card-pay {
+  flex: none;
+  color: var(--slate-900);
+  font-size: 16px;
+}
+
+/* Label and value on one line each, divided by a hairline. */
+.hs-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hs-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--slate-200);
+  font-size: 14px;
+}
+.hs-dark .hs-fact {
+  border-top-color: var(--slate-700);
+}
+.hs-fact dt {
+  flex: none;
+  color: var(--slate-500);
+}
+.hs-dark .hs-fact dt {
+  color: var(--slate-400);
+}
+.hs-fact dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.hs-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-tight);
+}
+.hs-block h2 {
+  margin: 0;
+}
+.hs-points {
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A link that is a button: text, underlined, with a full-size tap area. */
+.hs-linkbtn {
+  align-self: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0 12px;
+  background: none;
+  border: 0;
+  font: 700 14px/1.42 var(--font-sans);
+  color: var(--navy);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hs-dark .hs-linkbtn {
+  color: var(--slate-300);
+}
+.hs-linkbtn:focus-visible,
+.hs-disc summary:focus-visible,
+.hs-media-t:focus-visible,
+.hs-lightbox-x:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.hs-dark .hs-linkbtn:focus-visible,
+.hs-dark .hs-media-t:focus-visible,
+.hs-lightbox-x:focus-visible {
+  outline-color: var(--amber-400);
+}
+.hs-linkbtn[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Action bar: stays at the foot of the screen so the decision is always in reach. */
+.hs-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-tight);
+  margin: 0 calc(var(--space-screen) * -1);
+  padding: 12px var(--space-screen);
+  background: var(--slate-50);
+  border-top: 1px solid var(--slate-200);
+}
+.hs-dark .hs-actions {
+  background: var(--slate-900);
+  border-top-color: var(--slate-700);
+}
+.hs-actions p {
+  margin: 0;
+}
+@container hs (min-width: 600px) {
+  .hs-actions {
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+/* Customer photos and video: thumbnails that open large. */
+.hs-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-media-t {
+  position: relative;
+  display: block;
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inset);
+  overflow: hidden;
+  background: var(--slate-200);
+  cursor: pointer;
+}
+.hs-media-t img,
+.hs-media-t video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.hs-media-v {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--slate-900);
+  color: var(--white);
+  font-size: 10px;
+  font-weight: 700;
+}
+.hs-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 64px var(--space-screen) var(--space-screen);
+  background: color-mix(in srgb, var(--slate-900) 94%, transparent);
+}
+.hs-lightbox img,
+.hs-lightbox video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.hs-lightbox-x {
+  position: absolute;
+  top: 10px;
+  right: var(--space-screen);
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--slate-900);
+  font: 700 14px/1.42 var(--font-sans);
+  cursor: pointer;
+}
+
+/* Quote check: a line is its time, then its materials, with a hairline between lines. */
+.hs-line {
+  border-top: 1px solid var(--slate-200);
+  padding-top: var(--space-gap);
+}
+.hs-line > .hs-card:not(.hs-card-limit) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+}
+.hs-line-no {
+  color: var(--slate-500);
+}
+.hs-flag {
+  margin: 8px 0 0;
+  color: var(--amber-800);
+}
+.hs-mat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-tight);
+}
+.hs-mat-on,
+.hs-mat-add {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-mat-on > li,
+.hs-mat-add > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--touch-target);
+  border-bottom: 1px solid var(--slate-100);
+}
+.hs-qty {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.hs-qty-n {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 800;
+}
+.hs-qty .hs-btn {
+  width: var(--touch-target);
+  padding: 0;
+  flex: none;
+  font-size: 18px;
+  position: relative;
+}
+.hs-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.hs-disc summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+}
+.hs-disc[open] summary {
+  margin-bottom: var(--space-tight);
+}
+.hs-qc-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.hs-tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font-weight: 700;
+}
+.hs-tap:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.hs-dark .hs-tap:focus-visible {
+  outline-color: var(--amber-400);
+}
