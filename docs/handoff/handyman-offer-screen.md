@@ -257,6 +257,34 @@ Backend this screen needs:
 Still open on this screen: material costs to the handyman (5 above); whether the customer sees the steps on their quote (recommended yes); whether
 a partial quote ("send the ready items now") is allowed, and how the rest joins it.
 
+## Roadmap, not this build: changing the job itself
+
+Founder, 8 Oct 2026: park this for later, and design it for the agentic setup, where multi-step
+changes are spoken (voice) or typed to an agent rather than tapped through screens.
+
+The case: the draft says "fix the dripping tap", but the photos show the tap needs replacing. What
+the handyman wants to say is one sentence, for example "this needs a new tap; give them the choice
+of repair or replace; they can supply their own tap". That is three changes at once:
+
+1. **Swap the line** for a similar job from the services catalogue (replace the mixer tap, replace
+   tap and valves, re-seat and reseal), bringing that job's own steps, assumptions, materials and
+   typical time, so his time is judged against the right job and not pushed out to Ben. "Not
+   included: a new tap" goes. Why this line keeps the customer's words.
+2. **Let the customer choose**: the quote carries both, repair or replace, and the customer picks
+   one on their quote page. His pay shows for both.
+3. **Supply your own**: a standard tap supplied, or the customer's own instead (on site before he
+   arrives), shown on their quote.
+
+How it should work when built: the agent turns his sentence into a proposed change to the quote,
+shown as a before and after he approves with one tap; nothing changes without that approval. The
+agent uses the same tools the screen would: the decision route's `remove` and `add` already exist;
+quote options (customer picks one) and customer-supplied materials are new in quoting and on the
+quote page, and need their own design. The engine still prices everything; the agent never types a
+price.
+
+Until then: "Not sure" covers it (ask for a photo of the tap body, or a visit), and once on site the
+existing extra-work flow covers a tap that turns out to need replacing.
+
 ## Rules that still apply
 
 `AGENTS.md` throughout. packages/ui components and tokens only, 44px targets, visible focus, never
