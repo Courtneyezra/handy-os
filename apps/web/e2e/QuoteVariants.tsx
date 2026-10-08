@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
 import groutPan from './media/grout-pan.mp4';
-import { AutoVideo, DayBar } from './OfferVariants';
+import { AutoVideo, WeekStrip } from './OfferVariants';
 import holePhoto from './media/hole-in-wall.png';
 
 interface Line {
@@ -978,19 +978,11 @@ function ReadyReview({
   return (
     <>
       <div className="q-day">
-        <b className="q-dayline">Thursday with this job</b>
-        <DayBar
-          segments={[
-            { label: 'Booked: re-grout, 9 to 12', minutes: 180, kind: 'booked' },
-            { label: `This job, ${label(total)}`, minutes: total, kind: 'this' },
-            { label: 'Travel and breaks', minutes: Math.max(0, 480 - 180 - total), kind: 'free' },
-          ]}
-          caption="£184 of £200"
-          light
-        />
+        <b className="q-dayline">{label(total)} of work</b>
         <span className="q-none">
-          {lines.length} {lines.length === 1 ? 'line' : 'lines'} · {label(total)} work
+          {lines.length} {lines.length === 1 ? 'line' : 'lines'} · they pick a day from your free days
         </span>
+        <WeekStrip />
       </div>
       <Flags lines={lines} openThread={openThread} jump={jump} />
       <button className="q-disclose" aria-expanded={view} onClick={() => setView(!view)}>

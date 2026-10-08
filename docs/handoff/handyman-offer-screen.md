@@ -17,6 +17,15 @@ These came out of it, and where anything later in this document conflicts, these
 3. **Onboarding covers the rules.** How pay, materials and sign-off work, and what happens after
    sending, are not repeated on screen.
 4. **One way to each thing.** One route to the conversation on a line page, not three.
+5. **No dates before booking.** The customer picks the day from his diary after the quote, so the
+   offer and the quote never name or place a day. They show the job's **size** in his units ("A
+   third of a day", "2 days of work") and his **free time** this week ("2½ days free this week"),
+   with the customer's timeframe as the label ("Wanted this week"). **This replaces** every
+   "Thursday afternoon", "Thursday and Friday", "Fits Thu pm", amber placement in a day or week
+   bar, and day or week money total ("£184 of £200", "£900 of £1,000") described further down.
+   Prototype: one week strip (booked grey, free dashed, nothing of this job placed) on the offer,
+   one-day and two-day, and on the review ("2h 30m of work · they pick a day from your free days").
+   One small location line ("12 min drive · NG5") replaces the chip row on both offers.
 
 What the audit changed (all in the prototype):
 
