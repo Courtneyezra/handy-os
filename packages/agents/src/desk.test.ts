@@ -1212,7 +1212,14 @@ describe('media receipt before analysis', () => {
         describe: async () => {
           started();
           await pending;
-          return { ok: true, description: 'A tap', confidence: 'high', model: 'fake' };
+          return {
+            ok: true,
+            description: 'A tap',
+            confidence: 'high',
+            model: 'fake',
+            usage: null,
+            durationMs: 0,
+          };
         },
       },
     });
