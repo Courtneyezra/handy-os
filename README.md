@@ -601,7 +601,9 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Error.** The send failed for a reason other than a safety check (no signal). The bubble stays in
   the composer and he can retry. A missed call to her leaves him a plain result, and the missed-call
   text to her is one message, not a retry loop.
-- **Expired.** Outside the WhatsApp window he picks an approved template rather than free text (ruling 34). The composer says so.
+- **Expired.** Outside the WhatsApp window, typed messages and quick replies are refused until she
+  messages again. No handyman quick reply has an approved Meta template; a closed window does not
+  send the message by SMS instead. The composer explains this.
 - **Waiting.** A check is running. Nothing reaches her until it passes.
 - **Further state.** Blocked. The bubble is marked not sent, with the reason in plain words (the
   prototype's example is a personal number). He edits it, or sends it without the blocked part. It is
@@ -871,7 +873,7 @@ The handyman's primary action is a full-width button. Decline is always availabl
 Customer messages sound like a friendly UK handyman: warm, brief, and specific to what she just said.
 Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
 WhatsApp delivery fallback to SMS. Human-authored messages, email subjects, signed knowledge-base
-lines and template variables retain their punctuation.
+lines and approved template copy, including its variables, retain their punctuation.
 
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still

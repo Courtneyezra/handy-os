@@ -127,6 +127,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       { businessId: config.businessId },
       {
         providers,
+        publicBaseUrl: config.webBaseUrl,
         bridge,
         draining,
         onError: (error, { turnId, attempts, gaveUp }) =>

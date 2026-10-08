@@ -6,13 +6,6 @@
  * gate, after the desk's full safety checks. A blocked message is not sent and is not held for
  * anyone: the answer is plain words, and he changes it and sends it again.
  *
- * Two named rules:
- *
- *   HANDYMAN_MESSAGE_TEMPLATES  the only templates he may send, and the only words that may go
- *                               when the customer's WhatsApp window is shut. The provider is asked
- *                               for that id. Free text does not go by SMS instead (ruling 34).
- *                               SMS is the channel when she is not on WhatsApp, or the number is
- *                               a UK landline, which is not a fallback.
  *   Handyman presets            those four taps are signed lines (`handyman_preset`). The guards
  *                               that police the desk's own wording skip them, so the taps can be
  *                               sent. A figure or a date in them is still read. Free text gets
@@ -61,8 +54,8 @@ const TEXT_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 const VISIBLE_STATUSES = ['received', 'pending', 'sent', 'delivered'] as const;
 
 /**
- * The only templates a handyman may send, and the only words that may go when WhatsApp is shut.
- * The id is what the provider is asked for. The body is the words, exactly.
+ * The fixed quick replies a handyman may send.
+ * These symbolic ids are app choices, never Twilio ContentSids.
  */
 export const HANDYMAN_MESSAGE_TEMPLATES: readonly HandymanPreset[] = [
   { id: 'on_my_way', label: 'On my way', body: 'On my way.' },
@@ -79,8 +72,7 @@ const PRESET_BY_ID = new Map<HandymanPresetId, HandymanPreset>(
 export const HANDYMAN_THREAD_BANNER =
   'She sees the business number, never yours. This thread is kept on the job.';
 
-const WINDOW_NOTICE =
-  'WhatsApp is closed until they message. Pick a quick message. A message you type does not go by text instead.';
+const WINDOW_NOTICE = 'WhatsApp is closed until they message. Messages do not go by text instead.';
 const NO_ADDRESS = 'There is no number for them, so nothing can be sent.';
 const OPTED_OUT = 'They asked not to be contacted.';
 const EMPTY = 'Type a message, or pick a quick one.';
@@ -444,7 +436,6 @@ interface Ready {
   message: {
     body: string;
     channel: MessageChannel;
-    template?: { id: string };
     lines?: { kind: string; text: string; kbId: null }[];
   };
 }
@@ -503,7 +494,7 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
   if (!words) return blocked([EMPTY]);
   const { reach } = loaded;
   if (!reach.channel || !reach.address) return blocked([reach.notice ?? NO_ADDRESS]);
-  if (!preset && reach.state === 'shut') return blocked([WINDOW_NOTICE]);
+  if (reach.state === 'shut') return blocked([WINDOW_NOTICE]);
   const file = fileFor({
     customerPartyId: loaded.customerPartyId,
     customerName: loaded.customerName,
@@ -526,7 +517,6 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
     quoteFigures: loaded.figures,
     liveQuoteRefs: new Set(loaded.figures.map((figure) => figure.quoteRef)),
     fixedLines: preset ? [{ kind: 'handyman_preset', text: preset.body, kbId: null }] : [],
-    approvedTemplate: !!preset && reach.state === 'shut',
     now,
   });
   if (!check.ok) return blocked(explanationsFor(check.failures, words));
@@ -540,7 +530,6 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
     message: {
       body: check.bubbles.map((bubble) => bubble.text).join('\n'),
       channel: check.channel,
-      ...(preset && reach.state === 'shut' ? { template: { id: preset.id } } : {}),
       ...(preset ? { lines: [{ kind: 'handyman_preset', text: preset.body, kbId: null }] } : {}),
     },
   };
@@ -631,7 +620,6 @@ export async function sendHandymanMessage(
       toPartyId: ready.customerPartyId,
       channel: ready.message.channel,
       body: ready.message.body,
-      ...(ready.message.template ? { template: ready.message.template } : {}),
       ...(ready.message.lines ? { lines: ready.message.lines } : {}),
       // His key is namespaced so it cannot match another send in the business.
       idempotencyKey: `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`,

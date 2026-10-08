@@ -226,15 +226,15 @@ describe('outbound punctuation at the one gate', () => {
             approver: agentActor('desk'),
             runId: 'template-tone-test',
             body: `Got that — thanks. ${variable}`,
-            template: { id: 'tone-template', variables: { job: variable } },
+            template: { id: 'post_call_followup_v1', variables: { '1': '', '2': variable } },
           }),
           seeded.first,
         )
       ).outcome,
     ).toBe('sent');
     expect(providers.messaging.sent.at(-1)).toMatchObject({
-      body: `Got that, thanks. ${variable}`,
-      template: { variables: { job: variable } },
+      body: `Hi there, good to speak just now about ${variable}. Whenever you get a chance, send over the photos we talked about and we will get your price to you. Just reply to this message.`,
+      template: { id: 'HX46de2b9c0399f5bd227b0c3b9cd1f7bf', variables: { '1': 'there', '2': variable } },
     });
   });
 });
@@ -706,7 +706,7 @@ describe('the WhatsApp window', () => {
 
   it('an approved template goes outside the window, by WhatsApp', async () => {
     const customer = await whatsappCustomer();
-    const template = { id: 'HXtesttemplate', variables: { '1': 'Karen' } };
+    const template = { id: 'holding_line_v1', variables: { '1': 'Karen' } };
     const result = await send(
       reply(customer.partyId, { template, body: 'Hi Karen, your quote is ready.' }),
       seeded.first,
@@ -716,12 +716,15 @@ describe('the WhatsApp window', () => {
     expect(providers.messaging.sent.at(-1)).toMatchObject({
       channel: 'whatsapp',
       to: customer.phone,
-      template,
+      template: { id: 'HX1c733d68035a5fe3c15b90936f80ec8f', variables: { '1': 'Karen' } },
     });
     const [turn] = await t.admin(`select template_id, body from turns where id = $1`, [
       (result as { turnId: string }).turnId,
     ]);
-    expect(turn).toEqual({ template_id: 'HXtesttemplate', body: 'Hi Karen, your quote is ready.' });
+    expect(turn).toEqual({
+      template_id: 'HX1c733d68035a5fe3c15b90936f80ec8f',
+      body: "Hi Karen, thanks for your message, we've got it. Just looking at it now, we'll come back to you shortly.",
+    });
   });
 
   it('someone who never wrote on WhatsApp has no open window; an explicit SMS has none to shut', async () => {

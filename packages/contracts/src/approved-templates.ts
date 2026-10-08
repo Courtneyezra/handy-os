@@ -1,0 +1,168 @@
+/** Approved Twilio Content API text templates, verified 8 October 2026.
+ * Business settings override ContentSids; sample personal values are deliberately excluded.
+ */
+export interface ApprovedTemplate {
+  id: string;
+  body: string;
+  category: 'utility' | 'marketing';
+  variables: Readonly<Record<string, 'name' | 'job' | 'link' | 'time'>>;
+}
+export const APPROVED_TEMPLATES: Readonly<Record<string, ApprovedTemplate>> = {
+  enquiry_followup_optin_v1: {
+    id: 'HX0211a553e6371e9d1bfed3ab477096a0',
+    body: "Hi {{1}}, it's Handy Services. You got in touch about {{2}} and we have not heard back since. If you still want it doing, reply here and we will pick it up where we left off. If not, no problem at all. Reply STOP and we will not message you again.",
+    category: 'marketing',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  desk_owner_escalation_v1: {
+    id: 'HXce1c7543d53519d0b0fe71ec54389676',
+    body: 'Hi {{1}}, a customer thread has been waiting on Ben and he has not picked it up: {{2}}. It needs a look.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  desk_approver_chase_v1: {
+    id: 'HX322c9997d5ac1f4608f9c5e5915ded80',
+    body: 'Hi {{1}}, a customer thread is waiting on you: {{2}}. Open the desk to pick it up.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  web_enquiry_ack_no_call_v1: {
+    id: 'HXaefffe1e90087c478bb49baf5aa4b1ea',
+    body: 'Hi {{1}}, thanks for getting in touch. We got your message: "{{2}}". Reply here with anything else that helps and we will price it up for you.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  answer_ready_reopen_v1: {
+    id: 'HXddd8effcd5aaae42aceb4df1320107ec',
+    body: 'Hi {{1}}, you asked us about {{2}} and we have an answer for you. Reply to this message and we will send it straight over.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  quote_accepted_ack_v1: {
+    id: 'HXb3370b4b0e19ddc537f777b48ffb5cfb',
+    body: 'Hi {{1}}, thanks for accepting your quote for {{2}}. It has come through to us and everything you agreed is on the quote page. If there is anything you want to ask or add, just reply to this message.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  post_call_followup_v1: {
+    id: 'HX46de2b9c0399f5bd227b0c3b9cd1f7bf',
+    body: 'Hi {{1}}, good to speak just now about {{2}}. Whenever you get a chance, send over the photos we talked about and we will get your price to you. Just reply to this message.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  holding_line_v1: {
+    id: 'HX1c733d68035a5fe3c15b90936f80ec8f',
+    body: "Hi {{1}}, thanks for your message, we've got it. Just looking at it now, we'll come back to you shortly.",
+    category: 'utility',
+    variables: {
+      '1': 'name',
+    },
+  },
+  video_request: {
+    id: 'HX0bb3c97f020a3128299604285563c03b',
+    body: 'Hi {{1}}, thanks for getting in touch! To give you an accurate quote, could you send us a quick video of the job? Just show us the area and tell us what needs doing. Thanks!',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+    },
+  },
+  '1_contact_generic': {
+    id: 'HXdf807df29874e3249521eb735e21e1cc',
+    body: 'Hi {{1}}, as discussed, please send us a video of {{2}}. This helps us see exactly what is needed to give you an accurate price.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+    },
+  },
+  web_enquiry_ack_context: {
+    id: 'HX602a03e94bc0bda27cb4794135403fa5',
+    body: 'Hi {{1}}, thanks for getting in touch. We got your message: "{{2}}". Is it OK if we give you a quick call {{3}} to run through it? Or just reply here with the details and we will price it up.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+      '3': 'time',
+    },
+  },
+  call_request: {
+    id: 'HX58929b19efb9408623305a3310d9c617',
+    body: 'Hi {{1}}, thanks for getting in touch. Is it OK if we give you a quick call to run through what you need? Or just reply here with the details and we will price it up.',
+    category: 'marketing',
+    variables: {
+      '1': 'name',
+    },
+  },
+  missed_call_ack: {
+    id: 'HX0ae187172810e78213fcfecf536ca972',
+    body: 'Hi {{1}}, sorry we missed your call. Tell us what needs doing and we will price it up for you, or we will try you again shortly.',
+    category: 'marketing',
+    variables: {
+      '1': 'name',
+    },
+  },
+  postcode_request: {
+    id: 'HXa461f67dd49ca8fa89d2935485f42c81',
+    body: 'Hi {{1}}, we are nearly ready to price your job. What is the postcode? Just so we can quote it properly and get the right person out.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+    },
+  },
+  quote_followup_link: {
+    id: 'HX9e37d384b219ab8a865d559a4ec8eeef',
+    body: 'Hi {{1}}, your quote for {{2}} is still live. Everything is on the link, itemised price and booking: {{3}}. Any questions, just reply here.',
+    category: 'marketing',
+    variables: {
+      '1': 'name',
+      '2': 'job',
+      '3': 'link',
+    },
+  },
+  missed_enquiry_revival: {
+    id: 'HXeab4aed21d0a6cebbd76bb41d9cea861',
+    body: 'Hi {{1}}, you messaged us about a job a while back and never heard anything back. Sorry about that. Still need it doing? Reply here and we will sort you a fixed price. Reply STOP to opt out.',
+    category: 'marketing',
+    variables: {
+      '1': 'name',
+    },
+  },
+  quote_ready_link: {
+    id: 'HXe181e8dc98db5977824e58d7190b7af1',
+    body: 'Hi {{1}}, your quote is ready. Everything is on the link, the itemised price and the booking: {{2}}. Any questions, just reply here.',
+    category: 'utility',
+    variables: {
+      '1': 'name',
+      '2': 'link',
+    },
+  },
+  first: {
+    id: 'HX7602b82f69c81dfc12cb80afb39caf68',
+    body: 'Hey \ud83d\udc4b,\n\nAs discussed, please send us a quick video!\n\n- Show us everything and tell us exactly whats needed ',
+    category: 'marketing',
+    variables: {},
+  },
+};
+export const APPROVED_TEMPLATE_SETTING = 'comms.approved_templates';
+export const CONTENT_SID = /^HX[0-9a-f]{32}$/i;

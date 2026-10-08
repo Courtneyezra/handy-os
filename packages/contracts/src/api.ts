@@ -925,9 +925,9 @@ export type SuggestedDatesView = z.infer<typeof SuggestedDatesView>;
 // ---------------------------------------------------------------- the handyman's messages
 
 /**
- * The only templates a handyman may send, and the only words that may go when the customer's
- * WhatsApp window is shut. The bodies live with the sender (`HANDYMAN_MESSAGE_TEMPLATES` in
- * @handy-os/comms); these are the ids the request may name.
+ * The app choices for a handyman's fixed quick replies, not approved Meta template ids.
+ * The bodies live with the sender (`HANDYMAN_MESSAGE_TEMPLATES` in @handy-os/comms);
+ * these are the ids the request may name.
  */
 export const HANDYMAN_PRESET_IDS = ['on_my_way', 'running_late', 'arrived', 'need_access'] as const;
 export type HandymanPresetId = (typeof HANDYMAN_PRESET_IDS)[number];

@@ -440,6 +440,7 @@ describe('automatic scoped draft handoff', () => {
     expect(approved).toMatchObject({ status: 'approved' });
     const providers = createFakeProviders();
     const delivery = {
+      publicSiteOrigin: 'https://quotes.example.invalid',
       providers,
       now: new Date(Date.now() + 48 * 60 * 60 * 1000),
       jobId,
@@ -448,7 +449,7 @@ describe('automatic scoped draft handoff', () => {
     };
     expect(await deliverApprovedQuote(t.db, seeded.first, delivery)).toBe(true);
     expect(await deliverApprovedQuote(t.db, seeded.first, delivery)).toBe(true);
-    expect(providers.email.sent).toHaveLength(1);
+    expect(providers.messaging.sent).toHaveLength(1);
     await t.admin(
       "update queue.jobs set status = 'pending' where type = 'offer.start' and payload->>'jobId' = $1",
       [jobId],

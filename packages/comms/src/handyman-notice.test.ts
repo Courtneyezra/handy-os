@@ -13,6 +13,9 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { isSafeHandymanNotice, notifyHandyman } from './handyman-notice';
+import { receiveMessage } from './inbound';
+
+const now = () => new Date('2026-10-08T12:00:00Z');
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -22,6 +25,18 @@ beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   providers = createFakeProviders();
+  await receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${seeded.first.contractorPhone}`,
+      to: `whatsapp:${seeded.first.businessPhone}`,
+      body: 'Ready for job updates.',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
 });
 afterAll(() => t.close());
 
@@ -37,8 +52,37 @@ describe('isSafeHandymanNotice', () => {
 });
 
 describe('notifyHandyman', () => {
+  it.each(['offer', 'quote_to_approve', 'job_change', 'date_change'] as const)(
+    'keeps %s unsent when WhatsApp is closed',
+    async (kind) => {
+      const [booking] = await t.admin<{ job_id: string }>(
+        `select job_id from bookings where business_id = $1 and status = 'confirmed' limit 1`,
+        [seeded.first.businessId],
+      );
+      const notice = {
+        jobId: kind === 'date_change' ? booking!.job_id : seeded.first.jobId,
+        contractorPartyId: seeded.first.parties.contractor,
+        kind,
+        idempotencyKey: `test:closed:${kind}`,
+      };
+      const before = providers.messaging.sent.length;
+      const result = await notifyHandyman(t.db, seeded.first, notice, {
+        providers,
+        now: () => new Date(now().getTime() + 25 * 60 * 60 * 1000),
+      });
+      expect(result).toMatchObject({ outcome: 'refused', reason: 'window_shut' });
+      expect(providers.messaging.sent).toHaveLength(before);
+      expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toMatchObject({
+        outcome: 'refused',
+        reason: 'window_shut',
+      });
+      expect(providers.messaging.sent).toHaveLength(before);
+    },
+  );
+
   it('sends the title and the area, with a path when no public origin is set', async () => {
     const { jobId, parties } = seeded.first;
+    const before = providers.messaging.sent.length;
     const result = await notifyHandyman(
       t.db,
       seeded.first,
@@ -48,13 +92,12 @@ describe('notifyHandyman', () => {
         kind: 'offer',
         idempotencyKey: `test:handyman.offer:${jobId}`,
       },
-      { providers },
+      { providers, now },
     );
     expect(result.outcome).toBe('sent');
     const sent = providers.messaging.sent.at(-1);
     expect(sent).toMatchObject({
       channel: 'whatsapp',
-      template: { id: 'handy_handyman_notice' },
     });
     expect(sent?.body).toContain('A job has been offered to you.');
     expect(sent?.body).toContain('Fix the dripping kitchen tap');
@@ -73,10 +116,10 @@ describe('notifyHandyman', () => {
         kind: 'offer',
         idempotencyKey: `test:handyman.offer:${jobId}`,
       },
-      { providers },
+      { providers, now },
     );
     expect(again).toMatchObject({ outcome: 'sent', duplicate: true });
-    expect(providers.messaging.sent).toHaveLength(1);
+    expect(providers.messaging.sent).toHaveLength(before + 1);
   });
 
   it('uses the public origin when the business has set one', async () => {
@@ -107,7 +150,7 @@ describe('notifyHandyman', () => {
         kind: 'job_change',
         idempotencyKey: `test:handyman.job_change:${jobId}`,
       },
-      { providers },
+      { providers, now },
     );
     expect(providers.messaging.sent.at(-1)?.body).toContain(`https://app.example.invalid/jobs/${jobId}`);
   });
@@ -129,13 +172,13 @@ describe('notifyHandyman', () => {
       kind: 'date_change' as const,
       idempotencyKey: 'test:date-change-notice',
     };
-    const result = await notifyHandyman(t.db, seeded.first, notice, { providers });
+    const result = await notifyHandyman(t.db, seeded.first, notice, { providers, now });
     expect(result.outcome).toBe('sent');
     const body = providers.messaging.sent.at(-1)?.body;
     expect(body).toContain('Your job is now booked for Wednesday 7 October, morning.');
     expect(body).not.toContain('2026-10-07');
     const sent = providers.messaging.sent.length;
-    await notifyHandyman(t.db, seeded.first, notice, { providers });
+    await notifyHandyman(t.db, seeded.first, notice, { providers, now });
     expect(providers.messaging.sent).toHaveLength(sent);
   });
 
@@ -149,7 +192,7 @@ describe('notifyHandyman', () => {
         kind: 'quote_to_approve',
         idempotencyKey: `test:handyman.missing:${randomUUID()}`,
       },
-      { providers },
+      { providers, now },
     );
     expect(result).toEqual({ outcome: 'skipped', reason: 'no_job' });
   });

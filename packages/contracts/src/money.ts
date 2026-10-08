@@ -214,7 +214,7 @@ export type InvoiceTemplateField = (typeof INVOICE_TEMPLATE_FIELDS)[number];
  * each of its numbered variables (`{ "1": "number", "2": "balance" }`).
  */
 export const InvoiceWhatsAppTemplate = z.strictObject({
-  id: z.string().min(1).max(128),
+  id: z.string().regex(/^HX[0-9a-f]{32}$/i),
   variables: z.record(z.string().regex(/^[1-9][0-9]?$/), z.enum(INVOICE_TEMPLATE_FIELDS)),
 });
 export type InvoiceWhatsAppTemplate = z.infer<typeof InvoiceWhatsAppTemplate>;

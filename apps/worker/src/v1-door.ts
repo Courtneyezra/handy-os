@@ -263,6 +263,16 @@ export function createV1Door(
 
   const nextPhone = () => `+447700900${phones++}`;
 
+  // Delivery fixtures need a session because no handyman template is approved.
+  const openHandymanSession = (phone: string) =>
+    receiveMessage(db, business, {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: 'Ready for job updates.',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    });
+
   const customer = async (text: string, channel: 'whatsapp' | 'sms' | 'email' | 'form'): Promise<void> => {
     if (channel === 'email') throw new Error('the door does not play email');
     currentText = text;
@@ -291,6 +301,7 @@ export function createV1Door(
     play.partyId = arrived.partyId;
     for (let pass = 0; pass < 3; pass++) {
       const done = await workDeskQueue(db, business, {
+        publicBaseUrl: 'https://quotes.example.invalid',
         providers,
         now,
         bridge,
@@ -409,6 +420,7 @@ export function createV1Door(
       );
       handymanPhones.set(partyId, phone);
     }
+    for (const phone of handymanPhones.values()) await openHandymanSession(phone);
   };
 
   const prepareDraft = async (existingJobId?: string): Promise<void> => {
@@ -556,6 +568,7 @@ export function createV1Door(
 
   const prepareBooked = async (journey: Journey): Promise<void> => {
     clock.ms = TUESDAY;
+    await openHandymanSession(business.contractorPhone);
     await prepareMessage(journey);
     await prepareDraft(play.jobId!);
     await approveOrEditQuote(
@@ -747,6 +760,7 @@ export function createV1Door(
         if (decision.status === 'held') play.heldVersionId = decision.versionId;
         if (decision.status === 'approved') {
           const delivered = await deliverApprovedQuote(db, business, {
+            publicSiteOrigin: 'https://quotes.example.invalid',
             providers,
             now: now(),
             quoteId: decision.quoteId,
@@ -769,6 +783,7 @@ export function createV1Door(
         play.jobId = decision.jobId;
         if (beat.decision === 'approve' && decision.status === 'approved') {
           const delivered = await deliverApprovedQuote(db, business, {
+            publicSiteOrigin: 'https://quotes.example.invalid',
             providers,
             now: now(),
             quoteId: decision.quoteId,

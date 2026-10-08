@@ -37,6 +37,12 @@ function validEnv(overrides: Record<string, string> = {}): Record<string, string
 }
 
 describe('loadProductionConfig', () => {
+  it('refuses production boot without SITE_ADDRESS', () => {
+    const env = validEnv();
+    delete env.SITE_ADDRESS;
+    expect(() => loadProductionConfig(env)).toThrow(/SITE_ADDRESS/);
+  });
+
   it.each([
     'postgres://handy:secret@ep-prod-marker-pooler.eu-central-1.aws.neon.tech/handy?sslmode=require',
     'postgres://handy:secret@ep-prod-marker.eu-central-1.aws.neon.tech/handy',
@@ -103,6 +109,12 @@ const stagingEnv = () =>
   });
 
 describe('staging boot', () => {
+  it('refuses staging boot without SITE_ADDRESS', () => {
+    const env = stagingEnv();
+    delete env.SITE_ADDRESS;
+    expect(() => loadProductionConfig(env)).toThrow(/SITE_ADDRESS/);
+  });
+
   it('accepts isolated test configuration and uses Railway PORT for worker readiness', () => {
     const config = loadProductionConfig({ ...stagingEnv(), PORT: '4321' });
     expect(config.staging).toBe(true);

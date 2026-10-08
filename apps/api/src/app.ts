@@ -149,7 +149,7 @@ export interface AppOptions {
    * How an approved quote's link is sent. When omitted, approving still stands and the link is not
    * sent: a caller with no providers sends nothing.
    */
-  delivery?: { providers: Providers; now?: () => Date };
+  delivery?: { providers: Providers; publicSiteOrigin?: string; now?: () => Date };
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -232,6 +232,7 @@ async function sendLink(
   if (link.status !== 'approved' || !delivery) return false;
   return deliverApprovedQuote(db, principal, {
     providers: delivery.providers,
+    publicSiteOrigin: delivery.publicSiteOrigin,
     now: delivery.now?.() ?? now,
     quoteId: link.quoteId,
     versionId: link.versionId,

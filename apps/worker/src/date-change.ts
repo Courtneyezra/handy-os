@@ -1,8 +1,8 @@
 import type { DeskDeps } from '@handy-os/agents';
-import { quoteLinkPath } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { loadPaidCheckout } from '@handy-os/money';
-import { createQuoteLink, loadQuoteForJob, QUOTE_LINK_ORIGIN } from '@handy-os/quoting';
+import { createQuoteLink, loadQuoteForJob, quoteLink } from '@handy-os/quoting';
 import { BookingNotConfirmedError, dateChangePicker } from '@handy-os/scheduling';
 import { jobIdOf } from './quote-draft';
 
@@ -13,7 +13,7 @@ import { jobIdOf } from './quote-draft';
 export function dateChangeLane(
   db: Database,
   context: BusinessContext,
-  publicBaseUrl = QUOTE_LINK_ORIGIN,
+  publicBaseUrl?: string,
 ): NonNullable<DeskDeps['dateChange']> {
   return async (file, suppliedJobId, now) => {
     const jobId = suppliedJobId ?? (await jobIdOf(db, context, file.id));
@@ -29,9 +29,17 @@ export function dateChangeLane(
       }
       const quote = await loadQuoteForJob(scope, jobId);
       if (!quote) return null;
+      const [setting] = await scope.tx
+        .select({ value: schema.settings.value })
+        .from(schema.settings)
+        .where(
+          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
+        );
+      const origin = publicBaseUrl ?? (typeof setting?.value === 'string' ? setting.value : undefined);
+      if (!origin) return null;
       const link = await createQuoteLink(scope, { quoteId: quote.quoteId, by: 'agent:desk' });
       return {
-        url: `${publicBaseUrl.replace(/\/$/, '')}${quoteLinkPath(link.token)}#change-date`,
+        url: `${quoteLink(link.token, origin)}#change-date`,
         feePence: picker.feePence,
       };
     });

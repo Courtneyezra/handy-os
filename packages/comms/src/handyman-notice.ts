@@ -1,7 +1,7 @@
 /**
  * A notice to a handyman: an offer, a quote ready for him, or a change to a job he holds.
  *
- * It leaves through the one outbound gate, as a WhatsApp template (or SMS, when the gate carries
+ * It leaves through the one outbound gate, as WhatsApp text (or SMS, when the gate carries
  * it that way). The words are a lead, the job's title, the area, and a link into his app. Never
  * the customer's price, the door, or the full postcode: those stay off the message until the job
  * is booked, and this notice does not wait for that.
@@ -14,7 +14,6 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { and, eq } from 'drizzle-orm';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
-/** The approved template. Its variables are lead, title, area and link. */
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
 
 const PUBLIC_ORIGIN = 'app.public_origin';
@@ -87,7 +86,7 @@ async function factsOf(scope: BusinessScope, jobId: string) {
   const outward = text(row.postcode)?.split(/\s+/)[0] ?? null;
   const areaPart = outward && !FULL_POSTCODE.test(outward) ? outward : null;
   const area = [town, areaPart].filter(Boolean).join(' ') || 'your area';
-  return { title: text(row.title) ?? 'a job', area };
+  return { title: text(row.title) ?? '', area };
 }
 
 async function originOf(scope: BusinessScope): Promise<string | null> {
@@ -129,7 +128,7 @@ export async function notifyHandyman(
       if (!booking) return { skip: 'no_job' as const };
       lead = `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
     }
-    const body = `${lead} ${facts.title} in ${facts.area}. ${link}`;
+    const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
     if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };
     return {
       message: {
@@ -137,10 +136,6 @@ export async function notifyHandyman(
         approver: systemActor('handyman_notice'),
         toPartyId: notice.contractorPartyId,
         body,
-        template: {
-          id: HANDYMAN_NOTICE_TEMPLATE,
-          variables: { lead, title: facts.title, area: facts.area, link },
-        },
         idempotencyKey: notice.idempotencyKey,
         jobId: notice.jobId,
       },

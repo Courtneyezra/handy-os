@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { APPROVED_TEMPLATES, APPROVED_TEMPLATE_SETTING, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusinesses,
+} from '@handy-os/db/testing';
+import { and, eq } from 'drizzle-orm';
+import { sendMessage } from './gate';
+import { createFakeProviders } from './providers/fakes';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+const providers = createFakeProviders();
+const now = new Date('2026-10-10T12:00:00Z');
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const send = (variables: Record<string, string>, business = seeded.first, id = 'post_call_followup_v1') =>
+  sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'system.quote',
+      approver: systemActor('quote'),
+      toPartyId: business.parties.customer,
+      body: 'This unapproved body must never be sent as the template.',
+      template: { id, variables },
+      idempotencyKey: randomUUID(),
+    },
+    { providers, now: () => now },
+  );
+
+describe('approved templates at the outbound gate', () => {
+  it.each([
+    [{ '1': 'Alex', '2': 'the tap' }, 'Alex', 'the tap'],
+    [{ '1': '', '2': 'the tap' }, 'there', 'the tap'],
+    [{ '1': 'Alex', '2': '' }, 'Alex', 'your job'],
+    [{ '1': 'undefined', '2': 'null' }, 'there', 'your job'],
+  ] as const)(
+    'renders grammatical verified copy for %j outside the session window',
+    async (variables, name, job) => {
+      expect(await send(variables)).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+      expect(providers.messaging.sent.at(-1)).toMatchObject({
+        template: { id: 'HX46de2b9c0399f5bd227b0c3b9cd1f7bf', variables: { '1': name, '2': job } },
+        body: `Hi ${name}, good to speak just now about ${job}. Whenever you get a chance, send over the photos we talked about and we will get your price to you. Just reply to this message.`,
+      });
+    },
+  );
+
+  it('reads the ContentSid override for exactly one business', async () => {
+    const sid = 'HX00000000000000000000000000000001';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const [row] = await scope.tx
+        .select({ id: schema.settings.id })
+        .from(schema.settings)
+        .where(
+          and(
+            eq(schema.settings.businessId, scope.businessId),
+            eq(schema.settings.key, APPROVED_TEMPLATE_SETTING),
+          ),
+        );
+      await scope.tx
+        .update(schema.settings)
+        .set({ value: { post_call_followup_v1: sid } })
+        .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, row!.id)));
+      await appendEvent(scope, {
+        type: 'setting.changed',
+        actor: systemActor('test'),
+        subjectId: row!.id,
+        payload: { key: APPROVED_TEMPLATE_SETTING },
+        idempotencyKey: randomUUID(),
+      });
+    });
+    await send({});
+    expect(providers.messaging.sent.filter((wire) => wire.channel === 'whatsapp').at(-1)?.template?.id).toBe(
+      sid,
+    );
+    await send({}, seeded.second);
+    expect(providers.messaging.sent.filter((wire) => wire.channel === 'whatsapp').at(-1)?.template?.id).toBe(
+      'HX46de2b9c0399f5bd227b0c3b9cd1f7bf',
+    );
+  });
+
+  it('never treats an unapproved symbolic purpose as permission to send outside the window', async () => {
+    const before = providers.messaging.sent.length;
+    expect(await send({}, seeded.first, 'handy_handyman_notice')).toMatchObject({
+      outcome: 'refused',
+      reason: 'window_shut',
+    });
+    expect(providers.messaging.sent).toHaveLength(before);
+  });
+
+  it.each(Object.values(APPROVED_TEMPLATES).map((template) => template.id))(
+    'refuses registry ContentSid %s as a purpose alias',
+    async (id) => {
+      const before = providers.messaging.sent.length;
+      expect(await send({}, seeded.first, id)).toMatchObject({
+        outcome: 'refused',
+        reason: 'window_shut',
+      });
+      expect(providers.messaging.sent).toHaveLength(before);
+    },
+  );
+
+  it.each(['invoice.whatsapp_template', 'invoice.reminder_whatsapp_template'])(
+    'retains the configured ContentSid path for %s',
+    async (key) => {
+      const id = randomUUID();
+      const sid = `HX${id.replaceAll('-', '')}`;
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx.insert(schema.settings).values({
+          businessId: scope.businessId,
+          id,
+          key,
+          value: { id: sid },
+          changedBy: systemActor('test'),
+        });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: systemActor('test'),
+          subjectId: id,
+          payload: { key },
+          idempotencyKey: randomUUID(),
+        });
+      });
+      expect(await send({ '1': 'Invoice reference' }, seeded.first, sid)).toMatchObject({
+        outcome: 'sent',
+        channel: 'whatsapp',
+      });
+      const wire = providers.messaging.sent.at(-1);
+      if (wire?.channel !== 'whatsapp') throw new Error('Expected a WhatsApp message');
+      expect(wire.template).toEqual({
+        id: sid,
+        variables: { '1': 'Invoice reference' },
+      });
+    },
+  );
+
+  it('refuses a template link variable when it has no value', async () => {
+    const before = providers.messaging.sent.length;
+    await expect(send({ '1': '' }, seeded.first, 'quote_ready_link')).rejects.toThrow('needs link');
+    expect(providers.messaging.sent).toHaveLength(before);
+  });
+});

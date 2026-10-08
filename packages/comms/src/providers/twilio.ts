@@ -2,6 +2,7 @@
  * Twilio, behind the messaging adapter: WhatsApp and SMS from the business number, over Twilio's
  * REST API with plain `fetch`. Nothing in the tests reaches it: `fetch` is handed in.
  */
+import { CONTENT_SID } from '@handy-os/contracts';
 import { ProviderSendError, type MessagingProvider } from './types';
 
 export interface TwilioConfig {
@@ -53,8 +54,10 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
   };
 
   return {
-    sendWhatsApp: (message) =>
-      post({
+    sendWhatsApp: (message) => {
+      if (message.template && !CONTENT_SID.test(message.template.id))
+        throw new TypeError('WhatsApp templates require a real Twilio ContentSid');
+      return post({
         From: `whatsapp:${message.from}`,
         To: `whatsapp:${message.to}`,
         ...(message.template
@@ -63,7 +66,8 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
               ContentVariables: JSON.stringify(message.template.variables ?? {}),
             }
           : { Body: message.body }),
-      }),
+      });
+    },
     sendSms: (message) => post({ From: message.from, To: message.to, Body: message.body }),
   };
 }

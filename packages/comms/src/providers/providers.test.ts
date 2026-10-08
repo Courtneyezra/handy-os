@@ -56,16 +56,33 @@ describe('the Twilio adapter', () => {
     });
   });
 
+  it('rejects symbolic ContentSids before making any provider request', () => {
+    const { fetch, calls } = stubFetch(() => json(201, { sid: 'SM124' }));
+    const provider = createTwilioProvider({ ...config, fetch });
+    expect(() =>
+      provider.sendWhatsApp({
+        from: '+447700900290',
+        to: '+447700900401',
+        body: 'Offer',
+        template: { id: 'handy_handyman_notice' },
+      }),
+    ).toThrow('ContentSid');
+    expect(calls).toHaveLength(0);
+  });
+
   it('sends a template by its id and variables, not as free text', async () => {
     const { fetch, calls } = stubFetch(() => json(201, { sid: 'SM124' }));
     await createTwilioProvider({ ...config, fetch }).sendWhatsApp({
       from: '+447700900290',
       to: '+447700900401',
       body: 'Hi Karen, your quote is ready.',
-      template: { id: 'HXabc', variables: { '1': 'Karen' } },
+      template: { id: 'HX00000000000000000000000000000002', variables: { '1': 'Karen' } },
     });
     const sent = Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)));
-    expect(sent).toMatchObject({ ContentSid: 'HXabc', ContentVariables: '{"1":"Karen"}' });
+    expect(sent).toMatchObject({
+      ContentSid: 'HX00000000000000000000000000000002',
+      ContentVariables: '{"1":"Karen"}',
+    });
     expect(sent).not.toHaveProperty('Body');
   });
 

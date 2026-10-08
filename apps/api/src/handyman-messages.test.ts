@@ -240,7 +240,7 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     expect(JSON.stringify(blocked)).not.toContain(seeded.first.contractorPhone);
   });
 
-  it('refuses typed words once WhatsApp is shut, and sends a quick message as that template', async () => {
+  it('refuses typed words and quick replies once WhatsApp is shut', async () => {
     const shut = new Date(opened.getTime() + DAY + 60 * 60 * 1000);
     const before = providers.messaging.sent.length;
     const typed = await post(
@@ -252,9 +252,7 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     expect(typed.status).toBe(200);
     expect(HandymanMessageResult.parse(await typed.json())).toMatchObject({
       outcome: 'blocked',
-      explanations: [
-        'WhatsApp is closed until they message. Pick a quick message. A message you type does not go by text instead.',
-      ],
+      explanations: ['WhatsApp is closed until they message. Messages do not go by text instead.'],
     });
     expect(providers.messaging.sent).toHaveLength(before);
 
@@ -264,19 +262,11 @@ describe('POST /v1/jobs/:jobId/messages', () => {
       'handyman',
       { providers, now: shut },
     );
-    const sent = HandymanMessageResult.parse(await preset.json());
-    expect(sent).toMatchObject({
-      outcome: 'sent',
-      channel: 'whatsapp',
-      body: 'On my way.',
-      fellBackToSms: false,
+    expect(HandymanMessageResult.parse(await preset.json())).toMatchObject({
+      outcome: 'blocked',
+      explanations: ['WhatsApp is closed until they message. Messages do not go by text instead.'],
     });
-    expect(providers.messaging.sent.at(-1)).toMatchObject({
-      channel: 'whatsapp',
-      from: seeded.first.businessPhone,
-      body: 'On my way.',
-      template: { id: 'on_my_way' },
-    });
+    expect(providers.messaging.sent).toHaveLength(before);
   });
 
   it('falls back to SMS when she is not on WhatsApp', async () => {

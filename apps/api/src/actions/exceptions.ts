@@ -111,7 +111,7 @@ export async function resolveDeskException(
   now: Date,
   note?: string,
   notices?: ExtraWorkNotices | null,
-  delivery?: GateDeps | null,
+  delivery?: (GateDeps & { publicSiteOrigin?: string }) | null,
   amountPence?: number,
   payments?: PaymentProvider | null,
 ): Promise<ExceptionActionResult> {
@@ -150,6 +150,7 @@ export async function resolveDeskException(
         if (decided.status === 'approved' && delivery)
           await deliverApprovedQuote(db, principal, {
             providers: delivery.providers,
+            publicSiteOrigin: delivery.publicSiteOrigin,
             now: delivery.now?.() ?? now,
             quoteId: decided.quoteId,
             versionId: decided.versionId,
