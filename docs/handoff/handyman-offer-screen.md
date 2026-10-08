@@ -319,8 +319,11 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 - **Assumes**: bullet list of what the time depends on, read-only (no Edit: founder removed it, 8 Oct
   2026; changing the wording is for the agent later, and "Not sure" covers doubt), with the quiet line
   "If any of these turn out wrong, you are covered."
-- **Time stepper**: the big time, and under it **"Most popular"** in bold (or "Most popular: 1h" when
-  he has stepped away), only when real data backs it (backend 1). Otherwise "Usually takes 1h".
+- **Time stepper reads "about"** (founder, 8 Oct 2026): a small "About" over the time in plain
+  quarter hours ("¾ hour", "1 hour", "1¼ hours"), steps still 15 minutes underneath; the track
+  labels in the same short form (½h, ¾h, 1h, 1¼h, 1½h). **No label under the time**: "Most popular"
+  and "Usually takes" were removed; the bold middle mark on the track is the usual time. Real
+  completion data (backend 1) still sets that middle mark when there is enough of it.
 - **Step track**: five marks, two steps either side of the usual time, each labelled with its time
   only; the middle time slightly larger (14px against 11px). A simple outline rabbit under the shortest and
   outline tortoise under the longest (drawn in the prototype as `Rabbit` and `Tortoise`), muted

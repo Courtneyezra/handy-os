@@ -311,8 +311,10 @@ const css = `
 .q-content > *{flex:none}
 .q-pinned .q-ai{height:18px;line-height:18px;white-space:nowrap}
 .q-pinned .q-step button{width:52px;height:52px;font-size:24px}
-.q-pinned .q-time{font-size:26px;width:128px;min-width:128px}
-.q-pinned .q-ai{width:128px;overflow:hidden;text-overflow:ellipsis}
+.q-pinned .q-time{font-size:22px;width:150px;min-width:150px;line-height:1.1;white-space:nowrap}
+.q-pinned .q-ai{width:150px}
+.q-aboutsm{display:block;font-size:12px;font-weight:700;color:var(--slate-400);letter-spacing:.04em}
+.q-pinned .q-ai{overflow:hidden;text-overflow:ellipsis}
 .q-pinned{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 18px 8px;border-top:1px solid var(--slate-800)}
 .q-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:22px}
 .q-empty{display:flex;align-items:center;justify-content:center;background:var(--slate-800);color:var(--slate-400);font-size:14px}
@@ -418,6 +420,23 @@ const css = `
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
 
+/** Hours in quarters, the way he would say it: ¾ hour, 1 hour, 1¼ hours. */
+const QUARTER = ['', '¼', '½', '¾'];
+function quarterHours(minutes: number): string {
+  const q = Math.round(minutes / 15);
+  const whole = Math.floor(q / 4);
+  const part = QUARTER[q % 4]!;
+  if (whole === 0) return `${part} hour`;
+  if (whole === 1 && !part) return '1 hour';
+  return `${whole}${part} hours`;
+}
+/** The short form for the track: ½h, ¾h, 1h, 1¼h. */
+const quarterShort = (minutes: number) => {
+  const q = Math.round(minutes / 15);
+  const whole = Math.floor(q / 4);
+  return `${whole || ''}${QUARTER[q % 4]}h`;
+};
+
 function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
   return (
     <div className="q-step">
@@ -429,17 +448,9 @@ function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
         −
       </button>
       <div>
-        <div className="q-time" aria-live="polite">
-          {label(line.minutes)}
-        </div>
-        <div className="q-ai" style={{ textAlign: 'center' }}>
-          {line.peers ? (
-            <b className="q-popular">
-              {line.minutes === line.ai ? 'Most popular' : `Most popular: ${label(line.ai)}`}
-            </b>
-          ) : (
-            `Usually takes ${label(line.ai)}`
-          )}
+        <div className="q-time" aria-live="polite" aria-label={`About ${quarterHours(line.minutes)}`}>
+          <span className="q-aboutsm">About</span>
+          {quarterHours(line.minutes)}
         </div>
       </div>
       <button aria-label={`More time on ${line.title}`} onClick={() => set(line.minutes + line.step)}>
@@ -636,7 +647,7 @@ function StepGrid({ line }: { line: Line }) {
           className={`q-g${Math.abs(m) > 1 ? ' ben' : ''}${Math.round(off) === m || (m === 2 && off > 2) || (m === -2 && off < -2) ? ' on' : ''}`}
         >
           <i />
-          <span className={m === 0 ? 'q-gmid' : undefined}>{label(line.ai + m * line.step)}</span>
+          <span className={m === 0 ? 'q-gmid' : undefined}>{quarterShort(line.ai + m * line.step)}</span>
           {Math.abs(m) > 1 && (
             <svg className="q-pace" viewBox="0 0 24 24" aria-hidden="true">
               {m < 0 ? <Rabbit /> : <Tortoise />}
