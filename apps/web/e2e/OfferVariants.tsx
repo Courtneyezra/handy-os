@@ -276,7 +276,7 @@ function Indicator({ show }: { show: string }) {
 }
 
 /** A customer video: plays muted on a loop while mostly in view, unless he prefers less motion. */
-function AutoVideo({ clip, poster, label }: { clip: string; poster: string; label: string }) {
+export function AutoVideo({ clip, poster, label }: { clip: string; poster: string; label: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);

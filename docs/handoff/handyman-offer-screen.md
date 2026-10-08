@@ -102,39 +102,65 @@ layouts compared; the founder chose B, one line at a time). It replaces today's 
 same `/jobs/:id` page. The pay in the prototype moves by a stand-in amount; the real screen calls the
 live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 
-- **Header**: "Price and scope", his pay large and live, a "+£15" / "−£8" pill for the change, the
-  job in a few words. Never the customer's price.
-- **One line per page, swiped** (scroll snap, like the offer's photos), with progress dots and
-  "Line 1 of 2". Each page: the line title, the customer's photo for that line (photos carry a
-  `taskId`), what is included as the customer will read it, a big time stepper, then materials.
-- **Step track** under the stepper: five marks, two steps either side of the usual time. The inner
-  marks show their times; the outer two show their times with a rabbit (shorter) and a tortoise
-  (longer) under them, greyed until reached. The outer marks are outside his envelope: reaching one
-  puts a "Goes to Ben" pill on the line.
-- **The usual time is worded around other handymen**: "Most handymen take this" / "Most handymen
-  take 1h", and "Most · 1h" on the track, but only when real data backs it (below). Otherwise "Usually
-  takes 1h" and "Usual · 1h". Never claim what other handymen do from the AI estimate alone.
-- **Materials**, labelled "paid back to you" (they do not change his pay): each a pill with − and +
-  built in (44px each), nought removes it. "+ Add" opens a short list of likely materials for the
-  job's category, one tap each, and "Search the full list" under them.
-- "Back" and "Not needed? Remove" at the foot of each page.
+- **No header.** The screen opens on the progress dots and the first line. His pay sits in a slim
+  bar above the primary button: "Your pay £88", a "+£8" / "−£8" pill when it changes, and "+ £21.45
+  materials back" (the quote's material total at list cost). Never the customer's price.
+- **One line per page, swiped** (scroll snap), with progress dots and "Line 1 of 2". Each page, top to
+  bottom: the line title, the media mosaic, "Need more info?", Steps, Assumes, the time stepper and
+  track, Materials, then "Back" and "Not needed? Remove".
+- **Media mosaic** (a line may have several photos and videos; they carry a `taskId`): one large tile
+  and up to two small ones, "+n" on the last when there are more. Video tiles show "▶ 0:06"; a video
+  in the large tile autoplays muted (same rules as the offer). A tap opens a full-screen viewer that
+  starts on that item and swipes through the line's media, with "3 / 4" and a caption; Close and Esc.
+  Swiping happens only in the viewer, so it never competes with the line swipe.
+- **Steps**: a short ordered list, each with a solid dot, the dots and the line joining them flowing
+  in colour from amber (first) to green (last), blended from the tokens with `color-mix`. No symbols
+  or icons. Read-only for him (recommended).
+- **Assumes**: bullet list of what the time depends on, with "Edit" (his wording edits already go
+  through the decision route).
+- **Time stepper**: the big time, and under it **"Most popular"** in bold (or "Most popular: 1h" when
+  he has stepped away), only when real data backs it (backend 1). Otherwise "Usually takes 1h".
+- **Step track**: five marks, two steps either side of the usual time, each labelled with its time
+  only; the middle time slightly larger (14px against 11px). A rabbit under the shortest and a
+  tortoise under the longest, greyed until reached. The outer marks are outside his envelope:
+  reaching one puts a "Goes to Ben" pill on the line.
+- **Materials · paid back at cost**: each a pill with − and + built in (44px each) and its line cost
+  ("£25.00"); nought removes it. "+ Add" opens a short list of likely materials for the job's
+  category with their cost, one tap each, and "Search the full list".
+- **Need more info?** opens a sheet: ask for a photo, a short video or measurements (the desk asks the
+  customer once, in its own voice), call the customer through the Handy number, "Needs a visit first"
+  (goes to Ben as a survey), or "Something else" (a note to Ben). The line then shows "Waiting on
+  customer"; the reply appears on that line under "The customer replied". On the review page the line
+  reads "1h · waiting" and the button becomes "Waiting on the customer", with "Send without it".
 - **Primary button**: "Looks right · next line", then "Looks right · review" on the last line. No
   skip: the only way to send is through every line.
 - **Review page**: the quote as the customer will see it (each line with its time, tap to jump back
   to it; "Not included"), "+ Add work from the list", then **Send quote** (or "Send to Ben first"
   when a line is outside) and "Ask Ben".
 
-Backend this screen needs, all small and read-only except the first:
+Backend this screen needs:
 
 1. **Typical real time per kind of work.** From the progress events (arrived, signed off), the median
    time handymen actually took, per SKU or job category. Count only jobs where the time can be
    attributed: single-line jobs, or apportion multi-line jobs by estimate. Expose it with the number
-   of jobs behind it; the screen says "Most handymen" only above a threshold (suggest 10 jobs).
-2. **Per line wording** on `HandymanQuoteView`: what is included and what is not (the engine already
-   stores assumptions and not-included; the view does not send them).
+   of jobs behind it; "Most popular" shows only above a threshold (suggest 10 jobs).
+2. **Per line wording** on `HandymanQuoteView`: steps, assumptions and not-included. Assumptions and
+   not-included are stored already; the view does not send them. **Steps are new**: the estimator
+   writes a short ordered list per line, stored with the line.
 3. **A services catalogue** on the view for "Add work from the list" (today `catalogue` is materials
    only). The decision route already accepts `add`, `remove`, `assumptions` and `notIncluded`.
 4. **Likely materials** per job category, for the quick-add list (the price list, filtered).
+5. **Material list costs to the handyman.** Today the view sends names only, on purpose ("No costs").
+   Showing what he is paid back needs the list cost per item. Not the customer's marked-up price.
+   **Awaiting the founder's yes.**
+6. **Need more info.** The ask recorded on the job with its own event; the desk sends it through the
+   one outbound gate, once, in the desk's voice; the customer's reply attached to that line's task
+   with a notice to the handyman; "Needs a visit" and "Something else" land in Ben's exceptions queue
+   (a visit as a survey job, which ruling 159 already treats as complex).
+
+Still open on this screen: material costs to the handyman (5 above); whether the rabbit and tortoise
+become thin outlines; whether "Send without it" stays; whether the customer sees the steps on their
+quote (recommended yes).
 
 ## Rules that still apply
 

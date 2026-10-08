@@ -4,8 +4,11 @@
  * screen asks the engine (handymanQuotePreview). Not shipped.
  */
 import { Button } from '@handy-os/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import tapPhoto from './media/dripping-tap.jpg';
+import mouldPhoto from './media/mould-on-grout.jpg';
+import groutPan from './media/grout-pan.mp4';
+import { AutoVideo } from './OfferVariants';
 import holePhoto from './media/hole-in-wall.png';
 
 interface Line {
@@ -16,6 +19,8 @@ interface Line {
   minutes: number;
   materials: { name: string; qty: number }[];
   included: string[];
+  steps: string[];
+  assumptions: string[];
   excluded: string[];
   /** Real finished jobs of this kind behind the typical time; null until there are enough. */
   peers: number | null;
@@ -30,6 +35,13 @@ const START: Line[] = [
     minutes: 60,
     materials: [{ name: '35mm ceramic tap cartridge', qty: 1 }],
     included: ['Isolate water and swap the cartridge', 'Test for leaks'],
+    steps: [
+      'Isolate the water under the sink',
+      'Take off the handle and old cartridge',
+      'Fit the new 35mm cartridge',
+      'Water back on, test for leaks',
+    ],
+    assumptions: ['The isolation valve under the sink works', 'The tap takes a standard 35mm cartridge'],
     excluded: ['A new tap'],
     peers: 34,
   },
@@ -41,17 +53,54 @@ const START: Line[] = [
     minutes: 90,
     materials: [{ name: 'Plasterboard patch kit', qty: 1 }],
     included: ['Cut back, patch and fill', 'Sand ready for paint'],
+    steps: [
+      'Cut back to sound board',
+      'Fit a backing batten and patch',
+      'Tape, fill and let it set',
+      'Sand smooth, ready for paint',
+    ],
+    assumptions: ['No pipes or cables behind the hole', 'The hole is no bigger than a fist'],
     excluded: ['Painting'],
     peers: null,
   },
 ];
 const PHOTO: Record<string, string> = { tap: tapPhoto, wall: holePhoto };
+interface Media {
+  src: string;
+  alt: string;
+  clip?: string;
+  length?: string;
+}
+/** The customer's photos and video for each line: a line may have several. */
+const MEDIA: Record<string, Media[]> = {
+  tap: [
+    { src: tapPhoto, alt: 'The tap, dripping at the base' },
+    { src: mouldPhoto, alt: 'Video under the sink, 6 seconds', clip: groutPan, length: '0:06' },
+    { src: mouldPhoto, alt: 'The isolation valve' },
+    { src: tapPhoto, alt: 'The tap from the side' },
+  ],
+  wall: [{ src: holePhoto, alt: 'The hole in the hallway wall' }],
+};
 const BASE = 8800;
 const PER_STEP = 750;
 const QUICK: Record<string, string[]> = {
   tap: ['PTFE tape, 12m roll', 'Tap washers, pack of 10', 'Flexible tap connector'],
   wall: ['Easy-sand filler, 1kg', 'Jointing tape, 20m', 'Plasterboard screws, 100'],
 };
+/** What each material is paid back at: the list cost, never the customer's marked-up price. */
+const COST: Record<string, number> = {
+  '35mm ceramic tap cartridge': 1250,
+  'Plasterboard patch kit': 895,
+  'PTFE tape, 12m roll': 150,
+  'Tap washers, pack of 10': 320,
+  'Flexible tap connector': 675,
+  'Easy-sand filler, 1kg': 540,
+  'Jointing tape, 20m': 280,
+  'Plasterboard screws, 100': 450,
+};
+const pence = (p: number) => `£${(p / 100).toFixed(2)}`;
+const materialsOf = (lines: Line[]) =>
+  lines.reduce((sum, l) => sum + l.materials.reduce((t, m) => t + (COST[m.name] ?? 0) * m.qty, 0), 0);
 const CATALOGUE = ['Fit a door handle', 'Bleed radiators', 'Seal round a bath', 'Hang a mirror'];
 
 const label = (m: number) =>
@@ -136,6 +185,44 @@ const css = `
 .q-mchip button:focus-visible,.q-qbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:-2px}
 .q-quick{display:flex;flex-direction:column;gap:6px;background:var(--slate-800);border-radius:var(--radius-inset);padding:8px}
 .q-qbtn{min-height:44px;text-align:left;border:0;border-radius:10px;background:var(--slate-700);color:var(--white);font:inherit;font-size:14px;font-weight:600;padding:0 12px;cursor:pointer}
+.q-more{align-self:flex-start;min-height:44px;padding:0 16px;border-radius:var(--radius-pill);border:1px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.q-more:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-pill.ask{background:var(--slate-100);color:var(--slate-900)}
+.q-reply{display:flex;flex-direction:column;gap:6px;border-left:3px solid var(--amber-400);padding-left:10px}
+.q-sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--slate-800);border-radius:20px 20px 0 0;padding:16px 18px 20px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--slate-600)}
+.q-scope{display:flex;flex-direction:column;gap:6px}
+.q-steps{list-style:none;margin:0;padding:0;font-size:14px;color:var(--slate-200);display:flex;flex-direction:column;gap:6px}
+.q-steps li{position:relative;display:flex;align-items:center;gap:10px}
+.q-steps li{--from:color-mix(in oklab, var(--good) var(--t), var(--amber-400));--to:color-mix(in oklab, var(--good) var(--t2), var(--amber-400))}
+.q-steps li:not(:last-child)::after{content:'';position:absolute;left:6px;top:50%;height:calc(100% + 6px);width:2px;background:linear-gradient(var(--from), var(--to))}
+.q-sicon{position:relative;z-index:1;flex:none;width:14px;height:14px;border-radius:50%;background:var(--from)}
+.q-assume{list-style:disc;color:var(--slate-300)}
+.q-paybar{width:100%;display:flex;align-items:center;gap:8px;padding:0 4px 8px;font-size:14px;color:var(--slate-300)}
+.q-paybar b{font-size:22px;color:var(--amber-400)}
+.q-mosaic{display:grid;gap:4px;height:180px;border-radius:var(--radius-inset);overflow:hidden;flex:none}
+.q-m1{grid-template-columns:1fr}
+.q-m2{grid-template-columns:1fr 1fr}
+.q-m3{grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}
+.q-m3 .lead{grid-row:1 / 3}
+.q-tile{position:relative;overflow:hidden;background:var(--slate-800)}
+.q-tile img,.q-tile video{width:100%;height:100%;object-fit:cover;display:block}
+.q-tileopen{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:none;cursor:zoom-in}
+.q-tileopen:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
+.q-len{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--white);pointer-events:none}
+.q-more-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;background:var(--slate-900);opacity:.8;color:var(--white);pointer-events:none}
+.v-vidbtn{position:absolute;right:8px;bottom:8px;z-index:2;min-width:64px;min-height:44px;padding:0 12px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.v-vidbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-viewer{position:absolute;inset:0;z-index:8;background:var(--slate-900);display:flex;flex-direction:column}
+.q-vtrack{flex:1;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.q-vslide{flex:none;width:100%;scroll-snap-align:start;display:flex;align-items:center;justify-content:center}
+.q-vslide img,.q-vslide video{max-width:100%;max-height:100%;object-fit:contain}
+.q-cost{font-style:normal;font-weight:700;color:var(--amber-400);margin-left:8px}
+.q-qbtn{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.q-matsum{font-size:13px;color:var(--slate-300)}
+.q-paybar{flex-wrap:wrap}
+.q-popular{font-size:13px;font-weight:800;color:var(--white)}
+.q-g .q-gmid{font-size:14px;font-weight:700;color:var(--slate-200)}
+.q-g.on .q-gmid{color:var(--white)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -155,11 +242,13 @@ function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
           {label(line.minutes)}
         </div>
         <div className="q-ai" style={{ textAlign: 'center' }}>
-          {line.peers
-            ? line.minutes === line.ai
-              ? 'Most handymen take this'
-              : `Most handymen take ${label(line.ai)}`
-            : `Usually takes ${label(line.ai)}`}
+          {line.peers ? (
+            <b className="q-popular">
+              {line.minutes === line.ai ? 'Most popular' : `Most popular: ${label(line.ai)}`}
+            </b>
+          ) : (
+            `Usually takes ${label(line.ai)}`
+          )}
         </div>
       </div>
       <button aria-label={`More time on ${line.title}`} onClick={() => set(line.minutes + line.step)}>
@@ -193,14 +282,43 @@ function Head({ pay, busy, delta, job }: { pay: number; busy: boolean; delta: nu
   );
 }
 
-function Foot({ lines }: { lines: Line[] }) {
+function Foot({ lines, pay }: { lines: Line[]; pay?: ReactNode }) {
   const ben = lines.some(toBen);
   return (
     <div className="q-foot">
+      {pay}
       <Button variant="amber" size="lg">
         {ben ? 'Send to Ben first' : 'Send quote'}
       </Button>
       <button className="q-link">Ask Ben</button>
+    </div>
+  );
+}
+
+/** His pay, slim, above the button: it moves as he steps. */
+function PayBar({
+  pay,
+  busy,
+  delta,
+  materials,
+}: {
+  pay: number;
+  busy: boolean;
+  delta: number;
+  materials: number;
+}) {
+  return (
+    <div className="q-paybar" aria-live="polite">
+      <span>Your pay</span>
+      <b>{pounds(pay)}</b>
+      {materials > 0 && <span className="q-matsum">+ {pence(materials)} materials back</span>}
+      {delta !== 0 && (
+        <span className="q-delta">
+          {delta > 0 ? '+' : '−'}
+          {pounds(Math.abs(delta))}
+          {busy ? ' …' : ''}
+        </span>
+      )}
     </div>
   );
 }
@@ -303,11 +421,7 @@ function StepGrid({ line }: { line: Line }) {
           className={`q-g${Math.abs(m) > 1 ? ' ben' : ''}${Math.round(off) === m || (m === 2 && off > 2) || (m === -2 && off < -2) ? ' on' : ''}`}
         >
           <i />
-          <span>
-            {m === 0
-              ? `${line.peers ? 'Most' : 'Usual'} · ${label(line.ai)}`
-              : label(line.ai + m * line.step)}
-          </span>
+          <span className={m === 0 ? 'q-gmid' : undefined}>{label(line.ai + m * line.step)}</span>
           {Math.abs(m) > 1 && (
             <b className="q-pace" aria-hidden="true">
               {m < 0 ? '🐇' : '🐢'}
@@ -328,6 +442,7 @@ function MatChip({ name, qty, set }: { name: string; qty: number; set: (q: numbe
       </button>
       <span>
         <b>{qty}</b> × {name}
+        <em className="q-cost">{pence((COST[name] ?? 0) * qty)}</em>
       </span>
       <button aria-label={`One more ${name}`} onClick={() => set(qty + 1)}>
         +
@@ -336,12 +451,116 @@ function MatChip({ name, qty, set }: { name: string; qty: number; set: (q: numbe
   );
 }
 
+/** One big tile and up to two small ones; the last says how many more. Tap opens the viewer. */
+function Mosaic({ items, title, open }: { items: Media[]; title: string; open: (i: number) => void }) {
+  const shown = items.slice(0, 3);
+  const more = items.length - shown.length;
+  return (
+    <div
+      className={`q-mosaic q-m${shown.length}`}
+      role="list"
+      aria-label={`${items.length} customer photos and videos of ${title}`}
+    >
+      {shown.map((m, i) => (
+        <div key={i} role="listitem" className={`q-tile${i === 0 ? ' lead' : ''}`}>
+          {i === 0 && m.clip ? (
+            <AutoVideo clip={m.clip} poster={m.src} label={m.alt} />
+          ) : (
+            <img src={m.src} alt="" />
+          )}
+          <button
+            className="q-tileopen"
+            onClick={() => open(i)}
+            aria-label={`Open ${m.alt}, ${i + 1} of ${items.length}`}
+          />
+          {m.clip && <span className="q-len">▶ {m.length}</span>}
+          {i === shown.length - 1 && more > 0 && (
+            <span className="q-more-n" aria-hidden="true">
+              +{more}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Full screen, swiped through the line's media; nothing here competes with the line swipe. */
+function Viewer({ items, start, close }: { items: Media[]; start: number; close: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(start);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTo({ left: start * el.clientWidth, behavior: 'instant' });
+  }, [start]);
+  return (
+    <div
+      className="q-viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Customer photos and video"
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+    >
+      <div className="q-row" style={{ padding: '8px 12px' }}>
+        <span aria-live="polite">
+          {at + 1} / {items.length}
+        </span>
+        <Button variant="slate" block={false} autoFocus onClick={close}>
+          Close
+        </Button>
+      </div>
+      <div
+        ref={ref}
+        className="q-vtrack"
+        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+      >
+        {items.map((m, i) => (
+          <div key={i} className="q-vslide">
+            {m.clip ? (
+              <video
+                src={m.clip}
+                poster={m.src}
+                controls
+                autoPlay={i === at}
+                muted
+                loop
+                playsInline
+                aria-label={m.alt}
+              />
+            ) : (
+              <img src={m.src} alt={m.alt} />
+            )}
+          </div>
+        ))}
+      </div>
+      <p style={{ margin: 0, padding: '8px 16px 16px', fontSize: 14, color: 'var(--slate-300)' }}>
+        {items[at]?.alt}
+      </p>
+    </div>
+  );
+}
+
+/** Where an ask stands on the line, in words. */
+function AskPill({ ask }: { ask?: { what: string; replied: boolean } }) {
+  if (!ask) return null;
+  if (ask.what === 'call') return <span className="q-pill">Called</span>;
+  return <span className="q-pill ask">{ask.replied ? 'Replied' : 'Waiting on customer'}</span>;
+}
+
 /** B: One line at a time, swiped like the offer's photos. Photo, what is included, a big stepper. */
 function B({ full }: { full?: boolean }) {
   const { lines, setMinutes, remove, setQty } = useLines();
   const { pay, busy, delta } = usePay(lines);
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{ key: string; i: number } | null>(null);
+  const [asks, setAsks] = useState<Record<string, { what: string; replied: boolean }>>({});
+  const ask = (key: string, what: string) => {
+    setAsks((all) => ({ ...all, [key]: { what, replied: false } }));
+    setAsking(null);
+  };
+  const waiting = Object.values(asks).some((a) => !a.replied && a.what !== 'call');
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
   const go = (n: number) => {
@@ -352,8 +571,7 @@ function B({ full }: { full?: boolean }) {
   };
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
-      <Head pay={pay} busy={busy} delta={delta} job="Fix tap, patch wall hole" />
-      <div className="q-dots" aria-hidden="true" style={{ padding: '10px 0 0' }}>
+      <div className="q-dots" aria-hidden="true" style={{ padding: '16px 0 0' }}>
         {[...lines, null].map((_, i) => (
           <i key={i} className={i === at ? 'on' : ''} />
         ))}
@@ -374,23 +592,89 @@ function B({ full }: { full?: boolean }) {
               <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
                 Line {i + 1} of {lines.length}
               </span>
-              <BenPill line={l} />
+              <span style={{ display: 'flex', gap: 6 }}>
+                <AskPill ask={asks[l.key]} />
+                <BenPill line={l} />
+              </span>
             </div>
             <p className="q-lt" style={{ fontSize: 22 }}>
               {l.title}
             </p>
-            <img className="q-photo" src={PHOTO[l.key]} alt={`Customer photo: ${l.title}`} />
-            <ul className="q-list">
-              {l.included.map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
+            <Mosaic items={MEDIA[l.key] ?? []} title={l.title} open={(i) => setViewing({ key: l.key, i })} />
+            {asks[l.key]?.replied && (
+              <div className="q-reply" role="status">
+                <span className="q-sub" style={{ color: 'var(--amber-400)' }}>
+                  The customer replied
+                </span>
+                <img
+                  className="q-photo"
+                  src={PHOTO[l.key]}
+                  alt={`New customer photo: ${l.title}`}
+                  style={{ height: 110 }}
+                />
+              </div>
+            )}
+            {!asks[l.key] ? (
+              <button className="q-more" onClick={() => setAsking(l.key)}>
+                Need more info?
+              </button>
+            ) : (
+              !asks[l.key]!.replied &&
+              asks[l.key]!.what !== 'call' && (
+                <div className="q-row">
+                  <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
+                    The desk has asked them for {asks[l.key]!.what}. It shows here when they reply.
+                  </span>
+                  <button
+                    className="q-link"
+                    style={{ flex: 'none' }}
+                    onClick={() => setAsks((all) => ({ ...all, [l.key]: { ...all[l.key]!, replied: true } }))}
+                  >
+                    Preview reply
+                  </button>
+                </div>
+              )
+            )}
+            <div className="q-scope">
+              <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                Steps
+              </span>
+              <ol className="q-steps">
+                {l.steps.map((x, n) => (
+                  <li
+                    key={x}
+                    style={
+                      {
+                        '--t': `${(n / Math.max(1, l.steps.length - 1)) * 100}%`,
+                        '--t2': `${((n + 1) / Math.max(1, l.steps.length - 1)) * 100}%`,
+                      } as CSSProperties
+                    }
+                  >
+                    <span className="q-sicon" aria-hidden="true" />
+                    {x}
+                  </li>
+                ))}
+              </ol>
+              <div className="q-row">
+                <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                  Assumes
+                </span>
+                <button className="q-link" aria-label={`Edit the assumptions for ${l.title}`}>
+                  Edit
+                </button>
+              </div>
+              <ul className="q-list q-assume">
+                {l.assumptions.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
             <div className="q-big">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
               <StepGrid line={l} />
             </div>
             <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-              Materials · paid back to you
+              Materials · paid back at cost
             </span>
             <div className="q-mats">
               {l.materials.map((m) => (
@@ -410,7 +694,8 @@ function B({ full }: { full?: boolean }) {
                   .filter((name) => !l.materials.some((m) => m.name === name))
                   .map((name) => (
                     <button key={name} className="q-qbtn" onClick={() => setQty(l.key, name, 1)}>
-                      + {name}
+                      <span>+ {name}</span>
+                      <span className="q-cost">{pence(COST[name] ?? 0)}</span>
                     </button>
                   ))}
                 <button className="q-link">Search the full list</button>
@@ -442,6 +727,7 @@ function B({ full }: { full?: boolean }) {
                 <span className="q-pill">
                   {label(x.minutes)}
                   {toBen(x) ? ' · Ben' : ''}
+                  {asks[x.key] && !asks[x.key]!.replied && asks[x.key]!.what !== 'call' ? ' · waiting' : ''}
                 </span>
               </button>
             ))}
@@ -461,10 +747,60 @@ function B({ full }: { full?: boolean }) {
           </button>
         </section>
       </div>
-      {at >= last ? (
-        <Foot lines={lines} />
+      {viewing && (
+        <Viewer items={MEDIA[viewing.key] ?? []} start={viewing.i} close={() => setViewing(null)} />
+      )}
+      {asking && (
+        <div
+          className="q-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Need more info"
+          onKeyDown={(e) => e.key === 'Escape' && setAsking(null)}
+        >
+          <b style={{ fontSize: 17 }}>Need more info?</b>
+          <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
+            The desk asks the customer once, in its own words.
+          </span>
+          <button autoFocus className="q-qbtn" onClick={() => ask(asking, 'a photo')}>
+            Ask for a photo
+          </button>
+          <button className="q-qbtn" onClick={() => ask(asking, 'a short video')}>
+            Ask for a short video
+          </button>
+          <button className="q-qbtn" onClick={() => ask(asking, 'measurements')}>
+            Ask for measurements
+          </button>
+          <button className="q-qbtn" onClick={() => ask(asking, 'call')}>
+            Call the customer · Handy number
+          </button>
+          <button className="q-qbtn" onClick={() => ask(asking, 'a visit')}>
+            Needs a visit first · goes to Ben
+          </button>
+          <button className="q-qbtn" onClick={() => ask(asking, 'a note to Ben')}>
+            Something else · note to Ben
+          </button>
+          <button className="q-link" onClick={() => setAsking(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {at >= last && waiting ? (
+        <div className="q-foot">
+          <PayBar pay={pay} busy={busy} delta={delta} materials={materialsOf(lines)} />
+          <Button variant="amber" size="lg" disabled>
+            Waiting on the customer
+          </Button>
+          <button className="q-link">Send without it</button>
+        </div>
+      ) : at >= last ? (
+        <Foot
+          lines={lines}
+          pay={<PayBar pay={pay} busy={busy} delta={delta} materials={materialsOf(lines)} />}
+        />
       ) : (
         <div className="q-foot">
+          <PayBar pay={pay} busy={busy} delta={delta} materials={materialsOf(lines)} />
           <Button variant="amber" size="lg" onClick={() => go(at + 1)}>
             {at === last - 1 ? 'Looks right · review' : 'Looks right · next line'}
           </Button>
