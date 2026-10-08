@@ -275,6 +275,11 @@ const css = `
 .q-npill svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .q-npill.on{border-color:var(--amber-400);background:var(--slate-700)}
 .q-npill:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-tpl{display:flex;flex-direction:column;gap:4px}
+.q-var{background:var(--amber-100);color:var(--amber-800);border-radius:4px;padding:0 3px;font-weight:600}
+.q-tbtn{display:block;margin-top:10px;padding-top:8px;border-top:1px solid var(--slate-200);text-align:center;font-weight:700;color:var(--navy)}
+.q-tplid{font-size:11px;color:var(--slate-400)}
+.q-tplid code{font-size:11px;color:var(--slate-300)}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -734,21 +739,102 @@ const DONE: Record<Route, string> = {
 const needsWords = (needs: string[]) =>
   needs.length <= 1 ? (needs[0] ?? '') : `${needs.slice(0, -1).join(', ')} and ${needs[needs.length - 1]}`;
 const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
-/** What the desk would send, in its own short voice. Mocked here; the desk writes the real one. */
-const thing = (l: Line) => lower(l.title).replace(/^(fix|patch|put up) (the )?/, '');
-function askMessage(sentNow: Line[], unsure: Line[], verdicts: Record<string, Verdict>, ready: Line[]) {
-  const asks = unsure
-    .map((l) => `${needsWords(verdicts[l.key]!.needs.filter((n) => n !== 'a visit'))} of the ${thing(l)}`)
-    .join(', and ');
-  const lead = sentNow.length
-    ? `Your quote for the ${sentNow.map(thing).join(' and ')} is on its way.`
-    : ready.length
-      ? `We can price the ${ready.map(thing).join(' and ')} now.`
-      : 'Thanks for the details.';
-  return `${lead} Could you send ${asks}? Then we'll send ${sentNow.length ? 'the rest' : 'your quote'}.`;
+/**
+ * The approved WhatsApp templates these sends would use. Meta approves the fixed words; only the
+ * variables change. Drafts: none is approved yet.
+ */
+interface Template {
+  id: string;
+  parts: (string | { name: string; value: string })[];
+  button?: string;
 }
-function visitMessage(unsure: Line[]) {
-  return `We'd like to pop round and take a proper look at the ${unsure.map(thing).join(' and ')} before we quote. Pick a time that suits you here: [link]`;
+const thing = (l: Line) => lower(l.title).replace(/^(fix|patch|put up) (the )?/, '');
+const listWords = (items: string[]) =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+const FIRST_NAME = 'Alex';
+function askTemplate(
+  sentNow: Line[],
+  unsure: Line[],
+  verdicts: Record<string, Verdict>,
+  ready: Line[],
+): Template {
+  const needed = listWords(
+    unsure.map(
+      (l) => `${needsWords(verdicts[l.key]!.needs.filter((n) => n !== 'a visit'))} of the ${thing(l)}`,
+    ),
+  );
+  if (sentNow.length)
+    return {
+      id: 'handy_quote_part_sent',
+      parts: [
+        'Hi ',
+        { name: 'first_name', value: FIRST_NAME },
+        ', your quote for the ',
+        { name: 'ready_items', value: listWords(sentNow.map(thing)) },
+        ' is on its way. To price the rest we need ',
+        { name: 'needed', value: needed },
+        '. You can reply here.',
+      ],
+    };
+  if (ready.length)
+    return {
+      id: 'handy_quote_more_info_part',
+      parts: [
+        'Hi ',
+        { name: 'first_name', value: FIRST_NAME },
+        ', we can already price the ',
+        { name: 'ready_items', value: listWords(ready.map(thing)) },
+        '. To finish your quote we need ',
+        { name: 'needed', value: needed },
+        '. You can reply here.',
+      ],
+    };
+  return {
+    id: 'handy_quote_more_info',
+    parts: [
+      'Hi ',
+      { name: 'first_name', value: FIRST_NAME },
+      ', thanks for the details. To finish your quote we need ',
+      { name: 'needed', value: needed },
+      '. You can reply here.',
+    ],
+  };
+}
+function visitTemplate(unsure: Line[]): Template {
+  return {
+    id: 'handy_visit_link',
+    parts: [
+      'Hi ',
+      { name: 'first_name', value: FIRST_NAME },
+      ", we'd like to take a proper look at the ",
+      { name: 'items', value: listWords(unsure.map(thing)) },
+      ' before we quote. Tap below to pick a time that suits you.',
+    ],
+    button: 'Pick a time',
+  };
+}
+
+/** A template as the customer would see it, with the variables marked so he can tell them apart. */
+function TemplateBubble({ template }: { template: Template }) {
+  return (
+    <div className="q-tpl">
+      <div className="q-bubble" aria-label="The message the desk will send">
+        {template.parts.map((p, i) =>
+          typeof p === 'string' ? (
+            <span key={i}>{p}</span>
+          ) : (
+            <mark key={i} className="q-var" title={p.name}>
+              {p.value}
+            </mark>
+          ),
+        )}
+        {template.button && <span className="q-tbtn">{template.button}</span>}
+      </div>
+      <span className="q-tplid">
+        WhatsApp template <code>{template.id}</code> · needs Meta approval
+      </span>
+    </div>
+  );
 }
 
 /** Looks right or not sure, in words, at the top of the line. */
@@ -968,11 +1054,13 @@ function B({ full }: { full?: boolean }) {
                     </label>
                   ))}
                   {chosen !== 'call' && (
-                    <div className="q-bubble" aria-label="The message the desk will send">
-                      {chosen === 'visit'
-                        ? visitMessage(unsure)
-                        : askMessage(sendReady ? ready : [], unsure, verdicts, ready)}
-                    </div>
+                    <TemplateBubble
+                      template={
+                        chosen === 'visit'
+                          ? visitTemplate(unsure)
+                          : askTemplate(sendReady ? ready : [], unsure, verdicts, ready)
+                      }
+                    />
                   )}
                   {ready.length > 0 && chosen === 'message' && (
                     <label className="q-check">

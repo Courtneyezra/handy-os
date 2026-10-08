@@ -173,6 +173,36 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
     No pay on this page ("Your pay shows once every line is ready"). Afterwards: "Sent. The desk
     asked once. The lines come back to you here when there is something new."
 
+### WhatsApp templates to submit for approval
+
+Every message on the not-sure routes leaves through the one outbound gate as an approved WhatsApp
+template, the same pattern as `HANDYMAN_NOTICE_TEMPLATE` (`handy_handyman_notice`) in
+`packages/comms/src/handyman-notice.ts`: a named template constant and named variables, with the
+rendered body kept for the record. Meta approves the fixed words; only the variables change, so
+the fixed words must read right for one item or several. Submitting templates is the founder's own
+action (ruling 54). Drafts, category Utility, language English (UK); in Meta's editor the named
+variables become `{{1}}`, `{{2}}` and so on, each with the sample value shown:
+
+1. `handy_quote_more_info` (nothing ready yet). "Hi {{first_name}}, thanks for the details. To
+   finish your quote we need {{needed}}. You can reply here." Samples: Alex; "a video of the
+   hallway wall hole".
+2. `handy_quote_more_info_part` (some lines ready, quote held). "Hi {{first_name}}, we can already
+   price the {{ready_items}}. To finish your quote we need {{needed}}. You can reply here."
+   Samples: Alex; "dripping kitchen tap"; "a video of the hallway wall hole".
+3. `handy_visit_link` (book a visit; needs the roadmap booking link). "Hi {{first_name}}, we'd like
+   to take a proper look at the {{items}} before we quote. Tap below to pick a time that suits
+   you." URL button "Pick a time" with a dynamic suffix (the visit booking token). Samples: Alex;
+   "hallway wall hole".
+4. `handy_quote_part_sent` (only if partial quotes are allowed, still undecided). "Hi
+   {{first_name}}, your quote for the {{ready_items}} is on its way. To price the rest we need
+   {{needed}}. You can reply here."
+
+Meta's rules the drafts already follow: no variable at the very start or end of the body, no two
+variables side by side, a sample for each. `needed`, `ready_items` and `items` are built from the
+line titles and the picked needs ("a photo and measurements of the hallway wall hole"): never a
+price, an address or anything the customer wrote. Inside the 24-hour window the same template is
+still used, so the customer always sees the same words.
+
 Backend this screen needs:
 
 1. **Typical real time per kind of work.** From the progress events (arrived, signed off), the median
