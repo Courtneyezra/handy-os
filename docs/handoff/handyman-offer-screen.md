@@ -102,9 +102,12 @@ layouts compared; the founder chose B, one line at a time). It replaces today's 
 same `/jobs/:id` page. The pay in the prototype moves by a stand-in amount; the real screen calls the
 live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 
-- **No header.** The screen opens on the progress dots and the first line. His pay sits in a slim
-  bar above the primary button: "Your pay £88", a "+£8" / "−£8" pill when it changes, and "+ £21.45
-  materials back" (the quote's material total at list cost). Never the customer's price.
+- **No header, and no pay on the line pages.** The founder wants him to judge each line on time,
+  not money: a pay figure moving beside the stepper teaches him that "+" is money. The line pages
+  show no pay and no change pill. His pay appears once, on the review page, above Send: "Your pay
+  £96 + £21.45 materials back" (the material total at list cost), with no "+£8" change shown. The
+  offer screen still shows pay: that is where he decides whether he wants the job. The live preview
+  route still prices the edited quote for the review page. Never the customer's price.
 - **One line per page, swiped** (scroll snap), with progress dots and "Line 1 of 2". Each page, top to
   bottom: the line title, the media mosaic, "Need more info?", Steps, Assumes, the time stepper and
   track, Materials, then "Back" and "Not needed? Remove".

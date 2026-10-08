@@ -550,7 +550,7 @@ function AskPill({ ask }: { ask?: { what: string; replied: boolean } }) {
 /** B: One line at a time, swiped like the offer's photos. Photo, what is included, a big stepper. */
 function B({ full }: { full?: boolean }) {
   const { lines, setMinutes, remove, setQty } = useLines();
-  const { pay, busy, delta } = usePay(lines);
+  const { pay, busy } = usePay(lines);
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
@@ -787,20 +787,16 @@ function B({ full }: { full?: boolean }) {
       )}
       {at >= last && waiting ? (
         <div className="q-foot">
-          <PayBar pay={pay} busy={busy} delta={delta} materials={materialsOf(lines)} />
+          <PayBar pay={pay} busy={busy} delta={0} materials={materialsOf(lines)} />
           <Button variant="amber" size="lg" disabled>
             Waiting on the customer
           </Button>
           <button className="q-link">Send without it</button>
         </div>
       ) : at >= last ? (
-        <Foot
-          lines={lines}
-          pay={<PayBar pay={pay} busy={busy} delta={delta} materials={materialsOf(lines)} />}
-        />
+        <Foot lines={lines} pay={<PayBar pay={pay} busy={busy} delta={0} materials={materialsOf(lines)} />} />
       ) : (
         <div className="q-foot">
-          <PayBar pay={pay} busy={busy} delta={delta} materials={materialsOf(lines)} />
           <Button variant="amber" size="lg" onClick={() => go(at + 1)}>
             {at === last - 1 ? 'Looks right · review' : 'Looks right · next line'}
           </Button>
