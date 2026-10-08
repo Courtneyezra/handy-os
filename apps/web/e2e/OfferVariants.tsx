@@ -32,6 +32,8 @@ const css = `
 .v-card{flex:1;display:flex;flex-direction:column;gap:14px;padding:18px 18px 0;overflow:auto}
 .v-dark{background:var(--slate-900);color:var(--white)}
 .v-pay{font-size:64px;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--amber-400)}
+.v-est{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--slate-400);margin-bottom:4px}
+.v-range{display:block;margin-top:6px;font-size:13px;color:var(--slate-300)}
 .v-light .v-pay{color:var(--slate-900)}
 .v-title{font-size:20px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .v-chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -172,7 +174,7 @@ function Foot({ onAccept }: { onAccept?: () => void }) {
   return (
     <div className="v-foot">
       <Button variant="amber" size="lg" onClick={onAccept}>
-        Accept · £96
+        Accept job
       </Button>
       <button className="v-link">Decline</button>
     </div>
@@ -353,7 +355,7 @@ function Accepted({ onReplay }: { onReplay: () => void }) {
         <path d="M19 33l9 9 17-19" />
       </svg>
       <b className="v-done-h">It's yours</b>
-      <span className="v-done-s">Fix tap, patch wall hole · £96 · Thu pm</span>
+      <span className="v-done-s">Fix tap, patch wall hole · Thu pm</span>
       <span className="v-done-n">Next: check the quote</span>
       <Button variant="dark" block={false} autoFocus onClick={() => location.assign(QUOTE_URL)}>
         Check the quote
@@ -416,8 +418,16 @@ function C(s: S) {
       )}
       <div className="v-card">
         <div className="v-row">
-          <div className="v-pay" style={{ fontSize: 60 }}>
-            £96
+          <div>
+            <span className="v-est">Estimated</span>
+            <div
+              className="v-pay"
+              style={{ fontSize: 60 }}
+              aria-label="Estimated pay £96, £88 to £104 after your check"
+            >
+              £96
+            </div>
+            <span className="v-range">£88 to £104 after your check</span>
           </div>
           {s.media ? (
             <span className="v-mat">+ materials</span>

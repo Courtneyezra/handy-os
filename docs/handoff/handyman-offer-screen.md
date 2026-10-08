@@ -41,8 +41,13 @@ Top to bottom, one full-screen card on a dark background:
 2. **Time left** on the hero: a "24:18 left" pill top-left and a thin amber bar along the hero's
    bottom edge, both static (re-rendered each second, never transitioned). Out of hours: "Paused until
    8am" and no bar. The 30-minute working-hours clock is unchanged.
-3. **Pay**, the largest thing on screen: "£96", with a small "+ materials" chip. No sentence about
-   materials.
+3. **Pay**, the largest thing on screen, **marked as an estimate**: a small "Estimated" label above
+   "£96", and under it "£88 to £104 after your check", with a small "+ materials" chip. The £96 is
+   the draft's pay; the range is what his own check can reach (every line one step down, and every
+   line one step up, the edge of his envelope before Ben). Backend: price the draft at both ends
+   through the same read-only preview the quote check uses (`handymanQuotePreview`); no new pricing.
+   Founder, 8 Oct 2026: the offer's pay is a recommendation he can adjust after accepting, so it
+   must not read as a promise.
 4. **Fit pills**, short: "Fits Thu pm" (green, the words carry the meaning) and "Thu → £184 day"
    (what his day comes to with this job). The founder rejected an hourly rate: handymen do not think
    in hourly rates.
@@ -51,10 +56,10 @@ Top to bottom, one full-screen card on a dark background:
    `job.customerTimeframe`, hidden when absent). Area only: never a street address before acceptance.
 7. **AI summary** (always visible, replaces the Details accordion): two or three short sentences of
    the whole job for the handyman.
-8. **Accept** in the thumb zone: huge amber, "Accept · £96". **Decline** a small text button under
+8. **Accept** in the thumb zone: huge amber, "Accept job" (no money on the button, so accepting is not agreeing to a price). **Decline** a small text button under
    it, 44px target, no penalty.
 9. **Acceptance animation**: amber floods up from the button (clip-path circle, ~0.45s), a tick draws,
-   then "It's yours", "Fix tap, patch wall hole · £96 · Thu pm" and "Next: check the quote" settle in.
+   then "It's yours", "Fix tap, patch wall hole · Thu pm" and "Next: check the quote" settle in.
    Reduced motion shows the end state at once. A dark "Check the quote" button goes on at once;
    otherwise it moves on by itself after about 2.6 seconds to the price and scope screen, on the same
    URL. The prototype joins the two: `/__variants?v=c` accepts into `/__variants?s=quote&v=b`.
@@ -85,7 +90,8 @@ prototype has a first heads-up mock in the side-by-side view; it was not iterate
   `packages/ui/README.md` and add them to `packages/ui` as the start of the set.
 - No hourly rate. Fit as two short pills.
 - AI summary replaces Details.
-- Seconds kept on the time-left pill; "Accept · £96" kept on the button.
+- Seconds kept on the time-left pill. Pay shown as an estimate with its range; the button reads
+  "Accept job".
 
 ## Still open (ask the founder)
 
