@@ -138,11 +138,12 @@ live preview route (`handymanQuotePreview`) on `feat/handyman-job-page`.
 - **Materials · paid back at cost** (in the materials sheet): each a pill with − and + built in (44px
   each) and its line cost ("£25.00"); nought removes it; a short list of likely materials for the
   job's category with their cost, one tap each, and "Search the full list".
-- **Not sure, sorted at the end.** "Not sure" opens a short sheet, "What would help?", with pills he
-  can pick several of: a photo, a video, measurements, access or parking, a visit, something else.
-  "Mark not sure · next" marks the line and moves on, like a swipe; nothing is sent yet. "Looks
-  right" marks it ready. Each line shows "Looks right" or "Not sure" at the top, and a not-sure line's
-  dot is pale amber. He can go back and change either.
+- **Not sure, sorted at the end.** "Not sure" opens a short sheet, "What would help?", with pills: a
+  photo, a video, measurements, access or parking, a visit, something else. **One tap on a pill marks
+  the line not sure with that need and moves to the next line**: no confirm button. Opening it again
+  on the same line adds another need. Nothing is sent yet. "Looks right" marks it ready. Each line
+  shows "Looks right" or "Not sure" at the top, and a not-sure line's dot is pale amber. He can go
+  back and change either.
 - **Split bar on each line page, swipe-app style (yes or unsure)**: a smaller outlined "? Not sure"
   (about a third) beside a bigger amber "✓ Looks right" (about two thirds), both 64px tall. "Not
   sure" opens the need-more-info sheet for that line; its accessible name says so. "Looks right"

@@ -973,7 +973,7 @@ function B({ full }: { full?: boolean }) {
         >
           <b style={{ fontSize: 17 }}>What would help?</b>
           <span style={{ fontSize: 13, color: 'var(--slate-300)' }}>
-            Pick any. You sort them all together at the end.
+            One tap marks this line and moves on. You sort them all together at the end.
           </span>
           <div className="q-needpick" role="group" aria-label="What you need">
             {NEEDS.map((n) => (
@@ -981,23 +981,17 @@ function B({ full }: { full?: boolean }) {
                 key={n}
                 className={`q-npill${picked.includes(n) ? ' on' : ''}`}
                 aria-pressed={picked.includes(n)}
-                onClick={() => setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]))}
+                autoFocus={n === NEEDS[0]}
+                onClick={() => {
+                  judge(unsureFor, { kind: 'unsure', needs: picked.includes(n) ? picked : [...picked, n] });
+                  setUnsureFor(null);
+                }}
               >
                 {picked.includes(n) ? '✓ ' : ''}
                 {n}
               </button>
             ))}
           </div>
-          <Button
-            variant="amber"
-            disabled={picked.length === 0}
-            onClick={() => {
-              judge(unsureFor, { kind: 'unsure', needs: picked });
-              setUnsureFor(null);
-            }}
-          >
-            Mark not sure · next
-          </Button>
           <button className="q-link" onClick={() => setUnsureFor(null)}>
             Cancel
           </button>
