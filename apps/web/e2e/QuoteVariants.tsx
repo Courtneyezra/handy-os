@@ -442,6 +442,10 @@ const css = `
 .q-doc .q-pline{padding:8px 0}
 .q-doctotal{display:flex;justify-content:space-between;align-items:center;margin:8px 0 0;padding:12px 14px;background:var(--slate-100);font-weight:800;color:var(--navy)}
 .q-docprice{font-size:13px;font-weight:600;color:var(--slate-500)}
+.q-docearn{display:flex;flex-direction:column;gap:2px;margin:10px 0 0;padding:14px;background:var(--slate-900);color:var(--white)}
+.q-earnlabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--slate-400)}
+.q-docearn .q-qprice{font-size:44px}
+.q-earnwork{font-size:20px;font-weight:800}
 .q-dots{display:flex;gap:6px;justify-content:center}
 .q-dots i{width:8px;height:8px;border-radius:50%;background:var(--slate-600)}.q-dots i.on{background:var(--amber-400)}
 `;
@@ -1068,39 +1072,13 @@ function ReadyReview({
   openThread: (h: number[]) => void;
   pay: number;
 }) {
-  const [view, setView] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const minutes = lines.reduce((t, l) => t + l.minutes, 0);
   const materials = materialsOf(lines);
   return (
     <>
-      <div
-        className="q-quotehead"
-        aria-live="polite"
-        aria-label={`About ${pounds(pay)} for ${workWords(minutes)}`}
-      >
-        <span className="q-qline" aria-hidden="true">
-          <span className="q-qabout">About</span>
-          <b className="q-qprice">{pounds(pay)}</b>
-        </span>
-        <span className="q-qwork" aria-hidden="true">
-          for {workWords(minutes)}
-        </span>
-        {materials > 0 && <span className="q-qmat">+ {pence(materials)} materials paid back</span>}
-      </div>
-      <Flags lines={lines} openThread={openThread} jump={jump} />
-      <button className="q-disclose" aria-expanded={view} onClick={() => setView(!view)}>
-        <span>Your quote, as the customer sees it</span>
-        <svg
-          className="q-chev"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          style={view ? { transform: 'rotate(180deg)' } : undefined}
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
-      {view && (
+      <Flags lines={lines} openThread={openThread} jump={jump} quiet />
+      {
         <div className="q-paper q-doc">
           <div className="q-dochead">
             <Wordmark onLight />
@@ -1181,12 +1159,23 @@ function ReadyReview({
                 ))}
             </ul>
           </div>
-          <div className="q-doctotal">
-            <span>Total</span>
-            <span className="q-docprice">Price shown to the customer</span>
+          <div
+            className="q-docearn"
+            aria-live="polite"
+            aria-label={`You earn about ${pounds(pay)} for ${workWords(minutes)}`}
+          >
+            <span className="q-earnlabel">You earn · only you see this</span>
+            <span className="q-qline" aria-hidden="true">
+              <span className="q-qabout">About</span>
+              <b className="q-qprice">{pounds(pay)}</b>
+            </span>
+            <span className="q-earnwork" aria-hidden="true">
+              for {workWords(minutes)}
+            </span>
+            {materials > 0 && <span className="q-qmat">+ {pence(materials)} materials paid back</span>}
           </div>
         </div>
-      )}
+      }
     </>
   );
 }
@@ -1289,14 +1278,17 @@ function Flags({
   lines,
   openThread,
   jump,
+  quiet,
 }: {
   lines: Line[];
   openThread: (h: number[]) => void;
   jump?: (i: number) => void;
+  quiet?: boolean;
 }) {
   const [left, setLeft] = useState<string[]>([]);
   const missing = ASKS.filter((a) => !lines.some((l) => l.key === a.line) && !left.includes(a.text));
   const changed = lines.filter((l) => l.minutes !== l.ai);
+  if (missing.length === 0 && changed.length === 0 && quiet) return null;
   if (missing.length === 0 && changed.length === 0)
     return (
       <div className="q-ask ok">

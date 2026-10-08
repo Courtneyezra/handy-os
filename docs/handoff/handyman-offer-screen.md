@@ -491,6 +491,17 @@ list" is gone (he never builds a line by hand). This matches signed decision C4 
 `docs/design/v1-screens.html` (the handyman's name, checks and rating on the quote). Backend: his
 profile photo, rating, job count and check status on the quote view.
 
+## The review page is his quote (founder, 8 Oct 2026; supersedes the two sections above)
+
+The whole ready review page **is the quote document**, always open (no disclosure, no separate
+headline at the top): any flag (a request no line covers) above it; then the paper quote from him:
+navy header with the wordmark and "QUOTE", his profile, "For Alex · Nottingham NG5", each line with
+its time and the Steps and assumptions toggle, Not included; and at the bottom, in place of a total,
+**his earnings in a dark band: "You earn · only you see this", "About £63", "for 2½ hours' work",
+"+ £21.45 materials paid back"**, moving with his steps and redrafts. The customer's price never
+appears. The green all-clear row is gone (the quote itself shows all is well). Then Send quote and
+Ask Ben.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
