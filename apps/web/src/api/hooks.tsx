@@ -3,6 +3,7 @@ import {
   QueryClient,
   useMutation,
   useQuery,
+  useQueries,
   useQueryClient,
   type UseMutationResult,
   type UseQueryResult,
@@ -45,6 +46,17 @@ export function useRoute<K extends ApiRouteKey>(
   return useQuery({ queryKey: [key, params ?? null], queryFn: () => client.get(key, params), ...options });
 }
 
+export function useJobSheets(jobIds: readonly string[]) {
+  const client = useApiClient();
+  return useQueries({
+    queries: jobIds.map((jobId) => ({
+      queryKey: ['jobSheet', { jobId }],
+      queryFn: () => client.get('jobSheet', { jobId }),
+      refetchInterval: LIVE_REFRESH_MS,
+    })),
+  });
+}
+
 /** Post to one route of the contract; once it has answered, the routes it changes are read again. */
 export function usePost<K extends ApiRouteKey>(
   key: K,
@@ -82,7 +94,10 @@ export const offerClosed = (error: unknown): boolean =>
  * Accept or decline an offer, then read his work and his day again: on a closed offer too. A
  * closed offer drops out of that read, so `onClosed` is told first, while the caller is still there.
  */
-export function useOfferAnswer(onClosed?: () => void) {
+export function useOfferAnswer(
+  onClosed?: () => void,
+  onAnswered?: (result: { response: 'accepted' | 'declined' }) => void,
+) {
   const client = useApiClient();
   const queries = useQueryClient();
   const reread = () =>
@@ -94,7 +109,10 @@ export function useOfferAnswer(onClosed?: () => void) {
   return useMutation({
     mutationFn: (input: { offerId: string; response: 'accepted' | 'declined' }) =>
       client.post('offerRespond', { offerId: input.offerId }, { response: input.response }),
-    onSuccess: reread,
+    onSuccess: (result) => {
+      onAnswered?.(result);
+      return reread();
+    },
     onError: (error) => {
       if (!offerClosed(error)) return undefined;
       onClosed?.();

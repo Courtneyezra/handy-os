@@ -1,3 +1,4 @@
+@import './handyman.css';
 /* Ported from the design system's component CSS (the phone screens; the review-board chrome is left out).
    Values are the prototype's own. Poppins is loaded by the app (fontsource), not from a network font.
    Focus rings are an intentional addition: every control has a visible focus.

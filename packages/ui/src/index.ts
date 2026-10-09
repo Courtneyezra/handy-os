@@ -58,3 +58,14 @@ export type {
   TopBarProps,
   WordmarkProps,
 } from './components';
+export {
+  HandymanChip,
+  HandymanTabs,
+  OutlineIcon,
+  ProgressBar,
+  RoundButton,
+  Sheet,
+  WorkCard,
+} from './handyman';
+export { OfferAccepted } from './handyman';
+export { WorkGroup } from './handyman';

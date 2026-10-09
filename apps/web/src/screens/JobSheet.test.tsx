@@ -329,6 +329,8 @@ describe('the job sheet', () => {
       preset: 'running_late',
     });
 
+    await userEvent.click(within(day).getByText('Found more work', { exact: true }));
+    await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
     await userEvent.type(screen.getByRole('textbox', { name: 'What else is needed' }), 'An extra shelf');
     await userEvent.click(screen.getByRole('button', { name: 'Send the extra work' }));
     expect(calls.find((call) => call.path.endsWith('/extra-work'))?.body).toEqual({
@@ -391,6 +393,7 @@ describe('the job sheet', () => {
     };
     const { calls } = renderApp({ at, answers });
     const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
     await userEvent.type(within(day).getByRole('textbox', { name: 'Material name' }), 'Wall plugs');
     await userEvent.clear(within(day).getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(within(day).getByRole('textbox', { name: 'Quantity' }), '3');

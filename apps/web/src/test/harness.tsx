@@ -18,6 +18,14 @@ import { NOW } from './fixtures';
 // library's one-second default.
 configure({ asyncUtilTimeout: 10_000 });
 
+// jsdom has no native modal implementation. The browser journey exercises focus containment.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute('open', '');
+    this.querySelector<HTMLElement>('[autofocus]')?.focus();
+  };
+}
+
 afterEach(cleanup);
 
 /** A refusal, as the API words one. */

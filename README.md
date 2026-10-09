@@ -69,22 +69,22 @@ Also in V1, from the same definition and the 6 October additions:
 
 These are the choices from the prototype review. The variants that were not chosen are gone from the board.
 
-| Choice                          | What to design                                                                                                                                                            |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                                            |
-| Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                                          |
-| Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6).               |
-| Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                                            |
-| Ben's queue                     | One list, most urgent first.                                                                                                                                              |
-| Money on the handyman's screens | His pay only. The customer's price is off the offer, the job sheet, the day and the extra-work screen. Whether the quote-approval screen is included is open (section 6). |
-| Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                                    |
-| Address                         | Area on the offer. Full address once the job is booked.                                                                                                                   |
-| A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                                             |
-| Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                                        |
-| Who buys materials              | He pays and is repaid with the job.                                                                                                                                       |
-| Payout wording                  | "Paid after sign-off" for now. Sign-off here means the completion photos are in and the customer has paid the balance.                                                    |
-| Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                                     |
-| Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                                           |
+| Choice                          | What to design                                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                              |
+| Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                            |
+| Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6). |
+| Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                              |
+| Ben's queue                     | One list, most urgent first.                                                                                                                                |
+| Money on the handyman's screens | See the [settled pay and materials decision](#handyman-pay-and-materials).                                                                                  |
+| Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                      |
+| Address                         | Area on the offer. Full address once the job is booked.                                                                                                     |
+| A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                               |
+| Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                          |
+| Who buys materials              | He pays and is repaid with the job.                                                                                                                         |
+| Payout wording                  | "Paid after sign-off" for now. Sign-off here means the completion photos are in and the customer has paid the balance.                                      |
+| Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                       |
+| Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                             |
 
 ### Out of scope for this design
 
@@ -415,7 +415,8 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 ### Handyman mobile app
 
 One-handed, in daylight, on a phone. Big type, big targets, plain words. He types only when a note or
-a message needs his words. The prototype's tab bar is Home, My day, Jobs, Messages.
+a message needs his words. The original prototype's navigation is superseded by the approved
+re-skin; see [the web app README](apps/web/README.md#the-design-system) for the available tabs.
 
 When an offer is open, it fills the screen (S4), including over Home. A second offer waits behind it
 and is counted ("1 of 2"). It does not appear beside the first.
@@ -467,8 +468,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Rules.** Ruling 261 (he changes inputs, the engine sets the price, Ben takes what is outside the
   limits). The captain's later decision replaces the plus-or-minus 25% band with fixed steps. The step
   sizes are open (section 6). The prototype draws 15-minute steps, one step either side of the AI's
-  time, and greys the plus at that limit. Whether his pay-only rule includes this screen is also open.
-  The prototype hides the customer's price here too.
+  time, and greys the plus at that limit. The
+  [settled pay and materials decision](#handyman-pay-and-materials) applies here too.
 - **Chosen variant.** Plus and minus. Sliders were the variant not chosen. The captain's words: it
   "doesn't need to be as granular can be in 15 minute increments for small time frames and bigger for
   bigger time frames depending on the ai estimated range."
@@ -861,8 +862,8 @@ Internal screens (handyman, Ben, founder) follow ruling 95: slate and amber.
 | Amber     | `#F5A623` and `#fbbf24`   | Clocks, his pay, the primary button, a card that needs a decision                                      |
 | Type      | Poppins on the prototypes | One family across both surfaces, so a screen that moves from the van to the desk does not change voice |
 
-The offer and the on-the-day job are drawn dark, so they read in the van. The quote check, the job
-sheet, messages, Ben's queue and the founder view are drawn light. Keep that split.
+The approved handyman re-skin supersedes the original light/dark split for his screens.
+See [the UI package](packages/ui/README.md) for the current surfaces and visual source.
 
 ### Mobile first
 
@@ -1089,15 +1090,13 @@ all repeat that pair of figures, so they have to stay in step.
 The options left open on the prototype: a percentage of the price, a flat fee, enough to cover the
 materials, or something else. The button's job is settled either way. One press books the slot and pays the deposit.
 
-### Does "his pay only" include the quote-approval screen?
+### Handyman pay and materials
 
-On the offer, the job sheet, the suggested day and the extra-work screen, he sees his pay and the
-customer's price is off the screen. That much is decided, and it replaces ruling 263 for those screens.
-Ruling 263 had said the assigned handyman sees his job's price.
-
-The prototype also hides the customer's price on S5, where he approves the quote. He is approving a
-price he cannot see. The open choice is to keep it hidden there, as drawn, or to show the customer's
-price on that one screen only.
+The founder settled that every handyman screen, including quote approval, shows his pay only,
+never the customer's price. He sees material costs where the existing data provides them.
+Payouts are manual for V1, with no payout-day promise. This replaces ruling 263's customer-price
+visibility for the handyman.
+See [the web app README](apps/web/README.md) for the implemented quote-check behavior.
 
 ## For developers
 

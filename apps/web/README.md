@@ -5,14 +5,25 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
-  check, booked jobs and jobs with the customer. Offer cards show his pay, the customer's timeframe
-  when known, and the working-hours clock in words. Every card opens the **job page**
+  check, jobs with the customer and booked jobs. The needs-you count combines open offers and
+  quotes to check. Offer cards show his pay, estimated time, the customer's timeframe when known,
+  and a countdown ring (or words when paused). Every card opens the **job page**
   (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
-  available. On the quote check he changes time and materials, sees his pay update, and sends the
-  quote; changes outside his steps go to Ben first. If an edited draft's pay preview fails, current
-  pay is shown as unavailable and not final. Photos and videos open from thumbnails into a larger
-  viewer. The sheet carries scope, tasks, materials and photos, and, while the job is his and open,
+  available. Acceptance succeeds before the success animation and transition to quote check.
+  The offer summary shows all returned task sizes and no proposed booking date.
+  On the quote check he pages through one line at a time using tappable dots, adjusts time,
+  and changes materials in a modal sheet,
+  and reviews his quote document with live pay before sending it; removal and undo preserve
+  the edited line and its position. Returned receipt costs appear wherever materials are shown;
+  catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
+  draft's pay preview fails, current
+  pay is shown as unavailable and not final. Quote navigation records no per-line verdict.
+  Call uses the existing assigned-handyman route; conversation is linked only with a live visit.
+  Offer photos swipe full width and open into a larger viewer. Customer videos on the job
+  sheet remain deferred; see the
+  [data requirements](../../docs/handoff/handyman-reskin.md#hidden-actions-and-deferred-data-for-the-pr).
+  The sheet carries scope, tasks, materials and photos, and, while the job is his and open,
   his pay, the customer and the address, with directions, a call through the Handy number and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
@@ -20,9 +31,12 @@ tracker and the web form:
 - **The handyman's messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
   with quick messages. See [S9 in the product guide](../../README.md#s9--messages-and-calls) for
   messaging behavior when the WhatsApp window closes.
-- **The handyman's suggested day** (`/day`): his jobs in visit order, the drive between them, and his
-  pay against the aim. It books nothing itself and the customer price is not on it; he can accept the
-  open offers on it from there.
+- **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
+  pay against the aim. It expands the job under way from returned job-sheet progress, including
+  multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
+  Each accepted stop opens its job sheet with a progress bar and next-step action; receipts and
+  extra work open through disclosures. It books nothing itself and the customer price is not
+  on it; he can accept the open offers on it from there.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API. A message
@@ -102,9 +116,13 @@ them.
 
 ## The design system
 
-Screens are built from `@handy-os/ui`, which implements the reference in `docs/design-system/`.
+Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
+surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
-and the founder view use the internal surface (slate and amber). `/gallery` renders each component
+and the founder view use slate and amber. The handyman uses the dark shell with Work and Today
+bottom tabs and an avatar account sheet containing My work and sign-out; the other internal
+surfaces retain their existing shell. The approved handyman visual source is recorded in
+[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
 on invented data; it is not in the navigation.
 
 `src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`, `Eyebrow`, `Muted`,

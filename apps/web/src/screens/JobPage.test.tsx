@@ -74,7 +74,7 @@ describe('the job page, with an open offer', () => {
     renderApp({ at, answers: offerAnswers(customerPhotos) });
     const panel = await screen.findByRole('region', { name: 'New job offer' });
     const headings = within(panel).getAllByRole('heading');
-    expect(headings[0]).toHaveAccessibleName('You earn £96.00');
+    expect(headings[0]).toHaveAccessibleName('About £96.00');
     expect(headings[0]?.tagName).toBe('H1');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(panel.querySelector('.hs-pay-amt')).toBeInTheDocument();
@@ -82,19 +82,18 @@ describe('the job page, with an open offer', () => {
       'title',
       'Hang three internal doors',
     );
-    expect(panel).toHaveTextContent('Yours for 20 more minutes');
-    expect(panel).toHaveTextContent('Nottingham NG2, about 2 miles away');
-    expect(await within(panel).findByText('Proposed')).toBeInTheDocument();
-    expect(panel).toHaveTextContent('Thu 8 Oct, 9:00');
-    expect(panel).toHaveTextContent('About 4h');
-    expect(panel).toHaveTextContent('Materials you buy are paid back against a receipt.');
+    expect(within(panel).getByRole('img', { name: /20 minutes/ })).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Nottingham NG2 · about 2 miles away');
+    expect(panel).not.toHaveTextContent('Proposed');
+    expect(panel).not.toHaveTextContent('Thu 8 Oct');
+    expect(panel).toHaveTextContent("for half a day's work");
     expect(panel.textContent?.match(/£\d/g)).toHaveLength(1);
     const accept = within(panel).getByRole('button', { name: 'Accept job' });
     const decline = within(panel).getByRole('button', { name: 'Decline' });
     expect(accept).toHaveClass('hs-btn-amber', 'hs-btn-lg');
     expect(decline).not.toHaveClass('hs-btn-amber');
     expect(decline).toHaveClass('hs-linkbtn');
-    expect(panel.textContent?.indexOf('You earn') ?? -1).toBeLessThan(
+    expect(panel.textContent?.indexOf('About') ?? -1).toBeLessThan(
       panel.textContent?.indexOf('Accept job') ?? -1,
     );
   });
@@ -112,6 +111,22 @@ describe('the job page, with an open offer', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual(['Rake out the old grout.', 'Re-grout and seal.', 'Clear up after.']);
+  });
+
+  it('shows the size of every returned task', async () => {
+    const tasks = [
+      ...sheet().tasks,
+      {
+        ...sheet().tasks[0]!,
+        taskId: '00000000-0000-4000-8000-000000000303',
+        title: 'Clear up',
+        estimatedMinutes: 30,
+      },
+    ];
+    renderApp({ at, answers: offerAnswers({ tasks }) });
+    const title = await screen.findByText('Clear up');
+    expect(title.closest('li')).toHaveTextContent('Clear upUnder an hour');
+    expect(screen.getByText('AI summary · 3 jobs')).toBeInTheDocument();
   });
 
   it('falls back to the task titles when there is no summary', async () => {
@@ -162,8 +177,8 @@ describe('the job page, with an open offer', () => {
     const paused = { ...OFFER, paused: true, expiresAt: minutesAgo(-690), workingSecondsLeft: 1800 };
     renderApp({ at, answers: { ...offerAnswers(), ...work({ offers: [paused] }) } });
     const panel = await screen.findByRole('region', { name: 'New job offer' });
-    expect(within(panel).getByRole('img', { name: 'Paused until 8am' })).toBeInTheDocument();
-    expect(panel).toHaveTextContent('30:00');
+    expect(panel).toHaveTextContent('Paused until 8am');
+    expect(panel).not.toHaveTextContent('30:00');
     expect(panel).not.toHaveTextContent('Yours for');
   });
 
@@ -172,7 +187,7 @@ describe('the job page, with an open offer', () => {
     const sent = await screen.findByRole('region', { name: 'From the customer' });
     expect(
       within(sent)
-        .getAllByRole('button')
+        .getAllByRole('button', { name: /Enlarge/ })
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual(['Enlarge photo 1 of 2', 'Enlarge video 2 of 2']);
   });
@@ -217,6 +232,7 @@ describe('the job page, with an open offer', () => {
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
@@ -257,7 +273,19 @@ describe('the job page, with an open offer', () => {
     };
     const declined = renderApp({ at, answers });
     const decline = await screen.findByRole('button', { name: 'Decline' });
+    await screen.findByRole('region', { name: 'The job' });
     Object.assign(answers, work({ offers: [] }));
+    // The work refresh can unmount the offer while another invalidated read is still pending.
+    answers[`/v1/jobs/${JOB}`] = new Response(
+      new ReadableStream({
+        start(controller) {
+          setTimeout(() => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(sheet())));
+            controller.close();
+          }, 100);
+        },
+      }),
+    );
     await userEvent.click(decline);
     expect(declined.calls.find((call) => call.method === 'POST')?.body).toEqual({ response: 'declined' });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
@@ -312,6 +340,7 @@ describe('the job page, once the job is his', () => {
         ...answer('jobSheet', sheet(), { jobId: JOB }),
       },
     });
+    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
@@ -350,6 +379,7 @@ describe('the job page, once the job is his', () => {
       at: `${at}/quote`,
       answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
     });
+    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 });

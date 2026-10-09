@@ -4,7 +4,7 @@
  * never priced: the engine prices it, or Ben does.
  */
 import { JOB_CATEGORIES, type JobCategory, type JobSheet as Sheet } from '@handy-os/contracts';
-import { Button, ProgressSteps } from '@handy-os/ui';
+import { Button, ProgressBar } from '@handy-os/ui';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { refusalOf, useJobFileUpload, usePost } from '../api/hooks';
@@ -136,7 +136,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
 
   return (
     <section aria-label="On the day" className="hs-stack">
-      <ProgressSteps current={current} />
+      <ProgressBar current={step === 'complete' ? 3 : current} steps={['On my way', 'Arrived', 'Complete']} />
       <p>Paid after sign-off.</p>
       {sheet.tasks.length > 0 && (
         <ul className="hs-stack">
@@ -168,9 +168,21 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
       ) : step === 'arrived' ? (
         <div className="hs-stack">
           {sheet.tasks.map((task) => (
-            <div key={task.taskId} className="hs-stack">
-              <label className="hs-stack">
+            <div key={task.taskId} className="hs-day-photos">
+              <label className="hs-day-photo">
                 Before photo for {task.title}
+                {sheet.photos.find(
+                  (photo) => photo.taskId === task.taskId && photo.kind === 'before' && photo.url,
+                )?.url && (
+                  <img
+                    src={
+                      sheet.photos.find(
+                        (photo) => photo.taskId === task.taskId && photo.kind === 'before' && photo.url,
+                      )!.url!
+                    }
+                    alt={`Before ${task.title}`}
+                  />
+                )}
                 <input
                   type="file"
                   accept="image/*"
@@ -183,8 +195,20 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
                   }}
                 />
               </label>
-              <label className="hs-stack">
+              <label className="hs-day-photo">
                 After photo for {task.title}
+                {sheet.photos.find(
+                  (photo) => photo.taskId === task.taskId && photo.kind === 'after' && photo.url,
+                )?.url && (
+                  <img
+                    src={
+                      sheet.photos.find(
+                        (photo) => photo.taskId === task.taskId && photo.kind === 'after' && photo.url,
+                      )!.url!
+                    }
+                    alt={`After ${task.title}`}
+                  />
+                )}
                 <input
                   type="file"
                   accept="image/*"
@@ -200,7 +224,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
             </div>
           ))}
           {photoError && <p role="alert">{photoError}</p>}
-          <label>
+          <label className="hs-confirmation">
             <input
               type="checkbox"
               checked={confirmed}
@@ -247,71 +271,81 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
           </Button>
           {lateError && <p role="alert">She has not been told. Try again.</p>}
           {message.data?.outcome === 'sent' && <p role="status">Sent. {message.data.body}</p>}
-          <DayReceipt jobId={jobId} />
-          <form
-            className="hs-stack"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!title.trim() || extra.isPending) return;
-              extra.mutate({ title: title.trim(), category, minutes });
-            }}
-          >
-            <p>She gets a fixed price to accept before you start. You do not price it.</p>
-            <label className="hs-stack">
-              What else is needed
-              <input value={title} onChange={(event) => setTitle(event.target.value)} className="hs-field" />
-            </label>
-            <label className="hs-stack">
-              Category
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value as JobCategory)}
-                className="hs-field"
-              >
-                {JOB_CATEGORIES.map((item) => (
-                  <option key={item} value={item}>
-                    {wordsOf(item)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="hs-row">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() =>
-                  setMinutes((currentMinutes) => Math.max(EXTRA_STEP, currentMinutes - EXTRA_STEP))
-                }
-                disabled={minutes <= EXTRA_STEP}
-              >
-                Less extra time
+          <details className="hs-disc">
+            <summary>Add a receipt</summary>
+            <DayReceipt jobId={jobId} />
+          </details>
+          <details className="hs-disc">
+            <summary>Found more work</summary>
+            <form
+              className="hs-stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!title.trim() || extra.isPending) return;
+                extra.mutate({ title: title.trim(), category, minutes });
+              }}
+            >
+              <p>She gets a fixed price to accept before you start. You do not price it.</p>
+              <label className="hs-stack">
+                What else is needed
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  className="hs-field"
+                />
+              </label>
+              <label className="hs-stack">
+                Category
+                <select
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value as JobCategory)}
+                  className="hs-field"
+                >
+                  {JOB_CATEGORIES.map((item) => (
+                    <option key={item} value={item}>
+                      {wordsOf(item)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="hs-row">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    setMinutes((currentMinutes) => Math.max(EXTRA_STEP, currentMinutes - EXTRA_STEP))
+                  }
+                  disabled={minutes <= EXTRA_STEP}
+                >
+                  Less extra time
+                </Button>
+                <span>{minutes} min</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    setMinutes((currentMinutes) => Math.min(EXTRA_MAX, currentMinutes + EXTRA_STEP))
+                  }
+                  disabled={minutes >= EXTRA_MAX}
+                >
+                  More extra time
+                </Button>
+              </div>
+              <Button type="submit" disabled={title.trim().length === 0} busy={extra.isPending}>
+                Send the extra work
               </Button>
-              <span>{minutes} min</span>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() =>
-                  setMinutes((currentMinutes) => Math.min(EXTRA_MAX, currentMinutes + EXTRA_STEP))
-                }
-                disabled={minutes >= EXTRA_MAX}
-              >
-                More extra time
-              </Button>
-            </div>
-            <Button type="submit" disabled={title.trim().length === 0} busy={extra.isPending}>
-              Send the extra work
-            </Button>
-            {extra.isError && (
-              <p role="alert">That extra work was not sent. Try again. You do not price it.</p>
-            )}
-            {extra.data && (
-              <p role="status">
-                {extra.data.status === 'held'
-                  ? 'Sent to Ben to check. You do not start it yet.'
-                  : 'Sent. She gets a fixed price to accept before you start.'}
-              </p>
-            )}
-          </form>
+              {extra.isError && (
+                <p role="alert">That extra work was not sent. Try again. You do not price it.</p>
+              )}
+              {extra.data && (
+                <p role="status">
+                  {extra.data.status === 'held'
+                    ? 'Sent to Ben to check. You do not start it yet.'
+                    : 'Sent. She gets a fixed price to accept before you start.'}
+                </p>
+              )}
+            </form>
+          </details>
         </>
       )}
     </section>

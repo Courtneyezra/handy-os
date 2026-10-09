@@ -4,12 +4,13 @@
  */
 import type { AssignedJobCard, OfferCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
+import { HandymanChip, OfferClock, OutlineIcon, WorkCard, WorkGroup } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { plural } from '../lib/format';
-import { CardLink, Muted, PageTitle, Section } from '../ui/chrome';
+import { plural, workWords } from '../lib/format';
+import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { JobFacts } from './JobFacts';
 import { secondsLeft } from './JobOffer';
@@ -26,23 +27,37 @@ function OfferRow({ offer, now }: { offer: OfferCard; now: Date }) {
   const { job } = offer;
   return (
     <li className="hs-stack">
-      <CardLink href={jobHref(job.jobId)}>
-        <div className="hs-row hs-sp">
-          <h3 className="hs-big hs-trunc" title={job.title}>
-            {job.title}
-          </h3>
-          <b className="hs-card-pay">{formatPence(offer.payPence)}</b>
-        </div>
-        {job.customerTimeframe && <p className="hs-tiny hs-mut">{job.customerTimeframe.label}</p>}
-        <div className="hs-row hs-sp hs-tiny hs-mut">
-          <span>
-            {job.area}
-            {offer.distanceMiles !== null &&
-              `${job.area ? ', ' : ''}${plural(offer.distanceMiles, 'mile')} away`}
-          </span>
-          <span>{clockWords(offer, now)}</span>
-        </div>
-      </CardLink>
+      <Link href={jobHref(job.jobId)} className="hs-work-link">
+        <WorkCard offer>
+          <div className="hs-work-main">
+            <h3 className="hs-work-title" title={job.title}>
+              {job.title}
+            </h3>
+            <div className="hs-work-pay">
+              <small>About</small>
+              <b>{formatPence(offer.payPence)}</b>
+              {job.estimatedMinutes !== null && (
+                <span>· {workWords(job.estimatedMinutes).replace("'s work", '').replace("' work", '')}</span>
+              )}
+            </div>
+            {job.customerTimeframe && <p className="hs-tiny hs-mut">{job.customerTimeframe.label}</p>}
+            <p className="hs-tiny hs-mut">
+              {[job.area, offer.distanceMiles !== null ? `${plural(offer.distanceMiles, 'mile')} away` : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          {offer.paused ? (
+            <HandymanChip>{clockWords(offer, now)}</HandymanChip>
+          ) : (
+            <OfferClock
+              className="hs-clock-compact hs-clock-small"
+              seconds={secondsLeft(offer, now)}
+              total={offer.workingSecondsTotal}
+            />
+          )}
+        </WorkCard>
+      </Link>
     </li>
   );
 }
@@ -58,13 +73,18 @@ export function AssignedRow({
 }) {
   return (
     <li className="hs-stack">
-      <CardLink href={href}>
-        <div>
-          <h3 className="hs-big">{job.title}</h3>
-          <p className="hs-tiny hs-mut">For {job.customerName}</p>
-        </div>
-        <JobFacts job={job} />
-      </CardLink>
+      <Link href={href} className="hs-work-link">
+        <WorkCard>
+          <div className="hs-work-main">
+            <h3 className="hs-work-title">{job.title}</h3>
+            <p className="hs-tiny hs-mut">For {job.customerName}</p>
+            <JobFacts job={job} />
+          </div>
+          <OutlineIcon>
+            <path d="M9 6l6 6-6 6" />
+          </OutlineIcon>
+        </WorkCard>
+      </Link>
       {actions}
     </li>
   );
@@ -72,7 +92,6 @@ export function AssignedRow({
 
 function AssignedList({
   title,
-  about,
   none,
   jobs,
 }: {
@@ -82,7 +101,7 @@ function AssignedList({
   jobs: AssignedJobCard[];
 }) {
   return (
-    <Section title={title} count={jobs.length} about={about}>
+    <WorkGroup title={title} count={jobs.length} hot={title === 'Quotes to check'}>
       {jobs.length ? (
         <ul className="hs-stack">
           {jobs.map((job) => (
@@ -92,7 +111,7 @@ function AssignedList({
       ) : (
         <Muted>{none}</Muted>
       )}
-    </Section>
+    </WorkGroup>
   );
 }
 
@@ -112,8 +131,8 @@ export function HandymanWork() {
       <PageTitle
         title="My work"
         about={
-          open.length
-            ? plural(open.length, 'new offer')
+          open.length + toApprove.length
+            ? `${open.length + toApprove.length} need you`
             : expired
               ? 'That offer has moved on.'
               : 'No offers waiting.'
@@ -130,13 +149,13 @@ export function HandymanWork() {
       ) : (
         <>
           {open.length > 0 && (
-            <Section title="New offers" count={open.length} about="Open the job to accept or decline">
+            <WorkGroup title="New offers" count={open.length} hot>
               <ul className="hs-stack">
                 {open.map((offer) => (
                   <OfferRow key={offer.offerId} offer={offer} now={now} />
                 ))}
               </ul>
-            </Section>
+            </WorkGroup>
           )}
           <AssignedList
             title="Quotes to check"
@@ -144,15 +163,15 @@ export function HandymanWork() {
             none="Nothing to approve."
             jobs={toApprove}
           />
+          {quoted.length > 0 && (
+            <AssignedList title="With the customer" about="Quoted, waiting for a yes" none="" jobs={quoted} />
+          )}
           <AssignedList
             title="Booked"
             about="Accepted by the customer"
             none="Nothing booked yet."
             jobs={booked}
           />
-          {quoted.length > 0 && (
-            <AssignedList title="With the customer" about="Quoted, waiting for a yes" none="" jobs={quoted} />
-          )}
         </>
       )}
     </div>
