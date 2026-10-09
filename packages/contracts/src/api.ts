@@ -367,6 +367,7 @@ export const HeldException = z.object({
   kind: z.literal('held'),
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
+  handymen: UnassignedException.shape.handymen.optional(),
   callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),

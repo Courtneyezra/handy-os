@@ -1,0 +1,2 @@
+ALTER TABLE "conversations" DROP CONSTRAINT "conversations_control_check";--> statement-breakpoint
+ALTER TABLE "conversations" ADD CONSTRAINT "conversations_control_check" CHECK ("conversations"."control" in ('desk', 'handyman', 'human'));

@@ -267,6 +267,26 @@ export async function resolveException(
   return toOpen(open);
 }
 
+/** A real quote review clears the assistance reminder for this job. */
+export async function resolveAcceptedReviews(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at: Date },
+): Promise<void> {
+  const held = await scope.tx
+    .select({ key: exceptions.publicKey })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, input.jobId),
+        eq(exceptions.reason, 'accepted_offer_review'),
+        isNull(exceptions.resolvedAt),
+      ),
+    );
+  for (const row of held)
+    await resolveException(scope, { key: row.key, resolution: 'checked', by: input.by, at: input.at });
+}
+
 /**
  * Move an open exception between the desk and the founder. Missing is a no-op, answered as null.
  * The same assignee again changes nothing.

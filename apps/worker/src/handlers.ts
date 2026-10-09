@@ -14,6 +14,7 @@ import { withBusiness, type Database } from '@handy-os/db';
 import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
 import {
   startDraftOfferChain,
+  reviewAcceptedAssignment,
   offerChainWork,
   type MatchingNotifier,
   type OfferChainOptions,
@@ -29,7 +30,7 @@ export interface HandlerDependencies {
   notifier: MatchingNotifier;
   /**
    * The gate's providers, for a quote or a job change. Absent in a test that only runs the chain:
-   * the notice is then a no-op, so a missing channel does not retry the job.
+   * the notice is then held on Ben's queue, so a missing channel does not silently lose it.
    */
   providers?: Providers | null;
   /** The payment provider whose payments a closed checkout withdraws. The fake, until a live one is built. */
@@ -68,11 +69,14 @@ export function queueHandlers({
       ),
     'offer.notify': (work, now) => offers['offer.notify'](work, now),
     'offer.expire': (work, now) => offers['offer.expire'](work, now),
+    'assignment.review': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        reviewAcceptedAssignment(scope, work.payload.assignmentId, now),
+      ),
     'escalation.notify': (work) => offers['escalation.notify'](work),
-    'handyman.notify': async (work) => {
-      if (!providers) return;
+    'handyman.notify': async (work, now) => {
       const { jobId, contractorPartyId, kind, subjectId } = work.payload;
-      await notifyHandyman(
+      return notifyHandyman(
         db,
         { businessId: work.businessId },
         {
@@ -81,7 +85,7 @@ export function queueHandlers({
           kind,
           idempotencyKey: `handyman.${kind}:${subjectId}`,
         },
-        { providers },
+        { providers: providers ?? null, now: () => now },
       );
     },
     'checkout.expire': (work, now) =>

@@ -1,4 +1,9 @@
-import { APPROVED_TEMPLATES, APPROVED_TEMPLATE_SETTING, CONTENT_SID } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATES,
+  APPROVED_TEMPLATE_SETTING,
+  CONTENT_SID,
+  HANDYMAN_NOTICE_COPY,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
 import type { TemplateRef } from './providers/types';
@@ -20,7 +25,18 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
     configured && typeof configured === 'object' && !Array.isArray(configured)
       ? (configured as Record<string, unknown>)
       : {};
-  const purpose = APPROVED_TEMPLATES[ref.id] ? ref.id : undefined;
+  const pendingNotice = ref.id === 'handy_handyman_notice';
+  const noticeConfig = overrides[ref.id];
+  if (
+    pendingNotice &&
+    (!noticeConfig ||
+      typeof noticeConfig !== 'object' ||
+      !('approved' in noticeConfig) ||
+      noticeConfig.approved !== true ||
+      !('id' in noticeConfig))
+  )
+    return null;
+  const purpose = APPROVED_TEMPLATES[ref.id] || pendingNotice ? ref.id : undefined;
   if (!purpose) {
     // Invoice templates have their own existing business configuration and fixed field mapping.
     const invoice = rows.find(
@@ -35,7 +51,7 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
       return { template: ref, body: null, category: 'utility' as const };
     return null;
   }
-  const approved = APPROVED_TEMPLATES[purpose]!;
+  const approved = pendingNotice ? { ...HANDYMAN_NOTICE_COPY, id: '' } : APPROVED_TEMPLATES[purpose]!;
   const override = overrides[purpose];
   const id =
     typeof override === 'string'
@@ -43,6 +59,7 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
       : override && typeof override === 'object' && 'id' in override
         ? override.id
         : approved.id;
+  if (pendingNotice && (typeof id !== 'string' || !CONTENT_SID.test(id))) return null;
   if (typeof id !== 'string' || !CONTENT_SID.test(id))
     throw new TypeError(`Invalid approved ContentSid for ${purpose}`);
   const variables: Record<string, string> = {};

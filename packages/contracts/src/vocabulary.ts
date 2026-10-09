@@ -141,8 +141,8 @@ export const RETENTION_CLASSES = [
 ] as const;
 export type RetentionClass = (typeof RETENTION_CLASSES)[number];
 
-/** Who holds the conversation: the desk's automatic replies, or a person who has taken it over. */
-export const CONVERSATION_CONTROLS = ['desk', 'human'] as const;
+/** The automatic desk, the assigned handyman, or Ben's explicit takeover. */
+export const CONVERSATION_CONTROLS = ['desk', 'handyman', 'human'] as const;
 export type ConversationControl = (typeof CONVERSATION_CONTROLS)[number];
 
 export const TURN_DIRECTIONS = ['inbound', 'outbound'] as const;

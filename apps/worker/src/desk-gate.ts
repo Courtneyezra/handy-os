@@ -21,6 +21,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
         context,
         {
           sender: message.sender,
+          ...(message.datePicker ? { datePicker: true } : {}),
           approver: message.approver,
           toPartyId: message.toPartyId,
           ...(message.channel ? { channel: message.channel } : {}),
@@ -29,6 +30,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
           idempotencyKey: message.idempotencyKey,
           // Every send names the run that wrote it; the gate refuses an agent's send without one.
           runId: message.runId,
+          ...(message.contactRevision ? { contactRevision: message.contactRevision } : {}),
           ...(message.jobId ? { jobId: message.jobId } : {}),
         },
         deps,

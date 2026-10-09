@@ -34,12 +34,12 @@ export interface JobUnassignedNotice {
 }
 
 export interface MatchingNotifier {
-  offerMade(notice: OfferMadeNotice): Promise<void>;
+  offerMade(notice: OfferMadeNotice): Promise<void | 'sent' | 'held'>;
   jobUnassigned(notice: JobUnassignedNotice): Promise<void>;
 }
 
 /** `skipped`: by the time it came to be sent there was nothing left to say. */
-export type Delivery = 'sent' | 'skipped';
+export type Delivery = 'sent' | 'skipped' | 'held';
 
 /**
  * Hand a handyman's offer to the notifier. Skipped when the offer has already been answered or has
@@ -65,7 +65,7 @@ export async function deliverOfferNotice(
       ),
   );
   if (!offer) return 'skipped';
-  await notifier.offerMade({
+  const result = await notifier.offerMade({
     businessId: job.businessId,
     offerId: offer.id,
     jobId: offer.jobId,
@@ -73,7 +73,7 @@ export async function deliverOfferNotice(
     expiresAt: offer.expiresAt,
     idempotencyKey: `offer.notify:${offer.id}`,
   });
-  return 'sent';
+  return result ?? 'sent';
 }
 
 /**

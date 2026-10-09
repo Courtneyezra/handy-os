@@ -1,0 +1,61 @@
+{
+  "id": "accepted-offer-contact-and-review",
+  "title": "The handyman owns contact at acceptance and Ben assists with an unreviewed offer",
+  "kind": "regression",
+  "fixture": "accepted-contact",
+  "persona": {
+    "name": "Maya Reed",
+    "about": "An invented homeowner with an offered job and no booking yet.",
+    "style": "One short question."
+  },
+  "note": "Acceptance transfers contact before customer quote acceptance or booking. The desk does not compose a competing reply. A single soft review reminder reaches Ben after two office hours, without a customer nudge or penalty.",
+  "stages": [
+    {
+      "id": "handover",
+      "title": "Contact belongs to the assigned handyman",
+      "beats": [
+        { "do": "handyman_respond", "response": "accepted" },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "job-notice",
+              "title": "The handyman gets the job update",
+              "handymanNotified": true,
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Can we talk about the tap?",
+          "checkpoints": [
+            {
+              "id": "one-voice",
+              "title": "Her reply stays with the handyman and AI sends nothing",
+              "replied": false,
+              "forBen": false
+            }
+          ]
+        },
+        { "do": "clock", "minutes": 119 },
+        {
+          "do": "run",
+          "checkpoints": [{ "id": "before-deadline", "title": "Ben is not reminded early", "forBen": false }]
+        },
+        { "do": "clock", "minutes": 1 },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-assists",
+              "title": "Ben sees the unreviewed accepted offer",
+              "forBen": true,
+              "replied": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

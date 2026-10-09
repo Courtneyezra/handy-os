@@ -33,6 +33,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseUnassigned, resolveException } from '@handy-os/desk';
+import { ensureConversation, setConversationControl, liveJobsOf } from '@handy-os/comms';
 import {
   can,
   loadPrincipal,
@@ -40,7 +41,7 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
+import { addWorkingMinutes, isWithinClock, workingMillisBetween, OFFICE_HOURS } from '@handy-os/scheduling';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { routedDayMatch } from './day';
@@ -162,7 +163,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> 
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-    .for('update');
+    .for('no key update');
   if (!job) throw new JobNotFoundError(jobId);
   return job;
 }
@@ -442,7 +443,8 @@ async function close(
     actor: by,
     subjectId: offer.id,
     payload: { response },
-    idempotencyKey: `offer.responded:${offer.id}`,
+    idempotencyKey:
+      offer.response === 'accepted' ? `offer.responded:${offer.id}:withdrawn` : `offer.responded:${offer.id}`,
     occurredAt: now,
     jobId: offer.jobId,
     partyId: offer.contractorPartyId,
@@ -481,6 +483,26 @@ async function assign(
     occurredAt: now,
     jobId: input.jobId,
     partyId: input.contractorPartyId,
+  });
+  const [customer] = await scope.tx
+    .select({ partyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  const conversation = await ensureConversation(scope, customer!.partyId, input.by);
+  // Ben's explicit takeover survives placement. Otherwise both directions transfer in this transaction.
+  if (conversation.control !== 'human')
+    await setConversationControl(scope, {
+      conversationId: conversation.conversationId,
+      control: 'handyman',
+      by: input.by,
+      at: now,
+      jobId: input.jobId,
+    });
+  await enqueueJob(scope, {
+    type: 'assignment.review',
+    payload: { assignmentId },
+    dedupeKey: `assignment.review:${assignmentId}`,
+    runAt: addWorkingMinutes(now, 120, OFFICE_HOURS),
   });
   await enqueueJob(
     scope,
@@ -571,6 +593,30 @@ export async function respondToOffer(
     throw new OfferNotFoundError(input.offerId);
 
   if (offer.response !== null) {
+    if (offer.response === 'accepted' && response === 'declined') {
+      if (!['enquiry', 'scoping', 'quoted'].includes(job.stage) || !isJobOpen(job))
+        throw new OfferClosedError(offer.id, offer.response);
+      const [lead] = await scope.tx
+        .select()
+        .from(assignments)
+        .where(
+          and(
+            eq(assignments.businessId, scope.businessId),
+            eq(assignments.offerId, offer.id),
+            isNull(assignments.releasedAt),
+          ),
+        );
+      if (!lead) throw new OfferClosedError(offer.id, offer.response);
+      await releaseLead(scope, job.id, partyActor(by.partyId), now, 'declined');
+      await close(scope, offer, 'declined', partyActor(by.partyId), now);
+      const next = await advance(scope, job, {
+        now,
+        by: OFFER_CHAIN,
+        after: offer,
+        match: options.match ?? routedDayMatch,
+      });
+      return { response, changed: true, next };
+    }
     if (offer.response !== response) throw new OfferClosedError(offer.id, offer.response);
     if (response === 'declined') return { response, changed: false, next: null };
     const [assignment] = await scope.tx
@@ -658,6 +704,98 @@ export async function assignByOperator(
     now,
   );
   return { assignmentId };
+}
+
+/** Release a lead and return contact to the desk unless another live job or Ben still holds it. Caller holds the job lock. */
+async function releaseLead(
+  scope: BusinessScope,
+  jobId: string,
+  by: Actor,
+  now: Date,
+  reason: 'declined' | 'reassigned',
+): Promise<void> {
+  const released = await scope.tx
+    .update(assignments)
+    .set({ releasedAt: now, releasedReason: reason })
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .returning({ id: assignments.id });
+  for (const lead of released) {
+    await appendEvent(scope, {
+      type: 'assignment.released',
+      actor: by,
+      subjectId: lead.id,
+      payload: {},
+      idempotencyKey: `assignment.released:${lead.id}`,
+      jobId,
+      occurredAt: now,
+    });
+    await resolveException(scope, {
+      key: `held:assignment_review:${lead.id}`,
+      resolution: 'cleared',
+      by,
+      at: now,
+    });
+  }
+  const [customer] = await scope.tx
+    .select({ partyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const conversation = await ensureConversation(scope, customer!.partyId, by);
+  if (conversation.control === 'handyman' && !(await liveJobsOf(scope, customer!.partyId)).length)
+    await setConversationControl(scope, {
+      conversationId: conversation.conversationId,
+      control: 'desk',
+      by,
+      at: now,
+    });
+}
+
+/** Ben offers an unreviewed accepted job again, or places it with another handyman. */
+export async function reassignAcceptedJob(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId?: string; by: Principal },
+  now: Date = new Date(),
+  options: OfferChainOptions = {},
+): Promise<ChainStep | { assignmentId: string }> {
+  requireCapability(input.by, 'approvals.decide');
+  if (input.by.businessId !== scope.businessId)
+    throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
+  const job = await lockJob(scope, input.jobId);
+  if (!isJobOpen(job) || !['enquiry', 'scoping', 'quoted'].includes(job.stage))
+    throw new JobNotOpenError(job.id, job.stage);
+  if (input.contractorPartyId) {
+    const contractor = await loadPrincipal(scope, input.contractorPartyId);
+    if (!contractor || !can(contractor, 'offers.respond'))
+      throw new TypeError('the new lead must be a handyman of this business');
+    if ((await liveLead(scope, job.id)) === input.contractorPartyId) {
+      const [lead] = await scope.tx
+        .select({ id: assignments.id })
+        .from(assignments)
+        .where(
+          and(
+            eq(assignments.businessId, scope.businessId),
+            eq(assignments.jobId, job.id),
+            eq(assignments.role, 'lead'),
+            isNull(assignments.releasedAt),
+          ),
+        );
+      return { assignmentId: lead!.id };
+    }
+  }
+  const open = (await offersOf(scope, job.id)).find((offer) => offer.response === null);
+  if (open) throw new OfferStillOpenError(job.id, open.id);
+  const by = partyActor(input.by.partyId);
+  await releaseLead(scope, job.id, by, now, 'reassigned');
+  if (input.contractorPartyId)
+    return assignByOperator(scope, { ...input, contractorPartyId: input.contractorPartyId }, now);
+  return advance(scope, job, { now, by, match: options.match ?? routedDayMatch });
 }
 
 export interface UnassignedJob {

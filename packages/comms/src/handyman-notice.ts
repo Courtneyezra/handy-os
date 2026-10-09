@@ -1,8 +1,8 @@
 /**
  * A notice to a handyman: an offer, a quote ready for him, or a change to a job he holds.
  *
- * It leaves through the one outbound gate, as WhatsApp text (or SMS, when the gate carries
- * it that way). The words are a lead, the job's title, the area, and a link into his app. Never
+ * It leaves through the one outbound gate. Channel and approved-template configuration are owned
+ * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
  * the customer's price, the door, or the full postcode: those stay off the message until the job
  * is booked, and this notice does not wait for that.
  *
@@ -11,7 +11,8 @@
  */
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
+import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
@@ -63,7 +64,26 @@ export function isSafeHandymanNotice(text: string): boolean {
   return !PRICE.test(text) && !FULL_POSTCODE.test(text);
 }
 
-export type NoticeResult = SendResult | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' };
+export type NoticeResult =
+  SendResult | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' };
+
+/** Visible assistance for Ben; no new wire path or automatic customer/handyman chase. */
+export const holdHandymanNotice = (
+  db: Database,
+  context: BusinessContext,
+  notice: HandymanNotice,
+  reason: string,
+  now?: () => Date,
+) =>
+  withBusiness(db, context, (scope) =>
+    raiseMessageUnsent(scope, {
+      jobId: notice.jobId,
+      key: notice.idempotencyKey,
+      refusal: `handyman_notice_${reason}`,
+      by: systemActor('handyman_notice'),
+      ...(now ? { at: now() } : {}),
+    }),
+  );
 
 const { jobs, objectives, properties, settings } = schema;
 
@@ -105,11 +125,26 @@ export async function notifyHandyman(
   db: Database,
   context: BusinessContext,
   notice: HandymanNotice,
-  deps: GateDeps,
+  deps: Omit<GateDeps, 'providers'> & { providers: GateDeps['providers'] | null },
 ): Promise<NoticeResult> {
   const prepared = await withBusiness(db, context, async (scope) => {
     const facts = await factsOf(scope, notice.jobId);
     if (!facts) return { skip: 'no_job' as const };
+    if (notice.kind !== 'offer') {
+      const [lead] = await scope.tx
+        .select({ id: schema.assignments.id })
+        .from(schema.assignments)
+        .where(
+          and(
+            eq(schema.assignments.businessId, scope.businessId),
+            eq(schema.assignments.jobId, notice.jobId),
+            eq(schema.assignments.contractorPartyId, notice.contractorPartyId),
+            eq(schema.assignments.role, 'lead'),
+            isNull(schema.assignments.releasedAt),
+          ),
+        );
+      if (!lead) return { skip: 'no_job' as const };
+    }
     const origin = await originOf(scope);
     const link = origin ? `${origin}/jobs/${notice.jobId}` : `/jobs/${notice.jobId}`;
     let lead: string = LEADS[notice.kind];
@@ -136,12 +171,37 @@ export async function notifyHandyman(
         approver: systemActor('handyman_notice'),
         toPartyId: notice.contractorPartyId,
         body,
+        ...(origin
+          ? {
+              closedWindowTemplate: {
+                id: HANDYMAN_NOTICE_TEMPLATE,
+                variables: { '1': lead, '2': facts.title || 'your job', '3': facts.area, '4': link },
+              },
+            }
+          : {}),
         idempotencyKey: notice.idempotencyKey,
         jobId: notice.jobId,
       },
     };
   });
-  if ('skip' in prepared && prepared.skip) return { outcome: 'skipped', reason: prepared.skip };
+  if ('skip' in prepared && prepared.skip) {
+    if (prepared.skip === 'unsafe_notice')
+      await holdHandymanNotice(db, context, notice, prepared.skip, deps.now);
+    return { outcome: 'skipped', reason: prepared.skip };
+  }
   if (!('message' in prepared)) return { outcome: 'skipped', reason: 'no_job' };
-  return sendMessage(db, context, prepared.message, deps);
+  if (!deps.providers) {
+    await holdHandymanNotice(db, context, notice, 'providers_unconfigured', deps.now);
+    return { outcome: 'skipped', reason: 'providers_unconfigured' };
+  }
+  const result = await sendMessage(db, context, prepared.message, { ...deps, providers: deps.providers });
+  if (result.outcome === 'refused' || result.outcome === 'pending')
+    await holdHandymanNotice(
+      db,
+      context,
+      notice,
+      result.outcome === 'refused' ? result.reason : 'pending',
+      deps.now,
+    );
+  return result;
 }

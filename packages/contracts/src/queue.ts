@@ -50,6 +50,8 @@ export const QUEUE_REGISTRY = {
   'offer.notify': { payload: z.strictObject({ offerId: id }) },
   /** The offer's clock has run out: if he has not answered, it goes to the next handyman. */
   'offer.expire': { payload: z.strictObject({ offerId: id }) },
+  /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
+  'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /** Tell the operator a job has nobody to do it. */
   'escalation.notify': {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),

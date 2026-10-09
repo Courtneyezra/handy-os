@@ -53,7 +53,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                               |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                    |
 
-A V1 file may name a `fixture` (`manual-quote`, `offer-chain`, `draft-quote`, `assigned-message`, `quote-page`, `rebooking`, `booked-job`) for the
+A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played. `recordedOnJob` holds when
 the beat's words were kept on the job.
 

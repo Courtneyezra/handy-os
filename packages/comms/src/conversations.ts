@@ -16,7 +16,7 @@ export interface EmailThread {
 export interface Conversation {
   conversationId: string;
   jobId: string | null;
-  /** Who holds it: the desk's automatic replies, or a person who has taken it over. */
+  /** The automatic desk, the assigned handyman, or Ben's explicit takeover. */
   control: ConversationControl;
   emailThread: EmailThread | null;
 }
@@ -103,12 +103,12 @@ export async function noteEmailThread(
 }
 
 /**
- * Hand a conversation to a person, or back to the desk. While a person holds it the outbound gate
- * sends nothing automated to that customer (rulings 115, 152); a person's own send always goes.
+ * Hand contact to the assigned handyman, Ben, or back to the desk. Assigned contact permits the
+ * deterministic quote/booking notices; Ben's takeover also pauses those (rulings 115, 152).
  */
 export async function setConversationControl(
   scope: BusinessScope,
-  change: { conversationId: string; control: ConversationControl; by: Actor },
+  change: { conversationId: string; control: ConversationControl; by: Actor; at?: Date; jobId?: string },
 ): Promise<{ changed: boolean }> {
   const mine = and(
     eq(conversations.businessId, scope.businessId),
@@ -120,7 +120,7 @@ export async function setConversationControl(
     .where(mine)
     .for('update');
   if (!row) throw new Error(`no conversation ${change.conversationId} in this business`);
-  if (row.control === change.control) return { changed: false };
+  if (row.control === change.control && !change.jobId) return { changed: false };
   await scope.tx.update(conversations).set({ control: change.control }).where(mine);
   await appendEvent(scope, {
     type: 'conversation.control_changed',
@@ -128,6 +128,8 @@ export async function setConversationControl(
     subjectId: change.conversationId,
     payload: { from: row.control, to: change.control },
     idempotencyKey: `conversation.control_changed:${change.conversationId}:${randomUUID()}`,
+    ...(change.at ? { occurredAt: change.at } : {}),
+    ...(change.jobId ? { jobId: change.jobId } : {}),
   });
   return { changed: true };
 }
@@ -139,14 +141,14 @@ export async function setConversationControl(
 export async function conversationControl(
   scope: BusinessScope,
   conversationId: string,
-): Promise<{ control: ConversationControl; by: Actor | null; since: Date | null }> {
+): Promise<{ control: ConversationControl; by: Actor | null; since: Date | null; revision: string }> {
   const [row] = await scope.tx
     .select({ control: conversations.control })
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
   if (!row) throw new Error(`no conversation ${conversationId} in this business`);
   const [changed] = await scope.tx
-    .select({ actor: events.actor, occurredAt: events.occurredAt })
+    .select({ actor: events.actor, occurredAt: events.occurredAt, id: events.id })
     .from(events)
     .where(
       and(
@@ -162,6 +164,7 @@ export async function conversationControl(
     control: row.control,
     by: (changed?.actor as Actor | undefined) ?? null,
     since: changed?.occurredAt ?? null,
+    revision: changed?.id ?? 'contact.initial',
   };
 }
 

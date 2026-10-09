@@ -25,7 +25,8 @@ row), projects confirmed enquiry facts into the service property and job through
 (`@handy-os/comms`); the model layer, the router, the specialists and the turn loop that use this
 package are `@handy-os/agents`, and the worker that hands a turn to the desk is `apps/worker`.
 
-Not here yet: the inbox, the knowledge base's own store, and the control switch.
+Not here yet: the inbox and the knowledge base's own store. Contact ownership is held by
+`@handy-os/comms`; see the [product guide](../../README.md#s9--messages-and-calls).
 
 ## Fresh-enquiry projection
 

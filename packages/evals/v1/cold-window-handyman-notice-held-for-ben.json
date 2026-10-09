@@ -1,0 +1,31 @@
+{
+  "id": "cold-window-handyman-notice-held-for-ben",
+  "title": "A cold-window offer without approved copy reaches Ben",
+  "kind": "regression",
+  "fixture": "cold-offer-held",
+  "persona": {
+    "name": "Theo Lane",
+    "about": "An invented customer whose handyman has not messaged Handy in 24 hours.",
+    "style": "He does not write."
+  },
+  "note": "No approved handyman template is configured. The truthful gate sends neither WhatsApp text nor an SMS bypass, and Ben sees the undelivered operational notice.",
+  "stages": [
+    {
+      "id": "hold",
+      "title": "Ben can help with the offer",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "held",
+              "title": "No notice leaves and Ben has the delivery exception",
+              "handymanNotified": false,
+              "forBen": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

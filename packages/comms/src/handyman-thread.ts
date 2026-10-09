@@ -14,9 +14,7 @@
  * The thread is the channel turns attributed to the job. It carries no phone number and no
  * address. Sending does not move the conversation onto that job.
  *
- * A customer's message is routed to him only while she has exactly one live job (accepted,
- * scheduled, in progress, or verifying) and he holds it. Two live jobs are not guessed: the message
- * is held for Ben, and stays unattributed until he puts it on a job (./live-jobs.ts).
+ * Customer-message routing and live-job eligibility are owned by ./live-jobs.ts.
  */
 import {
   partyActor,

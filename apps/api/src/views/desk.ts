@@ -111,7 +111,11 @@ export const storedExceptions: ExceptionSource = async (scope) => {
   const handymanIds = open.flatMap((row) =>
     row.kind === 'outside_guardrails' ? [row.context.handymanPartyId] : [],
   );
-  const handymen = open.some((row) => row.kind === 'unassigned') ? await loadHandymen(scope) : [];
+  const handymen = open.some(
+    (row) => row.kind === 'unassigned' || (row.kind === 'held' && row.reason === 'accepted_offer_review'),
+  )
+    ? await loadHandymen(scope)
+    : [];
   const names = new Map<string, string>();
   if (handymanIds.length) {
     const rows = await scope.tx
@@ -220,6 +224,7 @@ function toItem(
         ...shared,
         kind: 'held',
         reason: row.reason,
+        ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
       };
   }

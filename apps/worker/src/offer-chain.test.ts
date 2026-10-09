@@ -203,7 +203,14 @@ describe('somebody answers', () => {
     at.now = after(30);
     expect(await worker.runDue()).toEqual({ done: 3, retried: 0, dead: 0 });
     expect(notifier.notices).toHaveLength(1);
-    expect(await eventsOf(jobId)).toEqual(['offer.made 1', 'offer.responded accepted', 'assignment.made']);
+    expect(await eventsOf(jobId)).toEqual([
+      'offer.made 1',
+      'offer.responded accepted',
+      'assignment.made',
+      'conversation.control_changed',
+      'exception.raised message_unsent',
+      'exception.raised message_unsent',
+    ]);
     expect(dead).toEqual([]);
   });
 

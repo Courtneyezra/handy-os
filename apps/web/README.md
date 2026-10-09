@@ -31,7 +31,9 @@ tracker and the web form:
   her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. A callback the customer booked
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
-  time; Ben marks it Done after the call. Above the queue, speed to lead: each lead of the last week,
+  time; Ben marks it Done after the call. Accepted-offer review cards provide a handyman picker,
+  Assign, Offer it round again and Done with a note; see the
+  [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. Beside it, every open job
   (`/desk/jobs`), with **Build a quote** for Ben. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and

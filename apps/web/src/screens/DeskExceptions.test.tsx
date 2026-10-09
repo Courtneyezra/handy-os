@@ -46,6 +46,49 @@ const cards = () => {
 const part = (card: HTMLElement, term: string) => within(card).getByText(term).closest('div')!;
 
 describe('the exceptions queue', () => {
+  it('identifies an undelivered handyman notice without claiming the customer was messaged', async () => {
+    const unsent: ExceptionItem = {
+      id: 'message_unsent:worker-1',
+      kind: 'message_unsent',
+      job: job(9),
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 40,
+      assignee: 'desk',
+      reason: 'handyman_notice_window_shut',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unsent] }) } });
+    expect(await screen.findByText(/A job notice to the handyman could not be delivered/)).toBeVisible();
+    expect(screen.getByText('He may not have seen the job update.')).toBeVisible();
+    expect(screen.queryByText('The customer has not had it.')).toBeNull();
+  });
+
+  it('lets Ben select and assign a handyman for an accepted job held for review', async () => {
+    const candidates = unassigned(6, 90, []);
+    if (candidates.kind !== 'unassigned') throw new Error('expected candidates');
+    const item = { ...held, reason: 'accepted_offer_review', handymen: candidates.handymen };
+    const pick = candidates.handymen[0]!;
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('reassignException', { id: item.id, outcome: 'assigned' }, { exceptionId: item.id }),
+      },
+    });
+    const assign = await screen.findByRole('button', { name: 'Assign' });
+    expect(assign).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Offer it round again' })).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText('Handyman'), pick.partyId);
+    expect(assign).toBeEnabled();
+    await userEvent.click(assign);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('reassignException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { contractorPartyId: pick.partyId },
+      }),
+    );
+  });
   it('lists what needs him in the order it came, numbered, saying how long each has waited', async () => {
     renderApp({
       answers: {
