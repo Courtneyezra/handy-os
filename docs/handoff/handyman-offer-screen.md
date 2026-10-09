@@ -579,8 +579,9 @@ approved template may go at any time; the bridged call works whatever the window
    risk), and no typing at all once shut.
 3. **Replies keep the window open**: every template carries quick-reply buttons.
 
-On the message box one line says which it is: "Alex gets this now" (green dot), "Alex hasn't
-written for a while. Nudge them first." (Send greyed, Nudge beside it) or, after the nudge, "Alex has been nudged. Your messages go when
+When the window is open the message box says nothing (founder, 9 Oct 2026: normal sending needs no
+words). When it is shut one line says which it is: "Alex hasn't written for a while. Nudge them
+first." (Send greyed, Nudge beside it) or, after the nudge, "Alex has been nudged. Your messages go when
 they reply." (amber dot). Prototype: `/__variants?s=quote&v=b&window=shut`, with a "Prototype only:
 Alex replies" link to play the reply.
 

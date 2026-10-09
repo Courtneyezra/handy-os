@@ -543,7 +543,6 @@ const css = `
 .q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-window{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--amber-400);padding-top:8px}
 .q-window i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
-.q-window.open{color:var(--good-bg)}
 .q-held{opacity:.6;border:1px dashed var(--slate-400)}
 .q-nudge{background:var(--slate-800);border:1px solid var(--slate-600)}
 .q-demo{align-self:center;font-size:12px}
@@ -1768,14 +1767,15 @@ function ThreadSheet({
           </button>
         </div>
       )}
-      <span className={`q-window${open ? ' open' : ''}`} role="status">
-        <i aria-hidden="true" />
-        {open
-          ? 'Alex gets this now'
-          : nudged
+      {/* Normal sending needs no words; a line shows only when the window is shut. */}
+      {!open && (
+        <span className="q-window" role="status">
+          <i aria-hidden="true" />
+          {nudged
             ? 'Alex has been nudged. Your messages go when they reply.'
             : "Alex hasn't written for a while. Nudge them first."}
-      </span>
+        </span>
+      )}
       <form
         className="q-compose"
         onSubmit={(e) => {
