@@ -199,6 +199,13 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ partyId: id, provider: z.enum(LOGIN_PROVIDERS) }),
   },
   'cutover.row_recorded': { subject: 'parties', version: 1, payload: none },
+  'property.address_recorded': { subject: 'properties', version: 1, payload: none },
+  'objective.enquiry_projected': { subject: 'objectives', version: 1, payload: none },
+  'job.enquiry_projected': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ scopeVersion: z.number().int().positive() }),
+  },
   'property.created': { subject: 'properties', version: 1, payload: none },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
   'job.created': {

@@ -1,0 +1,65 @@
+{
+  "id": "fresh-enquiry-job-pack",
+  "title": "A fresh enquiry becomes a useful local offer and an invoice-capable property",
+  "kind": "regression",
+  "persona": {
+    "name": "Morgan Example",
+    "about": "An invented homeowner asks for a kitchen tap repair at a newly described service address."
+  },
+  "stages": [
+    {
+      "id": "enquiry",
+      "title": "The enquiry is priced and offered",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it?"
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA."
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "job-pack",
+              "title": "The handyman can see the work, area, recommended time and materials before accepting",
+              "quote": "draft",
+              "offerPackReady": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_respond",
+          "response": "accepted"
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "approved",
+              "title": "The customer receives the quote the handyman chose to approve",
+              "hasQuoteLink": true,
+              "quote": "sent"
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "checkpoints": [
+            {
+              "id": "invoiced-and-booked",
+              "title": "The customer pays the deposit and books against the service property",
+              "booked": true,
+              "invoiceIssued": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

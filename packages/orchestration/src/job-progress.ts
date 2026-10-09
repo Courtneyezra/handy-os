@@ -13,6 +13,7 @@
  * approves is then asked of the customer the same way. Finishing the job withdraws what nobody
  * answered. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
  */
+import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
@@ -244,6 +245,8 @@ export async function reportProgress(
   const plan = await withBusiness(db, context, async (scope) => {
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     requireBooked(job);
+    if (!(await serviceAddressOf(scope, input.jobId)))
+      throw new JobCommandError('not_ready', ['A full service address is needed before the visit.']);
     const words = progressWords(job.handymanName, input.step);
     if (job.progressStep === input.step) return { words, toPartyId: job.customerPartyId };
     if (input.step === 'on_my_way' && job.progressStep !== null) throw new JobCommandError('out_of_order');

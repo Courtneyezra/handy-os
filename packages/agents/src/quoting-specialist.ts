@@ -123,6 +123,8 @@ const INTAKE_SYSTEM = [
 
 /** What the desk hands the lane. The drafter prices; this package never opens a table. */
 export interface DraftInput {
+  /** Confirmed facts in this turn, before the durable case file save. */
+  caseFile?: CaseFile;
   /** Persist before pricing queues the offer, even while the desk is still composing. */
   customerTimeframeFact?: Fact;
   jobId: string;
@@ -407,6 +409,7 @@ async function quoteThrough(
   try {
     const drafted = await deps.lane.draft.draft({
       jobId,
+      caseFile: file,
       ...(customerTimeframeFact ? { customerTimeframeFact } : {}),
       lines,
       ...(added.length ? { added } : {}),

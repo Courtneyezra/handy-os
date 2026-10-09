@@ -94,6 +94,7 @@ export const FACT_KEYS = [
   'job_type',
   'job_detail',
   'location',
+  'service_address',
   'access',
   'someone_in',
   'prefers_text',
@@ -107,11 +108,15 @@ export const specialistOutputSchema = z.object({
   customerTimeframe: CustomerTimeframe.nullable().optional(),
   facts: z
     .array(
-      z.object({
-        key: z.enum(FACT_KEYS),
-        /** Short, in the customer's words where possible. Never a figure. */
-        value: z.string().min(1).max(200),
-      }),
+      z
+        .object({
+          key: z.enum(FACT_KEYS),
+          /** Short, in the customer's words where possible. Never a figure. */
+          value: z.string().min(1).max(1000),
+        })
+        .refine((fact) => fact.key === 'service_address' || fact.value.length <= 200, {
+          message: 'a short fact has at most 200 characters',
+        }),
     )
     .max(12),
   /**
@@ -171,6 +176,7 @@ const SYSTEM = [
   'Photo descriptions help you understand what the customer asked for. A defect, damage or wear seen only in a photo is not a job_detail and not part of job_type unless the customer asked for that work.',
   'jobUnknowns: up to four short labels, each under 40 characters, of what a handyman would still check before pricing the work in job_type, never about gas or asbestos work (e.g. "which of the three jobs first", "tap type", "panel size", "hole size", "how many"). Before listing one, read the whole thread and every photo description again: a thing the customer has already said in any message (the room, where in it, the size, how many, the material, what the thing is, whether they have the part or want it supplied) or that a photo description already shows is known, not unknown, and is never listed, in those words or any others. Never list the arrangements for the day of the job (parking, access, keys, who will be in): they are not asked before the quote is accepted. Most jobs have at least one unknown until the customer has described it properly; empty when the job is clear enough to price, and an empty list is better than a label the thread already answers.',
   "knowledgeQuestion: a question in the newest turn about the business rather than this job (which areas you cover, whether you visit first, how payment works, parts, insurance, the guarantee, your email address), in the customer's own words; null when there is none. A question about the job itself, its price or its timing is never one.",
+  'When the customer volunteers a full service address, also record service_address with a JSON string value containing line1, optional line2, town and postcode, exactly as given. Never infer a door from a postcode. This adds no pre-quote address or access question.',
   'answeredSubjects: which of job, postcode, access (parking), someone_in, media the customer dealt with in the newest turn. A turn that answers the pending question, or engages with it (asks which one we mean, asks for clarification, gives a partial answer), counts as answering it. A photo arriving or being declined counts as media.',
   'sameAddress: only when told the desk asked whether this job is at the same address as their earlier job: "yes" when the customer says it is, "no" when it is not or they give another address, null when the newest turn does not say; null otherwise.',
   'Reply with the JSON object only.',

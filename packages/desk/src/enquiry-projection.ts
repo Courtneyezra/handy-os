@@ -1,0 +1,236 @@
+/** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
+import { createHash } from 'node:crypto';
+import { PostalAddress, type Actor } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, sql } from 'drizzle-orm';
+import { formContextProven, isReady, type CaseFile } from './case-file';
+import { fullPostcodeIn } from './lexicon';
+
+export interface EnquiryLocation {
+  latitude: number;
+  longitude: number;
+}
+export interface EnquiryWork {
+  title: string;
+  detail?: string | null;
+  assumptions?: readonly string[];
+  notIncluded?: readonly string[];
+}
+const canonical = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(canonical)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, item]) => [key, canonical(item)]),
+        )
+      : value;
+const hash = (value: unknown) =>
+  createHash('sha256')
+    .update(JSON.stringify(canonical(value)))
+    .digest('hex');
+
+/** No guessed coordinates, no address inferred from a postcode, and no personal words in events. */
+export async function projectEnquiry(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    file: CaseFile;
+    by: Actor;
+    lines?: readonly EnquiryWork[];
+    location?: EnquiryLocation | null;
+  },
+): Promise<void> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
+  if (!job || !['enquiry', 'scoping', 'quoted', 'accepted'].includes(job.stage)) return;
+  const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
+  const postcode =
+    locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;
+  if (!postcode || (!isReady(input.file) && !input.file.job.quoteRef)) return;
+
+  const addressFact = input.file.facts.findLast((fact) => fact.key === 'service_address');
+  let address: Record<string, string> = {};
+  if (addressFact && formContextProven(input.file, addressFact)) {
+    try {
+      const parsed = PostalAddress.safeParse(JSON.parse(addressFact.value));
+      if (parsed.success && fullPostcodeIn(parsed.data.postcode) === postcode) {
+        address = {
+          line1: parsed.data.line1.trim(),
+          town: parsed.data.town.trim(),
+          ...(parsed.data.line2 ? { line2: parsed.data.line2.trim() } : {}),
+        };
+      }
+    } catch {
+      /* A malformed address remains on the case file for Ben; it is never guessed. */
+    }
+  }
+  // Serialize property creation and completion within this business, including two enquiries
+  // completing provisional records at once. The same transaction lock backs diary writes.
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`enquiry-property:${scope.businessId}`}, 0))`,
+  );
+  const [previous] = job.propertyId
+    ? await scope.tx
+        .select()
+        .from(schema.properties)
+        .where(
+          and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, job.propertyId)),
+        )
+    : [];
+  // Full addresses share a property. A postcode alone is provisional for this enquiry, never
+  // permission to attach somebody else's door. A different door cannot rewrite an earlier visit.
+  if (previous?.postcode === postcode && !Object.keys(address).length)
+    address = previous.address as Record<string, string>;
+  const addressKey = Object.fromEntries(
+    Object.entries(address).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : value,
+    ]),
+  );
+  const dedupeKey = Object.keys(address).length
+    ? `service:${hash([postcode, addressKey])}`
+    : `enquiry:${input.jobId}:${hash(postcode)}`;
+  const [existing] = await scope.tx
+    .select()
+    .from(schema.properties)
+    .where(
+      and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.dedupeKey, dedupeKey)),
+    )
+    .for('update');
+  const sameAddress =
+    previous?.postcode === postcode &&
+    (!Object.keys(previous.address as object).length || hash(previous.address) === hash(address));
+  const property = existing ?? (sameAddress ? previous : undefined);
+  let propertyId = property?.id;
+  const placed =
+    input.location &&
+    Number.isFinite(input.location.latitude) &&
+    Math.abs(input.location.latitude) <= 90 &&
+    Number.isFinite(input.location.longitude) &&
+    Math.abs(input.location.longitude) <= 180
+      ? input.location
+      : null;
+  const latitude = placed?.latitude ?? property?.latitude ?? null;
+  const longitude = placed?.longitude ?? property?.longitude ?? null;
+  if (!property) {
+    const [created] = await scope.tx
+      .insert(schema.properties)
+      .values({ businessId: scope.businessId, dedupeKey, postcode, address, latitude, longitude })
+      .onConflictDoNothing({ target: [schema.properties.businessId, schema.properties.dedupeKey] })
+      .returning({ id: schema.properties.id });
+    if (!created) {
+      // Another enquiry can confirm the same property while this one waits on its insert.
+      const [concurrent] = await scope.tx
+        .select({ id: schema.properties.id })
+        .from(schema.properties)
+        .where(
+          and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.dedupeKey, dedupeKey)),
+        );
+      propertyId = concurrent!.id;
+    } else {
+      propertyId = created.id;
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: input.by,
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `property.created:${propertyId}`,
+        jobId: job.id,
+      });
+    }
+  } else if (
+    hash([property.address, property.latitude, property.longitude, property.dedupeKey]) !==
+    hash([address, latitude, longitude, dedupeKey])
+  ) {
+    await scope.tx
+      .update(schema.properties)
+      .set({ address, latitude, longitude, dedupeKey })
+      .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, property.id)));
+    await appendEvent(scope, {
+      type: 'property.address_recorded',
+      actor: input.by,
+      subjectId: property.id,
+      payload: {},
+      idempotencyKey: `property.address_recorded:${property.id}:${hash([input.file.id, input.file.facts.length, input.file.turns.length, address, latitude, longitude, dedupeKey])}`,
+      jobId: job.id,
+    });
+  }
+  const [objective] = await scope.tx
+    .select()
+    .from(schema.objectives)
+    .where(
+      and(eq(schema.objectives.businessId, scope.businessId), eq(schema.objectives.id, job.objectiveId)),
+    );
+  const work = input.file.job.quoteRef ? undefined : input.lines;
+  const title = work?.length
+    ? work.map((line) => line.title).join('; ')
+    : objective!.title === 'New enquiry'
+      ? input.file.job.type!
+      : objective!.title;
+  if (objective!.title !== title || objective!.propertyId !== propertyId) {
+    await scope.tx
+      .update(schema.objectives)
+      .set({ title, propertyId })
+      .where(
+        and(eq(schema.objectives.businessId, scope.businessId), eq(schema.objectives.id, job.objectiveId)),
+      );
+    await appendEvent(scope, {
+      type: 'objective.enquiry_projected',
+      actor: input.by,
+      subjectId: job.objectiveId,
+      payload: {},
+      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash([input.file.facts.length, input.file.turns.length, title, propertyId])}`,
+      jobId: job.id,
+    });
+  }
+  const projectedScope = work?.length
+    ? {
+        ...(job.scope as Record<string, unknown>),
+        summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
+        lines: work.map((line) => ({
+          title: line.title,
+          detail: line.detail ?? null,
+          assumptions: line.assumptions ?? [],
+          notIncluded: line.notIncluded ?? [],
+        })),
+      }
+    : job.scope;
+  if (job.propertyId !== propertyId || hash(job.scope) !== hash(projectedScope)) {
+    await scope.tx.update(schema.jobs).set({ propertyId, scope: projectedScope }).where(mine);
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: input.by,
+      subjectId: job.id,
+      payload: { scopeVersion: job.scopeVersion },
+      idempotencyKey: `job.enquiry_projected:${job.id}:${hash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope])}`,
+      jobId: job.id,
+    });
+  }
+}
+
+/** A full service address must be on record before billing or setting off for a visit. */
+export async function serviceAddressOf(scope: BusinessScope, jobId: string) {
+  const [property] = await scope.tx
+    .select({ address: schema.properties.address, postcode: schema.properties.postcode })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  if (!property) return null;
+  const parts = property.address as Record<string, unknown>;
+  const read = (key: string) => (typeof parts[key] === 'string' ? (parts[key] as string).trim() : undefined);
+  const parsed = PostalAddress.safeParse({
+    line1: read('line1'),
+    ...(read('line2') ? { line2: read('line2') } : {}),
+    town: read('town'),
+    postcode: fullPostcodeIn(property.postcode),
+  });
+  return parsed.success ? parsed.data : null;
+}

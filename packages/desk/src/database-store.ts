@@ -20,6 +20,7 @@ import { CustomerTimeframe, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
+import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds } from './exceptions';
 
 const { caseFiles, events, invoices, jobs, objectives } = schema;
@@ -162,6 +163,7 @@ export async function saveCaseFile(
     ...(held.jobId ? { jobId: held.jobId } : {}),
     ...(about.runId ? { runId: about.runId } : {}),
   });
+  if (held.jobId) await projectEnquiry(scope, { jobId: held.jobId, file, by: about.by });
   const fact = file.facts.findLast((f) => f.key === 'customer_timeframe');
   if (held.jobId && fact) await recordJobCustomerTimeframe(scope, { jobId: held.jobId, fact, by: about.by });
   await raiseConversationHolds(scope, {

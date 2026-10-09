@@ -17,6 +17,7 @@
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
+import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
@@ -36,6 +37,7 @@ import {
   InvoiceExistsError,
   MoneyRuleError,
   NotFoundError,
+  ServiceAddressRequiredError,
   PaymentInProgressError,
   PaymentMismatchError,
 } from './errors';
@@ -139,6 +141,7 @@ export async function openCheckout(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
   if (!job) throw new NotFoundError('job', input.jobId);
+  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 
   const terms = input.terms ?? TODAYS_PAYMENT_TERMS;

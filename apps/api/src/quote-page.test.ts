@@ -359,6 +359,52 @@ describe('the price lock', () => {
     expect((await page(token)).quote?.totalPence).toBe(21_500);
   });
 
+  it('refuses payment without a full service address before asking the provider or keeping a slot', async () => {
+    const { token, jobId } = await quoted();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const propertyId = randomUUID();
+      await scope.tx.insert(schema.properties).values({
+        id: propertyId,
+        businessId: scope.businessId,
+        dedupeKey: `test:postcode-only:${jobId}`,
+        postcode: 'NG1 1AA',
+      });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: TEST,
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `test:property:${propertyId}`,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:postcode-only:${jobId}`,
+        jobId,
+      });
+    });
+    const refused = await post(path('checkout', token), DEPOSIT);
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'service_address_required' }]);
+    expect(
+      await t.admin(`select 1 from checkouts where business_id=$1 and job_id=$2`, [
+        seeded.first.businessId,
+        jobId,
+      ]),
+    ).toEqual([]);
+    expect(
+      await t.admin(`select 1 from bookings where business_id=$1 and job_id=$2`, [
+        seeded.first.businessId,
+        jobId,
+      ]),
+    ).toEqual([]);
+  });
+
   it('shows the reissued price once the desk has been asked, held again from the next open', async () => {
     const { token, versionId } = await quoted();
     await page(token, 'open');

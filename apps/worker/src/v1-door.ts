@@ -38,6 +38,7 @@ import {
   openCaseFileOf,
   openEnquiryJob,
   saveCaseFile,
+  serviceAddressOf,
 } from '@handy-os/desk';
 import type { Beat, Journey, JourneyDoor, BeatObservation } from '@handy-os/evals';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
@@ -49,7 +50,7 @@ import {
   settleCheckout,
   createFakePaymentProvider,
 } from '@handy-os/money';
-import { respondToOffer, startOfferChain } from '@handy-os/orchestration';
+import { jobNeeds, matchJob, respondToOffer, startOfferChain } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
 import {
@@ -57,6 +58,8 @@ import {
   decideHeldQuote,
   deliverApprovedQuote,
   loadQuoteVersion,
+  loadCurrentQuoteVersions,
+  onSiteMinutes,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
@@ -70,10 +73,13 @@ import {
   holdDateChange,
   confirmDateChange,
   loadJobBooking,
+  capacityOverDays,
+  startDays,
 } from '@handy-os/scheduling';
 import { createHandymanNotifier } from './handyman-notifier';
 import { workDeskQueue } from './desk-worker';
 import { queueHandlers } from './handlers';
+import { postcodeLocations } from './postcode-locations';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
 
@@ -236,6 +242,22 @@ export function createV1Door(
             ? [{ key: 'location', value: currentText.match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i)![0] }]
             : []),
         ],
+        ...(currentText.includes('24 Fiction Lane')
+          ? {
+              facts: [
+                { key: 'job_type', value: 'dripping kitchen tap' },
+                { key: 'location', value: 'NG1 1AA' },
+                {
+                  key: 'service_address',
+                  value: JSON.stringify({
+                    line1: '24 Fiction Lane',
+                    town: 'Nottingham',
+                    postcode: 'NG1 1AA',
+                  }),
+                },
+              ],
+            }
+          : {}),
         answeredSubjects: /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(currentText)
           ? ['job', 'postcode']
           : ['job'],
@@ -306,6 +328,7 @@ export function createV1Door(
         now,
         bridge,
         desk: { client },
+        locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');
       if (failed) throw new Error('the desk failed the turn');
@@ -403,10 +426,11 @@ export function createV1Door(
     handymanPhones.set(business.parties.contractor, business.contractorPhone);
     clock.ms = Date.now();
     const at = now();
-    for (const miles of [1, 3]) {
+    for (const miles of [40, 1, 3]) {
       const partyId = await addTestHandyman(db, business, {
         skills: ['plumbing'],
         base: milesNorth(miles),
+        radiusMiles: 5,
         now: at,
       });
       const phone = nextPhone();
@@ -570,6 +594,21 @@ export function createV1Door(
     clock.ms = TUESDAY;
     await openHandymanSession(business.contractorPhone);
     await prepareMessage(journey);
+    // This journey starts booked, so its fixture supplies the visit address before payment.
+    await withBusiness(db, business, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: business.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, play.jobId!)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: FIXTURE,
+        subjectId: play.jobId!,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `v1:booked-property:${play.jobId}`,
+        jobId: play.jobId!,
+      });
+    });
     await prepareDraft(play.jobId!);
     await approveOrEditQuote(
       db,
@@ -670,6 +709,76 @@ export function createV1Door(
 
   const act = async (beat: Beat, journey: Journey): Promise<void> => {
     switch (beat.do) {
+      case 'book': {
+        if (!play.jobId || !play.versionId) throw new Error('no approved quote to book');
+        await withBusiness(db, business, async (scope) => {
+          const view = await loadQuoteVersion(scope, play.versionId!);
+          if (!view || view.status !== 'approved') throw new Error('the quote is not approved');
+          const [lead] = await scope.tx
+            .select()
+            .from(schema.assignments)
+            .where(
+              and(
+                eq(schema.assignments.businessId, scope.businessId),
+                eq(schema.assignments.jobId, play.jobId!),
+              ),
+            );
+          if (!lead) throw new Error('no handyman');
+          const days = await capacityOverDays(
+            scope,
+            { contractorPartyId: lead.contractorPartyId, from: addDays(ukDay(now()), 1), days: 30 },
+            now(),
+          );
+          const day = startDays(days, onSiteMinutes(view.lines))[0];
+          if (!day) throw new Error('no available visit day');
+          const held = await holdSlot(
+            scope,
+            {
+              jobId: play.jobId!,
+              contractorPartyId: lead.contractorPartyId,
+              day,
+              slot: 'am',
+              minutes: onSiteMinutes(view.lines),
+              by: FIXTURE,
+            },
+            now(),
+          );
+          const { checkout } = await openCheckout(
+            scope,
+            {
+              jobId: play.jobId!,
+              quoteVersionId: view.id,
+              lines: pricedLinesOfQuote(view.lines),
+              bookingId: held.bookingId,
+              paymentOption: 'deposit_then_balance',
+              expiresAt: held.holdExpiresAt,
+              by: FIXTURE,
+            },
+            now(),
+          );
+          const providerReference = randomUUID();
+          await recordPaymentRequested(
+            scope,
+            {
+              checkoutId: checkout.id,
+              provider: 'fake',
+              providerReference,
+              payUrl: 'https://pay.example.invalid',
+              by: FIXTURE,
+            },
+            now(),
+          );
+          await settleCheckout(scope, {
+            provider: 'fake',
+            providerReference,
+            amountPence: checkout.amountPence,
+            receivedAt: now(),
+            by: FIXTURE,
+          });
+          await confirmBooking(scope, { bookingId: held.bookingId, by: FIXTURE }, now());
+        });
+        return;
+      }
       case 'change_date': {
         if (!play.jobId) throw new Error('no booked job');
         await withBusiness(db, business, async (scope) => {
@@ -709,7 +818,13 @@ export function createV1Door(
             [business.businessId, play.jobId],
           )
         )[0];
-        if (!open) throw new Error('there is no open offer to answer');
+        if (!open) {
+          const debug = await withBusiness(db, business, async (scope) => ({
+            needs: await jobNeeds(scope, play.jobId!),
+            fits: await matchJob(scope, { jobId: play.jobId! }, now()),
+          }));
+          throw new Error(`there is no open offer to answer for ${journey.id}: ${JSON.stringify(debug)}`);
+        }
         if (journey.id === 'lead-to-handyman-approved-quote') {
           const [timed] = await admin<{ customer_timeframe: { urgency: string; label: string } | null }>(
             'select customer_timeframe from jobs where id = $1',
@@ -896,7 +1011,10 @@ export function createV1Door(
       case 'run': {
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
-        if (journey.id === 'lead-to-handyman-approved-quote' && play.jobId) {
+        if (
+          ['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id) &&
+          play.jobId
+        ) {
           const [quote] = await admin<{ id: string }>(
             `select id from quotes where business_id = $1 and job_id = $2`,
             [business.businessId, play.jobId],
@@ -1021,7 +1139,68 @@ export function createV1Door(
         wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
         /now booked for/i.test(wire.body),
     );
+    const pack = play.jobId
+      ? (
+          await admin<{
+            title: string;
+            property_id: string | null;
+            address: { line1?: string };
+            scope: { summary?: string };
+          }>(
+            `select o.title, j.property_id, p.address, j.scope from jobs j
+       join objectives o on o.business_id = j.business_id and o.id = j.objective_id
+       left join properties p on p.business_id = j.business_id and p.id = j.property_id
+       where j.business_id = $1 and j.id = $2`,
+            [business.businessId, play.jobId],
+          )
+        )[0]
+      : null;
+    const ready = play.jobId
+      ? await withBusiness(db, business, async (scope) => {
+          const quote = (await loadCurrentQuoteVersions(scope, [play.jobId!])).get(play.jobId!);
+          const needs = await jobNeeds(scope, play.jobId!);
+          const fits = await matchJob(scope, { jobId: play.jobId! }, now());
+          const [offer] = await scope.tx
+            .select()
+            .from(schema.offers)
+            .where(and(eq(schema.offers.businessId, scope.businessId), eq(schema.offers.jobId, play.jobId!)));
+          return (
+            !!quote &&
+            onSiteMinutes(quote.lines) > 0 &&
+            quote.lines.some((line) =>
+              line.materials.some(
+                (material) => material.name && material.unitCostPence > 0 && material.quantity > 0,
+              ),
+            ) &&
+            !!needs.location &&
+            !!offer &&
+            fits.some(
+              (fit) =>
+                fit.contractorPartyId === offer.contractorPartyId &&
+                fit.distanceMiles !== null &&
+                fit.distanceMiles <= 5,
+            ) &&
+            !!(await serviceAddressOf(scope, play.jobId!))
+          );
+        })
+      : false;
+    const offerPackReady =
+      ready &&
+      !!pack &&
+      pack.title !== 'New enquiry' &&
+      !!pack.property_id &&
+      !!pack.address?.line1 &&
+      !!pack.scope.summary;
     return {
+      offerPackReady,
+      invoiceIssued: play.jobId
+        ? (
+            await admin<{ n: number }>(
+              `select count(*)::int n from invoices where business_id=$1 and job_id=$2`,
+              [business.businessId, play.jobId],
+            )
+          )[0]!.n > 0
+        : false,
       invoiceFeePence: fees,
       handymanNotified,
       received: mine.map((wire) => wire.body),
@@ -1044,12 +1223,14 @@ export function createV1Door(
       play = fresh();
       clock.ms = TUESDAY;
       currentText = '';
+      if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
       if (journey.fixture === 'offer-chain') await prepareOffers();
       else if (journey.fixture === 'draft-quote') await prepareDraft();
       else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
-      if (journey.id === 'lead-to-handyman-approved-quote') await prepareLeadOffer();
+      if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
+        await prepareLeadOffer();
       if (journey.id === 'web-form-lead')
         await withBusiness(db, business, async (scope) => {
           const id = randomUUID();

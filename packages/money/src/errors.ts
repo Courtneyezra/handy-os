@@ -119,6 +119,12 @@ export class NoCompletionPhotoError extends MoneyRuleError {
 }
 
 /** Closing records the job on its property, so a job with no property cannot be closed. */
+export class ServiceAddressRequiredError extends MoneyRuleError {
+  constructor(jobId: string) {
+    super(`job ${jobId} needs a full service address before billing`);
+  }
+}
+
 export class JobHasNoPropertyError extends MoneyRuleError {
   constructor(jobId: string) {
     super(`job ${jobId} has no property: a finished job is recorded on the property it was done at`);

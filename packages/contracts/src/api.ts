@@ -158,7 +158,22 @@ export type EventActorKind = (typeof EVENT_ACTOR_KINDS)[number];
 export const JobSheet = z.object({
   job: JobCard,
   viewer: z.enum(JOB_VIEWERS),
-  scope: z.object({ summary: z.string().nullable(), version: z.number().int().min(1) }),
+  scope: z.object({
+    summary: z.string().nullable(),
+    version: z.number().int().min(1),
+    /** Quote work before booking creates executable tasks. Time is a suggestion the handyman can edit. */
+    lines: z
+      .array(
+        z.object({
+          description: z.string(),
+          minutes,
+          aiMinutes: minutes.nullable(),
+          assumptions: z.array(z.string()),
+          notIncluded: z.array(z.string()),
+        }),
+      )
+      .optional(),
+  }),
   tasks: z.array(
     z.object({
       taskId: id,
@@ -174,6 +189,7 @@ export const JobSheet = z.object({
       name: z.string(),
       quantity: z.number().nonnegative().nullable(),
       unit: z.string().nullable(),
+      unitCostPence: z.number().int().nonnegative().optional(),
     }),
   ),
   /**
@@ -806,6 +822,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'quote_changed',
   'already_accepted',
   'payment_in_progress',
+  'service_address_required',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 

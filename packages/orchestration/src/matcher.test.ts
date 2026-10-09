@@ -1,3 +1,5 @@
+import { projectEnquiry, recordFact } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { eq } from 'drizzle-orm';
 /**
  * Who a job is put to: skills, area and availability decide it, nearest first, and nothing a
@@ -115,6 +117,21 @@ it('uses draft on-site time for matching without tasks', async () => {
       by,
     }),
   );
+  const { file, turn } = openConversation({
+    personId: seeded.first.parties.customer,
+    text: 'Repair tap at NG1 1AA',
+  });
+  for (const [key, value] of [
+    ['job_type', 'Repair tap'],
+    ['location', 'NG1 1AA'],
+  ])
+    recordFact(file, {
+      key: key!,
+      value: value!,
+      source: { kind: 'thread', turnId: turn.id },
+      by: 'scoping',
+    });
+  await inFirst((scope) => projectEnquiry(scope, { jobId, file, by, location: TEST_CENTRE }));
   const draft = await draftQuoteFromIntake(
     t.db,
     seeded.first,
@@ -156,12 +173,10 @@ describe('area', () => {
     expect(candidates[2]?.distanceMiles).toBeNull();
   });
 
-  it('cannot refuse on distance a job whose address has not been placed', async () => {
+  it('leaves an unplaced service location for Ben instead of guessing an area fit', async () => {
     const skill = newSkill();
-    const who = await handyman({ skills: [skill], base: milesNorth(40), radiusMiles: 1 });
-    expect(await match(await job({ skills: [skill], location: null }))).toMatchObject([
-      { contractorPartyId: who, distanceMiles: null },
-    ]);
+    await handyman({ skills: [skill], base: milesNorth(40), radiusMiles: 1 });
+    expect(await match(await job({ skills: [skill], location: null }))).toEqual([]);
   });
 
   it('measures in a straight line, in miles', () => {
