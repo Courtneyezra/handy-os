@@ -158,3 +158,26 @@ export function runningFineLabel(count: number): string {
     ? '1 job is running fine and is not shown.'
     : `${count} jobs are running fine and are not shown.`;
 }
+
+/** The founder's plain size scale, ported from OfferVariants; this describes time, never prices it. */
+const halfWords = (value: number): string => (value % 1 ? `${Math.floor(value)}½` : String(value));
+export function workWords(minutes: number): string {
+  if (minutes < 60) return "under an hour's work";
+  if (minutes <= 180) {
+    const hours = Math.round(minutes / 30) / 2;
+    return hours === 1 ? "an hour's work" : `${halfWords(hours)} hours' work`;
+  }
+  if (minutes <= 300) return "half a day's work";
+  if (minutes <= 540) return "a full day's work";
+  return `${halfWords(Math.round(minutes / 240) / 2)} days' work`;
+}
+export function sizeWords(minutes: number): string {
+  if (minutes < 60) return 'Under an hour';
+  if (minutes <= 180) {
+    const hours = Math.round(minutes / 30) / 2;
+    return hours === 1 ? 'About an hour' : `About ${halfWords(hours)} hours`;
+  }
+  if (minutes <= 300) return 'Half a day';
+  if (minutes <= 540) return 'A full day';
+  return `${halfWords(Math.round(minutes / 240) / 2)} days`;
+}

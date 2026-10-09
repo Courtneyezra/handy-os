@@ -52,7 +52,7 @@ const populated = {
 describe('the suggested day', () => {
   it('shows the day, his pay against the aim, and the drive between jobs', async () => {
     renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
-    expect(await screen.findByRole('heading', { name: 'Suggested day' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(screen.getByText(/£125.00 towards £200.00/)).toBeInTheDocument();
     expect(screen.getByText('Hang three internal doors')).toBeInTheDocument();
     expect(screen.getByText('4h · Nottingham NG2')).toBeInTheDocument();

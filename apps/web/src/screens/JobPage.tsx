@@ -4,7 +4,8 @@
  * quote of his, shows the quote to check; anything else (booked, finished, or a viewer who is not
  * the handyman) is the job sheet, unchanged.
  */
-import { useState } from 'react';
+import { OfferAccepted } from '@handy-os/ui';
+import { useCallback, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -34,9 +35,15 @@ export function JobPage({
   const now = useNow(1_000);
   // Held here, not read off the work: the offer drops out of his work the moment it is answered.
   const [accepted, setAccepted] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+  const finishAcceptance = useCallback(() => {
+    setCelebrating(false);
+    setAccepted(true);
+  }, []);
   const [closed, setClosed] = useState(false);
 
   if (!handyman) return sheet;
+  if (celebrating) return <OfferAccepted onContinue={finishAcceptance} />;
   if (accepted) return <QuoteApproval jobId={jobId} fallback={sheet} />;
   if (closed)
     return (
@@ -66,7 +73,7 @@ export function JobPage({
         key={offer.offerId}
         offer={offer}
         now={now}
-        onAccepted={() => setAccepted(true)}
+        onAccepted={() => setCelebrating(true)}
         onDeclined={() => navigate('/work')}
         onClosed={() => setClosed(true)}
       />

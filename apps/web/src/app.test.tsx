@@ -38,15 +38,16 @@ describe('a handyman', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');
-    expect(navLabels()).toEqual(['My work', 'Suggested day']);
     expect(screen.getByText('Test Handyman')).toBeInTheDocument();
-    expect(screen.getAllByText('Handy Services').length).toBeGreaterThan(0);
-    const bar = screen.getByRole('navigation', { name: 'Main, on a phone' });
+    const bar = screen.getByRole('navigation', { name: 'Your app' });
     expect(
       within(bar)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['My work', 'Suggested day']);
+    ).toEqual(['Work', 'Today']);
+    expect(within(bar).getByRole('link', { name: 'Work' })).toHaveAttribute('aria-current', 'page');
+    expect(within(bar).queryByRole('link', { name: 'Messages' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Picks|Profile/ })).not.toBeInTheDocument();
   });
 
   it('finds no screen at the desk’s addresses, and the desk’s routes are never asked', async () => {
@@ -197,7 +198,7 @@ describe('when the API cannot answer', () => {
 });
 
 describe('signing out', () => {
-  it('is in the header for whoever is signed in', async () => {
+  it('opens from the handyman account sheet', async () => {
     const signOut = vi.fn(async () => {});
     renderApp({
       session: fakeSignedIn({ signOut }),
@@ -206,7 +207,9 @@ describe('signing out', () => {
         ...answer('handymanWork', { offers: [offerCard(1)], toApprove: [], quoted: [], booked: [] }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Your account: profile and sign out' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Test Person');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(signOut).toHaveBeenCalledOnce();
   });
 });

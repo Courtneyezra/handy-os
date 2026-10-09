@@ -31,10 +31,10 @@ describe('the handyman’s work', () => {
     });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      'New offers',
-      'Quotes to check',
-      'Booked',
-      'With the customer',
+      'New offers1',
+      'Quotes to check1',
+      'With the customer1',
+      'Booked1',
     ]);
 
     const card = within(section('New offers')).getByRole('link');
@@ -43,8 +43,7 @@ describe('the handyman’s work', () => {
     expect(card).toHaveTextContent('Nottingham NG2');
     expect(card).toHaveTextContent('£96.00');
     expect(card).toHaveTextContent('No rush');
-    expect(card).toHaveTextContent('20 min left');
-    expect(card.querySelector('svg')).toBeNull();
+    expect(within(card).getByRole('img', { name: /20 minutes/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
 
     expect(within(section('Quotes to check')).getByRole('link')).toHaveAttribute(

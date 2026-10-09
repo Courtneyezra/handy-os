@@ -11,6 +11,62 @@ export interface MediaItem {
   label: string;
 }
 
+function AutoVideo({ item }: { item: MediaItem }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [paused, setPaused] = useState(true);
+  const [manualPause, setManualPause] = useState(false);
+  useEffect(() => {
+    const node = video.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting && !manualPause && !reduced.matches) {
+          void node.play().catch(() => setPaused(true));
+        } else node.pause();
+      },
+      { threshold: 0.6 },
+    );
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      node.pause();
+    };
+  }, [manualPause]);
+  return (
+    <>
+      <video
+        ref={video}
+        src={item.url}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        aria-label={item.label}
+        onPlay={() => setPaused(false)}
+        onPause={() => setPaused(true)}
+      />
+      <button
+        type="button"
+        className="hs-media-play"
+        aria-label={`${paused ? 'Play' : 'Pause'} ${item.label.toLowerCase()}`}
+        onClick={() => {
+          if (!video.current) return;
+          if (paused) {
+            setManualPause(false);
+            void video.current.play().catch(() => setPaused(true));
+          } else {
+            setManualPause(true);
+            video.current.pause();
+          }
+        }}
+      >
+        {paused ? 'Play' : 'Pause'}
+      </button>
+    </>
+  );
+}
+
 function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -59,7 +115,8 @@ function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   );
 }
 
-export function MediaStrip({ items }: { items: MediaItem[] }) {
+export function MediaStrip({ items, hero = false }: { items: MediaItem[]; hero?: boolean }) {
+  const [active, setActive] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const item = open === null ? null : items[open];
@@ -82,32 +139,58 @@ export function MediaStrip({ items }: { items: MediaItem[] }) {
   if (!items.length) return null;
   return (
     <>
-      <ul className="hs-media">
-        {items.map((entry, index) => (
-          <li key={entry.url}>
-            <button
-              type="button"
-              className="hs-media-t"
-              aria-label={`Enlarge ${entry.label.toLowerCase()}`}
-              onClick={(event) => {
-                opener.current = event.currentTarget;
-                setOpen(index);
-              }}
-            >
-              {entry.kind === 'video' ? (
-                <>
-                  <video src={entry.url} preload="metadata" muted playsInline tabIndex={-1} aria-hidden />
-                  <span className="hs-media-v" aria-hidden="true">
-                    Video
-                  </span>
-                </>
-              ) : (
-                <img src={entry.url} alt="" />
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className={hero ? 'hs-media-hero' : undefined}>
+        <ul
+          className={hero ? 'hs-media hs-media-swipe' : 'hs-media'}
+          onScroll={(event) => {
+            if (hero) setActive(Math.round(event.currentTarget.scrollLeft / event.currentTarget.clientWidth));
+          }}
+        >
+          {items.map((entry, index) => (
+            <li key={entry.url}>
+              {hero && entry.kind === 'video' && <AutoVideo item={entry} />}
+              <button
+                type="button"
+                className="hs-media-t"
+                aria-label={`Enlarge ${entry.label.toLowerCase()}`}
+                onClick={(event) => {
+                  opener.current = event.currentTarget;
+                  setOpen(index);
+                }}
+              >
+                {hero ? (
+                  entry.kind === 'photo' ? (
+                    <img src={entry.url} alt="" />
+                  ) : (
+                    <span className="hs-sr">Full screen</span>
+                  )
+                ) : entry.kind === 'video' ? (
+                  <>
+                    <video src={entry.url} preload="metadata" muted playsInline tabIndex={-1} aria-hidden />
+                    <span className="hs-media-v" aria-hidden="true">
+                      Video
+                    </span>
+                  </>
+                ) : (
+                  <img src={entry.url} alt="" />
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {hero && (
+          <>
+            <span className="hs-media-count">
+              {active + 1} / {items.length}
+            </span>
+            <div className="hs-media-dots" aria-hidden="true">
+              {items.map((entry, index) => (
+                <i key={entry.url} className={index === active ? 'on' : undefined} />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
       {item && <Viewer item={item} onClose={shut} />}
     </>
   );

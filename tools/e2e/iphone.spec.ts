@@ -32,13 +32,20 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '03-customer-deposit-booked');
   await person(page, 'visit');
   await page.goto('/day');
-  await expect(page.getByRole('heading', { name: /day/i }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /today/i }).first()).toBeVisible();
   await shot(page, info, '04-handyman-day');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
+  await page.getByRole('link', { name: 'Message', exact: true }).tap();
+  await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Need access', exact: true }).tap();
+  await expect(page.getByText('Sent. She sees it from the Handy number.')).toBeVisible();
+  await shot(page, info, 'handyman-conversation');
+  await page.getByRole('link', { name: 'Back', exact: true }).tap();
   await page.getByRole('button', { name: "I'm on my way" }).tap();
   await shot(page, info, '05-handyman-on-way');
   await page.getByRole('button', { name: "I've arrived" }).tap();
   await shot(page, info, '06-handyman-arrived');
+  await page.getByText('Found more work', { exact: true }).tap();
   await page.getByLabel('What else is needed').fill('Fit an extra shelf');
   await page.getByRole('button', { name: 'Send the extra work' }).tap();
   await expect(page.getByText('Sent. She gets a fixed price to accept before you start.')).toBeVisible();
@@ -59,6 +66,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
       'base64',
     ),
   };
+  await page.getByText('Add a receipt', { exact: true }).tap();
   await page.getByLabel('Material name').fill('Synthetic fixings');
   await page.getByLabel('Quantity', { exact: true }).fill('1');
   await page.getByLabel('What you paid for each, in pounds').fill('2');
@@ -102,6 +110,27 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await expect(page.getByRole('button', { name: 'Accept job' })).toHaveCount(0);
   await shot(page, info, 'handyman-offer-accepted');
   await page.goto(`/jobs/${fixture.draft.jobId}`);
+  await expect(page.getByRole('heading', { name: /Your pay/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Messages', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Not sure|Visit/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'More time', exact: true }).tap();
+  await page.getByRole('button', { name: 'Less time', exact: true }).tap();
+  const material = page.getByRole('button', { name: /^Edit materials for/ });
+  const firstMaterialY = (await material.boundingBox())!.y;
+  await material.tap();
+  const materialsSheet = page.getByRole('dialog', { name: 'Materials' });
+  await expect(materialsSheet).toBeVisible();
+  await expect(materialsSheet.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await shot(page, info, 'handyman-materials-sheet');
+  await materialsSheet.getByRole('button', { name: 'Done', exact: true }).tap();
+  await expect(material).toBeFocused();
+  await shot(page, info, 'handyman-quote-line');
+  while (await page.getByRole('button', { name: 'Next line', exact: true }).isVisible()) {
+    await page.getByRole('button', { name: 'Next line', exact: true }).tap();
+    await expect(material).toBeVisible();
+    expect(Math.abs((await material.boundingBox())!.y - firstMaterialY)).toBeLessThan(2);
+  }
+  await page.getByRole('button', { name: 'Review quote', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeVisible();
   await shot(page, info, 'handyman-check-quote');
   await page.getByRole('button', { name: 'Send quote', exact: true }).tap();

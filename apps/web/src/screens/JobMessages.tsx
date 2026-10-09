@@ -103,7 +103,7 @@ export function JobMessages({ jobId }: { jobId: string }) {
           </Message>
         ))
       )}
-      <div className="hs-row">
+      <div className="hs-thread-presets">
         {view.presets.map((preset) => (
           <Button
             key={preset.id}

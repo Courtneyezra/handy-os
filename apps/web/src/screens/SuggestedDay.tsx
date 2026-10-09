@@ -10,6 +10,7 @@ import { LIVE_REFRESH_MS, useOfferAnswer, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, plural, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
+import { JobSheet } from './JobSheet';
 import { Empty, Failed, Loading } from '../ui/states';
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -57,7 +58,7 @@ export function SuggestedDay() {
   return (
     <div className="hs-stack">
       <PageTitle
-        title="Suggested day"
+        title="Today"
         about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
       />
       <Meter
@@ -102,6 +103,26 @@ export function SuggestedDay() {
               return next && next.driveMinutesBefore > 0 ? `${next.driveMinutesBefore} min drive` : '';
             })}
           />
+          <section aria-label="Your stops" className="hs-stack">
+            {stops.map((stop, index) =>
+              stop.state === 'offer' ? (
+                <Link key={stop.jobId} href={`/jobs/${stop.jobId}`} className="hs-btn hs-btn-ghost">
+                  Open offer: {stop.title}
+                </Link>
+              ) : (
+                <details
+                  key={stop.jobId}
+                  className="hs-disc"
+                  open={
+                    index === stops.findIndex((candidate) => candidate.state !== 'offer') ? true : undefined
+                  }
+                >
+                  <summary>{stop.title} · open job</summary>
+                  <JobSheet jobId={stop.jobId} backHref="/day" />
+                </details>
+              ),
+            )}
+          </section>
           {!view.withinDriveLimit && <p>A drive on this day is over the {view.maxDriveMinutes} min limit.</p>}
           {openOffers.length > 0 && (
             <Button onClick={acceptOpen} busy={answer.isPending}>

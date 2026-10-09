@@ -6,10 +6,10 @@
  */
 import type { JobSheet, OfferCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { Button, OfferClock } from '@handy-os/ui';
+import { Button, Card, HandymanChip, OfferClock } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
-import { dayTimeLabel, minutesLabel, plural } from '../lib/format';
+import { plural, sizeWords, workWords } from '../lib/format';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 
 export function secondsLeft(offer: OfferCard, now: Date): number {
@@ -56,9 +56,7 @@ export function JobOffer({
   // Read for the photos and the scope. The street address is never shown while he is only offered
   // the job, so the sheet's visit is not read here at all.
   const sheet = useRoute('jobSheet', { jobId: job.jobId });
-  const day = useRoute('handymanDay');
   const answer = useOfferAnswer(onClosed);
-  const stop = day.data?.stops.find((candidate) => candidate.offerId === offer.offerId);
   const media = sheet.data ? mediaOf(sheet.data) : [];
   const points = sheet.data ? scopePoints(sheet.data) : [];
 
@@ -76,69 +74,69 @@ export function JobOffer({
   };
 
   return (
-    <section aria-label="New job offer" className="hs-int hs-dark hs-body">
+    <section aria-label="New job offer" className="hs-offer">
       <Link href="/work" className="hs-tap">
         Back to my work
       </Link>
-      <h1 className="hs-pay">
-        <span className="hs-pay-lab">You earn</span>{' '}
-        <span className="hs-pay-amt">{formatPence(offer.payPence)}</span>
-      </h1>
-      <p className="hs-note">Materials you buy are paid back against a receipt. Paid after sign-off.</p>
-      <h2 className="hs-title" title={job.title}>
-        {job.title}
-      </h2>
-      {job.customerTimeframe && <p className="hs-note">{job.customerTimeframe.label}</p>}
-      <OfferClock seconds={secondsLeft(offer, now)} total={offer.workingSecondsTotal} paused={offer.paused} />
-      <dl className="hs-facts">
-        {job.area && (
-          <div className="hs-fact">
-            <dt>Where</dt>
-            <dd>
-              {job.area}
-              {distanceMiles !== null && `, about ${plural(distanceMiles, 'mile')} away`}
-            </dd>
-          </div>
-        )}
-        {stop && (
-          <div className="hs-fact">
-            <dt>Proposed</dt>
-            <dd>{dayTimeLabel(stop.startAt)}</dd>
-          </div>
-        )}
-        {/* The customer's own timeframe goes here once the API sends it. Nothing is made up before then. */}
-        {job.estimatedMinutes !== null && (
-          <div className="hs-fact">
-            <dt>Time</dt>
-            <dd>About {minutesLabel(job.estimatedMinutes)}</dd>
-          </div>
-        )}
-      </dl>
       {media.length > 0 && (
-        <section aria-labelledby="offer-sent" className="hs-block">
-          <h2 id="offer-sent" className="hs-ey">
-            From the customer
-          </h2>
-          <MediaStrip items={media} />
+        <section aria-label="From the customer" className="hs-offer-hero">
+          <MediaStrip items={media} hero />
         </section>
       )}
-      {points.length > 0 && (
-        <section aria-labelledby="offer-scope" className="hs-block">
-          <h2 id="offer-scope" className="hs-ey">
-            The job
-          </h2>
-          <ul className="hs-points">
-            {points.map((point, index) => (
-              <li key={index}>{point}</li>
+      <div className="hs-offer-price">
+        <div>
+          <h1 className="hs-pay">
+            <span className="hs-pay-lab">About</span>{' '}
+            <span className="hs-pay-amt">{formatPence(offer.payPence)}</span>
+          </h1>
+          {job.estimatedMinutes !== null && (
+            <p className="hs-work-words">for {workWords(job.estimatedMinutes)}</p>
+          )}
+        </div>
+        {offer.paused ? (
+          <HandymanChip>Paused until 8am</HandymanChip>
+        ) : (
+          <OfferClock
+            className="hs-clock-compact"
+            seconds={secondsLeft(offer, now)}
+            total={offer.workingSecondsTotal}
+          />
+        )}
+      </div>
+      <p className="hs-mut">
+        {[
+          job.area,
+          distanceMiles !== null ? `about ${plural(distanceMiles, 'mile')} away` : null,
+          job.customerTimeframe?.label,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      <Card className="hs-offer-summary">
+        <h2 title={job.title}>{job.title}</h2>
+        {sheet.data && <p className="hs-ey">AI summary · {plural(sheet.data.tasks.length, 'job')}</p>}
+        {points.length > 0 && (
+          <section aria-label="The job">
+            <ul className="hs-points">
+              {points.map((point, index) => (
+                <li key={index}>{point}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {sheet.data && (
+          <ul>
+            {sheet.data.tasks.slice(0, 2).map((task) => (
+              <li key={task.taskId} className="hs-row hs-sp">
+                <span>{task.title}</span>
+                {task.estimatedMinutes !== null && (
+                  <span className="hs-tiny hs-mut">{sizeWords(task.estimatedMinutes)}</span>
+                )}
+              </li>
             ))}
           </ul>
-        </section>
-      )}
-      <p>
-        <Link href="/day" className="hs-tap">
-          See how it fits your day
-        </Link>
-      </p>
+        )}
+      </Card>
       {answer.isError && !offerClosed(answer.error) && (
         <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
       )}
