@@ -390,6 +390,7 @@ export function ExceptionCard({
   const kind = KINDS[item.kind];
   const context = contextOf(item, now);
   const actions = actionsFor(item, canManage);
+  const handymen = item.kind === 'unassigned' || item.kind === 'held' ? (item.handymen ?? []) : [];
   const action = useExceptionAction();
   const [failed, setFailed] = useState(false);
   const [nobodyNew, setNobodyNew] = useState(false);
@@ -457,7 +458,7 @@ export function ExceptionCard({
               />
             </label>
           )}
-          {item.kind === 'unassigned' && actions.some((next) => next.needs === 'handyman') && (
+          {actions.some((next) => next.needs === 'handyman') && (
             <label className="hs-stack">
               Handyman
               <select
@@ -466,7 +467,7 @@ export function ExceptionCard({
                 className="hs-field"
               >
                 <option value="">Choose a handyman</option>
-                {item.handymen.map((person) => (
+                {handymen.map((person) => (
                   <option key={person.partyId} value={person.partyId}>
                     {person.name}
                   </option>

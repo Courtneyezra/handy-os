@@ -63,15 +63,31 @@ describe('the exceptions queue', () => {
     expect(screen.queryByText('The customer has not had it.')).toBeNull();
   });
 
-  it('lets Ben place or reoffer an accepted job held for review', async () => {
-    renderApp({
+  it('lets Ben select and assign a handyman for an accepted job held for review', async () => {
+    const candidates = unassigned(6, 90, []);
+    if (candidates.kind !== 'unassigned') throw new Error('expected candidates');
+    const item = { ...held, reason: 'accepted_offer_review', handymen: candidates.handymen };
+    const pick = candidates.handymen[0]!;
+    const { calls } = renderApp({
       answers: {
         ...ME,
-        ...answer('deskExceptions', { items: [{ ...held, reason: 'accepted_offer_review' }] }),
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('reassignException', { id: item.id, outcome: 'assigned' }, { exceptionId: item.id }),
       },
     });
-    expect(await screen.findByRole('button', { name: 'Assign' })).toBeVisible();
+    const assign = await screen.findByRole('button', { name: 'Assign' });
+    expect(assign).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Offer it round again' })).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText('Handyman'), pick.partyId);
+    expect(assign).toBeEnabled();
+    await userEvent.click(assign);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: pathOf('reassignException', { exceptionId: item.id }),
+        method: 'POST',
+        body: { contractorPartyId: pick.partyId },
+      }),
+    );
   });
   it('lists what needs him in the order it came, numbered, saying how long each has waited', async () => {
     renderApp({

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { conversationOf } from '@handy-os/comms';
-import { systemActor } from '@handy-os/contracts';
+import { ExceptionsView, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -15,6 +15,7 @@ import { createParty, loadPrincipal } from '@handy-os/identity';
 import { respondToOffer, startOfferChain, reviewAcceptedAssignment } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { reassignDeskException } from './actions/exceptions';
+import { exceptionsQueue } from './views/desk';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -71,8 +72,16 @@ async function waiting() {
 describe('accepted-offer review in Ben’s queue', () => {
   it('places the held job with another handyman and closes the assistance card', async () => {
     const f = await waiting();
+    const view = ExceptionsView.parse(
+      await withBusiness(t.db, f.operator, (scope) => exceptionsQueue(scope, f.now)),
+    );
+    const card = view.items.find((item) => item.id === f.key);
+    expect(card).toMatchObject({ kind: 'held', reason: 'accepted_offer_review' });
+    if (card?.kind !== 'held') throw new Error('expected accepted-review card');
+    const pick = card.handymen?.find((candidate) => candidate.partyId === f.next);
+    expect(pick).toBeDefined();
     expect(
-      await reassignDeskException(t.db, f.operator, f.key, { contractorPartyId: f.next }, f.now),
+      await reassignDeskException(t.db, f.operator, f.key, { contractorPartyId: pick!.partyId }, f.now),
     ).toMatchObject({ outcome: 'assigned' });
     const leads = await t.admin<{ contractor_party_id: string; released_reason: string | null }>(
       'select contractor_party_id, released_reason from assignments where business_id = $1 and job_id = $2 order by assigned_at',

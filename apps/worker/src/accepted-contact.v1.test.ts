@@ -350,6 +350,60 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
     expect(providers.messaging.sent).toHaveLength(1);
   });
 
+  it.each(['retained', 'reassigned', 'declined'] as const)(
+    'checks the current lead before delayed SMS fallback after the assignment is %s',
+    async (transition) => {
+      const f = await fixture();
+      await f.writes('Here are the details.');
+      await f.answer('accepted');
+      const providers = createFakeProviders(randomUUID());
+      const sent = await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'contractor.message',
+          approver: partyActor(f.handyman),
+          toPartyId: f.customer,
+          jobId: f.jobId,
+          body: 'Happy to help with the tap.',
+          idempotencyKey: randomUUID(),
+        },
+        { providers, now: () => NOW },
+      );
+      expect(sent.outcome).toBe('sent');
+      if (sent.outcome !== 'sent') throw new Error('expected initial WhatsApp send');
+      if (transition === 'declined') await f.answer('declined');
+      if (transition === 'reassigned') {
+        const operator = (await f.principal(business.parties.operator))!;
+        await inside((scope) =>
+          reassignAcceptedJob(
+            scope,
+            {
+              jobId: f.jobId,
+              contractorPartyId: f.next,
+              by: operator,
+            },
+            NOW,
+          ),
+        );
+      }
+      const report = await deliveryReported(
+        t.db,
+        business,
+        {
+          deliveryId: sent.deliveryId!,
+          status: 'failed',
+          code: 63024,
+        },
+        { providers, now: () => NOW },
+      );
+      expect(report.outcome).toBe(transition === 'retained' ? 'fell_back' : 'failed');
+      expect(providers.messaging.sent.map((message) => message.channel)).toEqual(
+        transition === 'retained' ? ['whatsapp', 'sms'] : ['whatsapp'],
+      );
+    },
+  );
+
   it('transfers both directions once before booking; stale AI cannot send', async () => {
     const f = await fixture();
     const first = await f.writes('Here are the details.');

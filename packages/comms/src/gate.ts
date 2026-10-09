@@ -726,6 +726,12 @@ async function guardedDelivery(
         ),
       )
       .for('update');
+    if (
+      plan.entry.actor.is === 'party' &&
+      plan.entry.actor.assignedToCustomer &&
+      !(await approverMaySend(scope, plan.entry, plan.approver, plan.partyId, plan.jobId ?? undefined))
+    )
+      return { attempts: [], sent: null };
     const contact = await conversationControl(scope, plan.conversationId);
     if (
       contact.control === 'human' &&
