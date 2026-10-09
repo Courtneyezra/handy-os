@@ -119,6 +119,7 @@ export async function addTestHandyman(
 
 export interface TestJob {
   customerPartyId: string;
+  postcode?: string;
   priced?: boolean;
   skills: readonly string[];
   accreditations?: readonly string[];
@@ -147,6 +148,7 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       id: propertyId,
       businessId,
       address: { line1: '2 Test Street', town: 'Nottingham' },
+      postcode: job.postcode,
       dedupeKey: `test-${propertyId}`,
       latitude: location?.latitude ?? null,
       longitude: location?.longitude ?? null,

@@ -55,7 +55,11 @@ const inputs: ManualQuoteRequest = {
   ],
 };
 const newJob = () =>
-  addTestJob(t.db, seeded.first, { customerPartyId: seeded.first.parties.customer, skills: ['general'] });
+  addTestJob(t.db, seeded.first, {
+    customerPartyId: seeded.first.parties.customer,
+    skills: ['general'],
+    postcode: 'NG1 1AA',
+  });
 const files = memoryObjectStore({ durability: 'stored' });
 function app(handyman?: string, extras: Partial<Parameters<typeof createApp>[0]> = {}) {
   return createApp({
