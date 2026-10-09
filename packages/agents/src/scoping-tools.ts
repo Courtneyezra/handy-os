@@ -201,7 +201,7 @@ export function readiness(file: CaseFile): { ready: boolean; missing: string[] }
 }
 
 /**
- * A job from a call alone that the customer was asked about once and has not confirmed goes on
+ * An unconfirmed call job that the customer was asked about once and has not confirmed goes on
  * Ben's list as its own item (answer 201's note), so the file is never silently stuck without a
  * quote; the desk never asks them a second time (`nextQuestion`). Raised once, and released by the
  * desk once the file is ready or a quote exists; once released for a call job, never raised again

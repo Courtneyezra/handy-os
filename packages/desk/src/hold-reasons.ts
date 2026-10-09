@@ -210,7 +210,7 @@ export const QUOTE_CHASE_CARD = 'quote_chase:';
 /** How the card for a postcode that arrived after the quote went out opens (answer 175; the page's `§nets` R11): the sent quote is never changed by the desk. */
 export const POSTCODE_AFTER_SEND_CARD = 'postcode_after_send:';
 
-/** How the card for a job taken from a call alone opens once the customer was asked about it once and has not confirmed it (answers 186, 201; scoping-tools.ts `callJobCard`): no quote drafts, and the desk never asks again. */
+/** How the card for an unconfirmed call job opens once the customer was asked about it once and has not confirmed it (answers 186, 201; scoping-tools.ts `callJobCard`): no quote drafts, and the desk never asks again. */
 export const CALL_JOB_CARD = 'call_job_unconfirmed:';
 
 /** How the card for a turn that is not from a customer opens, so the sender's later messages note onto that one card (desk.ts). */

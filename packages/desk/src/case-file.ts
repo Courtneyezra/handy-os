@@ -313,7 +313,7 @@ export type FactSource =
       kind: 'thread';
       turnId: string;
       carried?: true;
-      /** Confirmed live call facts; supersedes asking the same question again. */ callConfirmed?: true;
+      /** Call facts confirmed by Ben or the evidenced post-call reading; no repeated question. */ callConfirmed?: true;
     }
   | { kind: 'quote_line'; quoteRef: string; line: string }
   | { kind: 'knowledge_base'; entryId: string }
