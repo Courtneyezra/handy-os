@@ -7,7 +7,7 @@
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Avatar, Button, OutlineIcon, RoundButton, Sheet, TimeStepper, Wordmark } from '@handy-os/ui';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, workWords } from '../lib/format';
@@ -404,6 +404,11 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
     setRemovedDrafts([]);
   }
 
+  useLayoutEffect(() => {
+    const node = track.current;
+    if (node) node.scrollLeft = page * node.clientWidth;
+  }, [page, view.versionId, drafts.length]);
+
   const locked = !view.editable || decide.data != null;
   const body = useMemo(() => decisionBody(view, drafts), [view, drafts]);
   const changed = 'lines' in body;
@@ -471,8 +476,6 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
 
   const go = (next: number) => {
     setPage(next);
-    const node = track.current;
-    if (node) node.scrollLeft = next * node.clientWidth;
   };
   const review = page >= drafts.length;
   return (

@@ -3,7 +3,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { meAs } from '../test/fixtures';
+import { meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
@@ -50,6 +50,33 @@ const populated = {
 };
 
 describe('the suggested day', () => {
+  it.each(['on_my_way', 'arrived', 'complete'] as const)(
+    'expands the current or next stop when the later job is %s',
+    async (step) => {
+      const earlier = {
+        ...populated.stops[1]!,
+        jobId: DOORS,
+        title: 'Earlier job',
+        startAt: '2026-10-06T08:00:00.000Z',
+      };
+      const later = { ...populated.stops[1]!, title: 'Later job' };
+      renderApp({
+        at: '/day',
+        answers: {
+          ...ME,
+          ...answer('handymanDay', { ...populated, stops: [earlier, later] }),
+          ...answer('jobSheet', sheet({ progress: { day: populated.day, step: 'complete' } }), {
+            jobId: DOORS,
+          }),
+          ...answer('jobSheet', sheet({ progress: { day: populated.day, step } }), { jobId: GROUT }),
+        },
+      });
+      const summary = await screen.findByText('Later job · open job');
+      await waitFor(() => expect(summary.closest('details')?.open).toBe(step !== 'complete'));
+      expect(screen.getByText('Earlier job · open job').closest('details')?.open).toBe(false);
+    },
+  );
+
   it('shows the day, his pay against the aim, and the drive between jobs', async () => {
     renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();

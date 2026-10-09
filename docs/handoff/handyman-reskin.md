@@ -30,7 +30,7 @@ conversation is linked only when the returned sheet includes a live visit.
 
 Conversation retains the existing presets, outbound guards, retries and disabled free text
 when the window is shut. Today retains every routed stop, drive and aim figure, expands the
-first accepted stop, and uses the existing task photos, receipts, extra work and completion
+job under way from the existing job-sheet progress, or the next upcoming accepted stop, and uses the existing task photos, receipts, extra work and completion
 gate. Receipts and extra work sit behind disclosures.
 
 Omitted pending the gap document's Data, Backend or Ruling work: Messages inbox, Picks/profile,

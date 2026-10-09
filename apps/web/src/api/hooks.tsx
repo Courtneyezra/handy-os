@@ -3,6 +3,7 @@ import {
   QueryClient,
   useMutation,
   useQuery,
+  useQueries,
   useQueryClient,
   type UseMutationResult,
   type UseQueryResult,
@@ -43,6 +44,17 @@ export function useRoute<K extends ApiRouteKey>(
 ): UseQueryResult<ApiResponse<K>, Error> {
   const client = useApiClient();
   return useQuery({ queryKey: [key, params ?? null], queryFn: () => client.get(key, params), ...options });
+}
+
+export function useJobSheets(jobIds: readonly string[]) {
+  const client = useApiClient();
+  return useQueries({
+    queries: jobIds.map((jobId) => ({
+      queryKey: ['jobSheet', { jobId }],
+      queryFn: () => client.get('jobSheet', { jobId }),
+      refetchInterval: LIVE_REFRESH_MS,
+    })),
+  });
 }
 
 /** Post to one route of the contract; once it has answered, the routes it changes are read again. */

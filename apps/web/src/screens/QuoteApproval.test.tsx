@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The handyman checks a quote: the steps, the materials, his pay, and nothing the customer pays. */
 import { webcrypto } from 'node:crypto';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handymanQuote, meAs } from '../test/fixtures';
@@ -26,6 +26,36 @@ const materials = async () => {
 };
 
 describe('checking a quote', () => {
+  it('returns the visible track to the first line when sending refreshes the version', async () => {
+    const quote = handymanQuote(JOB);
+    const answers = {
+      ...ME,
+      ...answer('handymanQuote', quote, { jobId: JOB }),
+      ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+      ...answer('handymanQuoteDecision', { status: 'approved', payPence: 5000, sent: true }, { jobId: JOB }),
+    };
+    renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await review();
+    const track = screen.getByRole('button', { name: 'Send quote' }).closest('.hs-quote-track')!;
+    Object.defineProperty(track, 'clientWidth', { value: 320 });
+    track.scrollLeft = 320;
+    Object.assign(
+      answers,
+      answer(
+        'handymanQuote',
+        { ...quote, versionId: '00000000-0000-4000-8000-000000000999' },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+    await waitFor(() => expect(track.scrollLeft).toBe(0));
+    expect(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+  });
+
   it('removes a line through the existing decision route, and can undo before sending', async () => {
     const quote = handymanQuote(JOB);
     const other = { ...quote.lines[0]!, lineKey: 'line_2', description: 'Patch a wall' };

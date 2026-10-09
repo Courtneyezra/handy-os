@@ -6,7 +6,7 @@ import { formatPence } from '@handy-os/domain';
 import { Button, Meter, Timeline } from '@handy-os/ui';
 import { useState } from 'react';
 import { Link } from 'wouter';
-import { LIVE_REFRESH_MS, useOfferAnswer, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useJobSheets, useOfferAnswer, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel, plural, timeLabel } from '../lib/format';
 import { PageTitle, Section } from '../ui/chrome';
@@ -25,6 +25,20 @@ const dayLabel = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`
 export function SuggestedDay() {
   const day = useRoute('handymanDay', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const now = useNow();
+  const accepted = day.data?.stops.filter((stop) => stop.state !== 'offer') ?? [];
+  const sheets = useJobSheets(accepted.map((stop) => stop.jobId));
+  const current = accepted.find((_, index) => {
+    const progress = sheets[index]?.data?.progress;
+    return (
+      progress?.day === day.data?.day && (progress?.step === 'on_my_way' || progress?.step === 'arrived')
+    );
+  });
+  const next = accepted.find(
+    (stop, index) =>
+      sheets[index]?.data?.progress?.step !== 'complete' &&
+      new Date(stop.startAt).getTime() + stop.durationMinutes * 60_000 > now.getTime(),
+  );
+  const expandedJobId = (current ?? next)?.jobId;
 
   const answer = useOfferAnswer();
   const [acceptError, setAcceptError] = useState(false);
@@ -104,7 +118,7 @@ export function SuggestedDay() {
             })}
           />
           <section aria-label="Your stops" className="hs-stack">
-            {stops.map((stop, index) =>
+            {stops.map((stop) =>
               stop.state === 'offer' ? (
                 <Link key={stop.jobId} href={`/jobs/${stop.jobId}`} className="hs-btn hs-btn-ghost">
                   Open offer: {stop.title}
@@ -113,9 +127,7 @@ export function SuggestedDay() {
                 <details
                   key={stop.jobId}
                   className="hs-disc"
-                  open={
-                    index === stops.findIndex((candidate) => candidate.state !== 'offer') ? true : undefined
-                  }
+                  open={stop.jobId === expandedJobId ? true : undefined}
                 >
                   <summary>{stop.title} · open job</summary>
                   <JobSheet jobId={stop.jobId} backHref="/day" />
