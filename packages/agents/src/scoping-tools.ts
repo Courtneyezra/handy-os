@@ -201,7 +201,7 @@ export function readiness(file: CaseFile): { ready: boolean; missing: string[] }
 }
 
 /**
- * A job from a call alone that the customer was asked about once and has not confirmed goes on
+ * An unconfirmed call job that the customer was asked about once and has not confirmed goes on
  * Ben's list as its own item (answer 201's note), so the file is never silently stuck without a
  * quote; the desk never asks them a second time (`nextQuestion`). Raised once, and released by the
  * desk once the file is ready or a quote exists; once released for a call job, never raised again
@@ -389,7 +389,7 @@ export function namesJob(body: string, job: string): boolean {
  * never a day-of-job question, answer 257). A subject is skipped when it is established as
  * a fact, or already asked and unanswered; the job is asked again, one detail at a time, while
  * the specialist still names unknowns and the last job question was answered, up to JOB_ASKS_MAX;
- * photos are skipped once asked, received or declined. A job that came from a call alone is put to
+ * photos are skipped once asked, received or declined. A job from an unconfirmed call is put to
  * the customer once, naming it, so the conversation can confirm it (`§nets` R11; answer 186); if
  * they say it is not the job, what the job is is asked as an ordinary job question.
  */

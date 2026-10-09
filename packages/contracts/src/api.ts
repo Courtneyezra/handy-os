@@ -420,6 +420,24 @@ export const ExceptionActionResult = z.object({
 });
 export type ExceptionActionResult = z.infer<typeof ExceptionActionResult>;
 
+/** Facts Ben confirms on the live call; a fit decision never promises a price or a diary slot. */
+export const BenCallFacts = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  postcode: z.string().trim().max(12),
+  job: z.string().trim().min(1).max(500),
+  fit: z.enum(['clear', 'uncertain', 'not_fit']),
+});
+export type BenCallFacts = z.infer<typeof BenCallFacts>;
+export const BenCallsView = z.object({
+  items: z.array(
+    z.object({
+      bridgeId: id,
+      status: z.string(),
+      facts: BenCallFacts.extend({ name: z.string(), job: z.string() }),
+    }),
+  ),
+});
+
 // ---------------------------------------------------------------- the desk's jobs
 
 export const DeskJobCard = JobCard.extend({
@@ -1454,6 +1472,14 @@ export const API_ROUTES = {
     anyOf: ['quotes.approve_within_guardrails'],
     body: HandymanQuoteDecisionRequest,
     response: HandymanQuotePreview,
+  },
+  deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
+  deskCallFacts: {
+    path: '/v1/desk/calls/:bridgeId/facts',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: BenCallFacts,
+    response: z.object({ saved: z.literal(true) }),
   },
   deskExceptions: { path: '/v1/desk/exceptions', anyOf: ['approvals.decide'], response: ExceptionsView },
   openingBalances: {

@@ -1,0 +1,560 @@
+/** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
+import { eq, and } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  beginInboundCall,
+  confirmBenCallFacts,
+  noteBridgeRecording,
+  onInboundDialEnded,
+  onCustomerAnswered,
+  readBenCalls,
+  conversationControl,
+  callFile,
+  receiveMessage,
+  sendMessage,
+  deliveryReported,
+  recordCallRecording,
+} from '@handy-os/comms';
+import { createFakeProviders, createFakeTranscriber } from '@handy-os/comms/testing';
+import { APPROVED_TEMPLATES, partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusinesses,
+} from '@handy-os/db/testing';
+import { factFor, isReady, listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
+import { startOfferChain, respondToOffer } from '@handy-os/orchestration';
+import { priceTestJob } from '@handy-os/quoting/testing';
+import { loadPrincipal } from '@handy-os/identity';
+import { handleCallTurn } from './post-call';
+import { workDeskQueue } from './desk-worker';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+const actor = systemActor('test');
+const at = new Date('2026-10-09T10:00:00Z');
+const now = () => at;
+const providers = createFakeProviders();
+const facts = { name: 'Alex', postcode: 'NG9 2AB', job: 'leaking kitchen tap', fit: 'clear' as const };
+const transcript =
+  '[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap.\n[Handyman]: Yes, we can take that tap job in NG9 2AB. Send over photos here.';
+const reading = {
+  facts,
+  evidence: { name: 'I am Alex.', postcode: 'The postcode is NG9 2AB.', job: 'leaking kitchen tap' },
+  fitEvidence: 'Yes, we can take that tap job in NG9 2AB.',
+};
+const client = () =>
+  new FakeModelClient({
+    router: () => routerReading({ turnKind: 'answer' }),
+    specialist: (call) =>
+      call.system.includes('completed call with Ben')
+        ? reading
+        : scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () => composerWrites('Thanks. A photo of the tap would help if easy.'),
+  });
+let phoneIndex = 850;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.settings).values({
+      id,
+      businessId: scope.businessId,
+      key: 'call.ben_e164',
+      kind: 'value',
+      value: '+441632960811',
+      changedBy: actor,
+    });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      subjectId: id,
+      actor,
+      payload: { key: 'call.ben_e164' },
+      idempotencyKey: `test:${id}`,
+    });
+  });
+}, 120_000);
+afterAll(() => t.close());
+async function inbound(phone = `+447700900${phoneIndex++}`) {
+  const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+  const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
+  expect(
+    await beginInboundCall(
+      t.db,
+      seeded.first,
+      { callSid, from: phone, to: seeded.first.businessPhone },
+      deps,
+    ),
+  ).toContain('+441632960811');
+  const [bridge] = await t.admin<{ id: string; customer_party_id: string }>(
+    'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+    [seeded.first.businessId, callSid],
+  );
+  return { ...bridge!, phone, callSid, deps };
+}
+async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | null = transcript) {
+  await onInboundDialEnded(
+    t.db,
+    seeded.first,
+    call.id,
+    'business',
+    { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+    call.deps,
+  );
+  await recordCallRecording(t.db, seeded.first, {
+    providerCallId: call.callSid,
+    recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+  });
+  await noteBridgeRecording(t.db, seeded.first, call.callSid, {
+    ...call.deps,
+    transcriber: createFakeTranscriber(text),
+  });
+}
+const work = (model = client()) =>
+  workDeskQueue(t.db, seeded.first, { providers, now, desk: { client: model } });
+const file = (call: Awaited<ReturnType<typeof inbound>>) =>
+  withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, call.customer_party_id));
+const sent = (call: Awaited<ReturnType<typeof inbound>>) =>
+  providers.messaging.sent.filter((s) => s.to === call.phone);
+
+describe('Ben call handoff', () => {
+  it('polls active and unresolved calls without per-call reads for handled completed calls', async () => {
+    const handled = await inbound();
+    await finish(handled);
+    await work();
+    expect(sent(handled)).toHaveLength(1);
+    expect((await file(handled))?.file.stage).toBe('scoping');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const reads = vi.spyOn(scope.tx, 'select');
+      try {
+        expect((await readBenCalls(scope)).items).toEqual([]);
+        expect(reads).toHaveBeenCalledTimes(2);
+      } finally {
+        reads.mockRestore();
+      }
+    });
+    const active = await inbound();
+    const unresolved = await inbound();
+    await finish(unresolved, null);
+    const items = (await withBusiness(t.db, seeded.first, readBenCalls)).items;
+    expect(items.map((item) => item.bridgeId).sort()).toEqual([active.id, unresolved.id].sort());
+    expect(items.find((item) => item.bridgeId === active.id)?.status).toBe('ringing_business');
+    expect(items.find((item) => item.bridgeId === unresolved.id)?.status).toBe('completed');
+    expect((await withBusiness(t.db, seeded.second, readBenCalls)).items).toEqual([]);
+  });
+  it('prefills the live call, consumes his confirmed facts once, acknowledges after fit, and scopes the next message without asking the same facts', async () => {
+    const call = await inbound();
+    expect(
+      (await withBusiness(t.db, seeded.first, readBenCalls)).items.find((item) => item.bridgeId === call.id)
+        ?.facts,
+    ).toEqual({ name: '', postcode: '', job: '', fit: 'uncertain' });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        confirmBenCallFacts(scope, call.id, facts, actor, now()),
+      ),
+    ).toEqual({ saved: true });
+    await work();
+    expect(sent(call)).toEqual([]);
+    await finish(call);
+    const model = client();
+    const pass = await work(model);
+    expect(pass.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]?.body).toContain('Hi Alex, good to speak just now about leaking kitchen tap');
+    const held = await file(call);
+    expect(held?.file.job).toMatchObject({ type: facts.job, location: facts.postcode });
+    expect(isReady(held!.file)).toBe(true);
+    expect(held?.file.stage).toBe('scoping');
+    const [person] = await t.admin<{ display_name: string }>(
+      'select display_name from parties where business_id=$1 and id=$2',
+      [seeded.first.businessId, call.customer_party_id],
+    );
+    expect(person?.display_name).toBe('Alex');
+    const [job] = await t.admin<{ property_id: string; title: string }>(
+      'select jobs.property_id, objectives.title from jobs join objectives using (business_id) where jobs.business_id=$1 and jobs.id=$2 and objectives.id=jobs.objective_id',
+      [seeded.first.businessId, held!.jobId],
+    );
+    expect(job?.property_id).toBeTruthy();
+    expect(job?.title).toContain(facts.job);
+    await noteBridgeRecording(t.db, seeded.first, call.callSid, {
+      ...call.deps,
+      transcriber: createFakeTranscriber(transcript),
+    });
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]).toMatchObject({
+      channel: 'whatsapp',
+      template: { id: APPROVED_TEMPLATES.post_call_followup_v1!.id },
+    });
+    expect(model.calls.filter((c) => c.role === 'specialist')).toHaveLength(0);
+    const before = sent(call).length;
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'sms',
+        from: call.phone,
+        to: seeded.first.businessPhone,
+        body: 'Here is the extra detail: it drips when closed.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => new Date(at.getTime() - 10_000) },
+    );
+    await work(model);
+    expect(
+      sent(call)
+        .slice(before)
+        .map((s) => s.body)
+        .join(' '),
+    ).not.toMatch(/what.*(?:name|postcode)|which job|just to check/i);
+    expect(factFor((await file(call))!.file, 'job_type')?.source).toMatchObject({
+      kind: 'thread',
+      callConfirmed: true,
+    });
+    expect((await withBusiness(t.db, seeded.second, readBenCalls)).items).toEqual([]);
+  });
+  it('reawakens a skipped ringing turn when the transcript arrives, reads its evidenced facts once and uses the approved WhatsApp template', async () => {
+    const call = await inbound();
+    await finish(call, null);
+    await work();
+    expect(sent(call)).toEqual([]);
+    // Missing transcript is visible even while the original inbound queue row is settled.
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
+        (e) => e.kind === 'call_to_reconcile',
+      ),
+    ).toBe(true);
+    await noteBridgeRecording(t.db, seeded.first, call.callSid, {
+      ...call.deps,
+      transcriber: createFakeTranscriber(transcript),
+    });
+    const model = client();
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect(model.calls.filter((c) => c.system.includes('completed call with Ben'))).toHaveLength(1);
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+  });
+  it('wakes live confirmed facts consumed while connected when completion has no transcript', async () => {
+    const call = await inbound();
+    await onCustomerAnswered(
+      t.db,
+      seeded.first,
+      call.id,
+      { callStatus: 'in-progress', callSid: null, durationSeconds: null },
+      call.deps,
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, facts, actor, now()),
+    );
+    const model = client();
+    const live = await work(model);
+    expect(live.turns.length).toBeGreaterThan(0);
+    expect(sent(call)).toEqual([]);
+    expect((await file(call))?.file.stage).toBe('first_contact');
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      call.deps,
+    );
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]?.body).toContain('Hi Alex, good to speak just now about leaking kitchen tap');
+    const held = (await file(call))!;
+    expect(held.file.stage).toBe('scoping');
+    expect(held.file.job).toMatchObject({ type: facts.job, location: facts.postcode });
+    expect(model.calls).toHaveLength(0);
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      call.deps,
+    );
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+  });
+  it('hands Ben-confirmed facts to scoping when the transcript is missing', async () => {
+    const call = await inbound();
+    await finish(call, null);
+    await work();
+    expect(sent(call)).toEqual([]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, facts, actor, now()),
+    );
+    const model = client();
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect((await file(call))?.file.stage).toBe('scoping');
+    expect(model.calls).toHaveLength(0);
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+  });
+  it.each(['reading', 'delivery', 'fallback'] as const)(
+    'does not acknowledge or begin scoping when an offer is accepted before %s',
+    async (timing) => {
+      const call = await inbound();
+      await finish(call);
+      const held = await withBusiness(t.db, seeded.first, async (scope) => {
+        const [bridge] = await scope.tx
+          .select()
+          .from(schema.bridgeCalls)
+          .where(
+            and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, call.id)),
+          );
+        return (await callFile(scope, bridge!))!;
+      });
+      await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, held.jobId!));
+      const contractorPartyId = seeded.first.parties.contractor;
+      const offer = await withBusiness(t.db, seeded.first, (scope) =>
+        startOfferChain(scope, { jobId: held.jobId!, by: actor }, at, {
+          match: async () => [
+            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
+          ],
+        }),
+      );
+      if (offer.outcome !== 'offered') throw new Error('expected offer');
+      const [bridge] = await t.admin<{ turn_id: string }>(
+        'select turn_id from bridge_calls where business_id=$1 and id=$2',
+        [seeded.first.businessId, call.id],
+      );
+      const accept = () =>
+        withBusiness(t.db, seeded.first, async (scope) => {
+          const by = (await loadPrincipal(scope, contractorPartyId))!;
+          await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+        });
+      const model = new FakeModelClient({
+        specialist: async () => {
+          if (timing === 'reading') await accept();
+          return reading;
+        },
+      });
+      const db = new Proxy(t.db, {
+        get(target, key) {
+          if (key !== 'transaction') return Reflect.get(target, key);
+          return (async (...args: Parameters<typeof t.db.transaction>) => {
+            const result = await target.transaction(...args);
+            if (timing !== 'reading' && result && typeof result === 'object' && 'plan' in result)
+              await accept();
+            return result;
+          }) as typeof t.db.transaction;
+        },
+      });
+      if (timing === 'fallback') {
+        const first = await sendMessage(
+          t.db,
+          seeded.first,
+          {
+            sender: 'system.call_bridge',
+            approver: systemActor('call_bridge'),
+            toPartyId: call.customer_party_id,
+            body: 'Thanks for the call.',
+            template: { id: 'post_call_followup_v1', variables: { '1': facts.name, '2': facts.job } },
+            jobId: held.jobId!,
+            idempotencyKey: randomUUID(),
+          },
+          { providers, now },
+        );
+        if (first.outcome !== 'sent') throw new Error('expected acknowledgement');
+        expect(
+          await deliveryReported(
+            db,
+            seeded.first,
+            { deliveryId: first.deliveryId!, status: 'failed', code: 63024 },
+            { providers, now },
+          ),
+        ).toMatchObject({ outcome: 'failed' });
+        expect(sent(call)).toHaveLength(1);
+        expect(sent(call)[0]?.channel).toBe('whatsapp');
+      } else {
+        const pass = handleCallTurn(db, seeded.first, bridge!.turn_id, { client: model, providers, now });
+        if (timing === 'delivery')
+          await expect(pass).rejects.toThrow('post-call acknowledgement not delivered');
+        else await pass;
+        expect(model.calls).toHaveLength(1);
+        expect(sent(call)).toEqual([]);
+      }
+      const after = (await file(call))!;
+      expect(after.file.stage).toBe(held.file.stage);
+      expect(after.file.turns.find((turn) => turn.id === bridge!.turn_id)?.handledBy).toBeUndefined();
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, held.conversationId)))
+          .control,
+      ).toBe('handyman');
+    },
+  );
+  it.each(['done', 'closed', 'cancelled'] as const)(
+    'opens a fresh enquiry after an old job is %s',
+    async (stage) => {
+      const old = await inbound();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        confirmBenCallFacts(scope, old.id, facts, actor, now()),
+      );
+      const oldFile = (await file(old))!;
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await priceTestJob(scope, oldFile.jobId!);
+        const contractorPartyId = seeded.first.parties.contractor;
+        const offer = await startOfferChain(scope, { jobId: oldFile.jobId!, by: actor }, at, {
+          match: async () => [
+            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
+          ],
+        });
+        if (offer.outcome !== 'offered') throw new Error('expected offer');
+        const by = (await loadPrincipal(scope, contractorPartyId))!;
+        await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+        const [job] = await scope.tx
+          .select()
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, oldFile.jobId!)));
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, oldFile.jobId!)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          subjectId: oldFile.jobId!,
+          actor,
+          payload: { from: job!.stage, to: stage },
+          idempotencyKey: randomUUID(),
+        });
+      });
+      const next = await inbound(old.phone);
+      await finish(next);
+      await work();
+      const fresh = (await file(next))!;
+      expect(fresh.jobId).not.toBe(oldFile.jobId);
+      expect(fresh.file.stage).toBe('scoping');
+      expect(sent(next)).toHaveLength(1);
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, fresh.conversationId)))
+          .control,
+      ).toBe('desk');
+      const [bridge] = await t.admin<{ job_id: string }>(
+        'select job_id from bridge_calls where business_id=$1 and id=$2',
+        [seeded.first.businessId, next.id],
+      );
+      expect(bridge?.job_id).toBe(fresh.jobId);
+    },
+  );
+  it.each(['desk.human_reply', 'system.lead_followup'] as const)(
+    'only a human operator follow-up suppresses the acknowledgement: %s',
+    async (sender) => {
+      const call = await inbound();
+      await finish(call);
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: call.phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for the call.',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      const followUp = await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender,
+          approver:
+            sender === 'desk.human_reply'
+              ? partyActor(seeded.first.parties.operator)
+              : systemActor('lead_followup'),
+          toPartyId: call.customer_party_id,
+          body: 'Thanks for calling. We will help with the tap.',
+          idempotencyKey: randomUUID(),
+        },
+        { providers, now: () => new Date(at.getTime() + 1000) },
+      );
+      expect(followUp.outcome).toBe('sent');
+      if (followUp.outcome === 'sent' && sender === 'desk.human_reply') {
+        await deliveryReported(
+          t.db,
+          seeded.first,
+          { deliveryId: followUp.deliveryId!, status: 'delivered' },
+          { providers, now },
+        );
+      }
+      await work();
+      expect(sent(call).filter((message) => message.body.includes('good to speak just now'))).toHaveLength(
+        sender === 'desk.human_reply' ? 0 : 1,
+      );
+      expect((await file(call))?.file.stage).toBe('scoping');
+    },
+  );
+  it('replaces all confirmed scoping facts after a failed acknowledgement and Ben correction', async () => {
+    const call = await inbound();
+    await finish(call);
+    const [bridge] = await t.admin<{ turn_id: string }>(
+      'select turn_id from bridge_calls where business_id=$1 and id=$2',
+      [seeded.first.businessId, call.id],
+    );
+    const broken = createFakeProviders('broken');
+    broken.messaging.failNext('whatsapp', call.phone, null);
+    broken.messaging.failNext('sms', call.phone, null);
+    await expect(
+      handleCallTurn(t.db, seeded.first, bridge!.turn_id, { client: client(), providers: broken, now }),
+    ).rejects.toThrow();
+    const corrected = { name: 'Robin', postcode: 'NG8 1AA', job: 'repairing a fence', fit: 'clear' as const };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, corrected, actor, now()),
+    );
+    await expect(
+      handleCallTurn(t.db, seeded.first, bridge!.turn_id, { client: client(), providers, now }),
+    ).rejects.toThrow('post-call acknowledgement not delivered');
+    const held = (await file(call))!;
+    expect(factFor(held.file, 'customer_name')?.value).toBe(corrected.name);
+    expect(held.file.job).toMatchObject({ location: corrected.postcode, type: corrected.job });
+  });
+  it('does not confirm customer facts spoken only by Handyman', async () => {
+    const call = await inbound();
+    const suggestion = 'Alex, your postcode is NG9 2AB and the job is a leaking kitchen tap.';
+    await finish(call, `[Customer]: Yes.\n[Handyman]: ${suggestion} ${reading.fitEvidence}`);
+    await work(
+      new FakeModelClient({
+        specialist: () => ({
+          ...reading,
+          evidence: { name: suggestion, postcode: suggestion, job: suggestion },
+        }),
+      }),
+    );
+    expect(sent(call)).toEqual([]);
+    expect(factFor((await file(call))!.file, 'job_type')).toBeNull();
+  });
+  it('holds uncertain or unsuitable calls for Ben without acknowledgement; a confirmed correction resumes the handoff', async () => {
+    const call = await inbound();
+    await finish(call);
+    const model = new FakeModelClient({
+      specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
+    });
+    await work(model);
+    expect(sent(call)).toEqual([]);
+    const conversationId = (await file(call))?.conversationId;
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
+        (e) => e.reason === 'call_fit_uncertain' && e.conversationId === conversationId,
+      ),
+    ).toBe(true);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, facts, actor, now()),
+    );
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.key === `call_fit:${call.id}`,
+      ),
+    ).toEqual([]);
+  });
+});

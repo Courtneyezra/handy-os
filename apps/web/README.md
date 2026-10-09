@@ -74,6 +74,18 @@ tracker and the web form:
   that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
   the provider.
 
+## Ben's call facts
+
+Above the exceptions queue at `/desk`, **Your calls** shows Ben's active calls and completed calls
+awaiting handoff. Name, postcode and work are prefilled from the enquiry or the post-call reading.
+Ben can edit them, choose **Yes, it fits**, **Needs a check** or **No**, and select **Confirm call facts**.
+Refreshed facts update fields he has not edited, preserving unsaved edits. Confirmation during a live
+call saves the facts; follow-up waits until completion. Completed calls disappear once handed to
+scoping. Calls for customers with live assigned work stay with the handyman.
+
+The [product guide](../../README.md#notification-and-message-tone) owns the fit, acknowledgement and
+scoping sequence.
+
 ## How it is put together
 
 | Where          | What                                                                                                       |

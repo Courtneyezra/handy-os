@@ -64,6 +64,7 @@ export {
   addIdentifier,
   addressesOfParty,
   createParty,
+  confirmPartyName,
   findPartyByAddress,
   partyArrivedFrom,
   proveIdentifier,

@@ -225,3 +225,27 @@ export async function partyArrivedFrom(
   });
   return { ...from.address, identifierId, partyId, provenOn: from.channel, created: true };
 }
+
+/** A name confirmed by the customer or desk. The erasable party row owns it; events carry no name. */
+export async function confirmPartyName(
+  scope: BusinessScope,
+  input: { partyId: string; name: string; by: Actor; idempotencyKey: string },
+): Promise<void> {
+  const name = input.name.trim();
+  if (!name || name.length > 120 || name === 'Unknown') throw new TypeError('a confirmed name is required');
+  const mine = and(eq(parties.businessId, scope.businessId), eq(parties.id, input.partyId));
+  const [party] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(mine)
+    .for('update');
+  if (!party || party.name === name) return;
+  await scope.tx.update(parties).set({ displayName: name }).where(mine);
+  await appendEvent(scope, {
+    type: 'party.name_confirmed',
+    subjectId: input.partyId,
+    actor: input.by,
+    payload: {},
+    idempotencyKey: input.idempotencyKey,
+  });
+}

@@ -8,6 +8,7 @@ import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
 import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps } from '@handy-os/comms';
 import type { EnquiryLocation } from '@handy-os/desk';
 import type { BusinessContext, Database } from '@handy-os/db';
+import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
@@ -73,7 +74,14 @@ export function workDeskQueue(
   context: BusinessContext,
   deps: DeskWorkerDeps,
 ): Promise<QueuePass> {
+  const client = deps.desk?.client ?? modelLayer();
   return runDeskQueue(db, context, {
+    callTurn: (turnId) =>
+      handleCallTurn(db, context, turnId, {
+        client,
+        providers: deps.providers,
+        now: deps.now ?? (() => new Date()),
+      }),
     desk: deskFor(db, context, deps),
     now: deps.now,
     quietMs: deps.quietMs,

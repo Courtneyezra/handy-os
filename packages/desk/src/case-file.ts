@@ -309,7 +309,12 @@ export type FactSource =
    * `carried` marks the location a customer's yes copied in from the carried postcode (answer 224): the
    * job's location, but never spoken back, since a yes is not the customer giving the address again (answer 220).
    */
-  | { kind: 'thread'; turnId: string; carried?: true }
+  | {
+      kind: 'thread';
+      turnId: string;
+      carried?: true;
+      /** Call facts confirmed by Ben or the evidenced post-call reading; no repeated question. */ callConfirmed?: true;
+    }
   | { kind: 'quote_line'; quoteRef: string; line: string }
   | { kind: 'knowledge_base'; entryId: string }
   | { kind: 'customer_record'; customerId: string; field: string }
@@ -2013,14 +2018,18 @@ export function conversationCost(file: CaseFile): ConversationCost {
 /**
  * Whether a fact stands on the conversation rather than on a call alone (the page's `§nets` R11;
  * answer 186): recorded from a customer turn that is not a call transcript, from a photo they sent
- * on the conversation, or from a seed. A fact read off a call transcript, or carried in from an
- * earlier conversation on their number, is not the conversation's own word.
+ * on the conversation, or from a seed. The V1 handoff's `callConfirmed` evidence also qualifies;
+ * an unconfirmed transcript or a fact carried from an earlier conversation does not.
  */
 function factOnConversation(file: CaseFile, fact: Fact): boolean {
   if (fact.source.kind === 'thread') {
     const id = fact.source.turnId;
     const turn = file.turns.find((t) => t.id === id);
-    return !!turn && turn.direction === 'inbound' && turn.kind !== 'call_transcript';
+    return (
+      !!turn &&
+      turn.direction === 'inbound' &&
+      (turn.kind !== 'call_transcript' || fact.source.callConfirmed === true)
+    );
   }
   return fact.source.kind === 'media_description' || fact.source.kind === 'seed';
 }
@@ -2029,7 +2038,8 @@ function factOnConversation(file: CaseFile, fact: Fact): boolean {
  * The conversation has confirmed the job (`§nets` R11; answer 186, "the desk prepares the quote
  * once the conversation has confirmed the job ... never straight from a call alone"): the job type
  * standing on the file was recorded from a customer turn on the conversation. A job type read from a
- * call transcript waits until Scoping records a job_type fact from the customer's own message or a
+ * call transcript confirmed for the V1 handoff needs no repeated question. An unconfirmed transcript
+ * waits until Scoping records a job_type fact from the customer's own message or a
  * photo on the conversation, or their yes to the one confirmation question the desk asks them
  * (scoping-tools.ts `nextQuestion`; answer 201, "Ask the customer, once").
  */
@@ -2047,7 +2057,7 @@ export function jobConfirmedOnConversation(file: CaseFile): boolean {
  * Ready means the job type and a full postcode both on the file, and the job confirmed by the
  * conversation (`§nets` R11; X18; answers 3, 167, 175, 186). Photos are optional, per the captain.
  * "OFFICE", "UNKNOWN" or half a postcode is not a location here, so none of them starts a draft
- * (the page's `§case study` J); a call alone never makes a file ready (answer 186).
+ * (the page's `§case study` J); unconfirmed call facts never make a file ready (answer 186).
  */
 export function isReady(file: CaseFile): boolean {
   return !!file.job.type && !!fullPostcodeIn(file.job.location) && jobConfirmedOnConversation(file);

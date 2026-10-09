@@ -1470,8 +1470,8 @@ export function fullPostcodesIn(text: string | null | undefined): string[] {
  * missed-call "no words" read and the carried-address check all split on it, so none reads our own side
  * as the caller's words.
  */
-export const RE_SPEAKER = /\[?\b((?:agent|ben|va|customer|caller|speaker\s*\d+))\]?:/i;
-export const RE_OUR_SPEAKER = /^(?:agent|ben|va)$/i;
+export const RE_SPEAKER = /\[?\b((?:agent|ben|handyman|va|customer|caller|speaker\s*\d+))\]?:/i;
+export const RE_OUR_SPEAKER = /^(?:agent|ben|handyman|va)$/i;
 
 /**
  * The caller's side of a call transcript: the words after each speaker label that is not ours

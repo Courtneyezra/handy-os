@@ -1,0 +1,287 @@
+/** Ben's live call notes and the conversation they prefill. Words stay on the erasable record. */
+import { randomUUID } from 'node:crypto';
+import { systemActor, type Actor, type BenCallFacts } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import {
+  appendTurn,
+  canonical,
+  createCaseFile,
+  factFor,
+  open,
+  openCaseFileOf,
+  openEnquiryJob,
+  recordFact,
+  saveCaseFile,
+  type StoredCaseFile,
+} from '@handy-os/desk';
+import { addressesOfParty, can, loadPrincipal } from '@handy-os/identity';
+import { and, desc, eq, inArray, ne, notExists, or, sql } from 'drizzle-orm';
+import { attributeTurnToJob, liveJobsOf, openFileOfUnendedJob, unendedJob } from './live-jobs';
+import { linkConversationJob } from './conversations';
+
+const ACTOR = systemActor('call_bridge');
+type Bridge = typeof schema.bridgeCalls.$inferSelect;
+export const benCallFactKey = (bridgeId: string) => `call_record:${bridgeId}`;
+
+export async function callFile(
+  scope: BusinessScope,
+  bridge: Bridge,
+): Promise<(StoredCaseFile & { callTurnId: string }) | null> {
+  if (!bridge.customerPartyId || !bridge.conversationId || bridge.contractorPartyId) return null;
+  const principal = await loadPrincipal(scope, bridge.customerPartyId);
+  if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) return null;
+  const customerPartyId = bridge.customerPartyId;
+  const conversationId = bridge.conversationId;
+  if ((await liveJobsOf(scope, customerPartyId)).length) return null;
+  let held = await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
+  const bridgeJobId = await unendedJob(scope, bridge.jobId);
+  if (held && held.conversationId !== conversationId) return null;
+  if (!bridge.turnId) {
+    const addresses = await addressesOfParty(scope, customerPartyId);
+    const phone = addresses.find((a) => a.kind === 'phone_e164');
+    if (!phone) return null;
+    const turnId = randomUUID();
+    await scope.tx.insert(schema.turns).values({
+      id: turnId,
+      businessId: scope.businessId,
+      conversationId: conversationId,
+      direction: 'inbound',
+      channel: 'call',
+      partyIdentifierId: phone.identifierId,
+      body: '',
+      status: 'received',
+      deliveryId: `bridge:${bridge.id}`,
+      jobId: bridgeJobId,
+      retentionClass: 'conversation',
+      occurredAt: bridge.occurredAt,
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      subjectId: turnId,
+      actor: ACTOR,
+      payload: { conversationId: conversationId, direction: 'inbound', channel: 'call' },
+      idempotencyKey: `turn.recorded:bridge:${bridge.id}`,
+    });
+    await scope.tx
+      .update(schema.bridgeCalls)
+      .set({ turnId })
+      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridge.id)));
+    await appendEvent(scope, {
+      type: 'bridge.noted',
+      subjectId: bridge.id,
+      actor: ACTOR,
+      payload: {},
+      idempotencyKey: `bridge.noted:${bridge.id}:live-turn`,
+    });
+    bridge = { ...bridge, turnId };
+  }
+  const [turn] = await scope.tx
+    .select()
+    .from(schema.turns)
+    .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, bridge.turnId!)));
+  if (!turn) return null;
+  if (!held) {
+    const [person] = await scope.tx
+      .select()
+      .from(schema.parties)
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, customerPartyId)));
+    const addresses = await addressesOfParty(scope, customerPartyId);
+    const phone = addresses.find((a) => a.kind === 'phone_e164');
+    const identity = phone && canonical(phone.value);
+    if (!identity) return null;
+    const opened = open(
+      {
+        identity: {
+          ok: true,
+          personId: customerPartyId,
+          customerId: null,
+          role: 'new_person',
+          isNew: true,
+          canonical: identity,
+          propertyId: null,
+          landlordId: null,
+          name: person?.displayName === 'Unknown' ? null : (person?.displayName ?? null),
+        },
+        channel: 'call',
+        address: phone!.value,
+        firstTurn: {
+          at: turn.occurredAt.toISOString(),
+          channel: 'call',
+          kind: turn.body.trim() ? 'call_transcript' : 'system',
+          body: turn.body,
+          media: [],
+        },
+      },
+      { now: () => bridge.occurredAt, newId: (prefix) => (prefix === 'turn' ? turn.id : randomUUID()) },
+    );
+    if (!opened.ok) throw new Error(opened.reason);
+    const jobId =
+      bridgeJobId ?? (await openEnquiryJob(scope, { customerPartyId: customerPartyId, by: ACTOR })).jobId;
+    await linkConversationJob(scope, { conversationId: conversationId, jobId, by: ACTOR });
+    await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: ACTOR });
+    held = await createCaseFile(scope, {
+      file: opened.value,
+      conversationId: conversationId,
+      partyId: customerPartyId,
+      jobId,
+      by: ACTOR,
+    });
+  }
+  const landed = held.file.turns.find((t) => t.id === turn.id);
+  if (landed) {
+    landed.body = turn.body;
+    landed.kind = turn.body.trim() ? 'call_transcript' : 'system';
+  } else {
+    const result = appendTurn(held.file, {
+      id: turn.id,
+      at: new Date(
+        Math.max(
+          turn.occurredAt.getTime(),
+          Date.parse(held.file.turns.at(-1)?.at ?? turn.occurredAt.toISOString()),
+        ),
+      ).toISOString(),
+      channel: 'call',
+      direction: 'inbound',
+      partyId: customerPartyId,
+      kind: turn.body.trim() ? 'call_transcript' : 'system',
+      body: turn.body,
+      media: [],
+      runId: null,
+      approver: null,
+    });
+    if (!result.ok) throw new Error(result.reason);
+  }
+  held.file.parties[0]!.alreadyRung = true;
+  for (const address of await addressesOfParty(scope, customerPartyId)) {
+    const kind = address.kind === 'email' ? 'email' : address.kind === 'phone_e164' ? 'sms' : null;
+    if (kind && !held.file.parties[0]!.channels.some((c) => c.kind === kind))
+      held.file.parties[0]!.channels.push({ kind, address: address.value, lastInboundAt: null });
+  }
+  if (held.jobId && held.jobId !== bridge.jobId) {
+    await scope.tx
+      .update(schema.bridgeCalls)
+      .set({ jobId: held.jobId })
+      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridge.id)));
+    await appendEvent(scope, {
+      type: 'bridge.noted',
+      subjectId: bridge.id,
+      actor: ACTOR,
+      payload: {},
+      idempotencyKey: `bridge.noted:${bridge.id}:enquiry`,
+    });
+  }
+  return { ...held, callTurnId: turn.id };
+}
+
+export function confirmedBenFacts(held: StoredCaseFile, bridgeId: string): BenCallFacts | null {
+  const fact = factFor(held.file, benCallFactKey(bridgeId));
+  return fact ? (JSON.parse(fact.value) as BenCallFacts) : null;
+}
+
+export async function readBenCalls(scope: BusinessScope) {
+  const bridges = await scope.tx
+    .select()
+    .from(schema.bridgeCalls)
+    .where(
+      and(
+        eq(schema.bridgeCalls.businessId, scope.businessId),
+        inArray(schema.bridgeCalls.status, ['connecting', 'ringing_business', 'connected', 'completed']),
+        or(
+          ne(schema.bridgeCalls.status, 'completed'),
+          notExists(
+            scope.tx
+              .select({ id: schema.caseFiles.id })
+              .from(schema.caseFiles)
+              .where(
+                and(
+                  eq(schema.caseFiles.businessId, scope.businessId),
+                  eq(schema.caseFiles.partyId, schema.bridgeCalls.customerPartyId),
+                  eq(schema.caseFiles.conversationId, schema.bridgeCalls.conversationId),
+                  sql`exists (
+                    select 1 from jsonb_array_elements(${schema.caseFiles.record}->'turns') as call_turn
+                    where call_turn->>'id' = ${schema.bridgeCalls.turnId}::text
+                      and call_turn->>'handledBy' like 'post-call:%'
+                  )`,
+                ),
+              ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(schema.bridgeCalls.occurredAt));
+  const items = [];
+  for (const bridge of bridges) {
+    if (bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) continue;
+    const principal = await loadPrincipal(scope, bridge.customerPartyId);
+    if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) continue;
+    if ((await liveJobsOf(scope, bridge.customerPartyId)).length) continue;
+    const held = await openCaseFileOf(scope, bridge.customerPartyId);
+    if (held && held.conversationId !== bridge.conversationId) continue;
+    const [party] = await scope.tx
+      .select({ name: schema.parties.displayName })
+      .from(schema.parties)
+      .where(
+        and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, bridge.customerPartyId)),
+      );
+    items.push({
+      bridgeId: bridge.id,
+      status: bridge.status,
+      facts: (held &&
+        (confirmedBenFacts(held, bridge.id) ??
+          (factFor(held.file, `call_record:${bridge.id}:post_call_decided`)
+            ? (JSON.parse(
+                factFor(held.file, `call_record:${bridge.id}:post_call_decided`)!.value,
+              ) as BenCallFacts)
+            : null))) ?? {
+        name: held?.file.parties[0]?.name ?? (party?.name === 'Unknown' ? '' : (party?.name ?? '')),
+        postcode: held?.file.job.location ?? '',
+        job: held?.file.job.type ?? '',
+        fit: 'uncertain' as const,
+      },
+    });
+  }
+  return { items };
+}
+
+export async function confirmBenCallFacts(
+  scope: BusinessScope,
+  bridgeId: string,
+  facts: BenCallFacts,
+  by: Actor,
+  now: Date,
+) {
+  const [bridge] = await scope.tx
+    .select()
+    .from(schema.bridgeCalls)
+    .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, bridgeId)))
+    .for('update');
+  if (!bridge || !['connecting', 'ringing_business', 'connected', 'completed'].includes(bridge.status))
+    return null;
+  const held = await callFile(scope, bridge);
+  if (!held) return null;
+  const turn = held.file.turns.find((t) => t.id === held.callTurnId)!;
+  if (turn.handledBy?.startsWith('post-call:')) return null;
+  if (
+    held.file.waits?.some((wait) => wait.handedAt && Date.parse(wait.handedAt) + 5 * 60_000 > now.getTime())
+  )
+    return null;
+  const old = confirmedBenFacts(held, bridgeId);
+  if (JSON.stringify(old) === JSON.stringify(facts)) return { saved: true as const };
+  const recorded = recordFact(held.file, {
+    key: benCallFactKey(bridgeId),
+    value: JSON.stringify(facts),
+    source: { kind: 'customer_record', customerId: held.partyId, field: `call:${bridgeId}` },
+    by,
+  });
+  if (!recorded.ok) throw new Error(recorded.reason);
+  await saveCaseFile(scope, held, { by, now });
+  await appendEvent(scope, {
+    type: 'turn.call_facts_confirmed',
+    subjectId: turn.id,
+    actor: by,
+    payload: {},
+    idempotencyKey: `turn.call_facts_confirmed:${bridgeId}:${held.revision + 1}`,
+    occurredAt: now,
+  });
+  return { saved: true as const };
+}

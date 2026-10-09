@@ -1,0 +1,54 @@
+{
+  "id": "ben-call-facts-to-scoping",
+  "title": "Ben gets the call facts, the customer gets the approved follow-up, and the next message continues",
+  "kind": "regression",
+  "persona": {
+    "name": "Alex Taylor",
+    "about": "An invented homeowner ringing about a leaking kitchen tap.",
+    "style": "Gives the details on the call, then adds one detail in a message."
+  },
+  "stages": [
+    {
+      "id": "call",
+      "title": "The answered call carries its facts forward",
+      "beats": [
+        {
+          "do": "inbound_call",
+          "transcript": "Customer: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap.\nBen: Yes, we can take that tap job in NG9 2AB. Send over photos here.",
+          "checkpoints": [
+            {
+              "id": "acknowledged",
+              "title": "The call is followed up after the job fits",
+              "replied": true,
+              "channel": "whatsapp",
+              "template": true,
+              "says": ["Hi Alex, good to speak just now about leaking kitchen tap"],
+              "neverSays": ["what.*postcode", "which job"],
+              "recordedOnJob": true,
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "channel": "sms",
+          "text": "It drips when closed.",
+          "checkpoints": [
+            {
+              "id": "continues",
+              "title": "The message continues without asking for the facts given on the call",
+              "replied": true,
+              "neverSays": [
+                "what.*(?:name|postcode)",
+                "which job",
+                "just to check",
+                "good to speak just now"
+              ],
+              "notDoubleSent": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

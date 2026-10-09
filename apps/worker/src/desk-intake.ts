@@ -31,8 +31,8 @@
  * until its pass finishes, fails and lets go, or outlives the lease; and a save names the revision
  * it read, so a pass that lost a race writes nothing and is tried again.
  *
- * Not here: a call's transcript and the call bridge (a call is put on the conversation so the desk
- * knows the person has rung, ruling 259, and is not answered), a message that lands while a reply
+ * Completed Ben calls use the injected post-call handoff; other calls are put on the record so the
+ * desk knows the person has rung (ruling 259). Not here: the call bridge, a message that lands while a reply
  * is being written (it is its own turn, answered next), and the clock pass.
  */
 import { randomUUID } from 'node:crypto';
@@ -127,6 +127,7 @@ export type IntakeOutcome =
 export interface IntakeDeps {
   /** The desk of this business: its gate sends for this business and no other (./desk-worker.ts). */
   desk: DeskLike;
+  callTurn?: (turnId: string) => Promise<IntakeOutcome | null>;
   now?: () => Date;
   /** The quiet window. By default the signed eight seconds (ruling 91). */
   quietMs?: number;
@@ -172,6 +173,8 @@ export async function handleInboundTurn(
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
   await withBusiness(db, context, (scope) => resetEndedContact(scope, turnId, now()));
+  const call = await deps.callTurn?.(turnId);
+  if (call) return call;
   if (deps.media) {
     // Copy the whole pending burst before preparing it; a text turn may claim a later photo too.
     const turnIds = await withBusiness(db, context, async (scope) => {

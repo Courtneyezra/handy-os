@@ -43,7 +43,7 @@ import {
   recordCustomerPayment,
   refundCustomer,
 } from '@handy-os/money';
-import { onAssigneeStatus } from '@handy-os/comms';
+import { beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeVoiceProvider,
@@ -2723,4 +2723,56 @@ describe('customer timeframe on job and offer APIs', () => {
     expect(desk.job.customerTimeframe).toEqual(customerTimeframe);
     expect(desk).not.toHaveProperty('customerTimeframe');
   });
+});
+
+it('prefills Ben’s live call and permits only the desk to confirm its facts inside its own business', async () => {
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const [existing] = await scope.tx
+      .select()
+      .from(schema.settings)
+      .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.ben_e164')));
+    if (existing) return;
+    const id = randomUUID();
+    await scope.tx.insert(schema.settings).values({
+      id,
+      businessId: scope.businessId,
+      key: 'call.ben_e164',
+      kind: 'value',
+      value: '+441632960811',
+      changedBy: systemActor('test'),
+    });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: { key: 'call.ben_e164' },
+      idempotencyKey: `test:${id}`,
+    });
+  });
+  const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+  await beginInboundCall(
+    t.db,
+    seeded.first,
+    { callSid, from: '+447700900871', to: seeded.first.businessPhone },
+    { publicBaseUrl: ORIGIN, now: () => NOW },
+  );
+  const [bridge] = await t.admin<{ id: string }>(
+    'select id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+    [seeded.first.businessId, callSid],
+  );
+  const facts = { name: 'Alex', postcode: 'NG9 2AB', job: 'leaking kitchen tap', fit: 'clear' };
+  const path = `/v1/desk/calls/${bridge!.id}/facts`;
+  expect((await ask(path, { as: 'handyman', method: 'POST', body: facts })).status).toBe(403);
+  expect((await ask(path, { as: 'operator', in: seeded.second, method: 'POST', body: facts })).status).toBe(
+    400,
+  );
+  expect((await ask(path, { as: 'operator', method: 'POST', body: facts })).status).toBe(200);
+  const read = await ask('/v1/desk/calls', { as: 'operator' });
+  expect(read.status).toBe(200);
+  const view = (await read.json()) as ApiResponse<'deskCalls'>;
+  expect(view.items.find((item) => item.bridgeId === bridge!.id)?.facts).toEqual(facts);
+  const other = await ask('/v1/desk/calls', { as: 'operator', in: seeded.second });
+  expect(
+    ((await other.json()) as ApiResponse<'deskCalls'>).items.some((item) => item.bridgeId === bridge!.id),
+  ).toBe(false);
 });

@@ -375,7 +375,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     companyName: x('Party.companyName'),
   };
   const sources: FactSource[] = [
-    { kind: 'thread', turnId: x('thread.turnId'), carried: true },
+    { kind: 'thread', turnId: x('thread.turnId'), carried: true, callConfirmed: true },
     { kind: 'quote_line', quoteRef: x('quote_line.quoteRef'), line: x('quote_line.line') },
     { kind: 'knowledge_base', entryId: x('knowledge_base.entryId') },
     {

@@ -14,6 +14,8 @@ import { loadV1Journeys, playJourney } from '@handy-os/evals';
 import { createV1Door } from './v1-door';
 
 const PLAYED = [
+  'ben-call-facts-to-scoping',
+  'ben-call-missing-transcript',
   'fresh-enquiry-job-pack',
   'fresh-enquiry-unplaced-location',
   'cold-window-handyman-notice',

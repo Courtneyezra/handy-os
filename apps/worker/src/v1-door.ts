@@ -149,6 +149,7 @@ const fresh = (): Play => ({
 });
 
 const scriptRouter = (text: string) => {
+  if (/It drips when closed/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return routerReading({ turnKind: 'answer' });
   if (/move the booking|reschedule/i.test(text))
@@ -176,6 +177,7 @@ const scriptRouter = (text: string) => {
 };
 
 const scriptComposer = (text: string): string => {
+  if (/It drips when closed/.test(text)) return 'Thanks, that detail helps. A photo would help if easy.';
   if (/It is the kitchen mixer|Now please/.test(text)) return 'Thanks for that.';
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return 'Thanks, that gives us the job location.';
   if (/fence/i.test(text))
@@ -218,6 +220,12 @@ export function createV1Door(
   const client = new FakeModelClient({
     router: () => scriptRouter(currentText),
     specialist: (call) => {
+      if (call.system.includes('completed call with Ben'))
+        return {
+          facts: { name: 'Alex', postcode: 'NG9 2AB', job: 'leaking kitchen tap', fit: 'clear' },
+          evidence: { name: 'I am Alex.', postcode: 'The postcode is NG9 2AB.', job: 'leaking kitchen tap' },
+          fitEvidence: 'Yes, we can take that tap job in NG9 2AB.',
+        };
       if (call.system.includes('submit_build:'))
         return {
           tool: 'submit_build',
@@ -1113,6 +1121,40 @@ export function createV1Door(
           { callSid, from: play.phone, to: business.businessPhone },
           deps,
         );
+        if (beat.transcript !== undefined) {
+          if (!first.includes('+441632960811')) throw new Error('the new enquiry did not ring Ben');
+          const [call] = await admin<{ id: string; customer_party_id: string }>(
+            'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+            [business.businessId, callSid],
+          );
+          if (!call) throw new Error('the inbound bridge was not stored');
+          play.partyId = call.customer_party_id;
+          await onInboundDialEnded(
+            db,
+            business,
+            call.id,
+            'business',
+            { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+            deps,
+          );
+          // Play the empty call turn first: the ready transcript must wake it after this skip.
+          await workDeskQueue(db, business, { providers, now, desk: { client } });
+          await recordCallRecording(db, business, {
+            providerCallId: callSid,
+            recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+          });
+          await noteBridgeRecording(db, business, callSid, {
+            ...deps,
+            transcriber: createFakeTranscriber(beat.transcript),
+          });
+          const pass = await workDeskQueue(db, business, { providers, now, desk: { client } });
+          if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
+            throw new Error('call handoff failed');
+          const held = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
+          play.jobId = held?.jobId ?? null;
+          play.messageText = beat.transcript;
+          return;
+        }
         if (!first.includes(business.contractorPhone))
           throw new Error('the inbound call did not ring the assignee');
         const [bridge] = await admin<{ id: string }>(
@@ -1195,7 +1237,13 @@ export function createV1Door(
       : null;
     if (stored?.jobId && !play.jobId) play.jobId = stored.jobId;
     const open = await withBusiness(db, business, (scope) => listOpenExceptions(scope));
-    const forBen = (stored?.file.held.length ?? 0) > 0 || open.some((item) => item.jobId === play.jobId);
+    const forBen =
+      (stored?.file.held.length ?? 0) > 0 ||
+      open.some(
+        (item) =>
+          (!!play.jobId && item.jobId === play.jobId) ||
+          (!!stored && item.conversationId === stored.conversationId),
+      );
     const quotes = play.jobId
       ? await admin<{
           status: string;
@@ -1385,15 +1433,49 @@ export function createV1Door(
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (['lead-to-handyman-approved-quote', 'fresh-enquiry-job-pack'].includes(journey.id))
         await prepareLeadOffer();
-      if (journey.id === 'web-form-lead')
+      if (
+        [
+          'web-form-lead',
+          'ben-call-facts-to-scoping',
+          'ben-call-missing-transcript',
+          'inbound-call-routed-to-assignee-then-missed-call-text',
+        ].includes(journey.id)
+      )
         await withBusiness(db, business, async (scope) => {
+          const [existing] = await scope.tx
+            .select()
+            .from(schema.settings)
+            .where(
+              and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.ben_e164')),
+            );
+          const benPhone =
+            journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text'
+              ? '+441632960810'
+              : '+441632960811';
+          if (existing) {
+            if (existing.value === benPhone) return;
+            await scope.tx
+              .update(schema.settings)
+              .set({ value: benPhone, changedBy: FIXTURE })
+              .where(
+                and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, existing.id)),
+              );
+            await appendEvent(scope, {
+              type: 'setting.changed',
+              subjectId: existing.id,
+              actor: FIXTURE,
+              payload: { key: 'call.ben_e164' },
+              idempotencyKey: `v1:ben-phone:${randomUUID()}`,
+            });
+            return;
+          }
           const id = randomUUID();
           await scope.tx.insert(schema.settings).values({
             id,
             businessId: scope.businessId,
             key: 'call.ben_e164',
             kind: 'value',
-            value: '+441632960811',
+            value: benPhone,
             changedBy: FIXTURE,
           });
           await appendEvent(scope, {

@@ -144,3 +144,7 @@ or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and th
 change is covered by `date-change`, including the free move, the £15 invoice fee inside 24 hours (rulings 136, 230), and the assigned handyman notice (252).
 The offer-chain journey lets the first offer time out on the door's clock before the next handyman
 declines, so both the timed path and the refusal are played.
+
+The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
+V1 call handoff and its missing-transcript exception. The
+[product guide](../../README.md#notification-and-message-tone) owns the call-to-scoping behavior.

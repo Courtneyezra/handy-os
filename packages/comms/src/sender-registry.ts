@@ -118,7 +118,7 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
   },
   'system.call_bridge': {
-    what: 'the one text after a call on the business number did not connect',
+    what: 'missed-call texts and the approved acknowledgement after a completed Ben call fits',
     actor: { is: 'system', name: 'call_bridge' },
     purpose: 'service_reply',
     kind: 'operational',

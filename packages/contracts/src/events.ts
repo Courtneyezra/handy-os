@@ -158,6 +158,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ kind: z.enum(PARTY_KINDS), createdFrom: z.enum(PARTY_SOURCES) }),
   },
+  'party.name_confirmed': { subject: 'parties', version: 1, payload: none },
   'party.identifier_added': {
     subject: 'party_identifiers',
     version: 1,
@@ -328,6 +329,7 @@ export const EVENT_REGISTRY = {
       /** The sender-registry row an outbound turn left under (@handy-os/comms). */
       sender: z.string().min(1).optional(),
       datePicker: z.boolean().optional(),
+      postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
     }),
@@ -450,8 +452,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ documentId: id.optional() }),
   },
-  /** A call turn's body was filled with the transcript once it was ready. Not handed to the desk again. */
+  /** Completion wakes the desk even when live-confirmed facts have no transcript. */
+  'turn.call_completed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   'turn.transcript_recorded': {
+    /** A ready transcript wakes the desk after the original ringing turn was recorded. */
+    outbox: [DESK_INBOUND_TOPIC],
     subject: 'turns',
     version: 1,
     payload: z.strictObject({ documentId: id.optional() }),
