@@ -4,11 +4,16 @@ The web app. Ben works his queue, reads the 8am brief and the handymen, the foun
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
-- **The handyman's work** (`/work`), for a phone. An open offer fills the screen: the working-hours
-  clock, his pay, and accept or decline. With none open, it lists jobs with a draft quote waiting for
-  him to check (`/jobs/:jobId/quote`), jobs quoted and jobs booked. Each job opens the **job sheet**
-  (`/jobs/:jobId`): scope, tasks, the materials to bring, the photos, and, while the job is his and
-  open, his pay, the customer and the address, with directions, a call through the Handy number and
+- **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
+  check, booked jobs and jobs with the customer. Offer cards show his pay, the customer's timeframe
+  when known, and the working-hours clock in words. Every card opens the **job page**
+  (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
+  quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
+  available. On the quote check he changes time and materials, sees his pay update, and sends the
+  quote; changes outside his steps go to Ben first. If an edited draft's pay preview fails, current
+  pay is shown as unavailable and not final. Photos and videos open from thumbnails into a larger
+  viewer. The sheet carries scope, tasks, materials and photos, and, while the job is his and open,
+  his pay, the customer and the address, with directions, a call through the Handy number and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
   check and changes neither the quote nor his pay.
@@ -82,14 +87,14 @@ them.
 
 - **Matching**: the offer screen answers through `offerRespond`. The exceptions queue's `unassigned`
   items already read the offer chain.
-- **Pricing**: the "to approve" list holds only jobs with a draft quote waiting for him, and no draft
-  exists yet, so it is empty: hand `createApp` a `DraftQuoteSource` that names them, and put the
-  approve-or-edit control in the card's `actions`.
+- **Pricing**: draft quotes feed the quotes-to-check group and the job page's quote check. The
+  pricing and approval rules belong to [the quoting package](../../packages/quoting/README.md).
 - **Exceptions**: a lane puts a card on Ben's queue by raising it (`raiseException` in
   `@handy-os/desk`); the screen reads the open rows and needs no change for a new one.
 - **Scoping**: `jobs.scope` is read for `summary` and `materials` (`readScope` in `apps/api`). Replace
   that read when the scope has its own shape.
-- **Files**: a photo's `url` is null until the file store is wired; the sheet shows a placeholder.
+- **Files**: see [the object-storage guide](../../docs/object-storage.md) for file-store wiring;
+  the sheet shows a placeholder when a photo has no URL.
 
 ## The design system
 

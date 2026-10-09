@@ -14,22 +14,22 @@
  * (server/comms-v2/ported/price-screen.ts), with the price fields taken out; see
  * docs/pricing-provenance.md.
  */
-import { z } from 'zod';
 import {
-  JOB_CATEGORIES,
+  MAX_MATERIALS_PER_LINE,
+  MAX_TITLE_LENGTH,
+  QuoteEditRequest,
   type EstimateConfidence,
   type JobCategory,
   type PriceBasis,
   type TimeSource,
 } from '@handy-os/contracts';
-import { MAX_LINE_MINUTES, MAX_MATERIAL_QUANTITY, resolveMaterials, SkuResolutionError } from './engine';
+import { resolveMaterials, SkuResolutionError } from './engine';
 import type { LabourBasis, RepriceLine } from './engine';
 import type { MaterialRequest, PricedMaterial, ReceiptMaterial, SkuMaterial } from './engine-types';
 import { findMoneyInText, findPriceFields } from './estimator';
 import { resolveServiceSku, type SkuLookup } from './sku';
 
-export const MAX_MATERIALS_PER_LINE = 60;
-export const MAX_TITLE_LENGTH = 160;
+export { MAX_MATERIALS_PER_LINE, MAX_TITLE_LENGTH };
 
 /** A line that is not on the version being edited: a piece of free-text work, or a service from the catalogue. */
 export type AddedLine =
@@ -54,42 +54,8 @@ export interface QuoteEdit {
   lines: LineEdit[];
 }
 
-const words = (max: number, items: number) => z.array(z.string().trim().min(1).max(max)).max(items);
-const SkuMaterialBody = z.strictObject({
-  skuCode: z.string().trim().min(1).max(80),
-  quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
-});
-const ReceiptMaterialBody = z.strictObject({
-  name: z.string().trim().min(1).max(80),
-  quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
-  receiptUnitPence: z.number().int().min(1).max(100_000_000),
-  receiptDocumentId: z.uuid(),
-});
-const Materials = z.array(z.union([SkuMaterialBody, ReceiptMaterialBody])).max(MAX_MATERIALS_PER_LINE);
-const Minutes = z.number().int().min(1).max(MAX_LINE_MINUTES);
-const LineEditBody = z.strictObject({
-  lineKey: z.string().trim().min(1).max(80),
-  remove: z.literal(true).optional(),
-  minutes: Minutes.optional(),
-  materials: Materials.optional(),
-  assumptions: words(240, 12).optional(),
-  notIncluded: words(120, 8).optional(),
-  add: z
-    .union([
-      z.strictObject({
-        title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
-        category: z.enum(JOB_CATEGORIES),
-        minutes: Minutes,
-      }),
-      z.strictObject({
-        skuCode: z.string().trim().min(1).max(80),
-        unitCount: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY).optional(),
-        selectedTier: z.string().trim().min(1).max(80).optional(),
-      }),
-    ])
-    .optional(),
-});
-const QuoteEditBody = z.strictObject({ lines: z.array(LineEditBody).max(100) });
+/** The body's shape is the API contract's (`QuoteEditRequest`): one schema for the route and the writer. */
+const QuoteEditBody = QuoteEditRequest;
 
 export type EditValidation = { ok: true; edit: QuoteEdit } | { ok: false; errors: string[] };
 

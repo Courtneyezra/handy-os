@@ -5,6 +5,7 @@ import { minutesLabel, plural } from '../lib/format';
 export function JobFacts({ job }: { job: JobCard }) {
   return (
     <div className="hs-row">
+      {job.customerTimeframe && <span>{job.customerTimeframe.label}</span>}
       {job.area && <span>{job.area}</span>}
       {job.estimatedMinutes !== null && <span>{minutesLabel(job.estimatedMinutes)}</span>}
       {job.photoCount > 0 && <span>{plural(job.photoCount, 'photo')}</span>}

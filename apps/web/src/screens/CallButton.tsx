@@ -4,13 +4,24 @@
 import { Button } from '@handy-os/ui';
 import { usePost } from '../api/hooks';
 
-export function CallButton({ jobId, label = 'Call' }: { jobId: string; label?: string }) {
+export function CallButton({
+  jobId,
+  label = 'Call',
+  hint = true,
+}: {
+  jobId: string;
+  label?: string;
+  /** Say how the call is made. A screen that says it once elsewhere turns this off. */
+  hint?: boolean;
+}) {
   const call = usePost('placeCall', { jobId }, []);
   return (
     <div className="hs-stack">
-      <p className="hs-tiny hs-mut">
-        Call the customer through the Handy number. Your personal number is hidden.
-      </p>
+      {hint && (
+        <p className="hs-tiny hs-mut">
+          Call the customer through the Handy number. Your personal number is hidden.
+        </p>
+      )}
       <Button variant="ghost" onClick={() => call.mutate({})} busy={call.isPending}>
         {label}
       </Button>

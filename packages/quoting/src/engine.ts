@@ -35,7 +35,7 @@ import {
   scaleLabourToMinutes,
   type PriceBuckets,
 } from '@handy-os/domain';
-import type { JobCategory } from '@handy-os/contracts';
+import { MAX_LINE_MINUTES, MAX_MATERIAL_QUANTITY, type JobCategory } from '@handy-os/contracts';
 import {
   getLayoutTier,
   type BookingMode,
@@ -117,8 +117,8 @@ export class UnknownMaterialError extends Error {
   }
 }
 
-export const MAX_LINE_MINUTES = 6_000;
-export const MAX_MATERIAL_QUANTITY = 500;
+/** The limits on a line are the contract's, so a body and the engine agree on them. */
+export { MAX_LINE_MINUTES, MAX_MATERIAL_QUANTITY };
 
 // ---------------------------------------------------------------- preflight
 

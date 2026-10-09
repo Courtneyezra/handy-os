@@ -39,7 +39,7 @@ export const createQueryClient = (): QueryClient =>
 export function useRoute<K extends ApiRouteKey>(
   key: K,
   params?: Readonly<Record<string, string>>,
-  options: { refetchInterval?: number } = {},
+  options: { refetchInterval?: number; enabled?: boolean } = {},
 ): UseQueryResult<ApiResponse<K>, Error> {
   const client = useApiClient();
   return useQuery({ queryKey: [key, params ?? null], queryFn: () => client.get(key, params), ...options });

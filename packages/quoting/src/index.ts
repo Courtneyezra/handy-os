@@ -111,6 +111,7 @@ export {
   declineOfferedWithin,
   draftQuote,
   JobNotFoundError,
+  previewQuoteEdit,
   PRICING_ENGINE,
   QuoteAlreadyAcceptedError,
   QuoteEditRejectedError,
@@ -129,11 +130,13 @@ export {
   type OfferedDecision,
   type OfferedDecisionInput,
   type QuoteDecision,
+  type QuoteEditPreview,
   type ImportedQuote,
   type ImportedQuoteLine,
   type ReissuedQuote,
   type ReissueInput,
 } from './price-writer';
+export { handymanPayOf, type PayLine } from './pay';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export {
   getCategoriesByModel,

@@ -1,16 +1,17 @@
 /**
- * The handyman's quote: he approves it, or he changes a line's time by the steps and the materials
- * on it, and the engine prices the result. His pay is the only money on the screen. A material not
- * on the price list goes on with what he paid and a photo of the receipt.
+ * The handyman's quote, the second state of the one job page: he sends it as it is, or he changes a
+ * line's time by the steps and the materials on it, and the engine prices the result as he goes.
+ * His pay is the only money on the screen and there is no price to type. A material not on the
+ * price list goes on with what he paid and a photo of the receipt.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { Button, Card, TimeStepper } from '@handy-os/ui';
-import { useState, type ReactNode } from 'react';
+import { Button, TimeStepper } from '@handy-os/ui';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel } from '../lib/format';
-import { Muted, PageTitle } from '../ui/chrome';
+import { Muted } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
 import { materialRequest, ReceiptForm } from './ReceiptForm';
@@ -108,31 +109,47 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
 }
 
 const back = (
-  <Link href="/work" className="hs-tiny">
+  <Link href="/work" className="hs-tap">
     Back
   </Link>
 );
 
+/** Where a line stands against the most he may add by himself. */
+const highOf = (line: DraftLine): number =>
+  line.allowedHighMinutes ?? (line.aiMinutes ?? 0) + (line.stepMinutes ?? 0);
+const atMost = (line: DraftLine): boolean =>
+  line.stepMinutes != null && line.aiMinutes != null && line.minutes >= highOf(line);
+
 function LineEditor({
   line,
+  position,
+  of,
   catalogue,
   locked,
   onChange,
-  onAskBen,
   onUpload,
 }: {
   line: DraftLine;
+  position: number;
+  of: number;
   catalogue: HandymanQuoteView['catalogue'];
   locked: boolean;
   onChange: (line: DraftLine) => void;
-  onAskBen: (line: DraftLine) => void;
   onUpload: (file: File) => Promise<{ documentId: string }>;
 }) {
   const [query, setQuery] = useState('');
+  const [browse, setBrowse] = useState(false);
   const step = line.stepMinutes;
   const ai = line.aiMinutes;
   const needle = query.trim().toLowerCase();
-  const shown = catalogue.filter((item) => item.name.toLowerCase().includes(needle));
+  const onLine = line.materials.filter((material) => !material.receipt && material.skuCode !== null);
+  const receipts = line.materials.filter((material) => material.receipt);
+  const listing = needle !== '' || browse;
+  const addable = catalogue.filter(
+    (item) =>
+      item.name.toLowerCase().includes(needle) &&
+      !line.materials.some((material) => material.skuCode === item.skuCode),
+  );
 
   const setQuantity = (skuCode: string, quantity: number) => {
     const current = line.materials.find((material) => material.skuCode === skuCode);
@@ -160,8 +177,19 @@ function LineEditor({
     });
   };
 
+  const flag = needsBen(line) && (
+    <p className="hs-flag">
+      <b>Goes to Ben.</b> <span>Ben will check this time.</span>
+    </p>
+  );
+
   return (
-    <Card className="hs-stack">
+    <section className="hs-stack hs-line" aria-label={`Line ${position} of ${of}: ${line.description}`}>
+      {of > 1 && (
+        <p className="hs-ey hs-line-no">
+          Line {position} of {of}
+        </p>
+      )}
       {!locked && step != null && ai != null ? (
         <TimeStepper
           title={line.description}
@@ -171,133 +199,198 @@ function LineEditor({
           min={line.allowedLowMinutes ?? undefined}
           max={line.allowedHighMinutes ?? undefined}
           onChange={(minutes) => onChange({ ...line, minutes: Math.min(MAX_MINUTES, Math.max(1, minutes)) })}
-          onAskBen={() => onAskBen({ ...line, minutes: Math.min(MAX_MINUTES, line.minutes + step) })}
         >
-          {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
+          {flag}
         </TimeStepper>
       ) : (
         <div>
           <h2 className="hs-big">{line.description}</h2>
           <p>{minutesLabel(line.minutes)}</p>
-          {needsBen(line) && <p style={{ color: 'var(--amber-700)' }}>Ben will check this time.</p>}
+          {flag}
         </div>
       )}
       {locked ? (
         line.materials.length > 0 && (
-          <ul className="hs-stack">
-            {line.materials.map((material) => (
-              <li key={material.key}>
-                {material.name} × {material.quantity}
-                {material.receipt ? ' receipt photo' : ''}
-              </li>
-            ))}
-          </ul>
+          <div className="hs-mat">
+            <h3 className="hs-ey hs-mut">Materials on this line</h3>
+            <ul className="hs-mat-on">
+              {line.materials.map((material) => (
+                <li key={material.key}>
+                  {material.name} × {material.quantity}
+                  {material.receipt ? ' receipt photo' : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
         )
       ) : (
-        <div className="hs-stack">
-          <label className="hs-stack">
-            Search the price list
-            <input value={query} onChange={(event) => setQuery(event.target.value)} className="hs-field" />
-          </label>
-          {shown.length === 0 ? (
-            <p>Nothing on the list matches. Add it with a photo of the receipt.</p>
-          ) : (
-            <ul className="hs-stack">
-              {shown.map((item) => {
-                const onLine = line.materials.find((material) => material.skuCode === item.skuCode);
-                return (
-                  <li key={item.skuCode} className="hs-row hs-sp">
-                    <span>{item.name}</span>
-                    {onLine ? (
-                      <span className="hs-row">
-                        <Button
-                          variant="ghost"
-                          onClick={() => setQuantity(item.skuCode, onLine.quantity - 1)}
-                        >
-                          Fewer {item.name}
-                        </Button>
-                        <span>{onLine.quantity}</span>
-                        <Button
-                          variant="ghost"
-                          onClick={() => setQuantity(item.skuCode, onLine.quantity + 1)}
-                        >
-                          More {item.name}
-                        </Button>
-                      </span>
-                    ) : (
-                      <Button variant="ghost" onClick={() => setQuantity(item.skuCode, 1)}>
-                        Add {item.name}
+        <>
+          <div className="hs-mat">
+            <h3 className="hs-ey hs-mut">Materials on this line</h3>
+            {onLine.length + receipts.length === 0 ? (
+              <p className="hs-tiny hs-mut">No materials yet.</p>
+            ) : (
+              <ul className="hs-mat-on">
+                {onLine.map((material) => (
+                  <li key={material.key}>
+                    <span>{material.name}</span>
+                    <span className="hs-qty">
+                      <Button
+                        variant="ghost"
+                        block={false}
+                        onClick={() => setQuantity(material.skuCode!, material.quantity - 1)}
+                      >
+                        <span aria-hidden="true">−</span>
+                        <span className="hs-sr">Fewer {material.name}</span>
                       </Button>
-                    )}
+                      <span className="hs-qty-n">{material.quantity}</span>
+                      <Button
+                        variant="ghost"
+                        block={false}
+                        onClick={() => setQuantity(material.skuCode!, material.quantity + 1)}
+                      >
+                        <span aria-hidden="true">+</span>
+                        <span className="hs-sr">More {material.name}</span>
+                      </Button>
+                    </span>
                   </li>
-                );
-              })}
-            </ul>
-          )}
-          {line.materials.some((material) => material.receipt) && (
-            <ul className="hs-stack">
-              {line.materials
-                .filter((material) => material.receipt)
-                .map((material) => (
+                ))}
+                {receipts.map((material) => (
                   <li key={material.key}>
                     {material.name} × {material.quantity} receipt photo
                   </li>
                 ))}
-            </ul>
-          )}
-          <ReceiptForm
-            onAdd={async (receipt) => {
-              const stored = await onUpload(receipt.file);
-              onChange({
-                ...line,
-                materials: [
-                  ...line.materials,
-                  {
-                    key: `receipt:${stored.documentId}:${receipt.quantity}`,
-                    skuCode: null,
-                    name: receipt.name,
-                    quantity: receipt.quantity,
-                    receipt: true,
-                    receiptUnitPence: receipt.receiptUnitPence,
-                    receiptDocumentId: stored.documentId,
-                  },
-                ],
-              });
-            }}
-          />
-        </div>
+              </ul>
+            )}
+            <label className="hs-stack">
+              Search the price list
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="hs-field"
+                placeholder="Search for a material"
+              />
+            </label>
+            {needle === '' && (
+              <button
+                type="button"
+                className="hs-linkbtn"
+                aria-expanded={browse}
+                onClick={() => setBrowse((open) => !open)}
+              >
+                {browse ? 'Hide the list' : 'Browse the list'}
+              </button>
+            )}
+            {listing &&
+              (addable.length === 0 ? (
+                <p>Nothing on the list matches. Add it with a photo of the receipt.</p>
+              ) : (
+                <ul className="hs-mat-add">
+                  {addable.map((item) => (
+                    <li key={item.skuCode}>
+                      <span>{item.name}</span>
+                      <Button
+                        variant="line"
+                        size="sm"
+                        block={false}
+                        onClick={() => setQuantity(item.skuCode, 1)}
+                      >
+                        <span aria-hidden="true">Add</span>
+                        <span className="hs-sr">Add {item.name}</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+          </div>
+          <details className="hs-disc">
+            <summary>Not on the list? Add with a receipt</summary>
+            <ReceiptForm
+              intro={false}
+              onAdd={async (receipt) => {
+                const stored = await onUpload(receipt.file);
+                onChange({
+                  ...line,
+                  materials: [
+                    ...line.materials,
+                    {
+                      key: `receipt:${stored.documentId}:${receipt.quantity}`,
+                      skuCode: null,
+                      name: receipt.name,
+                      quantity: receipt.quantity,
+                      receipt: true,
+                      receiptUnitPence: receipt.receiptUnitPence,
+                      receiptDocumentId: stored.documentId,
+                    },
+                  ],
+                });
+              }}
+            />
+          </details>
+        </>
       )}
-    </Card>
+    </section>
   );
 }
 
-export function QuoteApproval({ jobId }: { jobId: string }) {
-  const quote = useRoute('handymanQuote', { jobId });
+/**
+ * Check one editable quote. `view` is what the API sent; the drafts are his changes to it. His pay
+ * is the engine's own figure for the draft, asked for a moment after he stops changing it.
+ */
+export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuoteView }) {
   const decide = usePost('handymanQuoteDecision', { jobId }, ['handymanQuote', 'handymanWork']);
+  const preview = usePost('handymanQuotePreview', { jobId }, []);
   const upload = useJobFileUpload(jobId);
-  const [forVersion, setForVersion] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<DraftLine[]>([]);
-
-  if (quote.isPending) return <Loading label="Loading the quote" />;
-  if (quote.isError)
-    return (
-      <div className="hs-stack">
-        {back}
-        <Failed what="the quote" onRetry={() => void quote.refetch()} />
-      </div>
-    );
-  const view = quote.data;
+  const [forVersion, setForVersion] = useState(view.versionId);
+  const [drafts, setDrafts] = useState<DraftLine[]>(() => view.lines.map(toDraft));
+  const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean } | null>(null);
+  const [updating, setUpdating] = useState(false);
   if (view.versionId !== forVersion) {
     setForVersion(view.versionId);
     setDrafts(view.lines.map(toDraft));
   }
 
   const locked = !view.editable || decide.data != null;
-  const outside = drafts.some(needsBen);
+  const body = useMemo(() => decisionBody(view, drafts), [view, drafts]);
+  const changed = 'lines' in body;
+  const ask = preview.mutateAsync;
+
+  useEffect(() => {
+    if (locked || !changed) {
+      setPreviewed(null);
+      setUpdating(false);
+      return undefined;
+    }
+    // Latest wins: a change made while an answer is on its way throws that answer away.
+    let current = true;
+    setUpdating(true);
+    const timer = setTimeout(() => {
+      ask(body).then(
+        (priced) => {
+          if (!current) return;
+          setPreviewed(priced);
+          setUpdating(false);
+        },
+        () => {
+          if (!current) return;
+          setPreviewed(null);
+          setUpdating(false);
+        },
+      );
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [body, changed, locked, ask]);
+
+  const outside = drafts.some(needsBen) || previewed?.needsBen === true;
+  const capped = drafts.find((line) => !needsBen(line) && atMost(line));
+  const pay = decide.data?.payPence ?? (changed ? previewed?.payPence : view.payPence);
   let outcome: ReactNode = null;
   if (decide.data?.status === 'approved') {
     outcome = (
-      <p>
+      <p role="status">
         {decide.data.sent
           ? 'Approved. The customer has the link.'
           : 'Approved. The link could not be sent just now.'}
@@ -305,22 +398,47 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
     );
   } else if (decide.data?.status === 'held') {
     outcome = (
-      <p style={{ color: 'var(--amber-700)' }}>Sent to Ben to check. The customer does not have it yet.</p>
+      <p role="status" style={{ color: 'var(--amber-700)' }}>
+        Sent to Ben to check. The customer does not have it yet.
+      </p>
     );
   }
+
+  const askBen = (line: DraftLine) => {
+    if (decide.isPending || line.stepMinutes == null) return;
+    const asked = drafts.map((item) =>
+      item.lineKey === line.lineKey
+        ? { ...item, minutes: Math.min(MAX_MINUTES, item.minutes + line.stepMinutes!) }
+        : item,
+    );
+    setDrafts(asked);
+    decide.mutate(decisionBody(view, asked));
+  };
 
   return (
     <div className="hs-stack">
       {back}
-      <PageTitle
-        title="Check the quote"
-        about="Change the time or the materials. Your pay updates when you approve."
-      />
-      <p className="hs-big">Your pay {formatPence(decide.data?.payPence ?? view.payPence)}</p>
-      <div className="hs-row">
-        <CallButton jobId={jobId} />
-        <Link href={`/jobs/${jobId}/messages`}>Message</Link>
+      <header className="hs-pay-card hs-stack">
+        <p className="hs-ey">Check the quote</p>
+        <h1 className="hs-pay">
+          <span className="hs-pay-lab">Your pay</span>{' '}
+          <span className="hs-pay-amt">{pay == null ? 'Unavailable' : formatPence(pay)}</span>
+        </h1>
+        <p className="hs-note" role="status">
+          {updating
+            ? 'Updating'
+            : pay == null
+              ? 'Current pay is unavailable. Pay is not final.'
+              : 'Materials you buy are paid back against a receipt. Paid after sign-off.'}
+        </p>
+      </header>
+      <div className="hs-qc-tools">
+        <CallButton jobId={jobId} hint={false} />
+        <Link href={`/jobs/${jobId}/messages`} className="hs-btn hs-btn-ghost">
+          Message
+        </Link>
       </div>
+      <p className="hs-tiny hs-mut">Calls go through the Handy number. Your personal number is hidden.</p>
       {view.pendingDecision && <p style={{ color: 'var(--amber-700)' }}>Ben is checking a change.</p>}
       {!view.editable && <Muted>This quote has gone to the customer.</Muted>}
       {decide.isError && (
@@ -330,35 +448,74 @@ export function QuoteApproval({ jobId }: { jobId: string }) {
       )}
       {outcome}
       {view.lines.length ? (
-        drafts.map((line) => (
+        drafts.map((line, index) => (
           <LineEditor
             key={line.lineKey}
             line={line}
+            position={index + 1}
+            of={drafts.length}
             catalogue={view.catalogue}
             locked={locked}
             onChange={(next) =>
               setDrafts((current) => current.map((item) => (item.lineKey === next.lineKey ? next : item)))
             }
-            onAskBen={(next) => {
-              if (decide.isPending) return;
-              const asked = drafts.map((item) => (item.lineKey === next.lineKey ? next : item));
-              setDrafts(asked);
-              decide.mutate(decisionBody(view, asked));
-            }}
             onUpload={(file) => upload(file, 'receipt')}
           />
         ))
       ) : (
         <Empty title="Nothing on this quote" />
       )}
-      {view.editable && !decide.data && (
-        <Button
-          disabled={decide.isPending || drafts.length === 0}
-          onClick={() => decide.mutate(decisionBody(view, drafts))}
-        >
-          {outside ? 'Send to Ben' : 'Approve'}
-        </Button>
+      {!locked && (
+        <div className="hs-actions">
+          {outside ? (
+            <p className="hs-tiny">
+              Something here is more than you can approve yourself. It goes to Ben first, and the customer has
+              it once he has checked.
+            </p>
+          ) : (
+            capped && (
+              <p className="hs-tiny">
+                {capped.description} is at the most you can add. Need longer? Ask Ben.
+              </p>
+            )
+          )}
+          <Button
+            size="lg"
+            disabled={decide.isPending || drafts.length === 0}
+            onClick={() => decide.mutate(body)}
+          >
+            Send quote
+          </Button>
+          {capped && (
+            <Button variant="ghost" disabled={decide.isPending} onClick={() => askBen(capped)}>
+              Ask Ben
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
+}
+
+/**
+ * The quote route and the job page's second state. With a `fallback`, a quote that is not his to
+ * check (none drafted, or already with the customer) shows that instead. Once the quote has been
+ * shown it stays, so what he did on it is still there after it is sent.
+ */
+export function QuoteApproval({ jobId, fallback }: { jobId: string; fallback?: ReactNode }) {
+  const quote = useRoute('handymanQuote', { jobId });
+  const [shown, setShown] = useState(false);
+  const editable = quote.data?.editable === true;
+  if (editable && !shown) setShown(true);
+
+  if (quote.isPending) return <Loading label="Loading the quote" />;
+  if (fallback !== undefined && !shown && (quote.isError || !editable)) return fallback;
+  if (quote.isError)
+    return (
+      <div className="hs-stack">
+        {back}
+        <Failed what="the quote" onRetry={() => void quote.refetch()} />
+      </div>
+    );
+  return <QuoteCheck jobId={jobId} view={quote.data} />;
 }

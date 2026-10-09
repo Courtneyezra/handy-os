@@ -43,7 +43,14 @@ function poundsToPence(text: string): number | null {
   return pence;
 }
 
-export function ReceiptForm({ onAdd }: { onAdd: (receipt: NewReceipt) => Promise<void> | void }) {
+export function ReceiptForm({
+  onAdd,
+  intro = true,
+}: {
+  onAdd: (receipt: NewReceipt) => Promise<void> | void;
+  /** Say what this is for. A screen that already says it, in a heading above, turns this off. */
+  intro?: boolean;
+}) {
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [paid, setPaid] = useState('');
@@ -97,10 +104,16 @@ export function ReceiptForm({ onAdd }: { onAdd: (receipt: NewReceipt) => Promise
         if (!busy) void add();
       }}
     >
-      <p>
-        <b>Not on the list?</b> Add what you bought with a photo of the receipt. It is paid back once Ben
-        checks the receipt.
-      </p>
+      {intro ? (
+        <p>
+          <b>Not on the list?</b> Add what you bought with a photo of the receipt. It is paid back once Ben
+          checks the receipt.
+        </p>
+      ) : (
+        <p className="hs-tiny hs-mut">
+          Add what you bought with a photo of the receipt. It is paid back once Ben checks it.
+        </p>
+      )}
       <label className="hs-stack">
         Material name
         <input value={name} onChange={(event) => setName(event.target.value)} className="hs-field" />
