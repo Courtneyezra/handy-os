@@ -69,22 +69,22 @@ Also in V1, from the same definition and the 6 October additions:
 
 These are the choices from the prototype review. The variants that were not chosen are gone from the board.
 
-| Choice                          | What to design                                                                                                                                                            |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                                            |
-| Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                                          |
-| Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6).               |
-| Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                                            |
-| Ben's queue                     | One list, most urgent first.                                                                                                                                              |
-| Money on the handyman's screens | See the [settled pay and materials decision](#handyman-pay-and-materials). |
-| Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                                    |
-| Address                         | Area on the offer. Full address once the job is booked.                                                                                                                   |
-| A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                                             |
-| Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                                        |
-| Who buys materials              | He pays and is repaid with the job.                                                                                                                                       |
-| Payout wording                  | "Paid after sign-off" for now. Sign-off here means the completion photos are in and the customer has paid the balance.                                                    |
-| Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                                     |
-| Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                                           |
+| Choice                          | What to design                                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                              |
+| Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                            |
+| Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6). |
+| Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                              |
+| Ben's queue                     | One list, most urgent first.                                                                                                                                |
+| Money on the handyman's screens | See the [settled pay and materials decision](#handyman-pay-and-materials).                                                                                  |
+| Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                      |
+| Address                         | Area on the offer. Full address once the job is booked.                                                                                                     |
+| A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                               |
+| Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                          |
+| Who buys materials              | He pays and is repaid with the job.                                                                                                                         |
+| Payout wording                  | "Paid after sign-off" for now. Sign-off here means the completion photos are in and the customer has paid the balance.                                      |
+| Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                       |
+| Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                             |
 
 ### Out of scope for this design
 
