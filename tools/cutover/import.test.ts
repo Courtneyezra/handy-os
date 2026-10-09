@@ -1,3 +1,6 @@
+// The old schema's timestamps carry no zone. Run far from UTC and London so a reading that leans on
+// the process's zone fails here, not only on a developer's machine.
+process.env.TZ = 'Asia/Ho_Chi_Minh';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -172,6 +175,8 @@ describe('synthetic old-schema cutover', () => {
     });
     expect(readonly).toBe(true);
     expect(loaded.invoices).toHaveLength(2);
+    expect(loaded.comms_opt_outs[0]?.created_at).toEqual(new Date('2026-09-01T10:00:00Z'));
+    expect(loaded.contractor_booking_requests[0]?.scheduled_date).toEqual(new Date('2026-10-20T00:00:00Z'));
     await expect(
       readSource({
         query: async (query) => {

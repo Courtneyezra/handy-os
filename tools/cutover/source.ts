@@ -16,6 +16,28 @@ export const SOURCE_COLUMNS = {
   invoices:
     'id, quote_id, client_id, property_id, customer_address, customer_name, customer_phone, customer_email, invoice_number, total_amount, deposit_paid, balance_due, status, due_date, created_at',
 } as const;
+/**
+ * The old schema's `timestamp` columns carry no zone. The old app wrote them as UTC wall-clock time
+ * (Drizzle sends `toISOString()`, and Postgres drops the `Z`), but a driver parses a zoneless value in
+ * the process's own zone. Each is read as `timestamptz` at UTC, so the instant never depends on where
+ * the importer runs.
+ */
+export const SOURCE_NAIVE_TIMESTAMPS: Partial<Record<keyof typeof SOURCE_COLUMNS, readonly string[]>> = {
+  service_clients: ['archived_at'],
+  contractor_availability_dates: ['date'],
+  comms_opt_outs: ['created_at', 'revoked_at'],
+  personalized_quotes: ['expires_at', 'completed_at', 'refunded_at'],
+  contractor_booking_requests: ['scheduled_date'],
+  invoices: ['due_date', 'created_at'],
+};
+function selectList(table: keyof typeof SOURCE_COLUMNS): string {
+  const naive = SOURCE_NAIVE_TIMESTAMPS[table] ?? [];
+  return SOURCE_COLUMNS[table]
+    .split(',')
+    .map((column) => column.trim())
+    .map((column) => (naive.includes(column) ? `(${column} AT TIME ZONE 'UTC') AS ${column}` : column))
+    .join(', ');
+}
 /** A refusal of the importer's own, worded without credentials or row values, so it can be shown. */
 export class CutoverError extends Error {}
 export type SourceTable = keyof typeof SOURCE_COLUMNS;
@@ -32,7 +54,7 @@ export async function readSource(source: SourceConnection): Promise<Snapshot> {
     await source.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     const snapshot = {} as Snapshot;
     for (const table of Object.keys(SOURCE_COLUMNS) as SourceTable[]) {
-      const result = await source.query(`SELECT ${SOURCE_COLUMNS[table]} FROM ${table} ORDER BY id`);
+      const result = await source.query(`SELECT ${selectList(table)} FROM ${table} ORDER BY id`);
       snapshot[table] = result.rows.map((row) => {
         if (typeof row.id !== 'string' || !row.id) throw new CutoverError(`source ${table} has no row id`);
         return { ...row, id: row.id };
