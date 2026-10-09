@@ -225,7 +225,7 @@ Top to bottom, one full-screen card on a dark background:
    is replaced by his four picks shown as badges in one row under the drive line: icon and one word
    ("Close", "Short", "Parking", "Usual kit"), soft green when the job meets it, amber outline with
    the reason when it does not ("2 days", "Big materials"), and neutral extras ("2 people"). The
-   photo marks toggle is a 44px round icon at the photo's bottom right (a target; amber when marks
+   photo marks toggle is a 44px round icon at the photo's bottom left (a target; amber when marks
    are on, a struck-through dashed target when off), labelled for screen readers.
 
    **The pick set (sign-up, `/__variants?s=picks`):** "What matters most to you? Pick up to four."

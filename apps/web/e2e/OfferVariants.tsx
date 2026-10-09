@@ -110,7 +110,7 @@ const css = `
 .v-mark{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
 .v-mark i{display:block;border:3px solid var(--amber-400);border-radius:50%}
 .v-mark b{margin-top:4px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--amber-400);font-size:12px;white-space:nowrap}
-.v-marks{position:absolute;right:10px;bottom:8px;z-index:3;width:44px;height:44px;display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:0;background:rgba(15,23,42,.85);color:var(--white);cursor:pointer}
+.v-marks{position:absolute;left:10px;bottom:8px;z-index:3;width:44px;height:44px;display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:0;background:rgba(15,23,42,.85);color:var(--white);cursor:pointer}
 .v-marks[aria-pressed="true"]{color:var(--amber-400)}
 .v-marks svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .v-marks:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
