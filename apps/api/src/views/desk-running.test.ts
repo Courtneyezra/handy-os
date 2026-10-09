@@ -26,6 +26,7 @@ it('counts active work only while retaining finished jobs in the desk list', asy
     });
     const queue = () => withBusiness(t.db, first, (scope) => exceptionsQueue(scope, new Date()));
     const active = (await queue()).runningFine;
+    if (active === undefined) throw new Error('Expected the active work count to be present');
     expect(active).toBeGreaterThan(0);
     let previous: 'scheduled' | 'done' = 'scheduled';
     for (const stage of ['done', 'closed'] as const) {
