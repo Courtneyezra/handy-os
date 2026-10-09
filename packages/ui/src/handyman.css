@@ -5,6 +5,9 @@
   color: var(--white);
   font-size: 14px;
 }
+.hs-handyman .hs-disc summary {
+  color: var(--white);
+}
 .hs-handyman > .hs-body {
   padding: 4px 14px 16px;
   gap: 18px;

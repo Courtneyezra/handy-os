@@ -94,7 +94,10 @@ export const offerClosed = (error: unknown): boolean =>
  * Accept or decline an offer, then read his work and his day again: on a closed offer too. A
  * closed offer drops out of that read, so `onClosed` is told first, while the caller is still there.
  */
-export function useOfferAnswer(onClosed?: () => void) {
+export function useOfferAnswer(
+  onClosed?: () => void,
+  onAnswered?: (result: { response: 'accepted' | 'declined' }) => void,
+) {
   const client = useApiClient();
   const queries = useQueryClient();
   const reread = () =>
@@ -106,7 +109,10 @@ export function useOfferAnswer(onClosed?: () => void) {
   return useMutation({
     mutationFn: (input: { offerId: string; response: 'accepted' | 'declined' }) =>
       client.post('offerRespond', { offerId: input.offerId }, { response: input.response }),
-    onSuccess: reread,
+    onSuccess: (result) => {
+      onAnswered?.(result);
+      return reread();
+    },
     onError: (error) => {
       if (!offerClosed(error)) return undefined;
       onClosed?.();

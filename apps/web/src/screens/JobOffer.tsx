@@ -56,21 +56,16 @@ export function JobOffer({
   // Read for the photos and the scope. The street address is never shown while he is only offered
   // the job, so the sheet's visit is not read here at all.
   const sheet = useRoute('jobSheet', { jobId: job.jobId });
-  const answer = useOfferAnswer(onClosed);
+  const answer = useOfferAnswer(onClosed, (result) => {
+    if (result.response === 'accepted') onAccepted();
+    else onDeclined();
+  });
   const media = sheet.data ? mediaOf(sheet.data) : [];
   const points = sheet.data ? scopePoints(sheet.data) : [];
 
   const respond = (response: 'accepted' | 'declined') => {
     if (answer.isPending) return;
-    answer.mutate(
-      { offerId: offer.offerId, response },
-      {
-        onSuccess: (result) => {
-          if (result.response === 'accepted') onAccepted();
-          else onDeclined();
-        },
-      },
-    );
+    answer.mutate({ offerId: offer.offerId, response });
   };
 
   return (

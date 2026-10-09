@@ -273,7 +273,19 @@ describe('the job page, with an open offer', () => {
     };
     const declined = renderApp({ at, answers });
     const decline = await screen.findByRole('button', { name: 'Decline' });
+    await screen.findByRole('region', { name: 'The job' });
     Object.assign(answers, work({ offers: [] }));
+    // The work refresh can unmount the offer while another invalidated read is still pending.
+    answers[`/v1/jobs/${JOB}`] = new Response(
+      new ReadableStream({
+        start(controller) {
+          setTimeout(() => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(sheet())));
+            controller.close();
+          }, 100);
+        },
+      }),
+    );
     await userEvent.click(decline);
     expect(declined.calls.find((call) => call.method === 'POST')?.body).toEqual({ response: 'declined' });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
