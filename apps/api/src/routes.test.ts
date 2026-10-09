@@ -372,6 +372,62 @@ describe('GET /v1/handyman/work', () => {
 });
 
 describe('GET /v1/jobs/:jobId', () => {
+  it('returns customer video with a signed URL to the offered handyman and the desk', async () => {
+    const jobId = await addTestJob(t.db, seeded.first, {
+      priced: true,
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['general'],
+    });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      startOfferChain(scope, { jobId, by: systemActor('test') }, NOW, {
+        match: async () => [
+          {
+            contractorPartyId: seeded.first.parties.contractor,
+            skills: ['general'],
+            distanceMiles: 1,
+            firstFreeDay: '2026-10-08',
+            freeDays: 4,
+          },
+        ],
+      }),
+    );
+    const documentId = randomUUID();
+    const storageKey = `test/${seeded.first.businessId}/${jobId}/customer-video.webm`;
+    await files.put(storageKey, new Uint8Array([1, 2, 3]), 'video/webm');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        jobId,
+        kind: 'customer_video',
+        storageKey,
+        durability: 'stored',
+        retentionClass: 'job_record',
+        partyId: seeded.first.parties.customer,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: systemActor('test'),
+        subjectId: documentId,
+        jobId,
+        payload: { kind: 'customer_video' },
+        idempotencyKey: `test-video:${documentId}`,
+      });
+    });
+
+    for (const as of ['handyman', 'operator'] as const) {
+      const sheet = await read('jobSheet', { as, jobId });
+      expect(sheet.photos.find((photo) => photo.documentId === documentId)).toEqual({
+        documentId,
+        kind: 'customer_video',
+        url: expect.stringMatching(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//),
+      });
+      expect(sheet.job.photoCount).toBe(0);
+    }
+    const other = await ask(pathOf('jobSheet', jobId), { as: 'other' });
+    expect(other.status).toBe(404);
+  });
+
   it('gives the job’s handyman the work, and the door only once the job is booked and still open', async () => {
     const sheet = await read('jobSheet', { as: 'handyman', jobId: fixtures.first.jobs.grout });
     expect(sheet.viewer).toBe('assigned');
