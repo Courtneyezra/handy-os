@@ -77,6 +77,26 @@ describe('the suggested day', () => {
     },
   );
 
+  it.each(['on_my_way', 'arrived'] as const)(
+    'expands a multi-day job with %s progress from its first booked day',
+    async (step) => {
+      const earlier = { ...populated.stops[1]!, jobId: DOORS, title: 'Earlier unfinished job' };
+      const later = { ...populated.stops[1]!, title: 'Multi-day job' };
+      renderApp({
+        at: '/day',
+        answers: {
+          ...ME,
+          ...answer('handymanDay', { ...populated, stops: [earlier, later] }),
+          ...answer('jobSheet', sheet({ progress: undefined }), { jobId: DOORS }),
+          ...answer('jobSheet', sheet({ progress: { day: '2026-10-11', step } }), { jobId: GROUT }),
+        },
+      });
+      const summary = await screen.findByText('Multi-day job · open job');
+      await waitFor(() => expect(summary.closest('details')?.open).toBe(true));
+      expect(screen.getByText('Earlier unfinished job · open job').closest('details')?.open).toBe(false);
+    },
+  );
+
   it('shows the day, his pay against the aim, and the drive between jobs', async () => {
     renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();

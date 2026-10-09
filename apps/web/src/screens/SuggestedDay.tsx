@@ -29,9 +29,7 @@ export function SuggestedDay() {
   const sheets = useJobSheets(accepted.map((stop) => stop.jobId));
   const current = accepted.find((_, index) => {
     const progress = sheets[index]?.data?.progress;
-    return (
-      progress?.day === day.data?.day && (progress?.step === 'on_my_way' || progress?.step === 'arrived')
-    );
+    return progress?.step === 'on_my_way' || progress?.step === 'arrived';
   });
   const next = accepted.find(
     (stop, index) =>
