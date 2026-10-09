@@ -9,6 +9,8 @@ import {
   noteBridgeRecording,
   onInboundDialEnded,
   readBenCalls,
+  conversationControl,
+  callFile,
   receiveMessage,
   sendMessage,
   deliveryReported,
@@ -24,6 +26,9 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { factFor, isReady, listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
+import { startOfferChain, respondToOffer } from '@handy-os/orchestration';
+import { priceTestJob } from '@handy-os/quoting/testing';
+import { loadPrincipal } from '@handy-os/identity';
 import { handleCallTurn } from './post-call';
 import { workDeskQueue } from './desk-worker';
 
@@ -209,6 +214,66 @@ describe('Ben call handoff', () => {
     expect(model.calls.filter((c) => c.system.includes('completed call with Ben'))).toHaveLength(1);
     await work(model);
     expect(sent(call)).toHaveLength(1);
+  });
+  it('hands Ben-confirmed facts to scoping when the transcript is missing', async () => {
+    const call = await inbound();
+    await finish(call, null);
+    await work();
+    expect(sent(call)).toEqual([]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, facts, actor, now()),
+    );
+    const model = client();
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect((await file(call))?.file.stage).toBe('scoping');
+    expect(model.calls).toHaveLength(0);
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+  });
+  it('does not acknowledge or begin scoping when an offer is accepted during the reading', async () => {
+    const call = await inbound();
+    await finish(call);
+    const held = await withBusiness(t.db, seeded.first, async (scope) => {
+      const [bridge] = await scope.tx
+        .select()
+        .from(schema.bridgeCalls)
+        .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, call.id)));
+      return (await callFile(scope, bridge!))!;
+    });
+    await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, held.jobId!));
+    const contractorPartyId = seeded.first.parties.contractor;
+    const offer = await withBusiness(t.db, seeded.first, (scope) =>
+      startOfferChain(scope, { jobId: held.jobId!, by: actor }, at, {
+        match: async () => [
+          { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
+        ],
+      }),
+    );
+    if (offer.outcome !== 'offered') throw new Error('expected offer');
+    const [bridge] = await t.admin<{ turn_id: string }>(
+      'select turn_id from bridge_calls where business_id=$1 and id=$2',
+      [seeded.first.businessId, call.id],
+    );
+    const model = new FakeModelClient({
+      specialist: async () => {
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          const by = (await loadPrincipal(scope, contractorPartyId))!;
+          await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
+        });
+        return reading;
+      },
+    });
+    await handleCallTurn(t.db, seeded.first, bridge!.turn_id, { client: model, providers, now });
+    expect(model.calls).toHaveLength(1);
+    expect(sent(call)).toEqual([]);
+    const after = (await file(call))!;
+    expect(after.file.stage).toBe(held.file.stage);
+    expect(after.file.turns.find((turn) => turn.id === bridge!.turn_id)?.handledBy).toBeUndefined();
+    expect(
+      (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, held.conversationId)))
+        .control,
+    ).toBe('handyman');
   });
   it.each(['done', 'closed', 'cancelled'] as const)(
     'opens a fresh enquiry after an old job is %s',

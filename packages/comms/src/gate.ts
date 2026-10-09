@@ -376,6 +376,8 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     });
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
+  if (message.template?.id === 'post_call_followup_v1' && conversation?.control === 'handyman')
+    return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
   if (entry.kind === 'agent' && conversation?.control === 'handyman') {
     const [addressed] = message.jobId
       ? await scope.tx

@@ -60,7 +60,8 @@ export async function handleCallTurn(
     if (!held) return null;
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
       return { outcome: 'skipped' as const, reason: 'already_handled' as const };
-    if (bridge.status !== 'completed' || !turn.body.trim()) {
+    const manual = confirmedBenFacts(held, bridge.id);
+    if (bridge.status !== 'completed' || (!turn.body.trim() && !manual)) {
       await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
       return { outcome: 'skipped' as const, reason: 'call' as const };
     }
@@ -85,7 +86,7 @@ export async function handleCallTurn(
       bridge,
       holder,
       transcript: turn.body,
-      manual: confirmedBenFacts(saved, bridge.id),
+      manual,
     };
   });
   if (!prepared) return null;
@@ -230,6 +231,24 @@ export async function handleCallTurn(
     if (sent && (sent.outcome === 'pending' || sent.outcome === 'failed'))
       throw new Error('post-call acknowledgement not delivered');
     await withBusiness(db, context, async (scope) => {
+      if (held.jobId)
+        await scope.tx
+          .select({ id: schema.jobs.id })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, held.jobId)))
+          .for('update');
+      const [contact] = await scope.tx
+        .select({ control: schema.conversations.control })
+        .from(schema.conversations)
+        .where(
+          and(
+            eq(schema.conversations.businessId, scope.businessId),
+            eq(schema.conversations.id, held.conversationId),
+          ),
+        )
+        .for('update');
+      const canScope =
+        !!contact && contact.control !== 'handyman' && (sent?.outcome === 'sent' || humanFollowedUp);
       if (
         sent?.outcome === 'sent' &&
         !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
@@ -263,7 +282,7 @@ export async function handleCallTurn(
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
         if (send) send.templateId = APPROVED_TEMPLATES.post_call_followup_v1!.id;
       }
-      if (sent?.outcome === 'refused' || (control.control === 'human' && !humanFollowedUp))
+      if (!canScope)
         await raiseException(scope, {
           kind: 'held',
           reason: 'post_call_follow_up_waiting',
@@ -298,7 +317,7 @@ export async function handleCallTurn(
       }
       held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
       const saved = await saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
-      if (sent?.outcome === 'sent' || humanFollowedUp) await noteScopingBegun(scope, saved, ACTOR);
+      if (canScope) await noteScopingBegun(scope, saved, ACTOR);
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {
