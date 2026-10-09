@@ -1,0 +1,178 @@
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import { eq, sql } from 'drizzle-orm';
+import { expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { MIGRATIONS_FOLDER, seedTestBusinesses } from '@handy-os/db/testing';
+import { loadPrincipal } from '@handy-os/identity';
+import { deskJobMoney, jobPay, jobPays, recordManualFromDesk, signOffFromDesk } from './job-money';
+import { seedQuoteFixture } from './quote-fixtures';
+import { handymanWork, NO_DRAFT_QUOTES } from './views/handyman';
+
+it('batches accumulated work without read locks and retains mutation locks and pay access', async () => {
+  const client = new PGlite();
+  let queries = 0;
+  const db = drizzle(client, {
+    schema,
+    logger: {
+      logQuery() {
+        queries++;
+      },
+    },
+  });
+  const by = systemActor('test');
+  const now = new Date('2026-10-09T12:00:00Z');
+  try {
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const { first, second } = await seedTestBusinesses(db);
+    const fixture = await seedQuoteFixture(db, first, { handyman: first.parties.contractor });
+    const locks = async (scope: BusinessScope) => {
+      const rows = await scope.tx.execute(sql`
+        SELECT relation::regclass::text AS table_name FROM pg_locks
+        WHERE pid = pg_backend_pid() AND mode = 'RowShareLock'
+          AND relation IN ('jobs'::regclass, 'invoices'::regclass)
+        ORDER BY table_name`);
+      return (rows as { rows: { table_name: string }[] }).rows;
+    };
+    const approved = await withBusiness(db, first, (scope) =>
+      jobPay(scope, first.parties.contractor, fixture.jobId),
+    );
+    expect(approved?.approvedPayPence).toBeGreaterThan(0);
+    await withBusiness(db, first, async (scope) => {
+      await scope.tx.update(schema.jobs).set({ stage: 'done' }).where(eq(schema.jobs.id, fixture.jobId));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: by,
+        subjectId: fixture.jobId,
+        payload: { from: 'quoted', to: 'done' },
+        idempotencyKey: `test:done:${fixture.jobId}`,
+      });
+      const setting = randomUUID();
+      await scope.tx
+        .insert(schema.settings)
+        .values({
+          id: setting,
+          businessId: first.businessId,
+          key: 'pricing.handyman_labour_share_percent',
+          value: 99,
+          changedBy: by,
+        });
+      await appendEvent(scope, {
+        type: 'setting.changed',
+        actor: by,
+        subjectId: setting,
+        payload: { key: 'pricing.handyman_labour_share_percent' },
+        idempotencyKey: `test:setting:${setting}`,
+      });
+      const assignment = randomUUID();
+      await scope.tx
+        .insert(schema.assignments)
+        .values({
+          id: assignment,
+          businessId: first.businessId,
+          jobId: fixture.jobId,
+          contractorPartyId: first.parties.vatContractor,
+          role: 'specialist',
+        });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: by,
+        subjectId: assignment,
+        payload: { jobId: fixture.jobId, contractorPartyId: first.parties.vatContractor, role: 'specialist' },
+        idempotencyKey: `test:support:${assignment}`,
+      });
+    });
+    const readWork = () =>
+      withBusiness(db, first, (scope) => handymanWork(scope, first.parties.contractor, now, NO_DRAFT_QUOTES));
+    queries = 0;
+    const small = await readWork();
+    const smallQueries = queries;
+    expect(small.completed?.find((job) => job.jobId === fixture.jobId)?.pay).toEqual(approved);
+    const history: string[] = [];
+    await withBusiness(db, first, async (scope) => {
+      for (let n = 0; n < 20; n++) {
+        const id = randomUUID();
+        history.push(id);
+        await scope.tx
+          .insert(schema.jobs)
+          .values({
+            id,
+            businessId: first.businessId,
+            objectiveId: first.objectiveId,
+            customerPartyId: first.parties.customer,
+            propertyId: first.propertyId,
+            stage: 'closed',
+          });
+        await appendEvent(scope, {
+          type: 'job.created',
+          actor: by,
+          subjectId: id,
+          payload: { objectiveId: first.objectiveId, stage: 'closed' },
+          idempotencyKey: `test:history:${id}`,
+        });
+        const assignment = randomUUID();
+        await scope.tx
+          .insert(schema.assignments)
+          .values({
+            id: assignment,
+            businessId: first.businessId,
+            jobId: id,
+            contractorPartyId: first.parties.contractor,
+            role: 'lead',
+          });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: by,
+          subjectId: assignment,
+          payload: { jobId: id, contractorPartyId: first.parties.contractor, role: 'lead' },
+          idempotencyKey: `test:lead:${assignment}`,
+        });
+      }
+    });
+    queries = 0;
+    const large = await readWork();
+    expect(queries).toBe(smallQueries);
+    expect(large.completed?.length).toBe((small.completed?.length ?? 0) + history.length);
+    expect(large.completed?.find((job) => job.jobId === fixture.jobId)?.pay).toEqual(approved);
+    await withBusiness(db, first, async (scope) => {
+      expect(await jobPay(scope, first.parties.contractor, fixture.jobId)).toEqual(approved);
+      expect((await deskJobMoney(scope, fixture.jobId)).approvedPayPence).toBe(approved?.approvedPayPence);
+      await handymanWork(scope, first.parties.contractor, now, NO_DRAFT_QUOTES);
+      expect(await locks(scope)).toEqual([]);
+      expect(await jobPay(scope, first.parties.vatContractor, fixture.jobId)).toBeNull();
+      expect(await jobPay(scope, second.parties.contractor, fixture.jobId)).toBeNull();
+      expect((await jobPays(scope, first.parties.contractor, [second.jobId])).size).toBe(0);
+    });
+    await withBusiness(db, second, async (scope) => {
+      expect(await jobPay(scope, first.parties.contractor, fixture.jobId)).toBeNull();
+    });
+    for (const command of ['signOff', 'record'] as const) {
+      await withBusiness(db, first, async (scope) => {
+        const principal = await loadPrincipal(scope, first.parties.operator);
+        if (!principal) throw new Error('Missing fixture operator');
+        const result =
+          command === 'signOff'
+            ? signOffFromDesk(scope, principal, fixture.jobId, now)
+            : recordManualFromDesk(
+                scope,
+                principal,
+                fixture.jobId,
+                {
+                  reference: 'Synthetic transfer',
+                  paidOn: '2026-10-09',
+                  amountPence: 1,
+                  verified: true,
+                },
+                now,
+              );
+        await expect(result).rejects.toThrow();
+        expect(await locks(scope)).toEqual([{ table_name: 'invoices' }, { table_name: 'jobs' }]);
+      });
+    }
+  } finally {
+    await client.close();
+  }
+});

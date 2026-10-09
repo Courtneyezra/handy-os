@@ -18,41 +18,15 @@ import {
   signOffJob,
   ukDate,
 } from '@handy-os/money';
-import { loadQuoteForJob, payOf } from '@handy-os/quoting';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { loadCurrentQuoteVersions, loadQuoteForJob, payOf, type QuoteVersionView } from '@handy-os/quoting';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 const { assignments, exceptions, invoices, jobs, payouts } = schema;
 
-async function facts(scope: BusinessScope, jobId: string) {
-  const [job] = await scope.tx
-    .select()
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-    .for('update');
-  if (!job) throw new NotFoundError('job', jobId);
-  const [lead] = await scope.tx
-    .select({ partyId: assignments.contractorPartyId })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    );
-  const [payout] = await scope.tx
-    .select()
-    .from(payouts)
-    .where(
-      and(
-        eq(payouts.businessId, scope.businessId),
-        eq(payouts.jobId, jobId),
-        ...(lead ? [eq(payouts.contractorPartyId, lead.partyId)] : []),
-      ),
-    );
-  const quote = await loadQuoteForJob(scope, jobId);
-  const version = quote?.current;
+function payAmounts(
+  version: QuoteVersionView | null | undefined,
+  checks: readonly (typeof exceptions.$inferSelect)[],
+) {
   const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
   const approvedPay =
@@ -66,16 +40,6 @@ async function facts(scope: BusinessScope, jobId: string) {
           (receiptCosts.get(material.receiptDocumentId) ?? 0) + material.quantity * material.unitCostPence,
         );
     }
-  const checks = await scope.tx
-    .select()
-    .from(exceptions)
-    .where(
-      and(
-        eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.jobId, jobId),
-        eq(exceptions.kind, 'receipt_to_check'),
-      ),
-    );
   const blockers: string[] = [];
   let dayMaterials = 0;
   for (const check of checks) {
@@ -99,19 +63,68 @@ async function facts(scope: BusinessScope, jobId: string) {
       blockers.push('receipt_not_checked');
   }
   const receiptPence = [...receiptCosts.values()].reduce((sum, cost) => sum + cost, 0);
-  const [invoice] = await scope.tx
+  return {
+    blockers,
+    labourPence: approvedPay === null ? null : approvedPay - receiptPence,
+    materialsPence: receiptPence + dayMaterials,
+    approvedPayPence: approvedPay === null ? null : approvedPay + dayMaterials,
+  };
+}
+
+async function facts(scope: BusinessScope, jobId: string, lock = false) {
+  const jobQuery = scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const [job] = await (lock ? jobQuery.for('update') : jobQuery);
+  if (!job) throw new NotFoundError('job', jobId);
+  const [lead] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const [payout] = await scope.tx
+    .select()
+    .from(payouts)
+    .where(
+      and(
+        eq(payouts.businessId, scope.businessId),
+        eq(payouts.jobId, jobId),
+        ...(lead ? [eq(payouts.contractorPartyId, lead.partyId)] : []),
+      ),
+    );
+  const quote = await loadQuoteForJob(scope, jobId);
+  const checks = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, jobId),
+        eq(exceptions.kind, 'receipt_to_check'),
+      ),
+    );
+  const amounts = payAmounts(quote?.current, checks);
+  const blockers = [...amounts.blockers];
+  const invoiceQuery = scope.tx
     .select()
     .from(invoices)
     .where(
       and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
-    )
-    .for('update');
+    );
+  const [invoice] = await (lock ? invoiceQuery.for('update') : invoiceQuery);
   const customerPaid = Boolean(
     invoice?.status === 'paid' && (await invoiceBalance(scope, invoice.id)).outstandingPence === 0,
   );
   if (!customerPaid) blockers.push('balance_unpaid');
   if (job.stage !== 'done' && job.stage !== 'closed') blockers.push('job_not_done');
-  if (approvedPay === null) blockers.push('approved_pay_missing');
+  if (amounts.approvedPayPence === null) blockers.push('approved_pay_missing');
   if (!lead) blockers.push('lead_missing');
   else {
     if (!(await getContractorTaxProfile(scope, lead.partyId))) blockers.push('tax_profile_missing');
@@ -124,13 +137,17 @@ async function facts(scope: BusinessScope, jobId: string) {
     payout,
     customerPaid,
     blockers: [...new Set(blockers)],
-    labourPence: approvedPay === null ? null : approvedPay - receiptPence,
-    materialsPence: receiptPence + dayMaterials,
-    approvedPayPence: approvedPay === null ? null : approvedPay + dayMaterials,
+    labourPence: amounts.labourPence,
+    materialsPence: amounts.materialsPence,
+    approvedPayPence: amounts.approvedPayPence,
   };
 }
 
-function payView(f: Awaited<ReturnType<typeof facts>>): JobPayView {
+function payView(f: {
+  payout: typeof payouts.$inferSelect | undefined;
+  approvedPayPence: number | null;
+  materialsPence: number;
+}): JobPayView {
   const paid = f.payout?.status === 'paid';
   return {
     approvedPayPence: f.payout ? f.payout.labourPence + f.payout.materialsPence : f.approvedPayPence,
@@ -155,22 +172,68 @@ export async function jobPay(
   partyId: string,
   jobId: string,
 ): Promise<JobPayView | null> {
-  const [assigned] = await scope.tx
-    .select({ id: assignments.id })
+  return (await jobPays(scope, partyId, [jobId])).get(jobId) ?? null;
+}
+
+export async function jobPays(
+  scope: BusinessScope,
+  partyId: string,
+  jobIds: readonly string[],
+): Promise<Map<string, JobPayView>> {
+  const result = new Map<string, JobPayView>();
+  if (!jobIds.length) return result;
+  const leads = await scope.tx
+    .select({ jobId: assignments.jobId })
     .from(assignments)
     .where(
       and(
         eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
+        inArray(assignments.jobId, [...jobIds]),
         eq(assignments.contractorPartyId, partyId),
+        eq(assignments.role, 'lead'),
         isNull(assignments.releasedAt),
       ),
     );
-  if (!assigned) return null;
-  const f = await facts(scope, jobId);
-  // A support assignment must never see somebody else's payout.
-  if (f.lead?.partyId !== partyId) return null;
-  return payView(f);
+  const ids = leads.map((lead) => lead.jobId);
+  if (!ids.length) return result;
+  const versions = await loadCurrentQuoteVersions(scope, ids);
+  const paid = await scope.tx
+    .select()
+    .from(payouts)
+    .where(
+      and(
+        eq(payouts.businessId, scope.businessId),
+        inArray(payouts.jobId, ids),
+        eq(payouts.contractorPartyId, partyId),
+      ),
+    );
+  const payoutOf = new Map(paid.map((payout) => [payout.jobId, payout]));
+  const checks = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        inArray(exceptions.jobId, ids),
+        eq(exceptions.kind, 'receipt_to_check'),
+      ),
+    );
+  const checksOf = new Map<string, (typeof exceptions.$inferSelect)[]>();
+  for (const check of checks) {
+    if (!check.jobId) continue;
+    const group = checksOf.get(check.jobId) ?? [];
+    group.push(check);
+    checksOf.set(check.jobId, group);
+  }
+  for (const id of ids)
+    result.set(
+      id,
+      payView({
+        ...payAmounts(versions.get(id), checksOf.get(id) ?? []),
+        payout: payoutOf.get(id),
+      }),
+    );
+  return result;
 }
 
 export async function deskJobMoney(scope: BusinessScope, jobId: string): Promise<DeskJobMoneyView> {
@@ -187,7 +250,7 @@ export async function deskJobMoney(scope: BusinessScope, jobId: string): Promise
 export async function signOffFromDesk(scope: BusinessScope, principal: Principal, jobId: string, now: Date) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
-  const f = await facts(scope, jobId);
+  const f = await facts(scope, jobId, true);
   if (!f.payout) {
     if (f.blockers.length || !f.lead || f.labourPence === null)
       throw new MoneyRuleError(`sign-off is waiting: ${f.blockers.join(', ')}`);
@@ -212,7 +275,7 @@ export async function recordManualFromDesk(
 ) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
-  const f = await facts(scope, jobId);
+  const f = await facts(scope, jobId, true);
   if (!f.customerPaid || !f.payout || f.job.stage !== 'closed')
     throw new MoneyRuleError('sign-off and full customer payment are required');
   if (input.amountPence !== f.payout.netPence || input.verified !== true)

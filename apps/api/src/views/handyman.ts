@@ -10,7 +10,7 @@ import { offerClockAt } from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions, loadPricingSettings } from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
-import { jobPay } from '../job-money';
+import { jobPays } from '../job-money';
 import { payOf } from './quotes';
 
 const { assignments, jobs, offers } = schema;
@@ -130,6 +130,11 @@ export async function handymanWork(
       materialsBackPence: null,
     });
   }
+  const pay = await jobPays(
+    scope,
+    partyId,
+    held.map((assignment) => assignment.jobId),
+  );
   for (const assignment of held) {
     const record = records.get(assignment.jobId);
     const list = record && LIST_OF[record.card.stage];
@@ -138,7 +143,7 @@ export async function handymanWork(
       ...record.card,
       customerName: record.customerName,
       assignedAt: assignment.assignedAt.toISOString(),
-      pay: (await jobPay(scope, partyId, assignment.jobId)) ?? undefined,
+      pay: pay.get(assignment.jobId),
     };
     view[list]!.push(card);
   }
