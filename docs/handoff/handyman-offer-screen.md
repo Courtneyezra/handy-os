@@ -741,7 +741,9 @@ page. He needs the assumptions that move the price, against the photos. The lean
    sink works" goes to the valve photo). One no photo shows has a dashed amber edge and a "No photo"
    tag; a tap opens Not sure with Photo picked. Under them: "If any of these turn out wrong, you
    are covered."
-5. Time, materials, Not sure, Looks right, as before.
+5. **Time**: "About 1 hour" between two round buttons, the rabbit (less time) and the tortoise
+   (more time) in place of minus and plus (founder, 9 Oct 2026). The row of quarter-hour dots with
+   the rabbit and tortoise under its ends is gone. Then materials, Not sure, Looks right, as before.
 
 Backend: the estimator returns the ranked fixes with their own assumptions, and each assumption
 names the photo that shows it, or none (scoping and the task-type registry, see

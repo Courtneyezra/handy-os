@@ -244,14 +244,7 @@ const css = `
 .q-big{display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px 0}
 .q-big .q-step button{width:56px;height:56px;font-size:26px}
 .q-big .q-time{font-size:30px;min-width:110px}
-.q-grid5{display:flex;width:100%;justify-content:space-between}
-.q-g{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--slate-400)}
-.q-g i{width:12px;height:12px;border-radius:50%;background:var(--slate-700);border:2px solid var(--slate-600)}
-.q-g.ben i{border-style:dashed;background:none}
-.q-pace{width:24px;height:24px;fill:none;stroke:var(--slate-500);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.q-g.on .q-pace{stroke:var(--amber-400)}
-.q-g.on i{background:var(--amber-400);border-color:var(--amber-400);width:16px;height:16px}
-.q-g.on span{color:var(--white);font-weight:700}
+.q-paceicon{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .q-link[disabled]{opacity:.35;cursor:default}
 .q-paper .q-tap{min-height:44px}
 .q-paper .q-tap:focus-visible{outline:3px solid var(--navy)}
@@ -299,8 +292,6 @@ const css = `
 .q-matsum{font-size:13px;color:var(--slate-300)}
 .q-paybar{flex-wrap:wrap}
 .q-popular{font-size:13px;font-weight:800;color:var(--white)}
-.q-g .q-gmid{font-size:14px;font-weight:700;color:var(--slate-200)}
-.q-g.on .q-gmid{color:var(--white)}
 .q-split{flex-direction:row;align-items:stretch;gap:10px}
 .q-split .hs-btn{flex:2;width:auto;min-height:64px;font-size:20px}
 .q-unsure{flex:1;min-width:0;white-space:nowrap;min-height:64px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;border-radius:var(--radius-pill);border:2px solid var(--slate-600);background:none;color:var(--white);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
@@ -394,7 +385,7 @@ const css = `
 .q-topicon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .q-topicon:focus-visible{outline:3px solid var(--amber-400);outline-offset:-2px}
 .q-badge{position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--amber-400);box-shadow:0 0 0 2px var(--slate-900)}
-.q-strip.q-tall{height:clamp(125px,18dvh,200px)}
+.q-strip.q-tall{height:clamp(150px,25dvh,240px)}
 .q-fixes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
 .q-fixes button{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:1px solid var(--slate-600);background:none;color:var(--slate-200);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .q-fixes button[aria-checked="true"]{background:var(--white);border-color:var(--white);color:var(--slate-900)}
@@ -542,12 +533,6 @@ function quarterHours(minutes: number): string {
   if (whole === 1 && !part) return '1 hour';
   return `${whole}${part} hours`;
 }
-/** The short form for the track: ½h, ¾h, 1h, 1¼h. */
-const quarterShort = (minutes: number) => {
-  const q = Math.round(minutes / 15);
-  const whole = Math.floor(q / 4);
-  return `${whole || ''}${QUARTER[q % 4]}h`;
-};
 
 function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
   return (
@@ -557,7 +542,9 @@ function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
         disabled={line.minutes - line.step <= 0}
         onClick={() => set(line.minutes - line.step)}
       >
-        −
+        <svg className="q-paceicon" viewBox="0 0 24 24" aria-hidden="true">
+          <Rabbit />
+        </svg>
       </button>
       <div>
         <div className="q-time" aria-live="polite" aria-label={`About ${quarterHours(line.minutes)}`}>
@@ -566,7 +553,9 @@ function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
         </div>
       </div>
       <button aria-label={`More time on ${line.title}`} onClick={() => set(line.minutes + line.step)}>
-        +
+        <svg className="q-paceicon" viewBox="0 0 24 24" aria-hidden="true">
+          <Tortoise />
+        </svg>
       </button>
     </div>
   );
@@ -728,37 +717,6 @@ function Tortoise() {
 }
 
 /** Where his time sits: the steps he may take himself, and beyond them Ben. */
-function StepGrid({ line }: { line: Line }) {
-  const off = stepsOff(line);
-  const marks = [-2, -1, 0, 1, 2];
-  return (
-    <div
-      className="q-grid5"
-      role="img"
-      aria-label={
-        off === 0
-          ? 'The usual time'
-          : `${Math.abs(off)} ${Math.abs(off) === 1 ? 'step' : 'steps'} ${off > 0 ? 'over' : 'under'} the usual time${toBen(line) ? ', goes to Ben' : ''}`
-      }
-    >
-      {marks.map((m) => (
-        <div
-          key={m}
-          className={`q-g${Math.abs(m) > 1 ? ' ben' : ''}${Math.round(off) === m || (m === 2 && off > 2) || (m === -2 && off < -2) ? ' on' : ''}`}
-        >
-          <i />
-          <span className={m === 0 ? 'q-gmid' : undefined}>{quarterShort(line.ai + m * line.step)}</span>
-          {Math.abs(m) > 1 && (
-            <svg className="q-pace" viewBox="0 0 24 24" aria-hidden="true">
-              {m < 0 ? <Rabbit /> : <Tortoise />}
-            </svg>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /** A material on the line: one tap less, one tap more; at nought it comes off. */
 function MatChip({ name, qty, set }: { name: string; qty: number; set: (q: number) => void }) {
   return (
@@ -2093,7 +2051,6 @@ function B({ full }: { full?: boolean }) {
             </div>
             <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
-              <StepGrid line={l} />
               <button
                 className="q-matrow"
                 onClick={() => setAdding(l.key)}
