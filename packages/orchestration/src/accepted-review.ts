@@ -11,26 +11,35 @@ export async function reviewAcceptedAssignment(
   now: Date,
 ): Promise<'held' | 'skipped' | 'deferred'> {
   const { assignments, jobs, quotes, quoteVersions } = schema;
+  const [assignment] = await scope.tx
+    .select({ jobId: assignments.jobId })
+    .from(assignments)
+    .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.id, assignmentId)));
+  if (!assignment) return 'skipped';
+  const [job] = await scope.tx
+    .select({ id: jobs.id, stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, assignment.jobId)))
+    .for('update');
+  if (!job) return 'skipped';
   const [lead] = await scope.tx
     .select({
       id: assignments.id,
-      jobId: jobs.id,
-      stage: jobs.stage,
-      closedAt: jobs.closedAt,
+      jobId: assignments.jobId,
       assignedAt: assignments.assignedAt,
     })
     .from(assignments)
-    .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
     .where(
       and(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.id, assignmentId),
+        eq(assignments.jobId, job.id),
         eq(assignments.role, 'lead'),
         isNull(assignments.releasedAt),
       ),
     )
     .for('update');
-  if (!lead || lead.closedAt || !['enquiry', 'scoping', 'quoted'].includes(lead.stage)) return 'skipped';
+  if (!lead || job.closedAt || !['enquiry', 'scoping', 'quoted'].includes(job.stage)) return 'skipped';
   const key = `held:assignment_review:${lead.id}`;
   const [reminded] = await scope.tx
     .select({ resolvedAt: schema.exceptions.resolvedAt })

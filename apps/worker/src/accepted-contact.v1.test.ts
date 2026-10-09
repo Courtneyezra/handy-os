@@ -867,6 +867,96 @@ describe('V1: pending voice bridges retain current contact authorization', () =>
 });
 
 describe('V1: accepted review deadline assists Ben within working hours', () => {
+  const orderedReview = (
+    assignmentId: string,
+    at: Date,
+    beforeJobLock?: (scope: BusinessScope) => Promise<unknown>,
+  ) =>
+    inside(async (scope) => {
+      let jobLocked = false;
+      const wrap = (query: object, table?: unknown, locking = false): object =>
+        new Proxy(query, {
+          get(target, method) {
+            const value: unknown = Reflect.get(target, method);
+            if (typeof value !== 'function') return value;
+            if (method === 'then')
+              return (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) =>
+                (async () => {
+                  if (locking && table === schema.assignments && !jobLocked)
+                    throw new Error('assignment lock precedes the job lock held by transfers');
+                  if (locking && table === schema.jobs && !jobLocked) await beforeJobLock?.(scope);
+                  const result: unknown = await target;
+                  if (locking && table === schema.jobs) jobLocked = true;
+                  return result;
+                })().then(resolve, reject);
+            return (...args: unknown[]) => {
+              const next: unknown = Reflect.apply(value, target, args);
+              return next && typeof next === 'object'
+                ? wrap(next, method === 'from' ? args[0] : table, locking || method === 'for')
+                : next;
+            };
+          },
+        });
+      const tx = new Proxy(scope.tx, {
+        get(target, method) {
+          const value: unknown = Reflect.get(target, method);
+          if (typeof value !== 'function') return value;
+          return method === 'select'
+            ? (...args: unknown[]) => wrap(Reflect.apply(value, target, args))
+            : value.bind(target);
+        },
+      });
+      return reviewAcceptedAssignment({ ...scope, tx }, assignmentId, at);
+    });
+
+  it('locks the job first for deferred, held, repeated and missing reviews', async () => {
+    const f = await fixture();
+    const accepted = await f.answer('accepted');
+    if (accepted.response !== 'accepted') throw new Error('expected acceptance');
+    const due = addWorkingMinutes(NOW, 120, OFFICE_HOURS);
+    expect(await orderedReview(accepted.assignmentId, NOW)).toBe('deferred');
+    expect(await orderedReview(accepted.assignmentId, due)).toBe('held');
+    expect(await orderedReview(accepted.assignmentId, due)).toBe('held');
+    expect(await orderedReview(randomUUID(), due)).toBe('skipped');
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(1);
+  });
+
+  it.each(['decline', 'reassign'] as const)(
+    'rereads eligibility when %s wins after the assignment lookup',
+    async (change) => {
+      const f = await fixture();
+      const accepted = await f.answer('accepted');
+      if (accepted.response !== 'accepted') throw new Error('expected acceptance');
+      const due = addWorkingMinutes(NOW, 120, OFFICE_HOURS);
+      expect(
+        await orderedReview(accepted.assignmentId, due, async (scope) => {
+          if (change === 'decline')
+            return respondToOffer(
+              scope,
+              {
+                offerId: f.step.offerId,
+                response: 'declined',
+                by: (await loadPrincipal(scope, f.handyman))!,
+              },
+              due,
+              { match: f.match },
+            );
+          return reassignAcceptedJob(
+            scope,
+            {
+              jobId: f.jobId,
+              contractorPartyId: f.next,
+              by: (await loadPrincipal(scope, business.parties.operator))!,
+            },
+            due,
+            { match: f.match },
+          );
+        }),
+      ).toBe('skipped');
+      expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    },
+  );
+
   it('reaches Ben once after two office hours, and quote review clears the card', async () => {
     const f = await fixture();
     const accepted = await f.answer('accepted');
