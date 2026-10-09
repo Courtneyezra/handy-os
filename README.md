@@ -1093,9 +1093,9 @@ materials, or something else. The button's job is settled either way. One press 
 ### Handyman pay and materials
 
 The founder settled that every handyman screen, including quote approval, shows his pay only,
-never the customer's price. He sees material costs where the existing data provides them;
-receipt costs are available, catalogue costs are deferred. Payouts are manual for V1, with no
-payout-day promise. This replaces ruling 263's customer-price visibility for the handyman.
+never the customer's price. He sees material costs where the existing data provides them.
+Payouts are manual for V1, with no payout-day promise. This replaces ruling 263's customer-price
+visibility for the handyman.
 See [the web app README](apps/web/README.md) for the implemented quote-check behavior.
 
 ## For developers

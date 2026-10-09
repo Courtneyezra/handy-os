@@ -1,6 +1,6 @@
 /**
  * The offer, as the first state of the one job page. His pay is the largest thing on it. Then what
- * the job is: where (an area, never a street), when it is proposed, how long, what the customer
+ * the job is: where (an area, never a street), the customer's timeframe, how long, what the customer
  * sent, and what is to be done. Accept is the big button; decline is a small link and never the
  * main one.
  */

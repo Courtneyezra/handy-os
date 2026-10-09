@@ -1,6 +1,6 @@
 /**
- * A row of photo and video thumbnails. Tapping one opens it large in a modal: it takes focus, Esc
- * or the Close button shuts it, and focus goes back to the thumbnail that opened it.
+ * Media opens in a modal with focus returned to its opener. Hero mode uses full-width swipe slides;
+ * visible videos autoplay unless reduced motion or a manual pause prevents it.
  */
 import { useEffect, useRef, useState } from 'react';
 

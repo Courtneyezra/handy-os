@@ -1,8 +1,8 @@
 /**
  * The handyman's quote, the second state of the one job page: he sends it as it is, or he changes a
  * line's time by the steps and the materials on it, and the engine prices the result as he goes.
- * His pay is the only money on the screen and there is no price to type. A material not on the
- * price list goes on with what he paid and a photo of the receipt.
+ * The customer's price stays hidden; his pay and available receipt costs are shown. A material not
+ * on the price list goes on with what he paid and a photo of the receipt.
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
