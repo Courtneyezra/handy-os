@@ -780,6 +780,22 @@ rare and the risky. In the lean pages (`&lean=1`):
    in the top bar. The offer keeps one big Accept and a quiet Decline link: no Tinder cross, so
    saying no never becomes a reflex.
 
+## The conversation shows what happened, not only what was said (founder, 9 Oct 2026)
+
+Between the messages, in time order, small centred rows for the job's events: "3 photos and a video
+received", "Handed to Sam · the AI stops here", "Call · 4 min · through the Handy number" (or
+"Missed call from Alex" in amber), "Quote sent · 2 lines" (never the customer's price), "Quote
+accepted · deposit paid" and "Booked · Thursday morning" in green, "Visit link sent", "Visit
+booked", "Paid in full". They are read from the event record that every state change already
+writes (ids and state only), merged with the channel turns into one timeline: nothing is stored
+twice. Before booking the header says "Their WhatsApp · details hidden until booked" and the
+address is hidden; after it, "Their WhatsApp" and "[Address shared · on the job]". The conversation
+closes with a round cross icon. Prototype: open the conversation and use the stage switch, or
+`&stage=booked|day|after`.
+
+On the line page the cover line is now short, with a shield icon: "Wrong? Covered by the Handy
+guarantee" (founder, 9 Oct 2026).
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two

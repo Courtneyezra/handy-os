@@ -4,7 +4,7 @@
  * screen asks the engine (handymanQuotePreview). Not shipped.
  */
 import { Avatar, Button, Wordmark } from '@handy-os/ui';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
 import groutPan from './media/grout-pan.mp4';
@@ -96,6 +96,51 @@ const THREAD: Msg[] = [
   },
   { who: 'desk', text: 'We can look at that too. Which area are you in?' },
   { who: 'customer', text: '[Address hidden until the job is booked]' },
+];
+/**
+ * What happened on the job, shown in the conversation as small centred rows between the messages.
+ * Read from the event record (ids and state only), never stored twice. `after` is the message it
+ * follows; `stage` is the first stage it has happened by.
+ */
+const STAGE_ORDER = ['quote', 'booked', 'day', 'after'] as const;
+const EVENT_ICONS: Record<string, ReactNode> = {
+  photo: (
+    <>
+      <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  hand: (
+    <path d="M7 11V6a1.5 1.5 0 0 1 3 0v4M10 10V4.5a1.5 1.5 0 0 1 3 0V10M13 10V5.5a1.5 1.5 0 0 1 3 0V12M16 11a1.5 1.5 0 0 1 3 0v3a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.5L7 14" />
+  ),
+  quote: <path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" />,
+  call: (
+    <path d="M6 3h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z" />
+  ),
+  tick: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  cal: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M9 3v4M15 3v4" />
+    </>
+  ),
+  pound: <path d="M16 6.5A4 4 0 0 0 9 9v9M7 13h7M6 18h12" />,
+};
+const THREAD_EVENTS: {
+  after: number;
+  stage: (typeof STAGE_ORDER)[number];
+  icon: keyof typeof EVENT_ICONS;
+  text: string;
+  tone?: 'good' | 'warn';
+}[] = [
+  { after: 2, stage: 'quote', icon: 'photo', text: '3 photos and a video received' },
+  { after: 7, stage: 'quote', icon: 'hand', text: 'Handed to Sam · the AI stops here' },
+  { after: 7, stage: 'booked', icon: 'call', text: 'Call · 4 min · through the Handy number' },
+  { after: 7, stage: 'booked', icon: 'quote', text: 'Quote sent · 2 lines' },
+  { after: 7, stage: 'booked', icon: 'tick', text: 'Quote accepted · deposit paid', tone: 'good' },
+  { after: 7, stage: 'booked', icon: 'cal', text: 'Booked · Thursday morning', tone: 'good' },
+  { after: 7, stage: 'day', icon: 'call', text: 'Missed call from Alex', tone: 'warn' },
+  { after: 7, stage: 'after', icon: 'pound', text: 'Paid in full', tone: 'good' },
 ];
 /** What the customer asked for, read from the whole thread, and the line that covers each. */
 const ASKS: { text: string; line: string | null; msg: number }[] = [
@@ -537,6 +582,12 @@ const css = `
 .q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-event{align-self:center;display:flex;align-items:center;gap:6px;margin:4px 0;padding:5px 12px;border-radius:var(--radius-pill);background:var(--slate-900);border:1px solid var(--slate-700);color:var(--slate-300);font-size:12px;font-weight:600}
+.q-event svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.q-event.good{color:var(--good-bg)}
+.q-event.warn{color:var(--amber-400)}
+.q-guarantee{display:flex;align-items:center;gap:6px;padding-left:2px;font-size:12px;font-weight:700;color:var(--good-bg)}
+.q-guarantee svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .q-xbtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--slate-700);color:var(--white);cursor:pointer}
 .q-xbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .q-xbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
@@ -1660,17 +1711,30 @@ function ThreadSheet({
         </button>
       </div>
       <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-        Their WhatsApp · details hidden until booked
+        {stage === 'quote' ? 'Their WhatsApp · details hidden until booked' : 'Their WhatsApp'}
       </span>
       <div ref={list} className="q-thread q-thread-all">
         {THREAD.map((m, i) => (
-          <p
-            key={i}
-            ref={i === highlight[0] ? first : undefined}
-            className={`q-msg ${m.who}${highlight.includes(i) ? ' hl' : ''}`}
-          >
-            {m.text}
-          </p>
+          <Fragment key={i}>
+            <p
+              ref={i === highlight[0] ? first : undefined}
+              className={`q-msg ${m.who}${highlight.includes(i) ? ' hl' : ''}`}
+            >
+              {stage !== 'quote' && m.text.startsWith('[Address hidden')
+                ? '[Address shared · on the job]'
+                : m.text}
+            </p>
+            {THREAD_EVENTS.filter(
+              (e) => e.after === i && STAGE_ORDER.indexOf(e.stage) <= STAGE_ORDER.indexOf(stage),
+            ).map((e) => (
+              <p key={e.text} className={`q-event${e.tone ? ` ${e.tone}` : ''}`}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {EVENT_ICONS[e.icon]}
+                </svg>
+                {e.text}
+              </p>
+            ))}
+          </Fragment>
         ))}
         {nudged && (
           <p className="q-msg desk q-nudge">
@@ -2166,7 +2230,13 @@ function B({ full }: { full?: boolean }) {
                         );
                       })}
                     </ul>
-                    <span className="q-cover">If any of these turn out wrong, you are covered.</span>
+                    <span className="q-guarantee">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" />
+                        <path d="M8.5 12l2.5 2.5 4.5-5" />
+                      </svg>
+                      Wrong? Covered by the Handy guarantee
+                    </span>
                   </div>
                 </>
               ) : (
