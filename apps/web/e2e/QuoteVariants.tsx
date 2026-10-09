@@ -1983,6 +1983,7 @@ function B({ full }: { full?: boolean }) {
   const [threadAt, setThreadAt] = useState<number[] | null>(() =>
     new URLSearchParams(window.location.search).get('thread') === '1' ? [] : null,
   );
+  const fromInbox = useRef(new URLSearchParams(window.location.search).get('thread') === '1');
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
   const [done, setDone] = useState<Route | null>(null);
@@ -2401,7 +2402,11 @@ function B({ full }: { full?: boolean }) {
       {threadAt && (
         <ThreadSheet
           highlight={threadAt}
-          close={() => setThreadAt(null)}
+          close={() => {
+            // Opened from the Messages inbox: closing goes back there, not to the quote.
+            if (fromInbox.current) window.location.href = '/__variants?s=messages';
+            else setThreadAt(null);
+          }}
           ready={unsure.length && !done ? askTemplate(unsure, verdicts, ready) : undefined}
           visit={visitTemplate(unsure.length ? unsure : lines)}
           onReadySent={() => setDone('message')}
