@@ -198,6 +198,7 @@ interface VersionToWrite {
   depositPence: number;
   band: { lowPence: number; highPence: number } | null;
   pricing: Record<string, unknown>;
+  handymanLabourSharePercent?: number;
   messaging: QuoteMessaging | null;
   vatRateBps: number;
   lines: LineToWrite[];
@@ -233,7 +234,10 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     depositPence: v.depositPence,
     bandLowPence: v.band?.lowPence ?? null,
     bandHighPence: v.band?.highPence ?? null,
-    pricing: { ...v.pricing, handymanLabourSharePercent: settings.handymanLabourSharePercent },
+    pricing: {
+      ...v.pricing,
+      handymanLabourSharePercent: v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
+    },
     messaging: v.messaging,
   });
   const about = { jobId: v.jobId, ...(v.at ? { occurredAt: v.at } : {}) };
@@ -1481,10 +1485,15 @@ export async function decideHeldQuote(
       return { ...summary, jobId: held.jobId, versionId: held.id, status: 'declined' };
     }
 
+    const { settings } = await loadPricingSettings(scope);
+    const pricing = {
+      ...(held.pricing as Record<string, unknown>),
+      handymanLabourSharePercent: settings.handymanLabourSharePercent,
+    };
     if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
       await scope.tx
         .update(quoteVersions)
-        .set({ status: 'offered', approvedBy: by, approvedAt: new Date() })
+        .set({ status: 'offered', approvedBy: by, approvedAt: new Date(), pricing })
         .where(where);
       await appendEvent(scope, {
         type: 'quote.version_offered',
@@ -1528,7 +1537,7 @@ export async function decideHeldQuote(
     if (current) await supersede(scope, current, { versionId: held.id, actor: by, jobId: held.jobId });
     await scope.tx
       .update(quoteVersions)
-      .set({ status: 'approved', approvedBy: by, approvedAt: new Date() })
+      .set({ status: 'approved', approvedBy: by, approvedAt: new Date(), pricing })
       .where(where);
     await appendEvent(scope, {
       type: 'quote.version_approved',
@@ -2007,6 +2016,7 @@ export interface ImportedQuote {
   standing: 'draft' | 'approved';
   /** The person who stands behind a price that was already sent. */
   approvedByPartyId?: string;
+  agreedLabourSharePercent?: number;
   lines: ImportedQuoteLine[];
   depositPence: number;
   by: Actor;
@@ -2028,6 +2038,15 @@ export async function recordImportedQuote(
   if (input.lines.length < 1) throw new TypeError('an imported quote has at least one line');
   if (input.standing === 'approved' && !isUuid(input.approvedByPartyId ?? ''))
     throw new TypeError('a price that was already sent needs a person to stand behind it');
+
+  if (
+    input.standing === 'approved' &&
+    (typeof input.agreedLabourSharePercent !== 'number' ||
+      !Number.isFinite(input.agreedLabourSharePercent) ||
+      input.agreedLabourSharePercent < 0 ||
+      input.agreedLabourSharePercent > 100)
+  )
+    throw new TypeError('an approved imported quote needs its agreed labour share');
 
   const whole = (pence: number, label: string) => {
     if (!Number.isSafeInteger(pence) || pence < 0) throw new TypeError(`${label} is a whole number of pence`);
@@ -2184,6 +2203,7 @@ export async function recordImportedQuote(
     depositPence: input.depositPence,
     band: null,
     pricing: { imported: true },
+    handymanLabourSharePercent: input.standing === 'approved' ? input.agreedLabourSharePercent : undefined,
     messaging: null,
     vatRateBps,
     lines: written,

@@ -153,6 +153,7 @@ beforeAll(async () => {
   options = {
     businessId: businesses.first.businessId,
     approverPartyId: businesses.first.parties.operator,
+    agreedLabourShares: { 'quote-1': 63, 'quote-done': 60, 'quote-unsorted': 55 },
     cutoverAt: new Date('2026-10-07T08:00:00Z'),
     dryRun: true,
   };
@@ -235,9 +236,9 @@ describe('synthetic old-schema cutover', () => {
       expect(count.source).toBe(count.imported + count.existing + count.skipped);
     expect(
       await target.admin(
-        'select version_no, total_pence from quote_versions where pricing @> \'{"imported": true}\'',
+        "select version_no, total_pence, pricing->'handymanLabourSharePercent' as share from quote_versions where pricing @> '{\"imported\": true}'",
       ),
-    ).toEqual([{ version_no: 1, total_pence: 12000 }]);
+    ).toEqual([{ version_no: 1, total_pence: 12000, share: 63 }]);
     expect(await target.admin("select minutes from quote_lines where flags @> ARRAY['imported']")).toEqual([
       { minutes: 120 },
     ]);
@@ -359,6 +360,22 @@ describe('synthetic old-schema cutover', () => {
       }),
     ).rejects.toThrow('must exist in this business');
   });
+  it('refuses approved import pay without a reconciled share and fingerprints it', async () => {
+    const preview = await importSnapshot(target.db, snapshot, { ...options, agreedLabourShares: {} });
+    expect(preview.rows.find((row) => row.id === 'quote-1')?.reason).toBe(
+      'approved quote needs its reconciled old-system labour share',
+    );
+    const original = await importSnapshot(target.db, snapshot, options);
+    await expect(
+      importSnapshot(target.db, snapshot, {
+        ...options,
+        agreedLabourShares: { 'quote-1': 64 },
+        dryRun: false,
+        expectedFingerprint: original.fingerprint,
+      }),
+    ).rejects.toThrow('matching dry-run');
+  });
+
   it('uses the one permission check for the person standing behind sent prices', async () => {
     await expect(
       importSnapshot(target.db, snapshot, { ...options, approverPartyId: businesses.first.parties.customer }),

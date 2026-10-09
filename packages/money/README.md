@@ -250,3 +250,20 @@ Moving to it would be a change to the product before it is a change to this pack
 In this package it would mean a ledger in which the customer's money is held for the handyman rather
 than earned by Handy, invoices in his name, a fee statement in place of the payout statement, and the
 threshold watch measured on job value. None of that is started.
+
+## Pre-launch approved pay backfill
+
+Migration `0040_prelaunch_approved_pay` fills missing labour-share snapshots on
+versions with an approver, including offered and superseded versions, using the
+valid share setting recorded for the same business. Existing snapshots and
+unapproved versions remain unchanged. A missing or invalid business setting
+aborts the migration for reconciliation rather than guessing a share.
+
+This is a one-off pre-launch data correction authorised on 9 October 2026:
+there are no live customer jobs and staging was wiped. The migration temporarily
+disables only the quote-version event guard within its transaction to populate
+historical pricing metadata without inventing new approvals, then restores it.
+It must not be reused as a policy for recovering historical live pay. All new
+approvals persist the share; approved pay displays and payouts use the snapshot
+and never substitute the current setting. Cutover approved quotes require a
+reconciled old-system agreed share (see `docs/cutover.md`).

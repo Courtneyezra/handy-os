@@ -235,9 +235,7 @@ async function runningFine(scope: BusinessScope, onTheQueue: ReadonlySet<string>
   const open = await scope.tx
     .select({ jobId: jobs.id })
     .from(jobs)
-    .where(
-      and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, [...OPEN_STAGES, 'done', 'closed'])),
-    );
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, OPEN_STAGES)));
   return open.filter((row) => !onTheQueue.has(row.jobId)).length;
 }
 
