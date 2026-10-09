@@ -2,8 +2,8 @@ import type { ScopingAssessment } from '@handy-os/contracts';
 import { boundedScope } from './testing';
 /**
  * Contract 6: describe_media once per media and refused when not fetched; confirm_location;
- * readiness is job type and a full postcode, photos never required; next_question in the fixed order
- * with its refusals; offer_call's three refusals; regulated is gas and asbestos only, artex neither.
+ * V1 assessment readiness and question selection follow the contract in packages/agents/README.md;
+ * photos remain optional; offer_call's three refusals; regulated is gas and asbestos only, artex neither.
  */
 import { describe, expect, it } from 'vitest';
 import {

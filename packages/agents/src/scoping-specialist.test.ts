@@ -100,8 +100,8 @@ describe('assessment unknowns', () => {
 
 /**
  * Answer 167, and the page's `§case study` J: the location is a full postcode or it is not the
- * location, so "office" and a half postcode never make the file ready and the postcode stays the
- * next question. What they said is not invented into a postcode either.
+ * location, so "office" and a half postcode never make the file ready. Postcode questioning and
+ * stall handling follow the V1 assessment contract. What they said is not invented into a postcode either.
  */
 describe('fact corrections', () => {
   it.each([

@@ -37,8 +37,9 @@ intake puts an “attachment received by email, open in the inbox” item on Ben
 unsupported attachments. Email media import is a follow-up. The readable email text continues
 through its existing handling, and the notice does not change customer contact after handover.
 
-V1 uses explicit Ben review of undescribed customer media rather than automated vision. The desk
-keeps a review item and carries no inferred dimensions or diagnosis. Download or validation failures
+The desk attempts the supplied media-description route before deciding whether customer media needs
+Ben's review. Without a usable description it keeps a review item and carries no inferred dimensions
+or diagnosis. Description-route availability is documented in [the agents guide](../packages/agents/README.md#what-runs-and-what-does-not-yet). Download or validation failures
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a
 call. Unsupported voice notes are named on the turn and get an honest text-or-call alternative;
 no transcript is invented. After offer acceptance, the unsupported attachment is visible in his
