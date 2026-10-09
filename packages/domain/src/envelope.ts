@@ -48,7 +48,7 @@ export type EnvelopeBreach =
 export interface EnvelopeLine {
   /** The line's stable key across versions. */
   lineKey: string;
-  /** The time the line is measured from: the AI's, or the catalogue's. Null for a line with no estimate. */
+  /** The reviewed time the line is measured from: AI, catalogue or operator. Null for a line with no estimate. */
   aiMinutes: number | null;
   /** The time the line carries now. */
   minutes: number;

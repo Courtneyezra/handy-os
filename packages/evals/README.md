@@ -36,6 +36,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `customer`             | The customer writes on WhatsApp, or on `channel` (`sms`, `email`, `form`). `text` is sent as written; `goal` is what an AI-played customer writes towards, in the persona. `media` sends photos from `journeys/media/` with the message |
 | `ben_reply`            | The operator types a reply by hand                                                                                                                                                                                                      |
+| `ben_manual_quote`     | Ben previews and starts a draft from work-input `lines` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                      |
 | `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                             |
 | `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                        |
 | `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                         |
@@ -52,7 +53,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                               |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                    |
 
-A V1 file may name a `fixture` (`offer-chain`, `draft-quote`, `assigned-message`, `quote-page`, `rebooking`, `booked-job`) for the
+A V1 file may name a `fixture` (`manual-quote`, `offer-chain`, `draft-quote`, `assigned-message`, `quote-page`, `rebooking`, `booked-job`) for the
 state the door builds before the first beat, and `pending` for why it is not played. `recordedOnJob` holds when
 the beat's words were kept on the job.
 
@@ -118,7 +119,10 @@ payment and object providers, and an embedded database. The signed catalogue rem
 The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
 messages, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
-Ben's sign-off on the property, and an invoice delivered after STOP.
+Ben's sign-off on the property, and an invoice delivered after STOP. `ben-manual-quote-to-deposit`
+starts from an existing unquoted job, previews and sends Ben's human inputs through the desk API,
+accepts the existing handyman offer, approves and delivers the quote, then reads the customer's
+quote page and settles a deposit through the signed fake payment webhook.
 
 The lead-to-quote journey
 starts with an inbound enquiry, scopes its job and postcode, runs the queue's automatic offer chain,

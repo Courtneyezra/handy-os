@@ -42,7 +42,11 @@ describe('the V1 journeys on the stub door', () => {
     const loaded = loadV1Journeys();
     expect(loaded.problems).toEqual([]);
     const workerJourneys = loaded.journeys.filter(
-      (journey) => !journey.pending && journey.fixture !== 'quote-page' && journey.fixture !== 'rebooking',
+      (journey) =>
+        !journey.pending &&
+        journey.fixture !== 'quote-page' &&
+        journey.fixture !== 'rebooking' &&
+        journey.fixture !== 'manual-quote',
     );
     expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
 

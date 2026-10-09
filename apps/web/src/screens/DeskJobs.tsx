@@ -1,4 +1,5 @@
-/** Every open job in the business, to look through. Read-only: nothing here changes a job. */
+/** Every open job in the business, with a route to Ben's manual quote builder. */
+import { Link } from 'wouter';
 import { Chip } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -9,7 +10,7 @@ import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 
-export function DeskJobs() {
+export function DeskJobs({ canBuildQuote = false }: { canBuildQuote?: boolean }) {
   const list = useRoute('deskJobs');
   const now = useNow();
 
@@ -20,10 +21,7 @@ export function DeskJobs() {
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <PageTitle
-        title="All jobs"
-        about={`${plural(jobs.length, 'open job')}, newest first. To look, not to change.`}
-      />
+      <PageTitle title="All jobs" about={`${plural(jobs.length, 'open job')}, newest first.`} />
       {jobs.length ? (
         <ul className="hs-stack">
           {jobs.map((job) => (
@@ -46,6 +44,11 @@ export function DeskJobs() {
                 </div>
                 <JobFacts job={job} />
               </CardLink>
+              {canBuildQuote && ['enquiry', 'scoping'].includes(job.stage) && (
+                <Link className="hs-tap" href={`/desk/jobs/${job.jobId}/manual-quote`}>
+                  Build a quote
+                </Link>
+              )}
             </li>
           ))}
         </ul>

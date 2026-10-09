@@ -61,6 +61,9 @@ import {
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
+  previewManualQuote,
+  startManualQuote,
+  ManualQuoteConflictError,
   deliverApprovedQuote,
   JobNotFoundError,
   loadPricingSettings,
@@ -99,6 +102,7 @@ import {
   postProgress,
   type CommandDeps,
 } from './commands';
+import { manualQuoteStart } from './views/manual-quote';
 import { deskBrief } from './views/brief';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
@@ -206,6 +210,7 @@ function refusalOf(error: unknown): Response | null {
   if (error instanceof QuoteEditRejectedError || error instanceof ReceiptPhotoError)
     return refuse(400, 'rejected');
   if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');
+  if (error instanceof ManualQuoteConflictError) return refuse(409, 'stale');
   if (error instanceof StaleQuoteVersionError) return refuse(409, 'stale');
   if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
   if (error instanceof QuoteVersionNotFoundError || error instanceof JobNotFoundError)
@@ -360,6 +365,37 @@ export function createApp({
       withReceiptPhotos(scope, view, photos, requestUrl),
     ),
   );
+  serve('deskManualQuote', async ({ scope, params }) =>
+    isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId) : null,
+  );
+  for (const key of ['deskManualQuotePreview', 'deskManualQuoteSend'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId');
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      const edit = { lines: parsed.data.lines };
+      try {
+        await requireReceiptObjects(auth.db, principal, jobId, edit, photos);
+        const input = { jobId, byPartyId: principal.partyId, edit };
+        const result =
+          key === 'deskManualQuotePreview'
+            ? await previewManualQuote(auth.db, principal, input)
+            : await startManualQuote(auth.db, principal, {
+                ...input,
+                previewKey: 'previewKey' in parsed.data ? String(parsed.data.previewKey) : '',
+              });
+        return c.json(route.response.parse(result));
+      } catch (error) {
+        const refused = refusalOf(error);
+        if (refused) return refused;
+        throw error;
+      }
+    });
+  }
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),

@@ -139,6 +139,7 @@ describe('the V1 journeys', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
+        'ben-manual-quote-to-deposit',
         'balance-invoice-close-recorded-on-property',
         'booking-from-handyman-diary',
         'complaint',
@@ -164,7 +165,9 @@ describe('the V1 journeys', () => {
     expect(loaded.journeys.find((item) => item.id === 'lead-to-handyman-approved-quote')?.kind).toBe(
       'capability',
     );
-    for (const item of loaded.journeys.filter((row) => row.id !== 'lead-to-handyman-approved-quote'))
+    for (const item of loaded.journeys.filter(
+      (row) => !['lead-to-handyman-approved-quote', 'ben-manual-quote-to-deposit'].includes(row.id),
+    ))
       expect(item.kind).toBe('regression');
   });
 });

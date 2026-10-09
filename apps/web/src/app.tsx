@@ -19,6 +19,7 @@ import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskQuality } from './screens/DeskQuality';
 import { FounderView } from './screens/FounderView';
 import { Gallery } from './screens/Gallery';
+import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanWork } from './screens/HandymanWork';
 import { JobMessages } from './screens/JobMessages';
@@ -176,9 +177,16 @@ function Screens({ me }: { me: MeView }) {
           </Gate>
         )}
       </Route>
+      <Route path="/desk/jobs/:jobId/manual-quote">
+        {({ jobId }) => (
+          <Gate me={me} route="deskManualQuote">
+            <DeskManualQuote jobId={jobId} />
+          </Gate>
+        )}
+      </Route>
       <Route path="/desk/jobs">
         <Gate me={me} route="deskJobs">
-          <DeskJobs />
+          <DeskJobs canBuildQuote={routeOpenTo('deskManualQuote', me.capabilities)} />
         </Gate>
       </Route>
       <Route path="/desk">

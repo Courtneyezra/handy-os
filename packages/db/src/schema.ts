@@ -1272,7 +1272,7 @@ export const quoteLines = pgTable(
 
     /** Time on site, as it stands on this version. */
     minutes: integer('minutes').notNull(),
-    /** The AI's time for the line, or the catalogue's: what the handyman's band is measured from. Null on a line with no estimate. */
+    /** The reviewed baseline: AI, catalogue or operator time. The handyman's band is measured from it; timeSource records provenance. Null with no estimate. */
     aiMinutes: integer('ai_minutes'),
     minutesLow: integer('minutes_low'),
     minutesHigh: integer('minutes_high'),
