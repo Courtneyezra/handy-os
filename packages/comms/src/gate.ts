@@ -229,6 +229,7 @@ interface Plan {
   body: string;
   subject: string | null;
   template: TemplateRef | null;
+  postCallFollowup: boolean;
   /** The sender's registry row: what decides whether a failed WhatsApp goes by SMS. */
   entry: SenderEntry;
   /** The sender key, so a notice to a handyman is not raised as a customer message that failed. */
@@ -537,6 +538,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       channel,
       sender: message.sender,
       ...(message.datePicker ? { datePicker: true } : {}),
+      ...(message.template?.id === 'post_call_followup_v1' ? { postCallFollowup: true } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),
@@ -555,6 +557,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       body,
       subject,
       template,
+      postCallFollowup: message.template?.id === 'post_call_followup_v1',
       entry,
       sender: message.sender,
       from,
@@ -709,9 +712,8 @@ async function guardedDelivery(
   plan: Plan,
   providers: Providers,
 ): Promise<Delivery> {
-  // Only AI and assigned-handyman sends must hold transfer locks through provider IO.
-  // Other senders still respect human control, without blocking pending-notice reads.
   if (
+    !plan.postCallFollowup &&
     plan.entry.kind !== 'agent' &&
     !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   ) {
@@ -750,6 +752,7 @@ async function guardedDelivery(
     )
       return { attempts: [], sent: null };
     const contact = await conversationControl(scope, plan.conversationId);
+    if (plan.postCallFollowup && contact.control === 'handyman') return { attempts: [], sent: null };
     if (
       contact.control === 'human' &&
       (plan.entry.kind !== 'person' ||
@@ -1021,6 +1024,7 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
 }
 
 interface RecordedSend {
+  postCallFollowup?: boolean;
   datePicker?: boolean;
   sender: string | null;
   idempotencyKey: string | null;
@@ -1042,6 +1046,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
   const sender = (recorded?.payload as { sender?: string } | undefined)?.sender;
   const prefix = recordedKey('');
   return {
+    postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
     sender: sender ?? null,
     idempotencyKey: recorded?.key.startsWith(prefix) ? recorded.key.slice(prefix.length) : null,
@@ -1084,7 +1089,7 @@ async function noteReport(
 
   const whatsappFailure = channel === 'whatsapp' ? whatsappFailureOf(report.code ?? null) : undefined;
   const recorded = await recordedSend(scope, turn.id);
-  const plan = whatsappFailure ? await fallbackPlan(scope, turn, whatsappFailure, recorded.sender) : null;
+  const plan = whatsappFailure ? await fallbackPlan(scope, turn, whatsappFailure, recorded) : null;
   // `pending` again while the SMS is with the provider: a second report of the same failure finds
   // the turn no longer `sent` and does nothing.
   await scope.tx
@@ -1125,8 +1130,9 @@ async function fallbackPlan(
   scope: BusinessScope,
   turn: typeof turns.$inferSelect,
   whatsappFailure: WhatsAppFailure,
-  sender: string | null,
+  recorded: RecordedSend,
 ): Promise<Plan | null> {
+  const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
   if (!entry || !fallsBackToSms(whatsappFailure, entry)) return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
@@ -1150,6 +1156,7 @@ async function fallbackPlan(
     body: turn.body,
     subject: null,
     template: null,
+    postCallFollowup: recorded.postCallFollowup === true,
     entry,
     sender: sender ?? '',
     from: { sms: sms.address },
@@ -1158,6 +1165,6 @@ async function fallbackPlan(
     conversationId: turn.conversationId,
     runId: turn.runId,
     approver: turn.approver as Actor,
-    datePicker: (await recordedSend(scope, turn.id)).datePicker,
+    datePicker: recorded.datePicker,
   };
 }

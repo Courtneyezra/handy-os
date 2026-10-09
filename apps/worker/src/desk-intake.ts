@@ -170,11 +170,11 @@ export async function handleInboundTurn(
   turnId: string,
   deps: IntakeDeps,
 ): Promise<IntakeOutcome> {
-  const call = await deps.callTurn?.(turnId);
-  if (call) return call;
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
   await withBusiness(db, context, (scope) => resetEndedContact(scope, turnId, now()));
+  const call = await deps.callTurn?.(turnId);
+  if (call) return call;
   if (deps.media) {
     // Copy the whole pending burst before preparing it; a text turn may claim a later photo too.
     const turnIds = await withBusiness(db, context, async (scope) => {

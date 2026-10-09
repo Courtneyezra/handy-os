@@ -275,50 +275,99 @@ describe('Ben call handoff', () => {
     await work(model);
     expect(sent(call)).toHaveLength(1);
   });
-  it('does not acknowledge or begin scoping when an offer is accepted during the reading', async () => {
-    const call = await inbound();
-    await finish(call);
-    const held = await withBusiness(t.db, seeded.first, async (scope) => {
-      const [bridge] = await scope.tx
-        .select()
-        .from(schema.bridgeCalls)
-        .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, call.id)));
-      return (await callFile(scope, bridge!))!;
-    });
-    await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, held.jobId!));
-    const contractorPartyId = seeded.first.parties.contractor;
-    const offer = await withBusiness(t.db, seeded.first, (scope) =>
-      startOfferChain(scope, { jobId: held.jobId!, by: actor }, at, {
-        match: async () => [
-          { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
-        ],
-      }),
-    );
-    if (offer.outcome !== 'offered') throw new Error('expected offer');
-    const [bridge] = await t.admin<{ turn_id: string }>(
-      'select turn_id from bridge_calls where business_id=$1 and id=$2',
-      [seeded.first.businessId, call.id],
-    );
-    const model = new FakeModelClient({
-      specialist: async () => {
-        await withBusiness(t.db, seeded.first, async (scope) => {
+  it.each(['reading', 'delivery', 'fallback'] as const)(
+    'does not acknowledge or begin scoping when an offer is accepted before %s',
+    async (timing) => {
+      const call = await inbound();
+      await finish(call);
+      const held = await withBusiness(t.db, seeded.first, async (scope) => {
+        const [bridge] = await scope.tx
+          .select()
+          .from(schema.bridgeCalls)
+          .where(
+            and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.id, call.id)),
+          );
+        return (await callFile(scope, bridge!))!;
+      });
+      await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, held.jobId!));
+      const contractorPartyId = seeded.first.parties.contractor;
+      const offer = await withBusiness(t.db, seeded.first, (scope) =>
+        startOfferChain(scope, { jobId: held.jobId!, by: actor }, at, {
+          match: async () => [
+            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
+          ],
+        }),
+      );
+      if (offer.outcome !== 'offered') throw new Error('expected offer');
+      const [bridge] = await t.admin<{ turn_id: string }>(
+        'select turn_id from bridge_calls where business_id=$1 and id=$2',
+        [seeded.first.businessId, call.id],
+      );
+      const accept = () =>
+        withBusiness(t.db, seeded.first, async (scope) => {
           const by = (await loadPrincipal(scope, contractorPartyId))!;
           await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
         });
-        return reading;
-      },
-    });
-    await handleCallTurn(t.db, seeded.first, bridge!.turn_id, { client: model, providers, now });
-    expect(model.calls).toHaveLength(1);
-    expect(sent(call)).toEqual([]);
-    const after = (await file(call))!;
-    expect(after.file.stage).toBe(held.file.stage);
-    expect(after.file.turns.find((turn) => turn.id === bridge!.turn_id)?.handledBy).toBeUndefined();
-    expect(
-      (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, held.conversationId)))
-        .control,
-    ).toBe('handyman');
-  });
+      const model = new FakeModelClient({
+        specialist: async () => {
+          if (timing === 'reading') await accept();
+          return reading;
+        },
+      });
+      const db = new Proxy(t.db, {
+        get(target, key) {
+          if (key !== 'transaction') return Reflect.get(target, key);
+          return (async (...args: Parameters<typeof t.db.transaction>) => {
+            const result = await target.transaction(...args);
+            if (timing !== 'reading' && result && typeof result === 'object' && 'plan' in result)
+              await accept();
+            return result;
+          }) as typeof t.db.transaction;
+        },
+      });
+      if (timing === 'fallback') {
+        const first = await sendMessage(
+          t.db,
+          seeded.first,
+          {
+            sender: 'system.call_bridge',
+            approver: systemActor('call_bridge'),
+            toPartyId: call.customer_party_id,
+            body: 'Thanks for the call.',
+            template: { id: 'post_call_followup_v1', variables: { '1': facts.name, '2': facts.job } },
+            jobId: held.jobId!,
+            idempotencyKey: randomUUID(),
+          },
+          { providers, now },
+        );
+        if (first.outcome !== 'sent') throw new Error('expected acknowledgement');
+        expect(
+          await deliveryReported(
+            db,
+            seeded.first,
+            { deliveryId: first.deliveryId!, status: 'failed', code: 63024 },
+            { providers, now },
+          ),
+        ).toMatchObject({ outcome: 'failed' });
+        expect(sent(call)).toHaveLength(1);
+        expect(sent(call)[0]?.channel).toBe('whatsapp');
+      } else {
+        const pass = handleCallTurn(db, seeded.first, bridge!.turn_id, { client: model, providers, now });
+        if (timing === 'delivery')
+          await expect(pass).rejects.toThrow('post-call acknowledgement not delivered');
+        else await pass;
+        expect(model.calls).toHaveLength(1);
+        expect(sent(call)).toEqual([]);
+      }
+      const after = (await file(call))!;
+      expect(after.file.stage).toBe(held.file.stage);
+      expect(after.file.turns.find((turn) => turn.id === bridge!.turn_id)?.handledBy).toBeUndefined();
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, held.conversationId)))
+          .control,
+      ).toBe('handyman');
+    },
+  );
   it.each(['done', 'closed', 'cancelled'] as const)(
     'opens a fresh enquiry after an old job is %s',
     async (stage) => {
@@ -328,6 +377,16 @@ describe('Ben call handoff', () => {
       );
       const oldFile = (await file(old))!;
       await withBusiness(t.db, seeded.first, async (scope) => {
+        await priceTestJob(scope, oldFile.jobId!);
+        const contractorPartyId = seeded.first.parties.contractor;
+        const offer = await startOfferChain(scope, { jobId: oldFile.jobId!, by: actor }, at, {
+          match: async () => [
+            { contractorPartyId, skills: [], distanceMiles: 1, firstFreeDay: '2026-10-09', freeDays: 1 },
+          ],
+        });
+        if (offer.outcome !== 'offered') throw new Error('expected offer');
+        const by = (await loadPrincipal(scope, contractorPartyId))!;
+        await respondToOffer(scope, { offerId: offer.offerId, response: 'accepted', by }, at);
         const [job] = await scope.tx
           .select()
           .from(schema.jobs)
@@ -350,6 +409,11 @@ describe('Ben call handoff', () => {
       const fresh = (await file(next))!;
       expect(fresh.jobId).not.toBe(oldFile.jobId);
       expect(fresh.file.stage).toBe('scoping');
+      expect(sent(next)).toHaveLength(1);
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => conversationControl(scope, fresh.conversationId)))
+          .control,
+      ).toBe('desk');
       const [bridge] = await t.admin<{ job_id: string }>(
         'select job_id from bridge_calls where business_id=$1 and id=$2',
         [seeded.first.businessId, next.id],
