@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   API_ROUTES,
@@ -342,6 +343,21 @@ it('plays the scripted V1 manual quote journey through production routes, the of
     },
   });
   const jobId = await newJob();
+  // This journey books the visit, so use the seed's complete service address.
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId: seeded.first.propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:manual-quote-address:${jobId}`,
+      jobId,
+    });
+  });
   let versionId = '';
   let offerId = '';
   let token = '';

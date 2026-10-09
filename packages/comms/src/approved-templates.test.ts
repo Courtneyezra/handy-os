@@ -15,10 +15,13 @@ import { createFakeProviders } from './providers/fakes';
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 const providers = createFakeProviders();
-const now = new Date('2026-10-10T12:00:00Z');
+let now: Date;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  // Seeded turns use the database clock; place every send beyond their session window.
+  const [latest] = await t.admin<{ at: string }>('select max(occurred_at) as at from turns');
+  now = new Date(new Date(latest!.at).getTime() + 25 * 60 * 60_000);
 });
 afterAll(() => t.close());
 
