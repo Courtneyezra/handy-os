@@ -37,8 +37,8 @@ handed in (the worker's is `apps/worker/src/date-change.ts`), the desk sends the
 handyman's diary picker instead (rulings 136, 230, 252) and never moves the date in chat. The
 reader answers only for a booking paid through its checkout, the one whose quote page shows the
 picker; any other turn stays with the assigned handyman. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
-its own, `apps/worker/src/quote-draft.ts`) and the file is ready: the job confirmed, with its type
-and a full postcode, with an evidence-led scoping assessment supporting every task, its category and a bounded AI working-time estimate. Without a drafter, or before the file is ready, a quoting subject is still
+its own, `apps/worker/src/quote-draft.ts`) and the file meets the
+[scoping assessment contract](#v1-scoping-judgement-roadmap-step-7-9-october-2026). Without a drafter, or before the file is ready, a quoting subject is still
 held, and so is a question about a quote that has already gone out. Also not built here: the
 providers behind a photo description and a transcription (handed to the layer as routes), and the
 call bridge, which is `packages/comms`'s.
@@ -54,25 +54,23 @@ Most of this package was lifted from `handyservices-app`: see
 
 ## V1 scoping judgement (roadmap step 7, 9 October 2026)
 
-Scoping reads the complete thread, confirmed call facts and every available media description.
+The [product guide's scoping thread](../../README.md#s1--scoping-thread) owns the customer behavior.
 `assess_scope` returns `ready_to_draft`, `ask_one_question` or `needs_ben`, with reasons,
-supported tasks, categories, time ranges, confidence, material unknowns and assumptions. Only
-unknowns that change price, duration, skills or safety warrant a question, highest value first.
-There is no conversation question-count limit. A question's stable key is recorded only after
-its send succeeds; the same unresolved key without new material evidence is a circular question and reaches Ben. A partial answer that adds relevant facts or media can justify a more specific follow-up. Two customer
-turns that leave an essential job/location question unanswered also reach Ben. Distinct useful
-clarifications can continue while the customer supplies new evidence.
-
-Photos or short video are invited early and politely, once, and never required. Already received
-media is not requested again. A clear photo enquiry can draft without further questions. The
-optional timeframe question is asked once where useful and never holds up drafting. Access,
-parking, keys and whether someone will be in wait until booking; volunteered details are kept.
-A trusted postcode directory confirms the service location in the worker. An unplaced location,
-unbounded estimate or failed assessment reaches Ben with the internal assessment and linked thread.
-The handyman still chooses whether to accept the offer and approve the quote.
+supported tasks, categories, time ranges, confidence, material unknowns and assumptions.
+`assessment.unknowns` is the sole material-question input to `next_question`.
+A question's stable key is recorded only after its send succeeds. Without new scope fact ids,
+repeating that unresolved key reaches Ben; two inbound customer turns leaving a job or postcode
+question unanswered also reach Ben. Replayed known `job_detail` values do not add progress ids;
+singleton corrections do, including a return to an earlier value.
+Draft eligibility requires a confirmed job, its type and full postcode, and a current ready
+assessment with no material unknowns, nonempty task lines and bounded times at medium or high
+confidence. The worker checks placement against its trusted postcode directory.
 
 The assessment is an internal, erasable case-file fact, bound to the scope fact ids. Both a new
 turn and the quiet clock require a current assessment before invoking the existing quote drafter.
-Explicit assumptions flow into the intake and estimator. The worker supplies no imported job
+Explicit assumptions flow into the intake and estimator through an unambiguous task association
+using normalized work words, allowing rephrased titles without transferring assumptions between
+separate tasks. If an assessed task with assumptions cannot be associated with exactly one intake
+line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
 history. A missing media-description route retains Ben's attachment-review path; it never invents
 visual evidence. Tests use scripted descriptions and reasoning, not live model calls.

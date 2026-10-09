@@ -14,7 +14,7 @@
  *                     quote (answer 167, and the page's `§case study` J).
  *   next_question     the highest-value material unknown, or the missing postcode;
  *                     never day-of-job arrangements; refuses a subject asked and unanswered. The
- *                     postcode keeps being asked until a full one is on the file (answer 167).
+ *                     postcode remains necessary; stalled questioning is handled by assessScope.
  *   regulated         gas or asbestos only, artex included in neither (answer 169); the work we do
  *                     a regulated message also asks for.
  */

@@ -76,8 +76,8 @@ half of `person-reply.ts` (ruling 262).
     that damage to be fixed is the job, not a complaint (`router.ts`).
   - 6: no day-of-job question before acceptance (ruling 257) was already in the lifted code, and
     the guard on the composer's words now reads parking, access, keys and who will be in
-    (`lexicon.ts` `asksDayOfJob`); a detail of the job is asked once at most once the job and a full
-    postcode are known (`scoping-tools.ts`).
+    (`lexicon.ts` `asksDayOfJob`). The lifted readiness and question-limit behavior was superseded
+    by [V1 scoping judgement](../packages/agents/README.md#v1-scoping-judgement-roadmap-step-7-9-october-2026).
   - 7: the call offer no longer waits for Scoping to run out of questions (ruling 258), and "I'm
     free this evening" is read as a time for the call (`call-offer.ts`).
   - 9: "that covers both jobs" stands on the live quote's own lines, and a reply refused twice for

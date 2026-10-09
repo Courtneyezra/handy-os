@@ -1189,8 +1189,8 @@ export function sentenceAsks(sentence: string, subject: string): boolean {
 }
 
 /**
- * The arrangements for the day of the job, which are never asked before the quote is accepted (the
- * captain's answer 257): parking, access to the property, who will be in, and keys. Wider than the
+ * The arrangements for the day of the job, which are never asked before booking (V1 step 7):
+ * parking, access to the property, who will be in, and keys. Wider than the
  * ledger's `access` and `someone_in` words, and read only on what the desk asks, never on the
  * customer's own words. A word that is the subject of the job stays a job question: "easy access to
  * the valve", "do you have a key safe already", "how many parking bays need re-lining".
