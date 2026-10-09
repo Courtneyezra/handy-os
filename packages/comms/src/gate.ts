@@ -704,6 +704,18 @@ async function guardedDelivery(
   plan: Plan,
   providers: Providers,
 ): Promise<Delivery> {
+  // Only AI and assigned-handyman sends must hold transfer locks through provider IO.
+  // Other senders still respect human control, without blocking pending-notice reads.
+  if (
+    plan.entry.kind !== 'agent' &&
+    !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
+  ) {
+    const allowed = await withBusiness(db, context, async (scope) => {
+      const contact = await conversationControl(scope, plan.conversationId);
+      return contact.control !== 'human' || plan.entry.kind === 'person';
+    });
+    return allowed ? deliver(plan, providers) : { attempts: [], sent: null };
+  }
   return withBusiness(db, context, async (scope) => {
     if (plan.jobId)
       await scope.tx
