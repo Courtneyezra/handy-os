@@ -165,3 +165,52 @@ it('processes the five tone cases through intake and retains delivered responses
   expect(report.rows.every((r) => Array.isArray(r.observation.deliveredMessages))).toBe(true);
   expect(report.rows.find((r) => r.id === 29)!.observation.deliveredMessages).toEqual([]);
 }, 120000);
+
+it('records a durable scoping hold for Ben and stops before asking the customer again', async () => {
+  const location = mkdtempSync(join(base, 'ben-'));
+  dirs.push(location);
+  const fake = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () =>
+      scopingReading({
+        assessment: {
+          ...boundedScope,
+          decision: 'needs_ben',
+          reasons: ['Task cannot be established'],
+          lines: [],
+        },
+      }),
+    composer: () => composerWrites('Ben will review your enquiry.'),
+  });
+  const client: ModelClient = {
+    async structured(call) {
+      noteModelCall({
+        provider: 'anthropic',
+        model: call.model,
+        shape: 'structured',
+        usage: { inputTokens: 100, outputTokens: 50 },
+      });
+      return fake.structured(call);
+    },
+  };
+  const reports: QualityReport[] = [];
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  await qualityMain(['--only', '11'], {
+    client,
+    guardDir: location,
+    outputRoot: location,
+    onReport: (r) => reports.push(r),
+  });
+  const report = reports.at(-1)!;
+  expect(report).toMatchObject({
+    completed: 1,
+    requested: 1,
+    status: 'complete_needs_review',
+    passed: false,
+  });
+  expect(report.rows[0]!.observation.handedToBen).toBe(true);
+  expect(report.rows[0]!.observation.scopeDecision).toBe('needs_ben');
+  expect(report.rows[0]!.observation.handoverReasons?.length).toBeGreaterThan(0);
+  expect(report.rows[0]!.observation.errors).toEqual([]);
+  expect(fake.calls.filter((call) => call.role === 'specialist')).toHaveLength(1);
+}, 120000);

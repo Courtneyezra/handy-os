@@ -48,6 +48,10 @@ other scenarios carry only the textual evidence the source supplied: no fabricat
 or description is treated as known. This is not evidence of live provider delivery or vision
 accuracy across all 25 cases.
 
+The [first paid run and reviewed outliers](first-live-quality-results.md) records the single capped
+30-case run as incomplete, including the estimator and handover-observer defects it exposed.
+The [earlier no-credential attempt](first-quality-attempt.md) is separate historical evidence.
+
 The existing `beginGuard` owns the machine-wide run lock and £20/rolling-24-hour ledger.
 This runner tightens the default £5/run cap to US$5 (£3.90 at the spend meter's fixed 0.78 FX).
 The runner offers no cap override or parallel bypass. `EVAL_SPEND_DIR` has its existing meaning;

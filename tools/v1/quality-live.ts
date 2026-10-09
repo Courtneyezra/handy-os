@@ -232,10 +232,12 @@ export async function qualityMain(
             const stored = await openCaseFileOf(scope, partyId!);
             const assessment = stored ? recordedScope(stored.file)?.assessment : null;
             const exceptions = await listOpenExceptions(scope);
-            const handedToBen = exceptions.some(
+            const held = stored?.file.held ?? [];
+            const relevantExceptions = exceptions.filter(
               (e) =>
                 e.conversationId === stored?.conversationId || (stored?.jobId && e.jobId === stored.jobId),
             );
+            const handedToBen = held.length > 0 || relevantExceptions.length > 0;
             const versions = stored?.jobId
               ? await loadCurrentQuoteVersions(scope, [stored.jobId])
               : new Map<string, QuoteVersionView>();
@@ -247,6 +249,8 @@ export async function qualityMain(
                 : handedToBen || !!version,
               deliveredMessages: [...deliveredMessages],
               handedToBen,
+              handoverReasons: [...held.map((h) => h.reason), ...relevantExceptions.map((e) => e.reason)],
+              scopeDecision: assessment?.decision ?? null,
               questions: [...questions],
               recordedAskCount: stored?.file.ledger.reduce((n, entry) => n + entry.askCount, 0) ?? 0,
               mediaRequested:

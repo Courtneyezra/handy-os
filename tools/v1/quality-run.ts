@@ -7,6 +7,8 @@ export interface QualityObservation {
   deliveredMessages?: { channel: string; body: string }[];
   complete: boolean;
   handedToBen: boolean;
+  handoverReasons?: string[];
+  scopeDecision?: string | null;
   questions: string[];
   recordedAskCount: number;
   mediaRequested: boolean;

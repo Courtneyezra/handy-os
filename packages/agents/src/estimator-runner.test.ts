@@ -3,10 +3,46 @@
  */
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { FakeModelClient } from './models/clients';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { FakeModelClient, type ModelClient } from './models/clients';
 import { asEstimatorRunner, asQuotingModel } from './estimator-runner';
 
 describe('the estimator runner', () => {
+  it('allows actual tool arguments through the provider output schema before submitting a build', async () => {
+    const input = { lines: [{ lineIndex: 0, minutes: 45 }] };
+    let submitted: unknown;
+    const reply = { tool: 'submit_build', input };
+    const fake = new FakeModelClient({ specialist: () => reply });
+    const client: ModelClient = {
+      async structured(call) {
+        // Interpret the actual SDK wire schema, including its strict-object transformation.
+        const providerSchema = z.fromJSONSchema(zodOutputFormat(call.schema).schema);
+        expect(providerSchema.safeParse(reply)).toMatchObject({ success: true, data: reply });
+        return fake.structured(call);
+      },
+    };
+    const result = await asEstimatorRunner(client).run({
+      name: 'quote-estimator',
+      system: 'Estimate working time.',
+      goal: 'Fit one small shelf.',
+      maxTurns: 2,
+      maxTokens: 1000,
+      tools: [
+        {
+          name: 'submit_build',
+          description: 'Submit working minutes.',
+          inputSchema: z.object({ lines: z.array(z.object({ lineIndex: z.number(), minutes: z.number() })) }),
+          run: async (raw) => {
+            submitted = raw;
+            return { accepted: true };
+          },
+        },
+      ],
+    });
+    expect(result.turns).toBe(1);
+    expect(submitted).toEqual(input);
+  });
+
   it('runs the belt tool, then stops when submit_build is accepted', async () => {
     const calls: string[] = [];
     const client = new FakeModelClient({
@@ -51,7 +87,7 @@ describe('the estimator runner', () => {
     const client = new FakeModelClient({
       specialist: ({ n }) =>
         n === 1
-          ? { tool: 'submit_build', input: { lines: [{ index: 0 }] } }
+          ? { tool: 'submit_build', input: { lines: [{ lineIndex: -1 }] } }
           : { tool: 'submit_build', input: { lines: [{ lineIndex: 0 }] } },
     });
     const build = z.object({ lines: z.array(z.object({ lineIndex: z.number() })) });
@@ -68,7 +104,8 @@ describe('the estimator runner', () => {
           inputSchema: build,
           run: async (raw) => {
             tries++;
-            build.parse(raw);
+            const parsed = build.parse(raw);
+            if (parsed.lines[0]?.lineIndex !== 0) throw new Error('Line not found');
             return { accepted: true };
           },
         },
@@ -78,7 +115,7 @@ describe('the estimator runner', () => {
     const [first, second] = client.calls;
     expect(first!.system).toContain('submit_build: Submit the estimate.');
     expect(first!.system).toContain(JSON.stringify(z.toJSONSchema(build, { io: 'input' })));
-    expect(second!.user).toContain('You called submit_build with: {"lines":[{"index":0}]}');
+    expect(second!.user).toContain('You called submit_build with: {"lines":[{"lineIndex":-1}]}');
     expect(second!.user).toMatch(/Tool submit_build returned: \{"refused":/);
   });
 
