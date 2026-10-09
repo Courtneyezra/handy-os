@@ -1,0 +1,62 @@
+{
+  "id": "scoping-stalled-to-ben",
+  "title": "A stalled scope reaches Ben with evidence",
+  "kind": "regression",
+  "note": "V1 roadmap step 7, founder decision 9 October 2026: supported work, category and defensible AI time; one highest-value question, optional media, no fixed question count; Ben handles stalls. Scripted model readings prove the pipeline contract, not live model accuracy.",
+  "persona": {
+    "name": "Morgan Example",
+    "about": "An invented homeowner with a kitchen fixture job."
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "title": "A stalled scope reaches Ben with evidence",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Something needs fixing at NG1 1AA, but I cannot describe it.",
+          "checkpoints": [
+            {
+              "id": "first",
+              "title": "Ask the most useful question once",
+              "quote": "none",
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "says": ["what needs fixing"],
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Can you just give a price?",
+          "checkpoints": [
+            {
+              "id": "ben",
+              "title": "The circular unresolved scope is on Ben’s list and no quote is guessed",
+              "forBen": true,
+              "quote": "none",
+              "neverSays": ["what needs fixing\\?"],
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 3
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "no-clock-draft",
+              "title": "A quiet clock cannot bypass unsupported scoping",
+              "quote": "none",
+              "noPrice": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import {
   ask,
   open,
   recordFact,
+  scopeFactIds,
   type CaseFile,
   type Turn,
 } from '@handy-os/desk';
@@ -24,7 +25,7 @@ import {
   type QuotingLane,
   type QuoteRoute,
 } from './quoting-specialist';
-import { StubDoor, composerWrites, routerReading, scopingReading } from './testing';
+import { boundedScope, StubDoor, composerWrites, routerReading, scopingReading } from './testing';
 
 const tapLine = {
   title: 'Replace kitchen mixer tap',
@@ -81,6 +82,16 @@ function fixture(text: string, jobType: string): CaseFile {
     });
     if (!located.ok) throw new Error(located.reason);
   }
+  recordFact(file, {
+    key: 'scoping_assessment',
+    value: JSON.stringify({
+      assessment: boundedScope,
+      scopeFactIds: scopeFactIds(file),
+      evaluatedTurnId: file.turns[0]!.id,
+    }),
+    source: { kind: 'thread', turnId: file.turns[0]!.id },
+    by: 'scoping',
+  });
   return file;
 }
 
@@ -235,6 +246,16 @@ describe('every job the thread named is a line of the quote', () => {
     recordFact(file, {
       key: 'job_type',
       value: 'leaking kitchen mixer tap, to be replaced',
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    recordFact(file, {
+      key: 'scoping_assessment',
+      value: JSON.stringify({
+        assessment: boundedScope,
+        scopeFactIds: scopeFactIds(file),
+        evaluatedTurnId: file.turns[0]!.id,
+      }),
       source: { kind: 'thread', turnId: file.turns[0]!.id },
       by: 'scoping',
     });

@@ -1,3 +1,4 @@
+import { boundedScope } from './testing';
 /**
  * The desk, driven through the stub door: scripted models, conversations in memory, a gate that
  * records what it was asked to send. No model is called and nothing is spent.
@@ -552,10 +553,21 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       ...opts,
       models: {
         router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
-        specialist: () =>
+        specialist: ({ n }) =>
           scopingReading({
             facts: [{ key: 'job_type', value: TAP }],
-            jobUnknowns: ['mixer or two separate taps'],
+            assessment: {
+              ...boundedScope,
+              decision: 'ask_one_question',
+              unknowns: [
+                {
+                  key: n === 1 ? 'tap-type' : 'tap-parts',
+                  detail: n === 1 ? 'mixer or two separate taps' : 'whether the replacement is supplied',
+                  affects: ['duration'],
+                },
+              ],
+            },
+            jobUnknowns: [],
             answeredSubjects: ['job'],
           }),
         composer: ({ n }) =>

@@ -9,7 +9,13 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  FakeModelClient,
+  boundedScope,
+  composerWrites,
+  routerReading,
+  scopingReading,
+} from '@handy-os/agents/testing';
 import {
   beginInboundCall,
   onInboundDialEnded,
@@ -177,6 +183,12 @@ const scriptRouter = (text: string) => {
 };
 
 const scriptComposer = (text: string): string => {
+  if (/Something is wrong with my kitchen tap/.test(text))
+    return 'A photo or short video would help if easy. What happens when the tap is shut?';
+  if (/Something needs fixing/.test(text))
+    return 'A photo or short video would help if easy. What needs fixing?';
+  if (/single kitchen mixer tap/.test(text)) return 'Thanks for the photo and the details.';
+  if (/It keeps dripping when shut/.test(text)) return 'Thanks, that clarifies the work.';
   if (/It drips when closed/.test(text)) return 'Thanks, that detail helps. A photo would help if easy.';
   if (/It is the kitchen mixer|Now please/.test(text)) return 'Thanks for that.';
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return 'Thanks, that gives us the job location.';
@@ -243,7 +255,9 @@ export function createV1Door(
         return {
           lines: [
             {
-              title: 'Fix the dripping kitchen tap',
+              title: /single kitchen mixer tap/.test(currentText)
+                ? 'Replace supplied kitchen mixer tap'
+                : 'Fix the dripping kitchen tap',
               category: 'plumbing_minor',
               qty: 1,
               detail: null,
@@ -253,6 +267,31 @@ export function createV1Door(
           ],
           missing: [],
         };
+      if (
+        /Something (?:is wrong with my kitchen tap|needs fixing)|Can you just give a price/.test(currentText)
+      ) {
+        const unidentified = /Something needs fixing|Can you just give a price/.test(currentText);
+        return scopingReading({
+          assessment: {
+            ...boundedScope,
+            decision: 'ask_one_question',
+            reasons: ['A material detail is missing before estimating the work'],
+            lines: [],
+            unknowns: [
+              {
+                key: unidentified ? 'requested-work' : 'tap-symptom',
+                detail: unidentified ? 'what needs fixing' : 'what happens when the tap is shut',
+                affects: ['duration', 'skills'],
+              },
+            ],
+          },
+          facts: [
+            { key: 'job_type', value: unidentified ? 'unspecified repair' : 'kitchen tap repair' },
+            ...(/NG1 1AA/.test(currentText) ? [{ key: 'location', value: 'NG1 1AA' }] : []),
+          ],
+          answeredSubjects: ['job'],
+        });
+      }
       return scopingReading({
         ...(/No rush, any time in the next couple of weeks\./.test(currentText)
           ? {
@@ -266,7 +305,11 @@ export function createV1Door(
         facts: [
           {
             key: 'job_type',
-            value: /fence/i.test(currentText) ? 'fence panel' : 'dripping kitchen tap',
+            value: /fence/i.test(currentText)
+              ? 'fence panel'
+              : /single kitchen mixer tap/.test(currentText)
+                ? 'replace supplied kitchen mixer tap'
+                : 'dripping kitchen tap',
           },
           ...(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(currentText)
             ? [{ key: 'location', value: currentText.match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i)![0] }]
@@ -385,7 +428,22 @@ export function createV1Door(
         providers,
         now,
         bridge,
-        desk: { client },
+        desk: {
+          client,
+          scoping: {
+            describe: async () =>
+              /single kitchen mixer tap/.test(currentText)
+                ? {
+                    ok: true,
+                    description: 'A single kitchen mixer tap with the supplied replacement',
+                    confidence: 'high',
+                    model: 'scripted-vision',
+                    usage: null,
+                    durationMs: 0,
+                  }
+                : { ok: false, reason: 'No scripted description for this attachment' },
+          },
+        },
         locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
       });
       const failed = done.turns.find((turn) => turn.outcome.outcome === 'failed');

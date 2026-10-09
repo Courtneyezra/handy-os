@@ -47,7 +47,9 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     client,
     reviewCustomerMedia: true,
     scoping: {
-      describe: async () => ({ ok: false, reason: 'Customer photos and videos need Ben’s review in V1.' }),
+      ...(deps.locatePostcode
+        ? { serviceArea: (postcode: string) => deps.locatePostcode!(postcode) !== null }
+        : {}),
       ...deps.desk?.scoping,
     },
     callOffer:

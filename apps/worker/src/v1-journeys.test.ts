@@ -14,6 +14,9 @@ import { loadV1Journeys, playJourney } from '@handy-os/evals';
 import { createV1Door } from './v1-door';
 
 const PLAYED = [
+  'scoping-clear-photo',
+  'scoping-one-useful-question',
+  'scoping-stalled-to-ben',
   'ben-call-facts-to-scoping',
   'ben-call-missing-transcript',
   'fresh-enquiry-job-pack',

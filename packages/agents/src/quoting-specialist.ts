@@ -22,7 +22,8 @@ import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
   ask,
-  isReady,
+  scopedReady,
+  recordedScope,
   isTurnOf,
   ledgerEntry,
   messagesOf,
@@ -257,7 +258,7 @@ function quotingConnection(
 
 /**
  * Draft a quote for the assigned handyman, or say why this turn does not. Never prose.
- * A job that is not ready (job type, full postcode, confirmed) is not drafted.
+ * A job without a current supported task/category/time assessment and confirmed full postcode is not drafted.
  */
 export function quote(
   file: CaseFile,
@@ -321,7 +322,7 @@ async function quoteThrough(
       note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
     });
   }
-  if (!isReady(file)) {
+  if (!scopedReady(file)) {
     return base({
       proposal: emptyProposal(),
       note: 'quoting: the job is not ready to draft',
@@ -341,6 +342,7 @@ async function quoteThrough(
 
   const user = [
     `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
+    `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
     'Thread, oldest first (the newest turn is marked >>):',
     threadFor(file, turn),
   ].join('\n');
@@ -404,7 +406,18 @@ async function quoteThrough(
       (job) => !out.missing.some((m) => RE_NOT_A_LINE.test(m) && lineCovers({ title: m, detail: null }, job)),
     )
     .map(lineTitleFor);
-  const lines = toIntakeLines(out.lines, added);
+  const assessedLines = recordedScope(file)?.assessment.lines ?? [];
+  const lines = toIntakeLines(out.lines, added).map((line) => {
+    const scoped = assessedLines.filter((supported) =>
+      lineCovers({ title: line.title, detail: line.detail ?? null }, supported.task),
+    );
+    return {
+      ...line,
+      assumptions: [
+        ...new Set([...(line.assumptions ?? []), ...scoped.flatMap((supported) => supported.assumptions)]),
+      ],
+    };
+  });
   const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
   try {
     const drafted = await deps.lane.draft.draft({

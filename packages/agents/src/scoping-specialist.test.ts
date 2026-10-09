@@ -1,3 +1,4 @@
+import { boundedScope } from './testing';
 /**
  * The Scoping specialist's reading of the model's output. A label of what is still unknown about the
  * job that runs long is shortened, never a reason the structured output fails and the pass loses the
@@ -18,7 +19,6 @@ import {
 import { FakeModelClient } from './models/clients';
 import {
   JOB_UNKNOWN_MAX_CHARS,
-  JOB_UNKNOWNS_MAX,
   aboutWhereTheJobIs,
   clampJobUnknowns,
   describeOnTurn,
@@ -91,7 +91,12 @@ describe('jobUnknowns', () => {
   });
 
   it('the output schema takes a label over the limit, and more labels than the proposal carries', () => {
-    const out = { facts: [], jobUnknowns: [LONG, 'a', 'b', 'c', 'd'], answeredSubjects: [] };
+    const out = {
+      facts: [],
+      assessment: boundedScope,
+      jobUnknowns: [LONG, 'a', 'b', 'c', 'd'],
+      answeredSubjects: [],
+    };
     expect(specialistOutputSchema.safeParse(out).success).toBe(true);
   });
 
@@ -100,6 +105,11 @@ describe('jobUnknowns', () => {
     const client = new FakeModelClient({
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'sticking internal doors' }],
+        assessment: {
+          ...boundedScope,
+          decision: 'ask_one_question',
+          unknowns: [{ key: 'which-door', detail: LONG, affects: ['duration'] }],
+        },
         jobUnknowns: [LONG, 'how many', 'a', 'b', 'c'],
         answeredSubjects: ['job'],
       }),
@@ -107,12 +117,13 @@ describe('jobUnknowns', () => {
     const ret = await scope(file, file.turns[0]!, file.parties[0]!, client);
     expect(ret.error).toBeNull();
     expect(file.job.type).toBe('sticking internal doors');
-    expect(ret.factIds).toHaveLength(1);
+    expect(ret.factIds).toHaveLength(2);
     expect(ret.proposal.nextQuestion).toEqual({
       subject: 'job',
-      unknowns: ['which of the internal doors are sticking', 'how many', 'a', 'b'],
+      unknowns: [LONG],
+      key: 'which-door',
     });
-    expect(ret.proposal.nextQuestion!.unknowns).toHaveLength(JOB_UNKNOWNS_MAX);
+    expect(ret.proposal.nextQuestion!.unknowns).toHaveLength(1);
   });
 
   it('drops the arrangements for the day of the job before the quote is accepted, never a job unknown sharing a word (answer 257)', async () => {
@@ -120,7 +131,19 @@ describe('jobUnknowns', () => {
     const client = new FakeModelClient({
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'sticking front door lock' }],
-        jobUnknowns: ['parking', 'who will be in', 'access', 'keys', 'key safe already fitted', 'lock type'],
+        assessment: {
+          ...boundedScope,
+          decision: 'ask_one_question',
+          unknowns: [
+            'parking',
+            'who will be in',
+            'access',
+            'keys',
+            'key safe already fitted',
+            'lock type',
+          ].map((detail) => ({ key: detail, detail, affects: ['duration'] })),
+        },
+        jobUnknowns: [],
         answeredSubjects: ['job'],
       }),
     });
@@ -128,7 +151,8 @@ describe('jobUnknowns', () => {
     expect(ret.error).toBeNull();
     expect(ret.proposal.nextQuestion).toEqual({
       subject: 'job',
-      unknowns: ['key safe already fitted', 'lock type'],
+      unknowns: ['key safe already fitted'],
+      key: 'key safe already fitted',
     });
   });
 });
@@ -147,6 +171,7 @@ describe('the location is a full postcode', () => {
           { key: 'job_type', value: 'three small jobs' },
           { key: 'location', value: said },
         ],
+        assessment: boundedScope,
         jobUnknowns: [],
         answeredSubjects: ['job', 'postcode'],
       }),
@@ -306,6 +331,7 @@ describe('confirming a job from a call', () => {
     const client = new FakeModelClient({
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'fence panel blown down' }],
+        assessment: boundedScope,
         jobUnknowns: [],
         answeredSubjects: ['job'],
       }),
@@ -341,7 +367,7 @@ describe('confirming a job from a call', () => {
     const ret = await reply(file, 'No, not quite');
     expect(jobConfirmedOnConversation(file)).toBe(false);
     expect(isReady(file)).toBe(false);
-    expect(ret.proposal.nextQuestion).toEqual({ subject: 'job', unknowns: ['what the job is'] });
+    expect(ret.proposal.nextQuestion).toEqual({ subject: 'job', unknowns: ['what work is needed'] });
   });
 
   it('with the question outstanding, a reply that never mentions the job and a restated job type does not make the file ready', async () => {
@@ -376,7 +402,7 @@ describe("answers to the desk's pending question", () => {
     return t.value;
   };
 
-  it('a reply asking whether someone will be in is refused before the quote is accepted, and passes once it is (answer 257)', async () => {
+  it('a reply asking whether someone will be in is refused before booking, and passes once booked (V1 step 7)', async () => {
     const file = fixture('Shelf to put up in NG9 2AB');
     const yes = reply(file, '2026-09-11T10:02:00.000Z', 'Yes', 'inbound');
     const next = 'Great, will someone be in on the day so I can park up and get started?';
@@ -393,13 +419,13 @@ describe("answers to the desk's pending question", () => {
       proposedSubject: null,
       liveQuoteRefs: new Set<string>(),
     };
-    for (const stage of ['first_contact', 'scoping', 'ready', 'quoted'] as const) {
+    for (const stage of ['first_contact', 'scoping', 'ready', 'quoted', 'accepted'] as const) {
       file.stage = stage;
       const g = runGuards(base);
       expect(g.guards.ask_ledger.result).toBe('fail');
-      expect(g.guards.ask_ledger.note).toMatch(/accepted/);
+      expect(g.guards.ask_ledger.note).toMatch(/booked/);
     }
-    file.stage = 'accepted';
+    file.stage = 'booked';
     expect(runGuards(base).guards.ask_ledger.result).toBe('pass');
   });
 
@@ -416,7 +442,12 @@ describe("answers to the desk's pending question", () => {
       'inbound',
     );
     const client = new FakeModelClient({
-      specialist: () => ({ facts: [], jobUnknowns: [], answeredSubjects: ['access'] }),
+      specialist: () => ({
+        facts: [],
+        assessment: boundedScope,
+        jobUnknowns: [],
+        answeredSubjects: ['access'],
+      }),
     });
     await scope(file, turn, file.parties[0]!, client);
     expect(askedUnanswered(file, 'access')).toBe(true);
@@ -436,7 +467,12 @@ describe("answers to the desk's pending question", () => {
       'inbound',
     );
     const client = new FakeModelClient({
-      specialist: () => ({ facts: [], jobUnknowns: [], answeredSubjects: ['access', 'job'] }),
+      specialist: () => ({
+        facts: [],
+        assessment: boundedScope,
+        jobUnknowns: [],
+        answeredSubjects: ['access', 'job'],
+      }),
     });
     await scope(file, turn, file.parties[0]!, client);
     expect(other.body).toBe('Where would it go?');
@@ -455,6 +491,7 @@ describe('customer timeframe extraction', () => {
           { key: 'job_type', value: 'leaking tap' },
           { key: 'location', value: 'NG9 2AB' },
         ],
+        assessment: boundedScope,
         jobUnknowns: [],
         answeredSubjects: [],
         customerTimeframe: timeframe,

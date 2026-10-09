@@ -81,10 +81,28 @@ export function routerReading(overrides: Record<string, unknown> = {}): Record<s
 }
 
 /** What the Scoping specialist is scripted to return; anything left out is nothing found. */
+export const boundedScope = {
+  decision: 'ready_to_draft' as const,
+  reasons: ['Scripted evidence supports the requested work'],
+  lines: [
+    {
+      task: 'Repair the requested fixture',
+      category: 'plumbing_minor' as const,
+      minutesLow: 45,
+      minutesHigh: 80,
+      confidence: 'medium' as const,
+      basis: 'Scripted standard repair with known work',
+      assumptions: ['Existing fittings are serviceable'],
+    },
+  ],
+  unknowns: [],
+};
+
 export function scopingReading(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     facts: [],
     jobUnknowns: [],
+    assessment: boundedScope,
     answeredSubjects: [],
     knowledgeQuestion: null,
     sameAddress: null,

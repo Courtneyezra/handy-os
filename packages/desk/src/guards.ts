@@ -172,7 +172,7 @@ export interface GuardInput {
    * safety checks still run. Bringing a thing to this job, a clock time or a same-day arrival,
    * how the work is going, and a polite sign-off are his to say. A price off the quote, another
    * day than the booked one, a guarantee, a claim about the business, regulated work, a contact
-   * detail and a day-of-job question before the quote is accepted are still refused.
+   * detail and a day-of-job question before the job is booked are still refused.
    */
   speaker?: 'handyman';
 }
@@ -903,8 +903,14 @@ function asksWhere(sentence: string): boolean {
   });
 }
 
-/** The stages before the customer has accepted a quote, in which a day-of-job question is never asked (answer 257). */
-const BEFORE_ACCEPTANCE: readonly CaseFile['stage'][] = ['first_contact', 'scoping', 'ready', 'quoted'];
+/** The stages before booking, in which a day-of-job question is never asked (V1 step 7). */
+const BEFORE_BOOKING: readonly CaseFile['stage'][] = [
+  'first_contact',
+  'scoping',
+  'ready',
+  'quoted',
+  'accepted',
+];
 
 export function checkAskLedger(input: GuardInput): GuardVerdict {
   const subjects = ['media', 'postcode', 'access', 'someone_in', 'job', 'timeframe'];
@@ -916,11 +922,11 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
   // refused. A sentence that also asks the proposed subject is refused all the same: the day-of-job
   // words are in it. Ben's fixed lines are his own.
   const proposed = input.proposedSubject;
-  if (BEFORE_ACCEPTANCE.includes(input.file.stage)) {
+  if (BEFORE_BOOKING.includes(input.file.stage)) {
     const dayOf = ownSentences(input).find(asksDayOfJob);
     if (dayOf)
       return fail(
-        `the reply asks a day-of-job question ("${dayOf}") before the quote is accepted; until then ask only what is needed to price the job, never about parking, access, keys or whether someone will be in`,
+        `the reply asks a day-of-job question ("${dayOf}") before the job is booked; until then ask only what is needed to price the job, never about parking, access, keys or whether someone will be in`,
       );
   }
   // The call offer's photos are the other road it offers, not a photo asked for (answer 250): a

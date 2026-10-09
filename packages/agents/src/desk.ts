@@ -82,6 +82,7 @@ import {
   holdItem,
   isCallOfferLine,
   isReady,
+  scopedReady,
   isTurnOf,
   jobConfirmedOnConversation,
   lanesFor,
@@ -680,7 +681,7 @@ export class Desk implements DeskLike {
    */
   private async draftAgedQuote(file: CaseFile): Promise<{ note: string; calls: ModelCallRecord[] } | null> {
     const lane = this.deps.quoting;
-    if (!lane || file.job.quoteRef || !isReady(file) || SENT_STAGES.has(file.stage)) return null;
+    if (!lane || file.job.quoteRef || !scopedReady(file) || SENT_STAGES.has(file.stage)) return null;
     if (jobListState(file, this.now()) !== 'aged') return null;
     const turn = file.turns.findLast((t) => t.direction === 'inbound' && t.kind !== 'call_transcript');
     const party = turn ? partyOf(file, turn.partyId) : undefined;
@@ -919,6 +920,8 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
+    if (this.deps.reviewCustomerMedia && turn.media.some((media) => !media.description))
+      calls.push(...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls);
     if (
       this.deps.reviewCustomerMedia &&
       (turn.media.some((media) => !media.description) || turn.unopened?.length)
@@ -1446,6 +1449,9 @@ export class Desk implements DeskLike {
     // Scoping also reads the first reply to its optional timeframe question, even if the job is already ready.
     const scopingRan =
       route.subjects.includes('scoping') ||
+      (!!this.deps.quoting &&
+        !file.job.quoteRef &&
+        ['first_contact', 'scoping', 'ready'].includes(file.stage)) ||
       (['scoping', 'ready'].includes(file.stage) && pendingAsks(file, turn).includes('timeframe'));
     const runScoping = async (): Promise<SpecialistReturn> => {
       const s = await scope(
@@ -2740,7 +2746,7 @@ export class Desk implements DeskLike {
     const lane = this.deps.quoting;
     if (!lane) return false;
     const sent = SENT_STAGES.has(file.stage);
-    const wanted = isReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
+    const wanted = scopedReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
     if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
     const result = await quote(file, turn, party, route, client, {
       lane,
@@ -3137,8 +3143,10 @@ export class Desk implements DeskLike {
     // While the carried-address guard stands, a postcode ask is read as the guard reads it.
     const asks = (subject: 'postcode') =>
       carriedAddressGuardOn(file, chosen) ? replyAsksWhere(said) : textAsks(said, subject);
-    if (chosen && asksProposed(said, chosen)) ledgerAsk(file, chosen, deps);
-    else if (asks('postcode')) ledgerAsk(file, 'postcode', deps);
+    if (chosen && asksProposed(said, chosen)) {
+      ledgerAsk(file, chosen, deps);
+      if (proposal?.nextQuestion?.key) ledgerAsk(file, `scope:${proposal.nextQuestion.key}`, deps);
+    } else if (asks('postcode')) ledgerAsk(file, 'postcode', deps);
     if (
       proposal?.mentionPhotos &&
       /\b(?:photo|photos|picture|pictures|pic|pics|video|snap|image)s?\b/i.test(said)
@@ -3160,8 +3168,13 @@ export class Desk implements DeskLike {
       ledgerAsk(file, 'postcode', deps);
       ledgerAsk(file, SAME_ADDRESS_ASKED, deps);
     }
-    if (isReady(file) && file.stage === 'scoping')
-      setStage(file, 'ready', 'job type and location both on the file', deps);
+    if (scopedReady(file) && file.stage === 'scoping')
+      setStage(
+        file,
+        'ready',
+        'supported tasks, categories and bounded time assessed with a full postcode',
+        deps,
+      );
   }
 
   /**

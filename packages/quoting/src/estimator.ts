@@ -503,7 +503,7 @@ export async function runEstimate(
   );
   const linesText = intakeLines.map(
     (l, i) =>
-      `${i + 1}. ${l.title}${l.detail ? ` — ${l.detail}` : ''}${l.category ? ` [${l.category}]` : ''}`,
+      `${i + 1}. ${l.title}${l.detail ? ` — ${l.detail}` : ''}${l.category ? ` [${l.category}]` : ''}${l.assumptions?.length ? `; explicit scoping assumptions: ${l.assumptions.join('; ')}` : ''}`,
   );
   const goal = [
     'Estimate the following job lines. Time: minutes with a [min, max] range and a confidence; materials from the price list (skuCode and quantity); a procedure; assumptions; and `flags` per line for access or difficulty (e.g. "ladder", "no_parking", "occupied", "unknown_substrate"). Never a price.',

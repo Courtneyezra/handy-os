@@ -172,7 +172,7 @@ describe("the assigned handyman's message gets the desk's full safety checks (ru
   it('lets ordinary job messages through: arrival, materials, access, progress and a sign-off', () => {
     const booked = () => {
       const c = conversation();
-      c.file.stage = 'accepted';
+      c.file.stage = 'booked';
       return c;
     };
     for (const words of [

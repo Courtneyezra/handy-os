@@ -1,3 +1,4 @@
+import { boundedScope } from './testing';
 /**
  * `§escalation` "Tools before holds", the two rows the shared read server answers, driven through
  * the Scoping lane: a question with no source, and "What's the job?" to a returning person.
@@ -132,6 +133,7 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
           system.includes('Scoping specialist')
             ? {
                 facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+                assessment: boundedScope,
                 jobUnknowns: [],
                 answeredSubjects: ['job'],
                 knowledgeQuestion: 'do you take card payments?',
@@ -162,6 +164,7 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
       {
         specialist: () => ({
           facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+          assessment: boundedScope,
           jobUnknowns: [],
           answeredSubjects: ['job'],
           knowledgeQuestion: 'do you work weekends?',
@@ -194,6 +197,7 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
           system.includes('Scoping specialist')
             ? {
                 facts: [{ key: 'job_type', value: 'leaking gutter' }],
+                assessment: boundedScope,
                 jobUnknowns: [],
                 answeredSubjects: ['job'],
                 knowledgeQuestion: 'is it cash on the day?',
@@ -216,6 +220,7 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
           system.includes('Scoping specialist')
             ? {
                 facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+                assessment: boundedScope,
                 jobUnknowns: [],
                 answeredSubjects: ['job'],
                 knowledgeQuestion: 'is your guarantee void on card payments?',
@@ -239,6 +244,7 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
       {
         specialist: () => ({
           facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+          assessment: boundedScope,
           jobUnknowns: [],
           answeredSubjects: ['job'],
           knowledgeQuestion: 'do you come out to Beeston?',
@@ -258,7 +264,14 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
 });
 
 describe('"What\'s the job?" to a returning person (`§escalation`; answer 148)', () => {
-  const unknownJob = { specialist: () => ({ facts: [], jobUnknowns: ['which job'], answeredSubjects: [] }) };
+  const unknownJob = {
+    specialist: () => ({
+      facts: [],
+      assessment: boundedScope,
+      jobUnknowns: ['which job'],
+      answeredSubjects: [],
+    }),
+  };
 
   it('Scoping reads what we hold on the number and briefs the composer to name it', async () => {
     const { file, turn, out } = await pass(

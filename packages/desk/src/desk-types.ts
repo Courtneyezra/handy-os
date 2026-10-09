@@ -115,6 +115,8 @@ export interface Proposal {
   nextQuestion: {
     subject: 'job' | 'postcode' | 'same_address' | 'media' | 'anything_else' | 'timeframe';
     unknowns: string[];
+    /** Stable material unknown, recorded on the ledger only when the ask is sent. */
+    key?: string;
   } | null;
   offerCall: boolean;
   /** Say once, on the first reply of a job that arrived without a photo, that one would help if easy. Not a question. */

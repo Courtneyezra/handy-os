@@ -1,3 +1,4 @@
+import { boundedScope } from '@handy-os/agents/testing';
 /**
  * The desk wired to the channel layer, end to end: a synthetic lead arrives through the channel
  * layer's own handlers, the worker hands it to the desk, and the reply leaves through the one
@@ -312,10 +313,21 @@ describe('a worker that stops between the send and the record', () => {
               ? { turnKind: 'answer' }
               : { continuity: 'further_job', turnKind: 'enquiry' },
         ),
-      specialist: () =>
+      specialist: ({ n }) =>
         scopingReading({
           facts: [{ key: 'job_type', value: TAP }],
-          jobUnknowns: ['mixer or two separate taps'],
+          assessment: {
+            ...boundedScope,
+            decision: 'ask_one_question',
+            unknowns: [
+              {
+                key: n === 1 ? 'tap-type' : 'tap-parts',
+                detail: n === 1 ? 'mixer or two separate taps' : 'whether the replacement is supplied',
+                affects: ['duration'],
+              },
+            ],
+          },
+          jobUnknowns: [],
           answeredSubjects: ['job'],
         }),
       composer: ({ n }) =>

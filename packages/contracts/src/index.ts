@@ -20,5 +20,6 @@ export * from './roles';
 export * from './send-lines';
 export * from './vocabulary';
 export * from './approved-templates';
+export * from './scoping';
 
 export { CustomerTimeframe } from './customer-timeframe';
