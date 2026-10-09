@@ -92,7 +92,7 @@ export const boundedScope = {
       minutesHigh: 80,
       confidence: 'medium' as const,
       basis: 'Scripted standard repair with known work',
-      assumptions: ['Existing fittings are serviceable'],
+      assumptions: [] as string[],
     },
   ],
   unknowns: [],

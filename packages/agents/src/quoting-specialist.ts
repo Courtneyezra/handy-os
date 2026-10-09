@@ -40,7 +40,7 @@ import {
 import type { IntakeLine } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 import { traceSpecialist } from './trace-views';
-import { jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from './job-coverage';
+import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from './job-coverage';
 import { ToolConnection, isRefusal } from './tools/connection';
 import { laneSharedContext } from './tools/shared-server';
 import { frozenCopy } from './tools/servers';
@@ -408,21 +408,29 @@ async function quoteThrough(
     .map(lineTitleFor);
   const assessedLines = recordedScope(file)?.assessment.lines ?? [];
   const intakeLines = toIntakeLines(out.lines, added);
-  const taskKey = (task: string) => task.trim().replace(/\s+/g, ' ').toLowerCase();
-  const lines = intakeLines.map((line) => {
-    const key = taskKey(line.title);
-    const matches = assessedLines.filter((supported) => taskKey(supported.task) === key);
-    const scoped =
-      matches.length === 1 && intakeLines.filter((candidate) => taskKey(candidate.title) === key).length === 1
-        ? matches
-        : [];
-    return {
-      ...line,
-      assumptions: [
-        ...new Set([...(line.assumptions ?? []), ...scoped.flatMap((supported) => supported.assumptions)]),
-      ],
-    };
+  const matches = intakeLines.map((line) => {
+    const words = jobWords(line.title);
+    return assessedLines.filter((supported) => {
+      const taskWords = jobWords(supported.task);
+      return (
+        words.size > 0 && words.size === taskWords.size && [...words].every((word) => taskWords.has(word))
+      );
+    });
   });
+  for (const supported of assessedLines.filter((line) => line.assumptions.length > 0)) {
+    const candidates = matches.filter((tasks) => tasks.includes(supported));
+    if (candidates.length !== 1 || candidates[0]!.length !== 1)
+      return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
+  }
+  const lines = intakeLines.map((line, index) => ({
+    ...line,
+    assumptions: [
+      ...new Set([
+        ...(line.assumptions ?? []),
+        ...matches[index]!.flatMap((supported) => supported.assumptions),
+      ]),
+    ],
+  }));
   const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
   try {
     const drafted = await deps.lane.draft.draft({
