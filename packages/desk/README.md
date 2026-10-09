@@ -19,12 +19,33 @@ The conversation record, and everything that keeps a reply safe without calling 
 | `src/trace.ts`                               | The trace a journey is read by; a pass-through unless a collector is installed                                                                        |
 
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
-row, and the job an enquiry opens) and Ben's exceptions queue (the `exceptions` table:
+row), projects confirmed enquiry facts into the service property and job through
+`src/enquiry-projection.ts`, and keeps Ben's exceptions queue (the `exceptions` table:
 `raiseException` in `src/exceptions.ts`). A message leaves only through the outbound gate
 (`@handy-os/comms`); the model layer, the router, the specialists and the turn loop that use this
 package are `@handy-os/agents`, and the worker that hands a turn to the desk is `apps/worker`.
 
 Not here yet: the inbox, the knowledge base's own store, and the control switch.
+
+## Fresh-enquiry projection
+
+`projectEnquiry` records the confirmed full postcode, property link and intake work through
+`withBusiness` and `appendEvent` before pricing queues an offer. A postcode-only property is
+provisional for that enquiry; a confirmed full address can share an existing property. A corrected
+door retains known postcode coordinates only within the same postcode. Unknown placement cannot
+be matched and goes to Ben; the worker's local postcode directory is configured in
+[deployment](../../docs/deploy.md).
+
+A volunteered `service_address` fact supplies line 1, optional line 2, town and postcode. No door
+is inferred from a postcode, and projection adds no pre-quote address or access question.
+`serviceAddressOf` is the shared full-address check for checkout, invoice issuance, balance
+presentation and setting off for a visit.
+
+The shared API job read uses the current quote for projected titles, scope lines, materials
+(including unit costs) and pre-booking duration. Intake detail is matched by `lineId` to the
+quote's `lineKey`, so renamed work retains its detail and removed work disappears. The
+[projection tests](src/enquiry-projection.test.ts) and
+[job-pack view tests](../../apps/api/src/views/enquiry-pack.test.ts) cover these boundaries.
 
 Most of this package was lifted from `handyservices-app`. What came from where, what changed, and
 the classification pass are in [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).

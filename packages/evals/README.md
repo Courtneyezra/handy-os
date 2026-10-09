@@ -85,6 +85,8 @@ operator, saw and when, and nothing else:
 | `quoteLines`                                | regexes each matching the label of a line of their quote                                                                       |
 | `benNotified`, `benNotifiedCount`, `forBen` | the operator has been told; something new waits on his list                                                                    |
 | `recordedOnJob`                             | the beat's words were kept on the job                                                                                          |
+| `offerPackReady`                            | the job has a full service address, useful title and scope summary, a quote with positive duration and priced materials, and an offer to a matching handyman within five miles |
+| `invoiceIssued`                             | the job has an invoice                                                                                                         |
 | `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                              |
 | `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests |
 

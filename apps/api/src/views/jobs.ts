@@ -1,9 +1,9 @@
 /**
  * What the views share: a job as a card, read from the core tables.
  *
- * These are reads and nothing else. They decide nothing about a price, a match or a hold: where a
- * lane will own a fact (the scope's shape, a quote, a hold), the read here is tolerant of it being
- * absent, and the lane replaces the read when it lands.
+ * These reads decide nothing about a price, a match or a hold. Projected enquiry work follows
+ * the current quote; stable intake line identities preserve detail through renames and removals.
+ * Before task estimates exist, duration comes from that quote.
  */
 import { JOB_STAGES, type JobCard, type JobStage } from '@handy-os/contracts';
 import { loadCurrentQuoteVersions, onSiteMinutes } from '@handy-os/quoting';

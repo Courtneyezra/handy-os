@@ -324,7 +324,9 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
   The gap goes to Ben (ruling 144).
 - **Loading.** The price and the slots are on their way. The pay button is not active yet.
 - **Error.** The card payment failed, or the slot went while she was paying. She can try the card again
-  or pick another slot. A failed payment does not take the deposit twice.
+  or pick another slot. A failed payment does not take the deposit twice. If the service address is
+  missing, the page asks her to send it in the conversation before booking and paying; see the
+  [address check](packages/desk/README.md#fresh-enquiry-projection).
 - **Expired.** She has opened the quote and the lock has lapsed (rulings 142 and 153). The page says it
   has expired. Nothing is reissued on its own. If a reissue is asked for, it happens once and the price
   is five per cent higher. A quote that was never opened does not expire. A delay on our side holds the

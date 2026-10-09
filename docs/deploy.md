@@ -54,7 +54,7 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 
 Fresh enquiries project their confirmed postcode into a service property before pricing queues an offer. Set the worker's optional `HANDY_POSTCODE_LOCATIONS` to a JSON object keyed by full postcode, with numeric `latitude` and `longitude` values from an operator-maintained local postcode directory. This is postcode placement for matching, not an address lookup: no customer address goes to an external geocoder. Unset, or without that postcode, the priced work goes to Ben's unassigned queue instead of guessing an area fit. Invalid entries refuse worker startup.
 
-A volunteered full service address is kept as a `service_address` fact and projected into the property. A postcode alone never supplies a door. Checkout returns `service_address_required` until line 1, town and full postcode exist; invoice issuance, balance presentation and setting off for a visit also require that address. The projection introduces no pre-quote address or access question. The scripted [fresh-enquiry job pack](../packages/evals/v1/fresh-enquiry-job-pack.json) and [unplaced location](../packages/evals/v1/fresh-enquiry-unplaced-location.json) journeys exercise these paths.
+The property and full-address rules are owned by the desk's [fresh-enquiry projection](../packages/desk/README.md#fresh-enquiry-projection).
 
 A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
 
