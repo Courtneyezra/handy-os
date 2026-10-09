@@ -124,8 +124,10 @@ the outbound gate (`deliverApprovedQuote`).
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.
 
 The floor and the ceiling the engine held each line to are stored on the line, so the price can be
-audited from the rows. The step table, the step cap and his labour share are settings. His share is
-taken of the labour net of VAT: the VAT is Handy's as the seller. A receipt is added in full on top.
+audited from the rows. The step table, the step cap and his proposed labour share are settings. His
+share is taken of the labour net of VAT: the VAT is Handy's as the seller. A receipt is added in full on top.
+For the share preserved at approval and used for payment, see
+[the money guide](../money/README.md#the-balance-invoice).
 
 ## Settings
 

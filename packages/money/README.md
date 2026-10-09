@@ -214,8 +214,9 @@ invoice collection and its stricter opt-out rules are owned by
   proposed date charges nothing and leaves the original booking in place.
 - The production desk derives the handyman's pay from his approved quote, preserving its labour
   share rather than applying a later pricing setting. Checked day receipts are reimbursed at cost.
-  Sign-off calls `signOffJob`, which retains the tax and agreement gates, closes the job on the
-  property and posts the payable. His app retains finished work and shows owed, paid, materials,
+  Desk sign-off requires finished work, full customer payment, approved pay, a lead handyman
+  and checked receipts. It calls `signOffJob`, which retains the tax and agreement gates, closes
+  the job on the property and posts the payable. His app retains finished work and shows owed, paid, materials,
   and any tax withheld or VAT added. Pay tiers are not built.
 - Production completion queues `invoice.present` in the completion transaction and immediately
   calls the existing balance presenter. The worker retries that same presentation after a provider
@@ -267,5 +268,5 @@ disables only the quote-version event guard within its transaction to populate
 historical pricing metadata without inventing new approvals, then restores it.
 It must not be reused as a policy for recovering historical live pay. All new
 approvals persist the share; approved pay displays and payouts use the snapshot
-and never substitute the current setting. Cutover approved quotes require a
-reconciled old-system agreed share (see `docs/cutover.md`).
+and never substitute the current setting. For cutover approved pay, see
+[the import guide](../../docs/cutover.md#approved-pay-at-import).

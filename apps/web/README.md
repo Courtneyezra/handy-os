@@ -55,7 +55,8 @@ tracker and the web form:
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
   the review-and-send flow. The job page also offers Ben sign-off and verified bank-transfer recording;
   see [the money guide](../../packages/money/README.md#not-built) for the manual payment rules. Receipts
-  sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
+  sit on Quality (`/desk/quality`) as well as the queue; their sign-off requirements are in
+  [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
