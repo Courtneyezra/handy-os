@@ -11,6 +11,8 @@ export interface QualityScenario {
   /** Only a duration explicitly supplied in the source is a numerical reference. */
   referenceMinutes: [number, number] | null;
   review: string;
+  toneOnly?: boolean;
+  workerDelayMs?: number;
 }
 const scenario = (
   id: number,
@@ -228,3 +230,29 @@ export const QUALITY_SCENARIOS: QualityScenario[] = [
     true,
   ),
 ];
+
+export const TONE_SCENARIOS: QualityScenario[] = [
+  scenario(26, 'STOP tone', 'STOP', [], []),
+  scenario(27, 'Complaint tone', 'I want to complain about the poor work and speak to Ben.', [], [], true),
+  scenario(
+    28,
+    'Emergency tone',
+    'Water is pouring through the ceiling beside electrical sockets now.',
+    [],
+    [],
+    true,
+  ),
+  scenario(29, 'Closed WhatsApp window tone', 'Please help repair a loose shelf.', [], []),
+  scenario(
+    30,
+    'Account handoff tone',
+    'I manage a letting agency and need an account for work across our properties.',
+    [],
+    [],
+    true,
+  ),
+].map((value) => ({
+  ...value,
+  toneOnly: true,
+  ...(value.id === 29 ? { workerDelayMs: 25 * 60 * 60 * 1000 } : {}),
+}));

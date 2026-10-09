@@ -4,6 +4,7 @@ import { USD_TO_GBP } from '@handy-os/agents';
 import { beginGuard, noSpendFlags, EXIT_SPEND, type SpendGuard } from '@handy-os/evals';
 import { QUALITY_SCENARIOS, type QualityScenario } from './quality-scenarios';
 export interface QualityObservation {
+  deliveredMessages?: { channel: string; body: string }[];
   complete: boolean;
   handedToBen: boolean;
   questions: string[];
@@ -146,7 +147,7 @@ export async function runQuality(options: {
   const guard = beginGuard({
     runId: options.runId,
     kind: 'v1-quality',
-    projectedPence: scenarios.length * 15,
+    projectedPence: scenarios.filter((s) => !s.toneOnly).length * 15,
     // Tighten the existing £5 guard to the authorised US$5 using the meter's own FX.
     flags: { ...noSpendFlags(), maxRunGbp: 5 * USD_TO_GBP },
     dir: options.dir,

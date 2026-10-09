@@ -33,7 +33,7 @@ The assertions read the committed holder, routed turn, wire count and delivered-
 ## On-demand model quality
 
 ```sh
-pnpm evals:quality             # all 25 scenarios, sequential
+pnpm evals:quality             # 25 scoped jobs plus five tone cases, sequential
 pnpm evals:quality --limit 3   # explicit smaller sample; never evidence of all 25
 pnpm evals:quality --only 9,20,25  # replay selected outliers within the same machine caps
 ```
@@ -54,7 +54,7 @@ The runner offers no cap override or parallel bypass. `EVAL_SPEND_DIR` has its e
 leave it at the machine's shared location outside isolated guard tests. Every actual provider
 call is booked from the existing spend meter immediately after it, even when its schema fails.
 The next call cannot start after a cap, a model failure or an unpriced call. The estimate before
-starting is 15p/scenario; actual metered costs determine when to stop. An in-flight call can
+starting is 15p/scoped-job scenario; actual metered costs determine when to stop. An in-flight call can
 reach the cap before its usage is known, as in the existing guard contract. No raised cap is assumed.
 Six customer turns bound each scenario; fixed follow-up replies disclose no new knowledge and
 allow circular questions to exercise the production handover. This is a fixed stress set, not a
@@ -104,3 +104,5 @@ A time deviation is a review item; no invented numerical error tolerance is a re
 price/pay accuracy needs founder/Ben reference figures for the same scope and settings. Do not
 report all-25 quality as passed until all 25 completed, outliers were reviewed and these missing
 references are supplied or their exclusion is explicitly accepted.
+
+Tone cases 26–30 cover STOP, complaint, emergency, an expired WhatsApp window and account handoff. They process one inbound turn; case 29 advances the worker clock 25 hours after intake without reopening the window. Every delivered messaging response is retained in the observation and messages-<id>.json, including partial runs. These cases require human tone review, including intentional silence.

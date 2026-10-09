@@ -310,3 +310,55 @@ it('an unpriced call stops before another model request and retains the accounti
     guard.finish('test');
   }
 });
+
+it.each([
+  null,
+  {},
+  { inputTokens: 10 },
+  { inputTokens: 10, outputTokens: NaN },
+  { inputTokens: -1, outputTokens: 10 },
+])('unusable usage prevents further calls and survives in the report: %j', async (usage) => {
+  enableSpendMeter();
+  let calls = 0;
+  const kept: unknown[] = [];
+  const result = await runQuality({
+    runId: 'bad-usage',
+    dir: dir(),
+    scenarios: QUALITY_SCENARIOS.slice(0, 2),
+    save: () => {},
+    drive: async (_scenario, guard) => {
+      const fake = new FakeModelClient({
+        specialist: () => ({ status: 'approved', payPence: 100, sent: true }),
+      });
+      const client = guardedClient(
+        {
+          async structured(call) {
+            calls++;
+            noteModelCall({ provider: 'gateway', model: 'claude-sonnet-5', shape: 'structured', usage });
+            return fake.structured(call);
+          },
+        },
+        guard,
+        (value) => kept.push(value),
+      );
+      const call = {
+        role: 'specialist' as const,
+        model: 'claude-sonnet-5',
+        effort: 'medium' as const,
+        system: 'fixture',
+        user: 'fixture',
+        schema: QuoteApprovalResult,
+      };
+      await expect(client.structured(call)).rejects.toThrow('Unpriced');
+      await client.structured(call);
+      return observed;
+    },
+  });
+  expect(calls).toBe(1);
+  expect(result.report).toMatchObject({
+    status: 'incomplete',
+    completed: 0,
+    error: 'Unpriced model call; cannot certify spend',
+  });
+  expect(kept.at(-1)).toMatchObject({ output: null, error: result.report.error });
+});

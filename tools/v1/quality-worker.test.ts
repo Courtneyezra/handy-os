@@ -123,3 +123,45 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
   expect(report.rows[0]!.observation.quote?.labourPayPence).toBeGreaterThan(0);
   expect(report.rows[0]!.observation.quote?.lines[0]?.timeSource).not.toBe('history');
 }, 120000);
+
+it('processes the five tone cases through intake and retains delivered responses', async () => {
+  const location = mkdtempSync(join(base, 'tone-'));
+  dirs.push(location);
+  const fake = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () =>
+      scopingReading({
+        assessment: {
+          ...boundedScope,
+          decision: 'needs_ben',
+          reasons: ['Operator review required'],
+          lines: [],
+        },
+      }),
+    composer: () => composerWrites('Ben will review your enquiry.'),
+  });
+  const reports: QualityReport[] = [];
+  const client: ModelClient = {
+    async structured(call) {
+      noteModelCall({
+        provider: 'anthropic',
+        model: call.model,
+        shape: 'structured',
+        usage: { inputTokens: 100, outputTokens: 50 },
+      });
+      return fake.structured(call);
+    },
+  };
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  await qualityMain(['--only', '26,27,28,29,30'], {
+    client,
+    guardDir: location,
+    outputRoot: location,
+    onReport: (r) => reports.push(r),
+  });
+  const report = reports.at(-1)!;
+  expect(report.error).toBeNull();
+  expect(report.rows.map((r) => r.id)).toEqual([26, 27, 28, 29, 30]);
+  expect(report.rows.every((r) => Array.isArray(r.observation.deliveredMessages))).toBe(true);
+  expect(report.rows.find((r) => r.id === 29)!.observation.deliveredMessages).toEqual([]);
+}, 120000);

@@ -154,7 +154,17 @@ export function noteModelCall(call: {
       kind: kindOf(label, call.shape),
       usage,
       webSearchRequests,
-      costPence: computeCallCostPence(usage, call.model, webSearchRequests),
+      costPence:
+        call.usage &&
+        ['inputTokens', 'outputTokens'].every((key) => {
+          const value = call.usage?.[key as keyof TokenUsage];
+          return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+        }) &&
+        Object.values(call.usage).every(
+          (value) => value == null || (Number.isSafeInteger(value) && value >= 0),
+        )
+          ? computeCallCostPence(usage, call.model, webSearchRequests)
+          : null,
     });
     if (meter.calls.length > METER_CALLS_MAX) meter.calls.splice(0, meter.calls.length - METER_CALLS_MAX);
   } catch {

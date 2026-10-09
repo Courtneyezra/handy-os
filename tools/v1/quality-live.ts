@@ -29,7 +29,7 @@ import {
 } from '@handy-os/quoting';
 import { workDeskQueue } from '@handy-os/worker';
 import { runQuality, type QualityReport, type QualityObservation } from './quality-run';
-import { QUALITY_SCENARIOS } from './quality-scenarios';
+import { QUALITY_SCENARIOS, TONE_SCENARIOS } from './quality-scenarios';
 
 /** Book every provider call, including unusable responses and retries, before another can start. */
 export function guardedClient(
@@ -63,7 +63,7 @@ export function guardedClient(
           guard.add(measured.total.pence);
           if (!measured.total.calls || measured.total.unpricedCalls)
             failed = 'Unpriced model call; cannot certify spend';
-        }
+        } else failed = 'Missing spend meter; cannot certify spend';
       }
       if (failed || guard.add(0).stop || !result) {
         const message = failed ?? 'Quality spend cap reached';
@@ -87,20 +87,20 @@ export async function qualityMain(
   args = process.argv.slice(2),
   runtime: QualityRuntime = {},
 ): Promise<number> {
-  let limit = 25;
+  let limit = 30;
   let only: number[] | null = null;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--limit') {
       limit = Number(args[++i]);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new Error('--limit must be 1–25');
+      if (!Number.isInteger(limit) || limit < 1 || limit > 30) throw new Error('--limit must be 1–30');
     } else if (args[i] === '--only') {
       only = (args[++i] ?? '').split(',').map(Number);
       if (
         !only.length ||
-        only.some((id) => !Number.isInteger(id) || id < 1 || id > 25) ||
+        only.some((id) => !Number.isInteger(id) || id < 1 || id > 30) ||
         new Set(only).size !== only.length
       )
-        throw new Error('--only needs unique scenario ids 1–25, comma separated');
+        throw new Error('--only needs unique scenario ids 1–30, comma separated');
     } else throw new Error(`Unknown argument ${args[i]}; caps and parallel bypass are not supported`);
   }
   const runId = `v1-quality-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
@@ -117,7 +117,9 @@ export async function qualityMain(
     const outcome = await runQuality({
       runId,
       dir: runtime.guardDir,
-      scenarios: QUALITY_SCENARIOS.filter((s) => only === null || only.includes(s.id)).slice(0, limit),
+      scenarios: [...QUALITY_SCENARIOS, ...TONE_SCENARIOS]
+        .filter((s) => only === null || only.includes(s.id))
+        .slice(0, limit),
       save,
       log: console.log,
       drive: async (scenario, guard) => {
@@ -143,15 +145,17 @@ export async function qualityMain(
         const store = memoryObjectStore({ durability: 'stored' });
         const bytes = new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg')));
         const layer = runtime.client ?? modelLayer();
-        let modelFailed = false;
+        let modelFailure: string | null = null;
         const client = guardedClient(layer, guard, (value) => {
-          if ((value as { output?: unknown }).output === null) modelFailed = true;
+          if ((value as { output?: unknown }).output === null)
+            modelFailure = (value as { error?: string }).error ?? 'Production model failed';
           calls.push({ scenarioId: scenario.id, ...(value as object) });
           writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2) + '\n');
         });
         let partyId: string | null = null;
         let at = new Date();
         const questions: string[] = [];
+        const deliveredMessages: { channel: string; body: string }[] = [];
         const errors: string[] = [];
         let last: QualityObservation | null = null;
         for (let turn = 0; turn < 6; turn++) {
@@ -162,7 +166,12 @@ export async function qualityMain(
               channel: 'whatsapp',
               from: `whatsapp:+447700900${String(950 + scenario.id).padStart(3, '0')}`,
               to: `whatsapp:${business.businessPhone}`,
-              body: turn === 0 ? `${scenario.enquiry} Job location NG1 1AA.` : scenario.reply,
+              body:
+                turn === 0
+                  ? scenario.toneOnly
+                    ? scenario.enquiry
+                    : `${scenario.enquiry} Job location NG1 1AA.`
+                  : scenario.reply,
               providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
               ...(scenario.id === 1 && turn === 0
                 ? { media: [{ contentType: 'image/jpeg', ref: 'fixture/tap' }] }
@@ -172,6 +181,7 @@ export async function qualityMain(
           );
           if (arrived.outcome !== 'recorded') throw new Error(`Quality inbound ${arrived.outcome}`);
           partyId = arrived.partyId;
+          if (turn === 0 && scenario.workerDelayMs) at = new Date(at.getTime() + scenario.workerDelayMs);
           const before = providers.messaging.sent.length;
           const queue = await workDeskQueue(t.db, business, {
             providers,
@@ -183,10 +193,15 @@ export async function qualityMain(
             media: { store, provider: { read: async () => ({ bytes, contentType: 'image/jpeg' }) } },
             publicBaseUrl: 'https://quotes.example.invalid',
           });
-          if (modelFailed)
-            throw new Error('Production model failed during worker turn; outputs retained in calls.json');
-          for (const message of providers.messaging.sent.slice(before))
+          for (const message of providers.messaging.sent.slice(before)) {
+            deliveredMessages.push({ channel: message.channel, body: message.body });
             for (const question of message.body.match(/[^.!?]*\?/g) ?? []) questions.push(question.trim());
+          }
+          writeFileSync(
+            join(out, `messages-${scenario.id}.json`),
+            JSON.stringify(deliveredMessages, null, 2) + '\n',
+          );
+          if (modelFailure) throw new Error(modelFailure);
           if (queue.turns.some((t) => t.outcome.outcome === 'failed'))
             errors.push('Worker failed a scoping turn');
           last = await withBusiness(t.db, business, async (scope) => {
@@ -203,7 +218,10 @@ export async function qualityMain(
             const version = versions.get(stored?.jobId ?? '');
             const settings = await loadPricingSettings(scope);
             return {
-              complete: handedToBen || !!version,
+              complete: scenario.toneOnly
+                ? !queue.turns.some((t) => t.outcome.outcome === 'failed')
+                : handedToBen || !!version,
+              deliveredMessages: [...deliveredMessages],
               handedToBen,
               questions: [...questions],
               recordedAskCount: stored?.file.ledger.reduce((n, entry) => n + entry.askCount, 0) ?? 0,
@@ -237,7 +255,7 @@ export async function qualityMain(
               errors: [...errors],
             };
           });
-          if (last.complete || errors.length || guard.add(0).stop) break;
+          if (scenario.toneOnly || last.complete || errors.length || guard.add(0).stop) break;
           at = new Date(at.getTime() + 60000);
         }
         if (!last) throw new Error('No quality observation');
