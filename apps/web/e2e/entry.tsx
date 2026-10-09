@@ -17,6 +17,7 @@ import { QuoteVariants } from './QuoteVariants';
 import { WorkVariants } from './WorkVariants';
 import { TodayVariants } from './TodayVariants';
 import { MessagesVariants } from './MessagesVariants';
+import { DeskVariants } from './DeskVariants';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
 const token = quoteTokenOf(location.pathname);
@@ -28,6 +29,8 @@ createRoot(document.getElementById('root')!).render(
     ) : location.pathname === '/__variants' &&
       new URLSearchParams(location.search).get('s') === 'messages' ? (
       <MessagesVariants />
+    ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'desk' ? (
+      <DeskVariants />
     ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'today' ? (
       <TodayVariants />
     ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'work' ? (
