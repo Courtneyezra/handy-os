@@ -715,7 +715,10 @@ own typing is subject to the nudge and hold.
   Nudge button and the greyed Send). He types and taps Send as always. If the window has shut, that
   first send also sends the nudge (`handy_handyman_question`) and his words wait, shown dimmed with
   "Waiting · goes when Alex replies", and go the moment Alex replies. One line then shows: "Alex has
-  been nudged. Your messages go when they reply." Before he sends, nothing is shown. No general
+  been nudged. Your messages go when they reply." Before he sends, nothing is shown. Ben's desk sees the
+  waiting messages exactly as he does; Alex sees only the nudge until they reply. **Open: if Alex
+  never replies**, recommended: after a set time (24 hours) the waiting messages go to Ben's
+  exceptions queue and he is told "Alex hasn't replied. Ben's on it", never back to the AI. No general
   "picking this back up" template: Meta would likely class it as marketing, and ruling 58 declined
   one.
 
