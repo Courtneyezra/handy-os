@@ -163,6 +163,7 @@ describe('the V1 journeys', () => {
         'balance-invoice-close-recorded-on-property',
         'booking-from-handyman-diary',
         'complaint',
+        'completion-to-manual-bank-transfer',
         'completed-job-rebooking',
         'customer-photo-video-readable',
         'web-form-lead',

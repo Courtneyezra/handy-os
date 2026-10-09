@@ -10,6 +10,7 @@ import { offerClockAt } from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions, loadPricingSettings } from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { loadJobs, OPEN_STAGES } from './jobs';
+import { jobPay } from '../job-money';
 import { payOf } from './quotes';
 
 const { assignments, jobs, offers } = schema;
@@ -30,7 +31,7 @@ export const NO_DRAFT_QUOTES: DraftQuoteSource = async () => new Set();
  * Which list a job he holds is on, by its stage. Before it is quoted, it is on his list only while a
  * draft quote waits for him to check.
  */
-const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked'>> = {
+const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'completed'>> = {
   enquiry: 'toApprove',
   scoping: 'toApprove',
   quoted: 'quoted',
@@ -38,6 +39,8 @@ const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked'>> = {
   scheduled: 'booked',
   in_progress: 'booked',
   verifying: 'booked',
+  done: 'completed',
+  closed: 'completed',
 };
 
 const reasons = (raw: unknown): Pick<OfferCard, 'skills' | 'distanceMiles'> => {
@@ -89,8 +92,7 @@ export async function handymanWork(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.contractorPartyId, partyId),
         isNull(assignments.releasedAt),
-        isNull(jobs.closedAt),
-        inArray(jobs.stage, OPEN_STAGES),
+        inArray(jobs.stage, [...OPEN_STAGES, 'done', 'closed']),
       ),
     )
     .orderBy(asc(assignments.assignedAt));
@@ -109,7 +111,7 @@ export async function handymanWork(
     scope,
     open.map((offer) => offer.jobId),
   );
-  const view: HandymanWorkView = { offers: [], toApprove: [], quoted: [], booked: [] };
+  const view: HandymanWorkView = { offers: [], toApprove: [], quoted: [], booked: [], completed: [] };
   for (const offer of open) {
     const record = records.get(offer.jobId);
     if (!record) continue;
@@ -136,8 +138,9 @@ export async function handymanWork(
       ...record.card,
       customerName: record.customerName,
       assignedAt: assignment.assignedAt.toISOString(),
+      pay: (await jobPay(scope, partyId, assignment.jobId)) ?? undefined,
     };
-    view[list].push(card);
+    view[list]!.push(card);
   }
   return view;
 }

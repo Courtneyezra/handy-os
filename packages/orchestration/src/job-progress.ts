@@ -27,6 +27,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   DuplicateEventError,
   schema,
   withBusiness,
@@ -416,6 +417,15 @@ export async function completeJob(
       idempotencyKey: `job.stage_changed:${input.jobId}:done`,
       jobId: input.jobId,
     });
+    await enqueueJob(
+      scope,
+      {
+        type: 'invoice.present',
+        payload: { jobId: input.jobId },
+        dedupeKey: `invoice.present:${input.jobId}`,
+      },
+      now,
+    );
     return { words, toPartyId: job.customerPartyId, send: true as const };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');

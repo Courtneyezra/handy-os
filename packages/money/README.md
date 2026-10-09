@@ -132,7 +132,9 @@ but not yet done are the accountant's.
 ## Not built
 
 - **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
-  contractor payouts require a later Stripe Connect onboarding integration.
+  V1 pays handymen by manual bank transfer. Ben signs off the paid job and records a verified
+  transfer with its reference, date and exact payable amount in the desk. The recording posts to
+  the bank account once and does not call a payout provider.
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
@@ -208,7 +210,18 @@ invoice collection and its stricter opt-out rules are owned by
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.
-- The handyman's pay is an input at sign-off. Pay tiers are not built.
+- The production desk derives the handyman's pay from his approved quote, preserving its labour
+  share rather than applying a later pricing setting. Checked day receipts are reimbursed at cost.
+  Sign-off calls `signOffJob`, which retains the tax and agreement gates, closes the job on the
+  property and posts the payable. His app retains finished work and shows owed, paid, materials,
+  and any tax withheld or VAT added. Pay tiers are not built.
+- Production completion queues `invoice.present` in the completion transaction and immediately
+  calls the existing balance presenter. The worker retries that same presentation after a provider
+  failure or interrupted request; its provider key, invoice and outbound notice keys stay the same.
+  Customer payment settles through the existing verified balance webhook.
+- `completion-to-manual-bank-transfer` is the scripted V1 regression through the real API routes,
+  including duplicate completion, webhook and bank-transfer records, unpaid and missing-paperwork
+  refusals, receipt reimbursement and the handyman's finished-work view.
 - Signing off sets the job's stage to `closed`. That is the record of the job on its property.
 
 ## The fallback: the agent/marketplace model

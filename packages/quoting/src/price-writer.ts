@@ -208,6 +208,7 @@ interface VersionToWrite {
 async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
   const { tx, businessId } = scope;
   const { totals } = v;
+  const { settings } = await loadPricingSettings(scope);
   await tx.insert(quoteVersions).values({
     id: v.id,
     businessId,
@@ -232,7 +233,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     depositPence: v.depositPence,
     bandLowPence: v.band?.lowPence ?? null,
     bandHighPence: v.band?.highPence ?? null,
-    pricing: v.pricing,
+    pricing: { ...v.pricing, handymanLabourSharePercent: settings.handymanLabourSharePercent },
     messaging: v.messaging,
   });
   const about = { jobId: v.jobId, ...(v.at ? { occurredAt: v.at } : {}) };
@@ -1275,6 +1276,10 @@ export async function approveOrEditQuote(
           status: 'approved',
           approvedBy: by,
           approvedAt: now,
+          pricing: {
+            ...(base.pricing as Record<string, unknown>),
+            handymanLabourSharePercent: settings.handymanLabourSharePercent,
+          },
           envelopeCheck: envelope.check,
           envelopeBreaches: envelope.breaches,
         })

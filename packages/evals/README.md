@@ -50,6 +50,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `handyman_call`        | The handyman calls the customer through the bridge                                                                                                                                                                                              |
 | `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                              |
 | `pay_balance`          | The fake payment provider takes the balance and the ledger records it                                                                                                                                                                           |
+| `ben_record_transfer`  | Ben records a verified manual bank transfer with its reference and date; the handyman sees it as paid                                                                                                                                   |
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                                       |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                            |
 
@@ -121,7 +122,10 @@ payment and object providers, and an embedded database. The signed catalogue rem
 The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
 messages, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
-Ben's sign-off on the property, and an invoice delivered after STOP. `ben-manual-quote-to-deposit`
+Ben's sign-off on the property, and an invoice delivered after STOP.
+`completion-to-manual-bank-transfer` exercises completion through the production API, retry-safe
+collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
+and a verified bank transfer recorded once and visible in the handyman's app. `ben-manual-quote-to-deposit`
 starts from an existing unquoted job, previews and sends Ben's human inputs through the desk API,
 accepts the existing handyman offer, approves and delivers the quote, then reads the customer's
 quote page and settles a deposit through the signed fake payment webhook.

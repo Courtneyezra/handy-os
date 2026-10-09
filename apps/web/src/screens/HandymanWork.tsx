@@ -79,6 +79,14 @@ export function AssignedRow({
             <h3 className="hs-work-title">{job.title}</h3>
             <p className="hs-tiny hs-mut">For {job.customerName}</p>
             <JobFacts job={job} />
+            {job.pay && (
+              <p>
+                Owed {formatPence(job.pay.owedPence)} · Paid {formatPence(job.pay.paidPence)}
+              </p>
+            )}
+            {job.pay?.status === 'awaiting_sign_off' && (
+              <Muted>Awaiting sign-off; tax is worked out then.</Muted>
+            )}
           </div>
           <OutlineIcon>
             <path d="M9 6l6 6-6 6" />
@@ -121,10 +129,10 @@ export function HandymanWork() {
 
   if (work.isPending) return <Loading label="Loading your work" />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
-  const { offers, toApprove, quoted, booked } = work.data;
+  const { offers, toApprove, quoted, booked, completed = [] } = work.data;
   const open = offers.filter((offer) => new Date(offer.expiresAt).getTime() > now.getTime());
   const expired = offers.length > open.length;
-  const nothing = !open.length && !toApprove.length && !quoted.length && !booked.length;
+  const nothing = !open.length && !toApprove.length && !quoted.length && !booked.length && !completed.length;
 
   return (
     <div className="hs-stack">
@@ -172,6 +180,9 @@ export function HandymanWork() {
             none="Nothing booked yet."
             jobs={booked}
           />
+          {completed.length > 0 && (
+            <AssignedList title="Finished work" about="Your pay on each job" none="" jobs={completed} />
+          )}
         </>
       )}
     </div>

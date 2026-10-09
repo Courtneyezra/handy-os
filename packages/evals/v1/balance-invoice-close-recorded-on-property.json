@@ -41,15 +41,22 @@
         },
         {
           "do": "handyman_progress",
-          "step": "complete"
-        },
-        {
-          "do": "run",
+          "step": "complete",
           "checkpoints": [
             {
               "id": "invoice",
               "title": "The invoice reaches the customer",
               "replied": true
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "retry-safe",
+              "title": "A retry sends no second invoice",
+              "replied": false
             }
           ]
         },

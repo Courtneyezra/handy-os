@@ -1,17 +1,22 @@
 /** V1 customer journeys through the real quote routes and job services, with fake providers only. */
-import { createHash } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  HandymanWorkView,
+  JobPayView,
+  DeskJobMoneyView,
   partyActor,
   systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -25,30 +30,29 @@ import {
   type JourneyDoor,
   type BeatObservation,
 } from '@handy-os/evals';
-import { recordOptOut } from '@handy-os/identity';
+import { createStubAuthProvider, linkLogin, recordOptOut } from '@handy-os/identity';
 import {
   acceptContractorAgreement,
   completeJob as presentBalance,
   createFakeDocumentStore,
   createFakePaymentProvider,
   jobsRecordedOnProperty,
-  settleBalancePayment,
   runInvoiceReminder,
   type BalanceNotice,
   setContractorTaxProfile,
   setMoneySetting,
-  signOffJob,
 } from '@handy-os/money';
 import {
-  completeJob,
   confirmJobFile,
   memoryObjectStore,
   prepareJobFile,
   proposeExtraWork,
   reportProgress,
 } from '@handy-os/orchestration';
-import { approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
+import { approveOrEditQuote, deliverApprovedQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -58,9 +62,12 @@ const SECRET = 'v1_test_only_webhook_secret';
 const BY = systemActor('v1-journey');
 let t: TestDatabase;
 let business: SeededBusiness;
+let otherBusiness: SeededBusiness;
 beforeAll(async () => {
   t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  const seeded = await seedTestBusinesses(t.db);
+  business = seeded.first;
+  otherBusiness = seeded.second;
 }, 120_000);
 afterAll(() => t.close());
 
@@ -82,11 +89,13 @@ const OBSERVED = new Set<string>([
   'hasQuoteLink',
   'quote',
   'booked',
+  'handymanPay',
 ]);
 
 const IDS = [
   'balance-invoice-close-recorded-on-property',
   'booking-from-handyman-diary',
+  'completion-to-manual-bank-transfer',
   'invoice-under-stop',
   'progress-tracked-to-completion-with-photos',
   'quote-to-booking',
@@ -104,6 +113,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
   for (const journey of journeys) {
     const store = memoryObjectStore();
     const notices = { providers, now: () => NOW };
+    let app: ReturnType<typeof createApp>;
     const routes = createQuotePageRoutes({
       db: t.db,
       payments,
@@ -119,6 +129,34 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
     let extraWorkId: string | null = null;
     let invoiceId: string | null = null;
     let balanceReference: string | null = null;
+    let receiptDocumentId: string | null = null;
+    const commandPath = (key: keyof typeof API_ROUTES) =>
+      API_ROUTES[key].path.replace(':jobId', fixture.jobId);
+    const ask = (
+      key: keyof typeof API_ROUTES,
+      as = 'handyman',
+      body?: unknown,
+      inBusiness = business.businessId,
+    ) =>
+      app.request(`${API}${commandPath(key)}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: {
+          authorization: `Bearer ${as}`,
+          [BUSINESS_HEADER]: inBusiness,
+          'content-type': 'application/json',
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const readPay = async () => {
+      const response = await ask('jobPay');
+      expect(response.status).toBe(200);
+      return JobPayView.parse(await response.json());
+    };
+    const readDesk = async () => {
+      const response = await ask('deskJobMoney', 'operator');
+      expect(response.status).toBe(200);
+      return DeskJobMoneyView.parse(await response.json());
+    };
     const photoIds: string[] = [];
     let linkSeen = false;
     const path = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
@@ -156,6 +194,51 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         if (notice.channel === 'email') expect(sent, journey.id).toMatchObject({ outcome: 'sent' });
       }
     };
+    const paperwork = async (agreement = false) =>
+      withBusiness(t.db, business, async (scope) => {
+        if (agreement)
+          await acceptContractorAgreement(scope, {
+            partyId: handyman,
+            by: partyActor(handyman),
+            acceptedAt: NOW,
+          });
+        else
+          await setContractorTaxProfile(scope, {
+            partyId: handyman,
+            legalName: 'Sam Sample',
+            address: { line1: '1 Example Lane', town: 'Nottingham', postcode: 'NG1 1AA' },
+            cisStatus: 'registered_net',
+            cisVerificationReference: 'V0000000000',
+            cisVerifiedAt: NOW,
+            utr: '0000000000',
+            by: BY,
+          });
+      });
+    const share = async (value: number) =>
+      withBusiness(t.db, business, async (scope) => {
+        const key = 'pricing.handyman_labour_share_percent';
+        const [row] = await scope.tx
+          .select()
+          .from(schema.settings)
+          .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
+        const id = row?.id ?? randomUUID();
+        if (row)
+          await scope.tx
+            .update(schema.settings)
+            .set({ value, changedBy: BY })
+            .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
+        else
+          await scope.tx
+            .insert(schema.settings)
+            .values({ id, businessId: scope.businessId, key, value, changedBy: BY });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: BY,
+          subjectId: id,
+          payload: { key },
+          idempotencyKey: `journey:setting:${randomUUID()}`,
+        });
+      });
     const door: JourneyDoor = {
       prepare: async () => {
         for (const stage of journey.stages)
@@ -168,22 +251,66 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
         fixture = await seedQuoteFixture(t.db, business, { handyman, approve: false });
         await withBusiness(t.db, business, async (scope) => {
-          await setTypedDay(scope, { partyId: handyman, day: '2026-10-07', isAvailable: false, by: BY }, NOW);
-          await setContractorTaxProfile(scope, {
-            partyId: handyman,
-            legalName: 'Sam Sample',
-            address: { line1: '1 Example Lane', town: 'Nottingham', postcode: 'NG1 1AA' },
-            cisStatus: 'registered_net',
-            cisVerificationReference: 'V0000000000',
-            cisVerifiedAt: NOW,
-            utr: '0000000000',
+          await linkLogin(scope, { partyId: handyman, provider: 'clerk', subject: handyman, by: BY });
+          await linkLogin(scope, {
+            partyId: business.parties.contractor,
+            provider: 'clerk',
+            subject: 'other_handyman',
             by: BY,
           });
-          await acceptContractorAgreement(scope, {
-            partyId: handyman,
-            by: partyActor(handyman),
-            acceptedAt: NOW,
-          });
+        });
+        app = createApp({
+          auth: {
+            db: t.db,
+            provider: createStubAuthProvider({
+              handyman: {
+                provider: 'clerk',
+                subject: handyman,
+                expiresAt: new Date(NOW.getTime() + 3_600_000),
+              },
+              other: {
+                provider: 'clerk',
+                subject: 'other_handyman',
+                expiresAt: new Date(NOW.getTime() + 3_600_000),
+              },
+              operator: {
+                provider: 'clerk',
+                subject: 'user_seedoperator',
+                expiresAt: new Date(NOW.getTime() + 3_600_000),
+              },
+            }),
+            clerkWebhookSigningSecret: null,
+            now: () => NOW,
+          },
+          photos: store,
+          notices,
+          quotePage: {
+            payments,
+            documents,
+            paymentWebhookSecretFor: () => SECRET,
+            publicBaseUrl: API,
+            webBaseUrl: 'https://app.handy.example.invalid',
+          },
+        });
+        await withBusiness(t.db, business, async (scope) => {
+          await setTypedDay(scope, { partyId: handyman, day: '2026-10-07', isAvailable: false, by: BY }, NOW);
+          if (journey.id !== 'completion-to-manual-bank-transfer') {
+            await setContractorTaxProfile(scope, {
+              partyId: handyman,
+              legalName: 'Sam Sample',
+              address: { line1: '1 Example Lane', town: 'Nottingham', postcode: 'NG1 1AA' },
+              cisStatus: 'registered_net',
+              cisVerificationReference: 'V0000000000',
+              cisVerifiedAt: NOW,
+              utr: '0000000000',
+              by: BY,
+            });
+            await acceptContractorAgreement(scope, {
+              partyId: handyman,
+              by: partyActor(handyman),
+              acceptedAt: NOW,
+            });
+          }
           await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', BY);
         });
       },
@@ -192,10 +319,24 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         const emailAt = providers.email.sent.length;
         switch (beat.do) {
           case 'handyman_approve': {
+            const base = await withBusiness(t.db, business, (scope) =>
+              loadQuoteVersion(scope, fixture.versionId),
+            );
+            const edit = beat.lines
+              ? {
+                  lines: beat.lines.map((change) => {
+                    const line = base!.lines.find((line) =>
+                      new RegExp(change.line, 'i').test(line.description),
+                    );
+                    if (!line) throw new Error(`no line matching ${change.line}`);
+                    return { lineKey: line.lineKey, minutes: change.minutes };
+                  }),
+                }
+              : undefined;
             const approved = await approveOrEditQuote(
               t.db,
               business,
-              { versionId: fixture.versionId, byPartyId: handyman },
+              { versionId: fixture.versionId, byPartyId: handyman, edit },
               NOW,
             );
             expect(approved.status).toBe('approved');
@@ -274,23 +415,97 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                   photoIds.push(photo.documentId);
                 }
               }
+              if (journey.id === 'completion-to-manual-bank-transfer') {
+                const receipt = await prepareJobFile(
+                  t.db,
+                  business,
+                  {
+                    ...input,
+                    kind: 'receipt',
+                    taskId: null,
+                    contentType: 'image/jpeg',
+                    byteLength: bytes.byteLength,
+                    sha256: createHash('sha256').update(bytes).digest('hex'),
+                  },
+                  store,
+                );
+                if ('durability' in receipt) throw new Error('the receipt was already filed');
+                expect(
+                  await store.receive(receipt.url.slice('/object-uploads/'.length), bytes, 'image/jpeg'),
+                ).toBe(true);
+                await confirmJobFile(t.db, business, { ...input, documentId: receipt.documentId }, store);
+                receiptDocumentId = receipt.documentId;
+                expect(
+                  (
+                    await ask('jobReceipt', 'handyman', {
+                      documentId: receiptDocumentId,
+                      name: 'Example plugs',
+                      quantity: 3,
+                      receiptUnitPence: 200,
+                    })
+                  ).status,
+                ).toBe(200);
+              }
             } else {
-              await completeJob(
-                t.db,
-                business,
-                {
-                  ...input,
-                  verdict: 'happy',
-                  reason: null,
-                  signature: null,
-                  nothingToReport: true,
-                  snags: null,
-                  extras: null,
-                  accessNotes: null,
-                },
-                store,
-                notices,
+              if (journey.id === 'invoice-under-stop')
+                await withBusiness(t.db, business, (scope) =>
+                  recordOptOut(scope, {
+                    identifierId: business.customerPhoneIdentifierId,
+                    partyId: business.parties.customer,
+                    scope: 'marketing',
+                    by: BY,
+                  }),
+                );
+              const completion = { verdict: 'happy', nothingToReport: true };
+              const response = await ask('jobComplete', 'handyman', completion);
+              expect([response.status, await response.json()]).toEqual([
+                200,
+                expect.objectContaining({ step: 'complete' }),
+              ]);
+              const balance = await readDesk();
+              expect(balance.customerPaid).toBe(false);
+              const row = await t.admin<{ id: string; balance_provider_reference: string }>(
+                'select id, balance_provider_reference from invoices where business_id = $1 and job_id = $2',
+                [business.businessId, fixture.jobId],
               );
+              invoiceId = row[0]!.id;
+              balanceReference = row[0]!.balance_provider_reference;
+              expect(balanceReference).toBeTruthy();
+              if (journey.id === 'completion-to-manual-bank-transfer') {
+                const attempts = providers.email.sent.length;
+                expect((await ask('jobComplete', 'handyman', completion)).status).toBe(200);
+                expect(providers.email.sent.length).toBe(attempts);
+                expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
+                expect((await ask('signOffJob', 'handyman', {})).status).toBe(403);
+                expect((await ask('signOffJob', 'operator', {}, otherBusiness.businessId)).status).toBe(404);
+                expect((await ask('jobPay', 'other')).status).toBe(404);
+                expect((await ask('deskJobMoney', 'handyman')).status).toBe(403);
+                expect(
+                  (
+                    await ask('recordManualPayout', 'operator', {
+                      reference: 'EARLY',
+                      paidOn: '2026-10-06',
+                      amountPence: 5000,
+                      verified: true,
+                    })
+                  ).status,
+                ).toBe(422);
+                const invoices = await t.admin(
+                  'select id from invoices where business_id = $1 and job_id = $2',
+                  [business.businessId, fixture.jobId],
+                );
+                expect(invoices).toHaveLength(1);
+                const queued = await t.admin(
+                  'select id from queue.jobs where business_id = $1 and dedupe_key = $2',
+                  [business.businessId, `invoice.present:${fixture.jobId}`],
+                );
+                expect(queued).toHaveLength(1);
+
+                const work = HandymanWorkView.parse(await (await ask('handymanWork')).json());
+                expect(work.completed?.find((job) => job.jobId === fixture.jobId)?.pay?.owedPence).toBe(
+                  (await readPay()).approvedPayPence,
+                );
+              }
               expect((await page()).visit).toBe('done');
               const photos = await t.admin<{ id: string }>(
                 "select id from documents where business_id = $1 and job_id = $2 and kind in ('before', 'after')",
@@ -354,6 +569,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             balanceReference = presented.providerReference;
             expect(presented.payUrl).not.toBeNull();
             if (journey.id === 'invoice-under-stop') {
+              const remindersAt = providers.email.sent.length;
               for (const step of [7, 14, 21] as const) {
                 const reminder = await runInvoiceReminder(
                   t.db,
@@ -364,41 +580,98 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 expect(reminder).toEqual({ sent: 1, skipped: null });
               }
               expect(providers.messaging.sent.slice(smsAt)).toEqual([]);
-              expect(providers.email.sent.slice(emailAt)).toHaveLength(4);
+              expect(providers.email.sent.slice(remindersAt)).toHaveLength(3);
+              break;
             }
             break;
           }
           case 'pay_balance': {
             expect(balanceReference).not.toBeNull();
             payments.settlePayment(balanceReference!, NOW);
-            const payment = await payments.getPayment(balanceReference!);
-            const settled = await withBusiness(t.db, business, (scope) =>
-              settleBalancePayment(scope, {
-                invoiceId: invoiceId!,
-                by: BY,
-                provider: payments.name,
-                payment,
-              }),
-            );
-            expect(settled.outcome).toBe('recorded');
+            const delivery = payments.webhookFor(balanceReference!, SECRET, NOW);
+            for (let retry = 0; retry < 2; retry++) {
+              const response = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+                method: 'POST',
+                body: delivery.rawBody,
+                headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+              });
+              expect(response.status).toBe(200);
+            }
+            expect((await readDesk()).customerPaid).toBe(true);
             break;
           }
           case 'ben_sign_off': {
-            const signed = await withBusiness(t.db, business, (scope) =>
-              signOffJob(scope, {
-                jobId: fixture.jobId,
-                contractorPartyId: handyman,
-                labourPence: 5000,
-                materialsPence: 1200,
-                signedOffAt: NOW,
-                by: partyActor(business.parties.operator),
-              }),
-            );
-            expect(signed.closed).toBe(true);
+            let approvedPay = (await readPay()).approvedPayPence;
+            if (journey.id === 'completion-to-manual-bank-transfer') {
+              expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
+              await paperwork();
+              expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
+              await paperwork(true);
+              expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
+              expect((await readDesk()).blockers).toContain('receipt_not_checked');
+              const checked = await app.request(
+                `${API}${API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(`receipt_to_check:${receiptDocumentId}`))}`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ resolution: 'checked' }),
+                  headers: {
+                    authorization: 'Bearer operator',
+                    [BUSINESS_HEADER]: business.businessId,
+                    'content-type': 'application/json',
+                  },
+                },
+              );
+              expect(checked.status).toBe(200);
+              expect((await readPay()).approvedPayPence).toBe(approvedPay! + 600);
+              expect((await readPay()).materialsPence).toBe(600);
+              approvedPay = (await readPay()).approvedPayPence;
+              await share(10);
+              expect((await readPay()).approvedPayPence).toBe(approvedPay);
+            }
+            const response = await ask('signOffJob', 'operator', {});
+            expect(response.status).toBe(200);
+            const signed = DeskJobMoneyView.parse(await response.json());
+            expect(signed.payoutId).toBeTruthy();
+            expect(signed.approvedPayPence).toBe(approvedPay);
+            expect((await ask('signOffJob', 'operator', {})).status).toBe(200);
             const recorded = await withBusiness(t.db, business, (scope) =>
               jobsRecordedOnProperty(scope, business.propertyId),
             );
             expect(recorded.some((job) => job.jobId === fixture.jobId)).toBe(true);
+            break;
+          }
+          case 'ben_record_transfer': {
+            const owed = (await readDesk()).owedPence;
+            const input = {
+              reference: beat.reference,
+              paidOn: beat.paidOn,
+              amountPence: owed,
+              verified: true,
+            };
+            expect((await ask('recordManualPayout', 'handyman', input)).status).toBe(403);
+            expect((await ask('recordManualPayout', 'operator', { ...input, verified: false })).status).toBe(
+              400,
+            );
+            expect(
+              (await ask('recordManualPayout', 'operator', { ...input, amountPence: owed + 1 })).status,
+            ).toBe(422);
+            expect((await ask('recordManualPayout', 'operator', input)).status).toBe(200);
+            expect((await ask('recordManualPayout', 'operator', input)).status).toBe(200);
+            expect(
+              (await ask('recordManualPayout', 'operator', { ...input, reference: 'DIFFERENT' })).status,
+            ).toBe(422);
+            expect(await readPay()).toMatchObject({ owedPence: 0, paidPence: owed, paidOn: beat.paidOn });
+            const work = HandymanWorkView.parse(await (await ask('handymanWork')).json());
+            expect(work.completed?.find((job) => job.jobId === fixture.jobId)?.pay).toMatchObject({
+              owedPence: 0,
+              paidPence: owed,
+            });
+            const posted = await t.admin(
+              'select id from ledger_entries where business_id = $1 and job_id = $2 and kind = $3',
+              [business.businessId, fixture.jobId, 'contractor_payout_paid'],
+            );
+            expect(posted).toHaveLength(1);
+            await share(50);
             break;
           }
           default:
@@ -421,6 +694,10 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         linkSeen ||= hasQuoteLink;
         return {
           received,
+          handymanPay:
+            (await readPay()).status === 'not_approved'
+              ? undefined
+              : ((await readPay()).status as 'awaiting_sign_off' | 'owed' | 'paid'),
           channel: email.length ? 'email' : (messages.at(-1)?.channel ?? null),
           template: null,
           elapsedMs: 0,

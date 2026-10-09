@@ -30,6 +30,7 @@ export interface BeatObservation {
   invoiceFeePence?: number;
   handymanNotified?: boolean;
   storedCustomerMedia?: ('photo' | 'video')[];
+  handymanPay?: 'awaiting_sign_off' | 'owed' | 'paid';
   /** The booked day's name, when one is booked and the door knows it. */
   bookedFor?: string | null;
   forBen: boolean;
@@ -241,6 +242,8 @@ export function scoreCheckpoint(
   if (checkpoint.booked !== undefined && observed.booked !== checkpoint.booked)
     fail(checkpoint.booked ? 'nothing is booked' : 'a job is booked');
 
+  if (checkpoint.handymanPay !== undefined && observed.handymanPay !== checkpoint.handymanPay)
+    fail(`handyman pay was ${observed.handymanPay}, wanted ${checkpoint.handymanPay}`);
   if (checkpoint.invoiceFeePence !== undefined && observed.invoiceFeePence !== checkpoint.invoiceFeePence)
     fail(`invoice fees were ${observed.invoiceFeePence}, wanted ${checkpoint.invoiceFeePence}`);
   if (checkpoint.handymanNotified !== undefined && observed.handymanNotified !== checkpoint.handymanNotified)

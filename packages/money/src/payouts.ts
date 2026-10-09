@@ -21,7 +21,7 @@ import { loadVatAccounting } from './settings';
 import { loadIssuer, loadSubcontractor } from './statements';
 import { chargesVat } from './vat';
 
-const { assignments, documents, invoices, payouts } = schema;
+const { assignments, businesses, documents, invoices, payouts } = schema;
 
 export interface ApprovePayout {
   jobId: string;
@@ -234,6 +234,14 @@ export async function markPayoutPaid(
   scope: BusinessScope,
   input: PayoutPaid,
 ): Promise<{ paid: boolean; paidOn: string }> {
+  // Manual references are shared across this business's payouts. Serialize the reference check
+  // with its write so two jobs cannot record the same transfer concurrently.
+  if (input.provider === 'manual_bank_transfer')
+    await scope.tx
+      .select({ id: businesses.id })
+      .from(businesses)
+      .where(eq(businesses.id, scope.businessId))
+      .for('update');
   const [payout] = isUuid(input.payoutId)
     ? await scope.tx
         .select()
@@ -242,16 +250,40 @@ export async function markPayoutPaid(
         .for('update')
     : [];
   if (!payout) throw new NotFoundError('payout', String(input.payoutId));
-  if (payout.status === 'paid' && payout.paidOn) return { paid: false, paidOn: payout.paidOn };
-
+  if (!input.provider.trim() || !input.providerReference.trim() || !Number.isFinite(input.paidAt.getTime()))
+    throw new MoneyRuleError('a payout payment needs its provider, reference and date');
   const paidOn = ukDate(input.paidAt);
+  if (payout.status === 'paid' && payout.paidOn) {
+    if (
+      input.provider === 'manual_bank_transfer' &&
+      (payout.provider !== input.provider ||
+        payout.providerReference !== input.providerReference ||
+        payout.paidOn !== paidOn)
+    )
+      throw new MoneyRuleError('this payout already has a different payment record');
+    return { paid: false, paidOn: payout.paidOn };
+  }
+  if (input.provider === 'manual_bank_transfer') {
+    const [used] = await scope.tx
+      .select({ id: payouts.id })
+      .from(payouts)
+      .where(
+        and(
+          eq(payouts.businessId, scope.businessId),
+          eq(payouts.provider, input.provider),
+          eq(payouts.providerReference, input.providerReference),
+        ),
+      );
+    if (used) throw new MoneyRuleError('this bank transfer reference was already recorded');
+  }
+
   const { entryId } = await postEntry(scope, {
     kind: 'contractor_payout_paid',
     jobId: payout.jobId,
     occurredAt: input.paidAt,
     postings: [
       debit('contractor_payable', payout.netPence, payout.contractorPartyId),
-      credit('provider_clearing', payout.netPence),
+      credit(input.provider === 'manual_bank_transfer' ? 'bank' : 'provider_clearing', payout.netPence),
     ],
     by: input.by,
     idempotencyKey: `contractor_payout_paid:${payout.id}`,

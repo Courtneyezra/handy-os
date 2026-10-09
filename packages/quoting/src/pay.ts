@@ -34,5 +34,9 @@ export function handymanPayOf(lines: readonly PayLine[], sharePercent: number): 
 
 /** His pay for a stored quote version. */
 export function payOf(version: QuoteVersionView, sharePercent: number): number {
-  return handymanPayOf(version.lines, sharePercent);
+  const snapshot = (version.pricing as { handymanLabourSharePercent?: unknown }).handymanLabourSharePercent;
+  return handymanPayOf(
+    version.lines,
+    version.status !== 'draft' && typeof snapshot === 'number' ? snapshot : sharePercent,
+  );
 }

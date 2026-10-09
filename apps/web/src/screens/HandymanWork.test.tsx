@@ -57,6 +57,25 @@ describe('the handyman’s work', () => {
     );
   });
 
+  it('keeps completed work visible with owed and paid amounts', async () => {
+    const finished = assigned(8, {
+      stage: 'closed',
+      title: 'Finished shelf job',
+      pay: {
+        approvedPayPence: 9200,
+        materialsPence: 200,
+        owedPence: 0,
+        paidPence: 9200,
+        status: 'paid',
+        paidOn: '2026-10-06',
+      },
+    });
+    renderApp({ answers: { ...ME, ...work({ completed: [finished] }) } });
+    const region = await screen.findByRole('region', { name: 'Finished work' });
+    expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
+    expect(within(region).getByRole('link')).toHaveAttribute('href', `/jobs/${finished.jobId}`);
+  });
+
   it('shows a paused priced offer while its clock waits for the morning', async () => {
     renderApp({
       answers: {

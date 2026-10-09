@@ -10,8 +10,16 @@ import {
   type GateDeps,
   type Providers,
 } from '@handy-os/comms';
+import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
-import { expireCheckout, loadCheckout, runInvoiceReminder, type PaymentProvider } from '@handy-os/money';
+import {
+  completeJob as presentBalance,
+  expireCheckout,
+  loadCheckout,
+  runInvoiceReminder,
+  type InvoicePdfDelivery,
+  type PaymentProvider,
+} from '@handy-os/money';
 import {
   startDraftOfferChain,
   reviewAcceptedAssignment,
@@ -37,6 +45,7 @@ export interface HandlerDependencies {
   payments: PaymentProvider;
   /** Channel providers for the balance invoice and its reminders. Absent, a reminder is tried again. */
   comms?: GateDeps;
+  invoicePdf?: InvoicePdfDelivery;
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
   offerChain?: OfferChainOptions;
   /** The call bridge Ben is rung through. Absent, a due callback goes on his desk, and Ben's missed call waits for it. */
@@ -52,6 +61,7 @@ export function queueHandlers({
   offerChain,
   bridge,
   recordings,
+  invoicePdf,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -101,6 +111,21 @@ export function queueHandlers({
       if (checkout.status === 'open' || checkout.status === 'paid') return false;
       await payments.cancelPayment(checkout.providerReference);
       return true;
+    },
+    'invoice.present': async (work, now) => {
+      if (!comms || !invoicePdf) throw new Error('invoice.present is not configured');
+      const context = { businessId: work.businessId };
+      return presentBalance(
+        db,
+        context,
+        { jobId: work.payload.jobId, by: systemActor('completion_balance') },
+        {
+          provider: payments,
+          pdf: invoicePdf,
+          at: now,
+          deliver: (notices) => sendBalanceNotices(db, context, notices, { ...comms, now: () => now }),
+        },
+      );
     },
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
