@@ -116,7 +116,8 @@ them.
 
 ## The design system
 
-Screens are built from `@handy-os/ui`, which implements the reference in `docs/design-system/`.
+Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
+surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
 and the founder view use slate and amber. The handyman uses the dark shell with Work and Today
 bottom tabs and an avatar account sheet containing My work and sign-out; the other internal
