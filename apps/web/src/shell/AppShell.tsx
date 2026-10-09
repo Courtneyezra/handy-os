@@ -1,7 +1,6 @@
 /**
- * The app's frame, from the design system: a top bar, the navigation a person's capabilities give
- * them, and the screen. On a narrow frame the navigation sits at the bottom; from 600px it sits
- * under the top bar. Ben's desk uses the wide layout.
+ * Navigation follows capabilities. The handyman uses the approved dark shell; desk and founder
+ * retain the reference shell and wide layout.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import {

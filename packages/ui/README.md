@@ -1,21 +1,27 @@
 # @handy-os/ui
 
 The front end's tokens and React components. This package implements the design team's reference at
-`docs/design-system/` and must follow it: when the reference and this package disagree, change this
-package.
+`docs/design-system/` for the customer, desk and founder surfaces. The approved handyman previews
+supersede that reference for the handyman surface; their provenance is in
+[the re-skin handoff](../../docs/handoff/handyman-reskin.md).
 
 `docs/design-system/` is that package copied unchanged (its README, tokens, `index.html`, and each
 component's README and preview, plus the compiled bundle kept only as reference). The components here
 are written out as source. The compiled `bundle.js` is not a dependency of the app.
 
 Two surfaces, one voice. `Screen surface="customer"` is the Handy Services brand: navy, amber, Poppins.
-`Screen surface="internal"` is the handyman app, Ben's desk and the founder view: slate and amber.
+`Screen surface="internal"` is Ben's desk and the founder view: slate and amber. The handyman
+uses `Screen surface="dark"` with `hs-handyman`, dark slate pages, amber accents and Poppins 800
+headings. Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
+`HandymanChip`, `Sheet`, `ProgressBar`, `OutlineIcon` and `OfferAccepted`, exported from this package.
 
 ## What a screen is
 
 A screen is `Screen`, then `TopBar`, then `Body`, then cards. `layout="column"` centres one column.
-`layout="wide"` flows cards into columns from 900px. Internal navigation stays a row of links in the
-app shell; `TabBar` is the component for a button bar, and the shell does not use it for routes.
+`layout="wide"` flows cards into columns from 900px. Desk and founder navigation stays a row of
+links in the app shell. The handyman shell uses
+`HandymanTabs` containing router links; `TabBar` remains the reference's button bar.
+`Sheet` uses a modal dialog with focus restoration and an inert background.
 
 ## Accessibility
 
