@@ -723,6 +723,30 @@ These are the four presets that exist (`on_my_way`, `running_late`, `arrived`, `
 drafts above: one list, not a second. Prototype: the conversation sheet has a "Prototype only"
 stage switch, or `&stage=booked|day|after`.
 
+## His line page: the fix and the evidence, no steps (founder, 9 Oct 2026)
+
+He does not need the steps: he is a tradesman, and the steps exist for the time estimate and for
+the customer's "what's included". They stay on the quote (the customer's view) and leave his line
+page. He needs the assumptions that move the price, against the photos. The lean line page
+(`&lean=1`) is now:
+
+1. **Title** beside the bin (the "Line 1 of 2" row is gone; the dots say it).
+2. **The photos**, a little shorter.
+3. **The fix, as chips**: the AI's likely fix first, marked "Likely", then the alternatives ("Swap
+   cartridge · Replace tap · Reseal base"; "Patch · New board section"). A tap switches the line,
+   and the time, assumptions, materials and pay follow at once; a tap on Likely puts it back. This
+   replaces Wrong fix as the main route (it stays under Not sure for "something else").
+4. **What the price assumes**, only the one to three that change the price if wrong. One backed by
+   a customer photo has a camera icon and a tap jumps the photos to it ("Isolation valve under the
+   sink works" goes to the valve photo). One no photo shows has a dashed amber edge and a "No photo"
+   tag; a tap opens Not sure with Photo picked. Under them: "If any of these turn out wrong, you
+   are covered."
+5. Time, materials, Not sure, Looks right, as before.
+
+Backend: the estimator returns the ranked fixes with their own assumptions, and each assumption
+names the photo that shows it, or none (scoping and the task-type registry, see
+`handyman-quote-scenarios.md`). Assumptions are worded short ("Takes a standard 35mm cartridge").
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two

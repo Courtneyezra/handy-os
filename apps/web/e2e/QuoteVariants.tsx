@@ -43,7 +43,7 @@ const START: Line[] = [
       'Fit the new 35mm cartridge',
       'Water back on, test for leaks',
     ],
-    assumptions: ['The isolation valve under the sink works', 'The tap takes a standard 35mm cartridge'],
+    assumptions: ['Isolation valve under the sink works', 'Takes a standard 35mm cartridge'],
     excluded: ['A new tap'],
     peers: 34,
   },
@@ -63,11 +63,7 @@ const START: Line[] = [
       'Prime the patch',
       'Clear up and hoover',
     ],
-    assumptions: [
-      'No pipes or cables behind the hole',
-      'The hole is no bigger than a fist',
-      'The wall is plasterboard, not lath and plaster',
-    ],
+    assumptions: ['No pipes or cables behind it', 'No bigger than a fist', 'Plasterboard, not lath'],
     excluded: ['Painting'],
     peers: null,
   },
@@ -398,16 +394,24 @@ const css = `
 .q-topicon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .q-topicon:focus-visible{outline:3px solid var(--amber-400);outline-offset:-2px}
 .q-badge{position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--amber-400);box-shadow:0 0 0 2px var(--slate-900)}
-.q-strip.q-tall{height:clamp(180px,31dvh,280px)}
+.q-strip.q-tall{height:clamp(125px,18dvh,200px)}
+.q-fixes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.q-fixes button{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:1px solid var(--slate-600);background:none;color:var(--slate-200);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.q-fixes button[aria-checked="true"]{background:var(--white);border-color:var(--white);color:var(--slate-900)}
+.q-fixes small{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:var(--amber-400);color:var(--slate-900)}
+.q-fixes button:focus-visible,.q-checks button:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-checks{display:flex;flex-direction:column;gap:4px}
+.q-checks ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.q-checks button{width:100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border-radius:var(--radius-inset);border:0;background:var(--slate-800);color:var(--white);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.q-checks svg{width:20px;height:20px;flex:none;fill:none;stroke:var(--good-bg);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.q-checks .q-check-none{background:none;border:1px dashed var(--amber-400)}
+.q-checks .q-check-none svg{stroke:var(--amber-400)}
+.q-checks button > span{flex:1}
+.q-checks small{flex:none;font-size:11px;font-weight:800;padding:2px 8px;border-radius:var(--radius-pill);background:var(--amber-400);color:var(--slate-900)}
+.q-row > .q-lt.q-one{flex:1;min-width:0;font-size:20px}
 .q-saidbtn{position:absolute;left:8px;bottom:8px;z-index:2;min-height:44px;display:flex;align-items:center;gap:6px;padding:0 14px 0 12px;border:0;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .q-saidbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 .q-saidbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
-.q-gist{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;padding:10px 12px;border:0;border-radius:var(--radius-inset);background:var(--slate-800);color:var(--white);font:inherit;text-align:left;cursor:pointer}
-.q-gist > span{display:flex;flex-direction:column;gap:2px}
-.q-gist b{font-size:15px}
-.q-gist > span > span{font-size:13px;color:var(--slate-400)}
-.q-gist svg{width:20px;height:20px;flex:none;fill:none;stroke:var(--slate-400);stroke-width:2}
-.q-gist:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-stage{display:flex;gap:4px;padding-top:6px;border-top:1px dashed var(--slate-700)}
 .q-stage button{flex:1;min-height:32px;border:1px solid var(--slate-700);border-radius:8px;background:none;color:var(--slate-400);font:inherit;font-size:11px;font-weight:600;cursor:pointer}
 .q-stage button[aria-pressed="true"]{background:var(--slate-700);color:var(--white)}
@@ -623,7 +627,18 @@ function useLines() {
   const redraft = (key: string, alt: Alt) =>
     setLines((all) =>
       all.map((l) =>
-        l.key === key ? { ...l, ...alt, minutes: alt.ai, peers: null, redraftedFrom: l.title } : l,
+        l.key === key
+          ? {
+              ...l,
+              ...alt,
+              minutes: alt.ai,
+              peers: START.find((x) => x.key === key)?.title === alt.title ? l.peers : null,
+              redraftedFrom:
+                START.find((x) => x.key === key)?.title === alt.title
+                  ? undefined
+                  : (l.redraftedFrom ?? l.title),
+            }
+          : l,
       ),
     );
   return { lines, setMinutes, remove, setQty, redraft };
@@ -827,13 +842,21 @@ function PhotoStrip({
   title,
   tall,
   said,
+  focus,
 }: {
   items: Media[];
   title: string;
   tall?: boolean;
   /** Opens the customer's own words for this line. */
   said?: () => void;
+  /** Jump to a photo: `n` changes on each request so the same photo can be asked for twice. */
+  focus?: { i: number; n: number };
 }) {
+  const strack = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = strack.current;
+    if (focus && el) el.scrollTo({ left: focus.i * el.clientWidth, behavior: 'smooth' });
+  }, [focus]);
   const [at, setAt] = useState(0);
   const [full, setFull] = useState<number | null>(null);
   if (!items.length)
@@ -845,6 +868,7 @@ function PhotoStrip({
   return (
     <div className={`q-strip${tall ? ' q-tall' : ''}`}>
       <div
+        ref={strack}
         className="q-strack"
         role="list"
         aria-label={`${items.length} customer photos and videos of ${title}, swipe to see them`}
@@ -969,7 +993,7 @@ const ALTS: Record<string, Alt[]> = {
         'Fit the new tap and connectors',
         'Water back on, test for leaks',
       ],
-      assumptions: ['The isolation valves under the sink work', 'A standard single-hole sink fitting'],
+      assumptions: ['Isolation valves under the sink work', 'A standard single-hole sink fitting'],
       materials: [{ name: 'Standard kitchen mixer tap', qty: 1 }],
       excluded: ['Replacing the sink or worktop'],
       included: [],
@@ -979,7 +1003,7 @@ const ALTS: Record<string, Alt[]> = {
       ai: 45,
       step: 15,
       steps: ['Isolate the water', 'Tighten the tap fixing', 'Reseal round the base', 'Test for leaks'],
-      assumptions: ['The tap body is not cracked'],
+      assumptions: ['Tap body is not cracked'],
       materials: [{ name: 'Silicone sealant', qty: 1 }],
       excluded: ['A new tap'],
       included: [],
@@ -1002,6 +1026,27 @@ const ALTS: Record<string, Alt[]> = {
       included: [],
     },
   ],
+};
+/** The fixes for a line, the AI's likely one first, in a word or two for the chips. */
+const FIX_WORDS: Record<string, string> = {
+  'Fix the dripping kitchen tap': 'Swap cartridge',
+  'Replace the kitchen tap': 'Replace tap',
+  'Reseal round the tap base': 'Reseal base',
+  'Patch hallway wall hole': 'Patch',
+  'Replace the damaged plasterboard section': 'New board section',
+};
+const fixesFor = (key: string): Alt[] => {
+  const first = START.find((l) => l.key === key);
+  return first ? [first, ...(ALTS[key] ?? [])] : [];
+};
+/** Which customer photo backs each assumption. None means no photo shows it. */
+const EVIDENCE: Record<string, number> = {
+  'Isolation valve under the sink works': 2,
+  'Isolation valves under the sink work': 2,
+  'Takes a standard 35mm cartridge': 0,
+  'A standard single-hole sink fitting': 3,
+  'Tap body is not cracked': 0,
+  'No bigger than a fist': 0,
 };
 const NEEDS = ['a photo', 'a video', 'measurements', 'a visit', 'a different fix', 'something else'];
 /** Simple outline icons for what would help, with a short word under each. */
@@ -1872,7 +1917,7 @@ function B({ full }: { full?: boolean }) {
   const [done, setDone] = useState<Route | null>(null);
   // Prototype: ?lean=1 plays the leaner pages: contact in the top bar, one summary line per line.
   const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') === '1');
-  const [detailFor, setDetailFor] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ key: string; i: number; n: number } | null>(null);
   const [visitOpen, setVisitOpen] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
@@ -1939,11 +1984,17 @@ function B({ full }: { full?: boolean }) {
           >
             <div className="q-content">
               <div className="q-row">
-                <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                  Line {i + 1} of {lines.length}
-                </span>
-                <span style={{ display: 'flex', gap: 6 }}>
-                  {l.redraftedFrom && <span className="q-pill">Redrafted</span>}
+                {lean ? (
+                  <p className="q-lt q-one" title={l.title}>
+                    {l.title}
+                  </p>
+                ) : (
+                  <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                    Line {i + 1} of {lines.length}
+                  </span>
+                )}
+                <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
+                  {!lean && l.redraftedFrom && <span className="q-pill">Redrafted</span>}
                   <VerdictPill verdict={verdicts[l.key]} />
                   <BenPill line={l} />
                   <button
@@ -1957,26 +2008,76 @@ function B({ full }: { full?: boolean }) {
                   </button>
                 </span>
               </div>
-              <p className="q-lt q-one" title={l.title}>
-                {l.title}
-              </p>
-              <PhotoStrip items={MEDIA[l.key] ?? []} title={l.title} tall={lean} />
+              {!lean && (
+                <p className="q-lt q-one" title={l.title}>
+                  {l.title}
+                </p>
+              )}
+              <PhotoStrip
+                items={MEDIA[l.key] ?? []}
+                title={l.title}
+                tall={lean}
+                focus={focus?.key === l.key ? focus : undefined}
+              />
               {lean ? (
-                <button
-                  className="q-gist"
-                  onClick={() => setDetailFor(l.key)}
-                  aria-label={`Steps and assumptions for ${l.title}: ${l.steps.length} steps, ${l.assumptions.length} assumptions`}
-                >
-                  <span>
-                    {l.included[0] && <b>{l.included[0]}</b>}
-                    <span>
-                      {l.steps.length} steps · {l.assumptions.length} assumptions
-                    </span>
-                  </span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M9 6l6 6-6 6" />
-                  </svg>
-                </button>
+                <>
+                  {fixesFor(l.key).length > 1 && (
+                    <div className="q-fixes" role="radiogroup" aria-label={`The fix for ${l.title}`}>
+                      {fixesFor(l.key).map((f, n) => (
+                        <button
+                          key={f.title}
+                          role="radio"
+                          aria-checked={l.title === f.title}
+                          onClick={() => l.title !== f.title && redraft(l.key, f)}
+                        >
+                          {FIX_WORDS[f.title] ?? f.title}
+                          {n === 0 && <small>Likely</small>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="q-checks">
+                    <ul aria-label="What this price assumes">
+                      {l.assumptions.map((a) => {
+                        const at = EVIDENCE[a];
+                        return (
+                          <li key={a}>
+                            {at !== undefined && (MEDIA[l.key]?.length ?? 0) > at ? (
+                              <button
+                                className="q-check-ok"
+                                onClick={() => setFocus({ key: l.key, i: at, n: Date.now() })}
+                                aria-label={`${a}. Show the photo of it`}
+                              >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+                                  <circle cx="12" cy="13" r="3.5" />
+                                </svg>
+                                <span>{a}</span>
+                              </button>
+                            ) : (
+                              <button
+                                className="q-check-none"
+                                onClick={() => {
+                                  setPicked(['a photo']);
+                                  setUnsureFor(l.key);
+                                }}
+                                aria-label={`${a}. No photo of this. Ask for one`}
+                              >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <circle cx="12" cy="12" r="9" />
+                                  <path d="M12 7v6M12 16.5v.5" />
+                                </svg>
+                                <span>{a}</span>
+                                <small>No photo</small>
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <span className="q-cover">If any of these turn out wrong, you are covered.</span>
+                  </div>
+                </>
               ) : (
                 <>
                   <Why k={l.key} />
@@ -2121,31 +2222,6 @@ function B({ full }: { full?: boolean }) {
           onReadySent={() => setDone('message')}
         />
       )}
-      {detailFor &&
-        lines
-          .filter((x) => x.key === detailFor)
-          .map((x) => (
-            <div
-              key={x.key}
-              className="q-sheet"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Steps and assumptions: ${x.title}`}
-              onKeyDown={(e) => e.key === 'Escape' && setDetailFor(null)}
-            >
-              <b style={{ fontSize: 17 }}>{x.title}</b>
-              <Capped title="Steps" items={x.steps} max={99} ordered />
-              <Capped
-                title="Assumes"
-                items={x.assumptions}
-                max={99}
-                note="If any of these turn out wrong, you are covered."
-              />
-              <Button variant="slate" autoFocus onClick={() => setDetailFor(null)}>
-                Done
-              </Button>
-            </div>
-          ))}
       {visitOpen && (
         <div
           className="q-sheet"
