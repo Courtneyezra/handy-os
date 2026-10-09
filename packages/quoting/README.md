@@ -67,6 +67,12 @@ while the version that stood goes on standing. `listHeldQuoteVersions` is the op
 operator approves it, declines it, or edits the quote, and what the operator approves is approved
 wherever it sits, except extra work (below).
 
+`previewQuoteEdit` uses the decision's validation, edit plan, engine and envelope to return pay and
+whether the edit would be approved, held or offered. It writes no version, row or event. An unchanged
+approval previews the stored prices; a changed edit previews the repriced lines. The API exposes this
+through `handymanQuotePreview`, with the same standing-version and receipt-upload checks as the decision;
+its request shape is owned by `HandymanQuoteDecisionRequest` in `@handy-os/contracts`.
+
 ## Extra work found on site
 
 An edit with `extra_work` is a line the handyman found on site. A new line is measured from the
