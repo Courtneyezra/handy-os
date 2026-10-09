@@ -82,7 +82,7 @@ These are the choices from the prototype review. The variants that were not chos
 | A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                               |
 | Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                          |
 | Who buys materials              | He pays and is repaid with the job.                                                                                                                         |
-| Payout wording                  | "Paid after sign-off" for now. Sign-off here means the completion photos are in and the customer has paid the balance.                                      |
+| Payout wording                  | "Paid after sign-off" for now. See [the money guide](packages/money/README.md#the-balance-invoice) for sign-off requirements.                                 |
 | Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                       |
 | Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                             |
 

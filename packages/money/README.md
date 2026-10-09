@@ -75,9 +75,8 @@ categories when the invoice is issued. On a job within the scheme the deduction 
 handyman's **labour only, never his materials**: 20% if he is registered, 30% if he is unverified,
 nothing if he has gross payment status. The database holds the same line (`payouts_deduction_check`).
 
-**A payout is due after sign-off**: completion photos on the job and the customer's balance paid. It
-also needs the handyman on record: a tax profile, and an accepted contractor agreement with the
-statements clause.
+**A payout is due after sign-off.** See [the balance invoice](#the-balance-invoice) for the
+production sign-off requirements, including receipt checks and contractor paperwork.
 
 **A VAT-registered handyman** is self-billed (with a self-billing agreement in force, started on a
 date and reviewed yearly). On a job within the scheme the construction reverse charge applies: he
