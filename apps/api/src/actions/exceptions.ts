@@ -28,6 +28,7 @@ import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider 
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
   assignByOperator,
+  reassignAcceptedJob,
   decideHeldExtraWork,
   JobAlreadyAssignedError,
   JobCommandError,
@@ -399,11 +400,17 @@ export async function reassignDeskException(
   )
     throw new DeskActionError(403, 'forbidden');
   if (body.contractorPartyId) {
-    if (open.kind !== 'unassigned' || !open.jobId) throw new DeskActionError(400, 'bad_request');
+    const acceptedReview = open.kind === 'held' && open.reason === 'accepted_offer_review';
+    if ((open.kind !== 'unassigned' && !acceptedReview) || !open.jobId)
+      throw new DeskActionError(400, 'bad_request');
     const jobId = open.jobId;
     try {
       await withBusiness(db, principal, (scope) =>
-        assignByOperator(scope, { jobId, contractorPartyId: body.contractorPartyId!, by: principal }, now),
+        (acceptedReview ? reassignAcceptedJob : assignByOperator)(
+          scope,
+          { jobId, contractorPartyId: body.contractorPartyId!, by: principal },
+          now,
+        ),
       );
     } catch (error) {
       const mapped = badRequest(error);
@@ -413,12 +420,17 @@ export async function reassignDeskException(
     return { id: exceptionId, outcome: 'assigned' };
   }
   if (body.reoffer) {
-    if (open.kind !== 'unassigned' || !open.jobId) throw new DeskActionError(400, 'bad_request');
+    const acceptedReview = open.kind === 'held' && open.reason === 'accepted_offer_review';
+    if ((open.kind !== 'unassigned' && !acceptedReview) || !open.jobId)
+      throw new DeskActionError(400, 'bad_request');
     const jobId = open.jobId;
     try {
       const step = await withBusiness(db, principal, (scope) =>
-        startOfferChain(scope, { jobId, by: partyActor(principal.partyId) }, now),
+        acceptedReview
+          ? reassignAcceptedJob(scope, { jobId, by: principal }, now)
+          : startOfferChain(scope, { jobId, by: partyActor(principal.partyId) }, now),
       );
+      if (!('outcome' in step)) throw new DeskActionError(400, 'bad_request');
       if (step.outcome === 'stopped') throw new DeskActionError(400, 'pricing_required');
       return { id: exceptionId, outcome: step.outcome === 'offered' ? 'reoffered' : 'escalated' };
     } catch (error) {

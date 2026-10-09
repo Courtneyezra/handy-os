@@ -24,12 +24,16 @@
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { closeFile, openCaseFileOf, saveCaseFile, type StoredCaseFile } from '@handy-os/desk';
-import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { conversationOf } from './conversations';
 
 const { assignments, documents, events, jobs, turns } = schema;
 
-/** Stages in which her reply belongs to the assigned handyman. Enquiry, scoping and quoted stay with the desk. */
+/** Any open job with a lead belongs to him, from offer acceptance through completion. */
 export const LIVE_JOB_STAGES = [
+  'enquiry',
+  'scoping',
+  'quoted',
   'accepted',
   'scheduled',
   'in_progress',
@@ -107,6 +111,8 @@ export async function liveJobsOf(
   scope: BusinessScope,
   customerPartyId: string,
 ): Promise<{ jobId: string; contractorPartyId: string }[]> {
+  // Ben can take over without removing the job's lead assignment.
+  if ((await conversationOf(scope, customerPartyId))?.control === 'human') return [];
   const rows = await scope.tx
     .select({ jobId: jobs.id, contractorPartyId: assignments.contractorPartyId })
     .from(jobs)
@@ -124,6 +130,23 @@ export async function liveJobsOf(
         eq(jobs.businessId, scope.businessId),
         eq(jobs.customerPartyId, customerPartyId),
         inArray(jobs.stage, [...LIVE_JOB_STAGES]),
+        or(
+          inArray(jobs.stage, ['accepted', 'scheduled', 'in_progress', 'verifying']),
+          exists(
+            scope.tx
+              .select({ id: events.id })
+              .from(events)
+              .where(
+                and(
+                  eq(events.businessId, jobs.businessId),
+                  eq(events.jobId, jobs.id),
+                  eq(events.type, 'conversation.control_changed'),
+                  sql`${events.payload}->>'to' = 'handyman'`,
+                  gte(events.occurredAt, assignments.assignedAt),
+                ),
+              ),
+          ),
+        ),
       ),
     );
   const byJob = new Map<string, { jobId: string; contractorPartyId: string }>();

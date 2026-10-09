@@ -2,18 +2,21 @@
  * The offer chain's notifier, through the outbound gate. An offer becomes a handyman notice.
  * A job handed to the operator is Ben's queue: nothing is sent for that.
  *
- * With no providers the notifier does nothing, so a test of the chain can run without a channel.
+ * With no providers the notice is held for Ben, rather than reported as sent.
  */
 import { notifyHandyman } from '@handy-os/comms';
 import type { Providers } from '@handy-os/comms';
 import type { Database } from '@handy-os/db';
 import type { MatchingNotifier } from '@handy-os/orchestration';
 
-export function createHandymanNotifier(db: Database, providers: Providers | null): MatchingNotifier {
+export function createHandymanNotifier(
+  db: Database,
+  providers: Providers | null,
+  now: () => Date = () => new Date(),
+): MatchingNotifier {
   return {
     async offerMade(notice) {
-      if (!providers) return;
-      await notifyHandyman(
+      const result = await notifyHandyman(
         db,
         { businessId: notice.businessId },
         {
@@ -22,8 +25,9 @@ export function createHandymanNotifier(db: Database, providers: Providers | null
           kind: 'offer',
           idempotencyKey: notice.idempotencyKey,
         },
-        { providers },
+        { providers, now },
       );
+      return result.outcome === 'sent' ? 'sent' : 'held';
     },
     async jobUnassigned() {
       // The hand-off is the exceptions queue. No message.

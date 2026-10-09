@@ -137,6 +137,11 @@ describe('offered and accepted', () => {
         actor: partyActor(near),
         payload: { jobId, contractorPartyId: near, role: 'lead' },
       },
+      {
+        type: 'conversation.control_changed',
+        actor: partyActor(near),
+        payload: { from: 'desk', to: 'handyman' },
+      },
     ]);
   });
 
@@ -154,7 +159,10 @@ describe('offered and accepted', () => {
     const twice = await answer(first.offerId, near, 'accepted', minutesAfter(NOW, 9));
     expect(twice).toEqual({ ...once, changed: false });
     expect(await t.admin(`select 1 from assignments where job_id = $1`, [jobId])).toHaveLength(1);
-    await expect(answer(first.offerId, near, 'declined')).rejects.toThrow(OfferClosedError);
+    expect(await answer(first.offerId, near, 'declined')).toMatchObject({
+      changed: true,
+      response: 'declined',
+    });
   });
 });
 
@@ -532,7 +540,7 @@ describe('the operator places a job by hand', () => {
     expect(
       await t.admin(`select contractor_party_id, offer_id from assignments where id = $1`, [assignmentId]),
     ).toEqual([{ contractor_party_id: elsewhere, offer_id: null }]);
-    expect((await eventsOf(jobId)).at(-1)).toEqual({
+    expect((await eventsOf(jobId)).find((event) => event.type === 'assignment.made')).toEqual({
       type: 'assignment.made',
       actor: partyActor(operator.partyId),
       payload: { jobId, contractorPartyId: elsewhere, role: 'lead' },

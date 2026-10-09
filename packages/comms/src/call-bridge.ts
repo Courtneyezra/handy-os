@@ -70,7 +70,7 @@ import {
   sayTwiml,
   screenTwiml,
 } from './call-twiml';
-import { ensureConversation, linkConversationJob } from './conversations';
+import { conversationOf, ensureConversation, linkConversationJob } from './conversations';
 import { sendMessage } from './gate';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
@@ -584,6 +584,8 @@ export async function placeAssignedCall(
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
         .limit(1);
       if (!job) return { ok: false, reason: 'not_found' };
+      if (!staff && (await conversationOf(scope, job.customerPartyId))?.control === 'human')
+        return { ok: false, reason: 'forbidden' };
       const lead = await liveLead(scope, job.id);
       if (!lead) return { ok: false, reason: 'unassigned' };
       if (!staff && principal.partyId !== lead) return { ok: false, reason: 'forbidden' };
@@ -1439,6 +1441,8 @@ export async function beginInboundCall(
           .limit(1)
       : [];
     let contractorPartyId = job ? await liveLead(scope, job.id) : null;
+    if (customerPartyId && (await conversationOf(scope, customerPartyId))?.control === 'human')
+      contractorPartyId = null;
     let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;
     if (contractorPartyId) {
       await closeStale(scope, contractorPartyId, now);

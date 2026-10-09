@@ -2519,6 +2519,8 @@ export class Desk implements DeskLike {
         sender: DESK_SENDER,
         approver: DESK_APPROVER,
         toPartyId: party.personId,
+        ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),
+        ...(file.contactJobId ? { jobId: file.contactJobId } : {}),
         channel: input.channel,
         body: input.bubbles.map((b) => b.text).join(BUBBLE_BREAK),
         lines: input.lines,

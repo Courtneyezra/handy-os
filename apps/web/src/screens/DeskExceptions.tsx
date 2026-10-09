@@ -166,6 +166,17 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Mark it checked'],
       };
     case 'message_unsent':
+      if (item.reason.startsWith('handyman_notice_'))
+        return {
+          happened: (
+            <p>
+              A job notice to the handyman could not be delivered (
+              {wordsOf(item.reason.slice('handyman_notice_'.length)).toLowerCase()}).
+            </p>
+          ),
+          stopped: 'He may not have seen the job update.',
+          options: ['Check the job in his app or call him'],
+        };
       return {
         happened: <p>A message to the customer could not be sent ({wordsOf(item.reason).toLowerCase()}).</p>,
         stopped: 'The customer has not had it.',
@@ -321,6 +332,12 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     return [{ label: 'Close it', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' }];
   if (item.kind === 'refund')
     return [done(item), { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' } }];
+  if (item.kind === 'held' && item.reason === 'accepted_offer_review')
+    return [
+      { label: 'Assign', key: 'reassignException', body: {}, needs: 'handyman' },
+      { label: 'Offer it round again', key: 'reassignException', body: { reoffer: true } },
+      { ...done(item), needs: 'note' },
+    ];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
   if (item.kind === 'outside_guardrails') {
     return guardrailChoices(item);

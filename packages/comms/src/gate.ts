@@ -64,7 +64,13 @@ import {
 } from '@handy-os/identity';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
-import { conversationOf, ensureConversation, type EmailThread } from './conversations';
+import {
+  conversationOf,
+  conversationControl,
+  ensureConversation,
+  setConversationControl,
+  type EmailThread,
+} from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
 import { senderIdentityFor } from './sender-identities';
@@ -140,6 +146,8 @@ export interface OutboundMessage {
   subject?: string;
   /** An approved registry purpose and numbered variables; the gate renders and resolves it. */
   template?: TemplateRef;
+  /** Truthful operational copy to use only when the WhatsApp session is shut. */
+  closedWindowTemplate?: TemplateRef;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
    * with the send and handed back on a retry; they are on the record, never on the wire apart from
@@ -150,6 +158,7 @@ export interface OutboundMessage {
   idempotencyKey: string;
   /** The agent run that produced it. Required of an agent sender, which is refused without one. */
   runId?: string;
+  contactRevision?: string;
   jobId?: string;
 }
 
@@ -279,10 +288,22 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   const prior = await priorResult(scope, key);
   if (prior) return { go: false, result: prior };
 
+  // Match assignment's lock order (job, party, conversation). Holding the party first while an
+  // acceptance holds the job would deadlock when the outbound event takes its job foreign key.
+  const standing = await conversationOf(scope, message.toPartyId);
+  const addressedJobId = message.jobId ?? standing?.jobId;
+  if (addressedJobId)
+    await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, addressedJobId)))
+      .for('update');
+
   const [party] = await scope.tx
     .select({ id: parties.id })
     .from(parties)
-    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, message.toPartyId)));
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, message.toPartyId)))
+    .for('update');
   if (!party) throw new Error(`no party ${message.toPartyId} in this business`);
 
   const entry = senderEntry(message.sender);
@@ -308,9 +329,9 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   if (!entry)
     return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
-  const template = approved?.template ?? null;
+  let template = approved?.template ?? null;
   const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
-  if (!(await approverMaySend(scope, entry, who, message.toPartyId)))
+  if (!(await approverMaySend(scope, entry, who, message.toPartyId, message.jobId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
   if (entry.kind === 'agent' && !isRunId(message.runId))
     return refuse(
@@ -326,10 +347,49 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     });
 
   const conversation = await conversationOf(scope, message.toPartyId);
+  if (conversation) {
+    await scope.tx
+      .select({ id: schema.conversations.id })
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, conversation.conversationId),
+        ),
+      )
+      .for('update');
+    const contact = await conversationControl(scope, conversation.conversationId);
+    conversation.control = contact.control;
+    if (entry.kind === 'agent' && message.contactRevision && message.contactRevision !== contact.revision)
+      return refuse('person_in_control', 'customer contact changed while this reply was being drafted', {
+        purpose,
+      });
+  }
   if (conversation?.control === 'human' && entry.kind !== 'person')
     return refuse('person_in_control', 'a person has taken this customer over; nothing automated is sent', {
       purpose,
     });
+  if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
+    return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
+  if (entry.kind === 'agent' && conversation?.control === 'handyman') {
+    const [addressed] = message.jobId
+      ? await scope.tx
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.businessId, scope.businessId),
+              eq(jobs.id, message.jobId),
+              eq(jobs.customerPartyId, message.toPartyId),
+            ),
+          )
+      : [];
+    const assigned = await liveJobsOf(scope, message.toPartyId);
+    // An explicit new enquiry can be scoped beside her existing visit. No unnamed automated reply
+    // or reply on an assigned job competes with its handyman.
+    if (!addressed || assigned.some((job) => job.jobId === addressed.id))
+      return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
+  }
 
   let body = approved?.body ?? message.body.trim();
   if (!body) return refuse('empty', 'there are no words to send', { purpose });
@@ -390,12 +450,22 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
           purpose,
         });
       from.whatsapp = own.address;
-      if (!template && !(await whatsappWindowOpen(scope, target, now)))
-        return refuse(
-          'window_shut',
-          'more than 24 hours since their last WhatsApp message: only an approved template may be sent, and free text does not go by SMS instead',
-          { channel, purpose },
-        );
+      if (!template && !(await whatsappWindowOpen(scope, target, now))) {
+        const fallback =
+          message.sender === 'system.handyman_notice' &&
+          message.closedWindowTemplate?.id === 'handy_handyman_notice'
+            ? await resolveApprovedTemplate(scope, message.closedWindowTemplate)
+            : null;
+        if (fallback) {
+          template = fallback.template;
+          body = fallback.body ?? body;
+        } else
+          return refuse(
+            'window_shut',
+            'more than 24 hours since their last WhatsApp message: only an approved template may be sent, and free text does not go by SMS instead',
+            { channel, purpose },
+          );
+      }
     }
   }
 
@@ -411,6 +481,13 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     );
   }
   const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
+  if (message.sender === 'desk.human_reply' && opened.control === 'handyman')
+    await setConversationControl(scope, {
+      conversationId: opened.conversationId,
+      control: 'human',
+      by: who,
+      at: now,
+    });
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
   // assume: the turn names none.
@@ -525,6 +602,7 @@ async function approverMaySend(
   entry: SenderEntry,
   approver: Actor,
   toPartyId: string,
+  jobId?: string,
 ): Promise<boolean> {
   const [kind, name] = [approver.slice(0, approver.indexOf(':')), approver.slice(approver.indexOf(':') + 1)];
   if (entry.actor.is !== 'party') return kind === entry.actor.is && name === entry.actor.name;
@@ -543,6 +621,8 @@ async function approverMaySend(
         eq(assignments.contractorPartyId, name),
         isNull(assignments.releasedAt),
         eq(jobs.customerPartyId, toPartyId),
+        eq(assignments.role, 'lead'),
+        ...(jobId ? [eq(jobs.id, jobId)] : []),
       ),
     )
     .limit(1);
@@ -652,7 +732,7 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
 
 /**
  * A message to a customer that the provider did not take. A guard refusal never reaches here: it is
- * returned before a turn is sent. A notice to a handyman is his, and is not Ben's card.
+ * returned before a turn is sent. A handyman's undelivered notice also needs Ben's attention.
  */
 async function noteUndelivered(
   scope: BusinessScope,
@@ -665,13 +745,13 @@ async function noteUndelivered(
     by: Actor;
   },
 ): Promise<void> {
-  if (!input.sender || input.sender === 'system.handyman_notice') return;
+  if (!input.sender) return;
   const refusal = input.refusal && EXCEPTION_REASON.test(input.refusal) ? input.refusal : 'delivery_failed';
   await raiseMessageUnsent(scope, {
     jobId: input.jobId,
     conversationId: input.conversationId,
     key: input.turnId,
-    refusal,
+    refusal: input.sender === 'system.handyman_notice' ? `handyman_notice_${refusal}` : refusal,
     by: input.by,
   });
 }

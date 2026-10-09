@@ -166,3 +166,10 @@ export const APPROVED_TEMPLATES: Readonly<Record<string, ApprovedTemplate>> = {
 };
 export const APPROVED_TEMPLATE_SETTING = 'comms.approved_templates';
 export const CONTENT_SID = /^HX[0-9a-f]{32}$/i;
+
+/** Proposed utility copy. It has no default SID and cannot send until approval is configured. */
+export const HANDYMAN_NOTICE_COPY = {
+  body: 'Handy Services job update: {{1}}\nJob: {{2}}\nArea: {{3}}\nOpen the job in your app: {{4}}\nView the details in your Handy Services app.',
+  category: 'utility',
+  variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
+} as const;

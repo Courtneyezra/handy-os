@@ -39,6 +39,7 @@ import { randomUUID } from 'node:crypto';
 import {
   attributeTurnToJob,
   conversationControl,
+  setConversationControl,
   heldForJob,
   holdForWhichJob,
   linkConversationJob,
@@ -281,7 +282,16 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
 
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
+  if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
+  const control = await conversationControl(scope, row.conversationId);
+  if (control.control === 'handyman' && live.length === 0)
+    await setConversationControl(scope, {
+      conversationId: row.conversationId,
+      control: 'desk',
+      by: DESK_INTAKE,
+      at: now,
+    });
   const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
   const leaseEnds = handed?.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
@@ -402,6 +412,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
       })
     ).jobId;
   await linkConversationJob(scope, { conversationId: row.conversationId, jobId, by: DESK_INTAKE });
+  file.contactJobId = jobId;
   for (const turn of burst) {
     await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: DESK_INTAKE });
   }
@@ -764,7 +775,8 @@ async function syncControl(
 ): Promise<void> {
   const party = partyOf(file, partyId);
   if (!party) return;
-  const { control, by, since } = await conversationControl(scope, conversationId);
+  const { control, by, since, revision } = await conversationControl(scope, conversationId);
+  file.contactRevision = revision;
   if (control !== 'human') {
     delete party.control;
     return;

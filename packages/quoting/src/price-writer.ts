@@ -50,7 +50,12 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseOutsideGuardrails, raiseReceiptToCheck, resolveException } from '@handy-os/desk';
+import {
+  raiseOutsideGuardrails,
+  raiseReceiptToCheck,
+  resolveException,
+  resolveAcceptedReviews,
+} from '@handy-os/desk';
 import {
   checkEnvelope,
   depositFor,
@@ -177,6 +182,7 @@ interface LineToWrite {
 }
 
 interface VersionToWrite {
+  at?: Date;
   id: string;
   quoteId: string;
   jobId: string;
@@ -211,8 +217,9 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     supersedesVersionId: v.supersedesVersionId,
     scopeVersion: v.scopeVersion,
     createdBy: v.createdBy,
+    ...(v.at ? { createdAt: v.at } : {}),
     approvedBy: v.approvedBy,
-    approvedAt: v.approvedBy ? new Date() : null,
+    approvedAt: v.approvedBy ? (v.at ?? new Date()) : null,
     envelopeCheck: v.envelope?.check ?? null,
     envelopeBreaches: v.envelope?.breaches ?? [],
     engineTotalPence: v.engineTotalPence,
@@ -228,7 +235,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     pricing: v.pricing,
     messaging: v.messaging,
   });
-  const about = { jobId: v.jobId };
+  const about = { jobId: v.jobId, ...(v.at ? { occurredAt: v.at } : {}) };
   const summary = { quoteId: v.quoteId, versionNo: v.versionNo, totalPence: totals.finalPricePence };
   if (v.status === 'draft') {
     await appendEvent(scope, {
@@ -1267,7 +1274,7 @@ export async function approveOrEditQuote(
         .set({
           status: 'approved',
           approvedBy: by,
-          approvedAt: new Date(),
+          approvedAt: now,
           envelopeCheck: envelope.check,
           envelopeBreaches: envelope.breaches,
         })
@@ -1291,6 +1298,7 @@ export async function approveOrEditQuote(
         await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
       }
       await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
+      await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
       return {
         quoteId: base.quoteId,
         jobId: base.jobId,
@@ -1328,6 +1336,7 @@ export async function approveOrEditQuote(
       supersedesVersionId: base.id,
       scopeVersion: base.scopeVersion,
       createdBy: by,
+      at: now,
       // He stood behind an offer. A held version has nobody behind it until the operator decides.
       approvedBy: written === 'held' ? null : by,
       envelope,
@@ -1377,6 +1386,7 @@ export async function approveOrEditQuote(
         });
       }
     }
+    await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
     return {
       quoteId: base.quoteId,
       jobId: base.jobId,

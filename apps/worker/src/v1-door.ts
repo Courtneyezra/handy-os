@@ -183,11 +183,11 @@ export function createV1Door(
 ): JourneyDoor {
   const providers: FakeProviders = createFakeProviders();
   const notifier = createFakeNotifier();
-  const gateNotifier = createHandymanNotifier(db, providers);
   const handymanPhones = new Map<string, string>();
   const voice = createFakeVoiceProvider();
   const clock = { ms: TUESDAY };
   const now = () => new Date(clock.ms);
+  const gateNotifier = createHandymanNotifier(db, providers, now);
   const bridge = { publicBaseUrl: 'https://api.handy.example.invalid', voice, providers };
   let currentText = '';
   let benReplies = 0;
@@ -287,13 +287,18 @@ export function createV1Door(
 
   // Delivery fixtures need a session because no handyman template is approved.
   const openHandymanSession = (phone: string) =>
-    receiveMessage(db, business, {
-      channel: 'whatsapp',
-      from: `whatsapp:${phone}`,
-      to: `whatsapp:${business.businessPhone}`,
-      body: 'Ready for job updates.',
-      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
-    });
+    receiveMessage(
+      db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Ready for job updates.',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
 
   const customer = async (text: string, channel: 'whatsapp' | 'sms' | 'email' | 'form'): Promise<void> => {
     if (channel === 'email') throw new Error('the door does not play email');
@@ -445,6 +450,78 @@ export function createV1Door(
       handymanPhones.set(partyId, phone);
     }
     for (const phone of handymanPhones.values()) await openHandymanSession(phone);
+  };
+
+  /** Step-8 seam journeys use an actual offer and the production notifier, with fake approval only in the fixture. */
+  const prepareAcceptedContact = async (journey: Journey): Promise<void> => {
+    await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
+    handymanPhones.clear();
+    const phone = nextPhone();
+    play.partyId = await withBusiness(db, business, async (scope) => {
+      const partyId = await createParty(scope, {
+        displayName: journey.persona.name,
+        createdFrom: 'staff',
+        by: FIXTURE,
+      });
+      await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'test',
+        by: FIXTURE,
+      });
+      for (const [key, value] of Object.entries({
+        'app.public_origin': 'https://app.example.invalid',
+        'comms.approved_templates':
+          journey.fixture === 'cold-offer-approved'
+            ? { handy_handyman_notice: { id: `HX${'8'.repeat(32)}`, approved: true } }
+            : {},
+      })) {
+        const [existing] = await scope.tx
+          .select({ id: schema.settings.id })
+          .from(schema.settings)
+          .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
+        const id = existing?.id ?? randomUUID();
+        if (existing)
+          await scope.tx
+            .update(schema.settings)
+            .set({ value, changedBy: FIXTURE })
+            .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
+        else
+          await scope.tx
+            .insert(schema.settings)
+            .values({ id, businessId: scope.businessId, key, value, changedBy: FIXTURE });
+        await appendEvent(scope, {
+          type: 'setting.changed',
+          actor: FIXTURE,
+          subjectId: id,
+          payload: { key },
+          idempotencyKey: `v1:setting:${randomUUID()}`,
+        });
+      }
+      return partyId;
+    });
+    play.phone = phone;
+    const skill = `v1_${randomUUID().slice(0, 8)}`;
+    const handyman = await addTestHandyman(db, business, { skills: [skill], now: now() });
+    const workerPhone = nextPhone();
+    await withBusiness(db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId: handyman,
+        address: { kind: 'phone_e164', value: workerPhone },
+        source: 'test',
+        by: FIXTURE,
+      }),
+    );
+    handymanPhones.set(handyman, workerPhone);
+    if (journey.fixture === 'accepted-contact') await openHandymanSession(workerPhone);
+    play.jobId = await addTestJob(db, business, {
+      customerPartyId: play.partyId,
+      skills: [skill],
+      priced: true,
+    });
+    await withBusiness(db, business, (scope) =>
+      startOfferChain(scope, { jobId: play.jobId!, by: DESK }, now()),
+    );
   };
 
   const prepareDraft = async (existingJobId?: string): Promise<void> => {
@@ -1057,6 +1134,7 @@ export function createV1Door(
   };
 
   const observe = async (
+    journey: Journey,
     started: number,
     sentAt: number,
     emailAt: number,
@@ -1134,10 +1212,15 @@ export function createV1Door(
     const fees = play.jobId
       ? await withBusiness(db, business, (scope) => invoiceFeePence(scope, play.jobId!))
       : 0;
-    const handymanNotified = wiresSince(sentAt, emailAt).some(
-      (wire) =>
-        wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
-        /now booked for/i.test(wire.body),
+    const handymanNotified = wiresSince(sentAt, emailAt).some((wire) =>
+      journey.fixture === 'cold-offer-approved' ||
+      journey.fixture === 'cold-offer-held' ||
+      journey.fixture === 'accepted-contact'
+        ? [...handymanPhones.values()].some((phone) =>
+            wire.to.replaceAll(/\D/g, '').endsWith(phone.replaceAll(/\D/g, '')),
+          )
+        : wire.to.replaceAll(/\D/g, '').endsWith(business.contractorPhone.replaceAll(/\D/g, '')) &&
+          /now booked for/i.test(wire.body),
     );
     const pack = play.jobId
       ? (
@@ -1225,6 +1308,12 @@ export function createV1Door(
       currentText = '';
       if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
       if (journey.fixture === 'offer-chain') await prepareOffers();
+      else if (
+        journey.fixture === 'cold-offer-approved' ||
+        journey.fixture === 'cold-offer-held' ||
+        journey.fixture === 'accepted-contact'
+      )
+        await prepareAcceptedContact(journey);
       else if (journey.fixture === 'draft-quote') await prepareDraft();
       else if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
@@ -1263,7 +1352,7 @@ export function createV1Door(
         if (!call || call.to !== '+441632960811' || call.from !== business.businessPhone)
           throw new Error('the accepted call offer did not ring Ben from the business number');
       }
-      return observe(started, sentAt, emailAt, noticeAt);
+      return observe(journey, started, sentAt, emailAt, noticeAt);
     },
   };
 }

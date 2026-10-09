@@ -1,0 +1,517 @@
+/** V1 step 8 scripted journeys: real services and queue handlers, invented people, no model or wire. */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  conversationControl,
+  conversationOf,
+  deliveryReported,
+  notifyHandyman,
+  receiveMessage,
+  sendHandymanMessage,
+  placeAssignedCall,
+  sendMessage,
+} from '@handy-os/comms';
+import { createFakeProviders, createFakeVoiceProvider } from '@handy-os/comms/testing';
+import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { listOpenExceptions, type DeskLike } from '@handy-os/desk';
+import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
+import { createFakePaymentProvider } from '@handy-os/money';
+import {
+  respondToOffer,
+  startOfferChain,
+  reassignAcceptedJob,
+  reviewAcceptedAssignment,
+} from '@handy-os/orchestration';
+import { addTestHandyman, addTestJob, createFakeNotifier } from '@handy-os/orchestration/testing';
+import { approveOrEditQuote, loadCurrentQuoteVersions } from '@handy-os/quoting';
+import { OFFICE_HOURS, addWorkingMinutes } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import { createHandymanNotifier } from './handyman-notifier';
+import { queueHandlers } from './handlers';
+import { handleInboundTurn } from './desk-intake';
+
+const TEST = systemActor('step8-test');
+const NOW = new Date('2026-10-09T16:30:00Z'); // Friday 17:30 UK: two office hours end Monday 09:30.
+const SID = `HX${'8'.repeat(32)}`;
+let t: TestDatabase;
+let business: SeededBusiness;
+let serial = 840;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+});
+afterAll(() => t.close());
+const inside = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
+async function setting(key: string, value: unknown) {
+  await inside(async (scope) => {
+    const [existing] = await scope.tx
+      .select({ id: schema.settings.id })
+      .from(schema.settings)
+      .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
+    const id = existing?.id ?? randomUUID();
+    if (existing)
+      await scope.tx
+        .update(schema.settings)
+        .set({ value, changedBy: TEST })
+        .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
+    else
+      await scope.tx
+        .insert(schema.settings)
+        .values({ id, businessId: scope.businessId, key, value, changedBy: TEST });
+    await appendEvent(scope, {
+      type: 'setting.changed',
+      actor: TEST,
+      subjectId: id,
+      payload: { key },
+      idempotencyKey: `test:setting:${randomUUID()}`,
+    });
+  });
+}
+async function fixture() {
+  const phone = `+447700900${serial++}`;
+  const customer = await inside(async (scope) => {
+    const id = await createParty(scope, { displayName: 'Invented Customer', createdFrom: 'staff', by: TEST });
+    await addIdentifier(scope, {
+      partyId: id,
+      address: { kind: 'phone_e164', value: phone },
+      source: 'test',
+      by: TEST,
+    });
+    return id;
+  });
+  const skill = `test_${randomUUID()}`;
+  const handyman = await addTestHandyman(t.db, business, { skills: [skill], now: NOW });
+  const next = await addTestHandyman(t.db, business, { skills: [skill], now: NOW });
+  const handymanPhone = `+447700900${serial++}`;
+  await inside((scope) =>
+    addIdentifier(scope, {
+      partyId: handyman,
+      address: { kind: 'phone_e164', value: handymanPhone },
+      source: 'test',
+      by: TEST,
+    }),
+  );
+  const jobId = await addTestJob(t.db, business, {
+    customerPartyId: customer,
+    skills: [skill],
+    priced: true,
+  });
+  const candidates = [handyman, next].map((contractorPartyId) => ({
+    contractorPartyId,
+    skills: [skill],
+    distanceMiles: 1,
+    firstFreeDay: '2026-10-12',
+    freeDays: 2,
+  }));
+  const match = async (_scope: BusinessScope, query: { exclude?: readonly string[] }) =>
+    candidates.filter((c) => !query.exclude?.includes(c.contractorPartyId));
+  const step = await inside((scope) => startOfferChain(scope, { jobId, by: TEST }, NOW, { match }));
+  if (step.outcome !== 'offered') throw new Error('fixture needs an offer');
+  const principal = (id: string) => inside((scope) => loadPrincipal(scope, id));
+  const answer = async (response: 'accepted' | 'declined') =>
+    inside(async (scope) =>
+      respondToOffer(
+        scope,
+        { offerId: step.offerId, response, by: (await loadPrincipal(scope, handyman))! },
+        NOW,
+        { match },
+      ),
+    );
+  const writes = async (words: string) => {
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: phone,
+        to: business.businessPhone,
+        body: words,
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => NOW },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error('fixture needs a recorded turn');
+    return arrived;
+  };
+  const notice = {
+    jobId,
+    contractorPartyId: handyman,
+    kind: 'offer' as const,
+    idempotencyKey: `offer.notify:${step.offerId}`,
+  };
+  return {
+    customer,
+    phone,
+    handyman,
+    handymanPhone,
+    next,
+    jobId,
+    step,
+    answer,
+    writes,
+    principal,
+    notice,
+    match,
+  };
+}
+const refusesDesk: DeskLike = {
+  handleTurn: async () => {
+    throw new Error('no AI after acceptance');
+  },
+  clockPass: async () => {
+    throw new Error('no clock');
+  },
+};
+const cards = () => inside((scope) => listOpenExceptions(scope));
+
+describe('V1: cold-window notices are delivered or visibly held for Ben', () => {
+  it.each([undefined, SID, { id: SID, approved: false }, { id: 'bad', approved: true }])(
+    'holds unapproved or invalid configuration %j without SMS',
+    async (configured) => {
+      await setting('app.public_origin', 'https://app.example.invalid');
+      await setting('comms.approved_templates', configured ? { handy_handyman_notice: configured } : {});
+      const f = await fixture();
+      const providers = createFakeProviders(randomUUID());
+      const notifier = createHandymanNotifier(t.db, providers);
+      const notice = {
+        businessId: business.businessId,
+        offerId: f.step.offerId,
+        expiresAt: f.step.expiresAt,
+        ...f.notice,
+      };
+      expect(await notifier.offerMade(notice)).toBe('held');
+      expect(await notifier.offerMade(notice)).toBe('held');
+      expect(providers.messaging.sent).toEqual([]);
+      expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(1);
+      expect((await cards()).find((card) => card.jobId === f.jobId)?.reason).toBe('message_unsent');
+    },
+  );
+
+  it('uses approved operational copy and configured SID once, then exposes a failed delivery to Ben', async () => {
+    await setting('app.public_origin', 'https://app.example.invalid');
+    await setting('comms.approved_templates', { handy_handyman_notice: { id: SID, approved: true } });
+    const f = await fixture();
+    const providers = createFakeProviders('step8');
+    const result = await notifyHandyman(t.db, business, f.notice, { providers, now: () => NOW });
+    expect(result.outcome).toBe('sent');
+    const wire = providers.messaging.sent[0]!;
+    expect(wire).toMatchObject({
+      channel: 'whatsapp',
+      template: {
+        id: SID,
+        variables: {
+          '1': 'A job has been offered to you.',
+          '2': 'Test job',
+          '3': 'Nottingham',
+          '4': `https://app.example.invalid/jobs/${f.jobId}`,
+        },
+      },
+    });
+    expect(wire.body).not.toMatch(/£|2 Test Street/);
+    await notifyHandyman(t.db, business, f.notice, { providers, now: () => NOW });
+    expect(providers.messaging.sent).toHaveLength(1);
+    await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: wire.id, status: 'failed', code: 63016 },
+      { providers, now: () => NOW },
+    );
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect((await cards()).find((card) => card.jobId === f.jobId)).toMatchObject({
+      kind: 'message_unsent',
+      context: { refusal: 'handyman_notice_window_shut' },
+    });
+  });
+
+  it('holds missing providers and immediate failure, including quote notices', async () => {
+    const f = await fixture();
+    await f.answer('accepted');
+    const handlers = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments: createFakePaymentProvider(),
+      providers: null,
+    });
+    await handlers['handyman.notify'](
+      {
+        id: randomUUID(),
+        businessId: business.businessId,
+        type: 'handyman.notify',
+        attempt: 1,
+        payload: {
+          jobId: f.jobId,
+          contractorPartyId: f.handyman,
+          kind: 'quote_to_approve',
+          subjectId: randomUUID(),
+        },
+      },
+      NOW,
+    );
+    expect((await cards()).find((card) => card.jobId === f.jobId)).toMatchObject({
+      context: { refusal: 'handyman_notice_providers_unconfigured' },
+    });
+    const providers = createFakeProviders(randomUUID());
+    providers.messaging.failNext('whatsapp', f.handymanPhone, 63007);
+    expect(await notifyHandyman(t.db, business, f.notice, { providers, now: () => NOW })).toMatchObject({
+      outcome: 'failed',
+    });
+    expect(providers.messaging.sent).toEqual([]);
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(2);
+  });
+});
+
+describe('V1: accepted contact has one voice and Ben can step in', () => {
+  it('transfers both directions once before booking; stale AI cannot send', async () => {
+    const f = await fixture();
+    const first = await f.writes('Here are the details.');
+    const oldRevision = await inside((scope) => conversationControl(scope, first.conversationId));
+    const accepted = await f.answer('accepted');
+    expect(accepted).toMatchObject({ changed: true });
+    expect(await f.answer('accepted')).toMatchObject({ changed: false });
+    expect(await inside((scope) => conversationOf(scope, f.customer))).toMatchObject({ control: 'handyman' });
+    const reply = await f.writes('Can we talk about the tap?');
+    expect(
+      await handleInboundTurn(t.db, business, reply.turnId, {
+        desk: refusesDesk,
+        now: () => NOW,
+        quietMs: 0,
+      }),
+    ).toMatchObject({ outcome: 'routed', contractorPartyId: f.handyman });
+    const providers = createFakeProviders(randomUUID());
+    const stale = {
+      sender: 'agent.desk' as const,
+      approver: agentActor('desk'),
+      toPartyId: f.customer,
+      body: 'An old draft.',
+      runId: 'step8-stale',
+      idempotencyKey: 'step8-stale',
+      contactRevision: oldRevision.revision,
+    };
+    expect(await sendMessage(t.db, business, stale, { providers, now: () => NOW })).toMatchObject({
+      outcome: 'refused',
+      reason: 'person_in_control',
+    });
+    expect(
+      await sendHandymanMessage(
+        t.db,
+        business,
+        {
+          jobId: f.jobId,
+          contractorPartyId: f.handyman,
+          text: 'Happy to help with the tap.',
+          idempotencyKey: 'step8-human',
+        },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'sent' });
+    // The approved quote link remains deliverable under assigned contact.
+    expect(
+      await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'system.quote',
+          approver: systemActor('quote'),
+          toPartyId: f.customer,
+          body: 'Your approved quote link.',
+          jobId: f.jobId,
+          idempotencyKey: 'step8-quote',
+        },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'sent' });
+    await f.answer('declined');
+    expect(await inside((scope) => conversationOf(scope, f.customer))).toMatchObject({ control: 'desk' });
+    expect(
+      await sendMessage(
+        t.db,
+        business,
+        { ...stale, idempotencyKey: 'step8-stale-after-return' },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'refused', reason: 'person_in_control' });
+    expect(
+      await sendHandymanMessage(
+        t.db,
+        business,
+        { jobId: f.jobId, contractorPartyId: f.handyman, text: 'Old handyman.', idempotencyKey: 'step8-old' },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'absent' });
+  });
+
+  it('reassigns atomically and preserves Ben’s explicit takeover', async () => {
+    const f = await fixture();
+    await f.writes('Details.');
+    await f.answer('accepted');
+    const operator = (await f.principal(business.parties.operator))!;
+    await inside((scope) =>
+      reassignAcceptedJob(scope, { jobId: f.jobId, contractorPartyId: f.next, by: operator }, NOW),
+    );
+    const reply = await f.writes('Which day works?');
+    expect(
+      await handleInboundTurn(t.db, business, reply.turnId, {
+        desk: refusesDesk,
+        now: () => NOW,
+        quietMs: 0,
+      }),
+    ).toMatchObject({ outcome: 'routed', contractorPartyId: f.next });
+    const providers = createFakeProviders(randomUUID());
+    expect(
+      await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'desk.human_reply',
+          approver: partyActor(operator.partyId),
+          toPartyId: f.customer,
+          jobId: f.jobId,
+          body: 'Ben here, I can help.',
+          idempotencyKey: 'step8-ben-reply',
+        },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'sent' });
+    await inside((scope) =>
+      reassignAcceptedJob(scope, { jobId: f.jobId, contractorPartyId: f.handyman, by: operator }, NOW),
+    );
+    expect(await inside((scope) => conversationOf(scope, f.customer))).toMatchObject({ control: 'human' });
+    expect(
+      await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'contractor.message',
+          approver: partyActor(f.handyman),
+          toPartyId: f.customer,
+          body: 'I cannot interrupt Ben.',
+          jobId: f.jobId,
+          idempotencyKey: 'step8-ben-owner',
+        },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'refused', reason: 'person_in_control' });
+    expect(providers.messaging.sent).toHaveLength(1);
+    expect(
+      await placeAssignedCall(
+        t.db,
+        (await f.principal(f.handyman))!,
+        { jobId: f.jobId },
+        {
+          voice: createFakeVoiceProvider(),
+          providers,
+          publicBaseUrl: 'https://api.example.invalid',
+          now: () => NOW,
+        },
+      ),
+    ).toMatchObject({ ok: false, reason: 'forbidden' });
+  });
+});
+
+describe('V1: accepted review deadline assists Ben within working hours', () => {
+  it('reaches Ben once after two office hours, and quote review clears the card', async () => {
+    const f = await fixture();
+    const accepted = await f.answer('accepted');
+    if (accepted.response !== 'accepted') throw new Error('expected acceptance');
+    const due = addWorkingMinutes(NOW, 120, OFFICE_HOURS);
+    expect(due.toISOString()).toBe('2026-10-12T08:30:00.000Z');
+    const [queued] = await t.admin<{ run_at: Date }>(
+      "select run_at from queue.jobs where type = $1 and payload->>'assignmentId' = $2",
+      ['assignment.review', accepted.assignmentId],
+    );
+    expect(queued?.run_at).toEqual(due);
+    expect(await inside((scope) => reviewAcceptedAssignment(scope, accepted.assignmentId, NOW))).toBe(
+      'deferred',
+    );
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    const handlers = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments: createFakePaymentProvider(),
+    });
+    const work = {
+      id: randomUUID(),
+      businessId: business.businessId,
+      type: 'assignment.review' as const,
+      attempt: 1,
+      payload: { assignmentId: accepted.assignmentId },
+    };
+    await handlers['assignment.review'](work, due);
+    await handlers['assignment.review'](work, due);
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(1);
+    expect((await cards()).find((card) => card.jobId === f.jobId)).toMatchObject({
+      reason: 'accepted_offer_review',
+      assignee: 'desk',
+    });
+    const version = (await inside((scope) => loadCurrentQuoteVersions(scope, [f.jobId]))).get(f.jobId)!;
+    await approveOrEditQuote(
+      t.db,
+      business,
+      { versionId: version.id, byPartyId: f.handyman, edit: { lines: [] } },
+      due,
+    );
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    expect(await inside((scope) => reviewAcceptedAssignment(scope, accepted.assignmentId, due))).toBe(
+      'skipped',
+    );
+  });
+
+  it('counts a quote edit as review before the deadline', async () => {
+    const f = await fixture();
+    const accepted = await f.answer('accepted');
+    if (accepted.response !== 'accepted') throw new Error('expected acceptance');
+    const version = (await inside((scope) => loadCurrentQuoteVersions(scope, [f.jobId]))).get(f.jobId)!;
+    const [line] = await inside((scope) =>
+      scope.tx
+        .select({ key: schema.quoteLines.lineKey })
+        .from(schema.quoteLines)
+        .where(
+          and(
+            eq(schema.quoteLines.businessId, scope.businessId),
+            eq(schema.quoteLines.quoteVersionId, version.id),
+          ),
+        ),
+    );
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: version.id,
+        byPartyId: f.handyman,
+        edit: { lines: [{ lineKey: line!.key, minutes: 75 }] },
+      },
+      new Date(NOW.getTime() + 10 * 60_000),
+    );
+    expect(
+      await inside((scope) =>
+        reviewAcceptedAssignment(scope, accepted.assignmentId, addWorkingMinutes(NOW, 120, OFFICE_HOURS)),
+      ),
+    ).toBe('skipped');
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+  });
+
+  it('skips released work and defers a delayed weekend run to office opening', async () => {
+    const f = await fixture();
+    const accepted = await f.answer('accepted');
+    if (accepted.response !== 'accepted') throw new Error('expected acceptance');
+    expect(
+      await inside((scope) =>
+        reviewAcceptedAssignment(scope, accepted.assignmentId, new Date('2026-10-17T12:00:00Z')),
+      ),
+    ).toBe('deferred');
+    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    await f.answer('declined');
+    expect(
+      await inside((scope) =>
+        reviewAcceptedAssignment(scope, accepted.assignmentId, new Date('2026-10-19T09:00:00Z')),
+      ),
+    ).toBe('skipped');
+  });
+});

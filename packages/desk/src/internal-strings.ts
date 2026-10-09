@@ -136,6 +136,8 @@ type Variant<U, K> = Extract<U, { kind: K }>;
 const slotIds = (a: ApproverSlot): Handles => [a.id, a.kind === 'rules' ? a.then.id : null];
 
 export const CASE_FILE: Census<CaseFile> = {
+  contactRevision: { kind: 'minted', why: 'the persisted contact-control event id' },
+  contactJobId: { kind: 'minted', why: 'the job this desk turn addresses' },
   id: { kind: 'minted', why: "the case file's own id" },
   openedAt: { kind: 'value', why: 'a time' },
   parties: { kind: 'nested', why: 'PARTY' },

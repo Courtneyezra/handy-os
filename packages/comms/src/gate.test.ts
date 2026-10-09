@@ -985,7 +985,7 @@ describe('what the provider reports afterwards', () => {
     expect(wires(switchedOff.phone)).toEqual(['whatsapp']);
   });
 
-  it('a message the provider did not take reaches Ben, and a refusal or a handyman notice does not', async () => {
+  it('an undelivered customer or handyman message reaches Ben; customer guard refusals do not', async () => {
     const customer = await whatsappCustomer();
     const jobId = seeded.first.jobId;
     providers.messaging.failNext('whatsapp', customer.phone, 63007);
@@ -1002,7 +1002,7 @@ describe('what the provider reports afterwards', () => {
     expect((await send(reply(customer.partyId, { jobId, body: '   ' }))).outcome).toBe('refused');
     expect(await cardFor(failed.turnId)).toHaveLength(1);
 
-    // The fake keeps refusing this number, so the notice fails on the wire and still raises nothing.
+    // A failed handyman notice also reaches Ben, explicitly identified as his notice.
     const notice = await send(
       reply(customer.partyId, {
         jobId,
@@ -1012,7 +1012,7 @@ describe('what the provider reports afterwards', () => {
     );
     expect(notice.outcome).toBe('failed');
     if (notice.outcome !== 'failed') return;
-    expect(await cardFor(notice.turnId)).toEqual([]);
+    expect(await cardFor(notice.turnId)).toEqual([{ refusal: 'handyman_notice_sender_misconfigured' }]);
 
     const next = await whatsappCustomer();
     const sent = await send(reply(next.partyId, { jobId }));

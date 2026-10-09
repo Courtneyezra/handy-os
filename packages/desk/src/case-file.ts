@@ -774,6 +774,10 @@ export interface StageChange {
 }
 
 export interface CaseFile {
+  /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
+  contactRevision?: string;
+  /** The job this prepared desk turn addresses, including a new enquiry beside an existing visit. */
+  contactJobId?: string;
   id: string;
   openedAt: string;
   parties: Party[];

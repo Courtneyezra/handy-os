@@ -62,6 +62,7 @@ export {
   OfferStillOpenError,
   offerClockAt,
   respondToOffer,
+  reassignAcceptedJob,
   startOfferChain,
   startDraftOfferChain,
   unassignedJobs,
@@ -72,6 +73,7 @@ export {
   type UnassignedJob,
 } from './offers';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
+export { reviewAcceptedAssignment } from './accepted-review';
 export { DEFAULT_OFFER_CLOCK, DEFAULT_OFFER_TIMEOUT_MINUTES, readDayPlanSettings } from './settings';
 export {
   confirmJobFile,

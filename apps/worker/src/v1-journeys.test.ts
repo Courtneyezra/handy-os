@@ -16,6 +16,9 @@ import { createV1Door } from './v1-door';
 const PLAYED = [
   'fresh-enquiry-job-pack',
   'fresh-enquiry-unplaced-location',
+  'cold-window-handyman-notice',
+  'cold-window-handyman-notice-held-for-ben',
+  'accepted-offer-contact-and-review',
   'web-form-lead',
   'lead-to-handyman-approved-quote',
   'date-change',

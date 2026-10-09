@@ -174,6 +174,9 @@ export const JOURNEY_FIXTURES = [
   'quote-page',
   'rebooking',
   'booked-job',
+  'cold-offer-approved',
+  'cold-offer-held',
+  'accepted-contact',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 

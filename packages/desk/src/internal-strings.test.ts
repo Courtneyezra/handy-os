@@ -563,6 +563,8 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     by: x('Restored.by'),
   };
   const file: CaseFile = {
+    contactRevision: x('CaseFile.contactRevision'),
+    contactJobId: x('CaseFile.contactJobId'),
     id: x('CaseFile.id'),
     openedAt: x('CaseFile.openedAt'),
     parties: [party],

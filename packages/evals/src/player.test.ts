@@ -140,6 +140,9 @@ describe('the V1 journeys', () => {
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
         'ben-manual-quote-to-deposit',
+        'accepted-offer-contact-and-review',
+        'cold-window-handyman-notice',
+        'cold-window-handyman-notice-held-for-ben',
         'balance-invoice-close-recorded-on-property',
         'booking-from-handyman-diary',
         'complaint',

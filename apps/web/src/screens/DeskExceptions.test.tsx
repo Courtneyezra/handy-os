@@ -46,6 +46,33 @@ const cards = () => {
 const part = (card: HTMLElement, term: string) => within(card).getByText(term).closest('div')!;
 
 describe('the exceptions queue', () => {
+  it('identifies an undelivered handyman notice without claiming the customer was messaged', async () => {
+    const unsent: ExceptionItem = {
+      id: 'message_unsent:worker-1',
+      kind: 'message_unsent',
+      job: job(9),
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 40,
+      assignee: 'desk',
+      reason: 'handyman_notice_window_shut',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unsent] }) } });
+    expect(await screen.findByText(/A job notice to the handyman could not be delivered/)).toBeVisible();
+    expect(screen.getByText('He may not have seen the job update.')).toBeVisible();
+    expect(screen.queryByText('The customer has not had it.')).toBeNull();
+  });
+
+  it('lets Ben place or reoffer an accepted job held for review', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [{ ...held, reason: 'accepted_offer_review' }] }),
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Assign' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Offer it round again' })).toBeVisible();
+  });
   it('lists what needs him in the order it came, numbered, saying how long each has waited', async () => {
     renderApp({
       answers: {

@@ -42,6 +42,20 @@ The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public ke
 
 ## What is ready, and what is not
 
+Handyman notices use session text while WhatsApp is open. The proposed `handy_handyman_notice`
+utility copy has no default ContentSid and remains unsent outside that window until Meta approves
+that exact copy. After approval, configure the business setting `comms.approved_templates` with
+`{ "handy_handyman_notice": { "id": "<approved HX ContentSid>", "approved": true } }` and set
+`app.public_origin` to the HTTPS app origin. Merely entering a SID does not attest approval.
+Missing approval, origin, providers, refusal or delivery failure puts the notice on Ben's queue;
+closed-window free text is never sent as SMS. No template submission is performed by the worker.
+
+Customer contact transfers to the lead in the offer-acceptance transaction, before booking.
+Ben's own desk reply takes over that contact. Declining accepted work before customer acceptance,
+or Ben reoffering an unreviewed accepted job, releases the lead and returns contact cleanly.
+An unreviewed assignment reaches Ben after two hours counted Monday–Friday, 08:00–18:00 UK time.
+The reminder is assistance on Ben's queue; it sends no general nudge and applies no penalty.
+
 Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again.
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. Contractor payouts remain unavailable. See the Stripe card payments section below.
