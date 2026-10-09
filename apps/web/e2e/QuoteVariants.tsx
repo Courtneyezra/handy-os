@@ -248,6 +248,32 @@ const css = `
 .q-link[disabled]{opacity:.35;cursor:default}
 .q-paper .q-tap{min-height:44px}
 .q-paper .q-tap:focus-visible{outline:3px solid var(--navy)}
+.q-track.q-locked{overflow-x:hidden;scroll-snap-type:none}
+.q-dragging{position:relative;z-index:3;cursor:grabbing}
+.q-stamp{position:absolute;top:70px;z-index:5;padding:6px 14px;border-radius:10px;border:3px solid;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;pointer-events:none}
+.q-stamp.ok{left:20px;color:#4ade80;border-color:#4ade80;transform:rotate(-12deg)}
+.q-stamp.unsure{right:20px;color:var(--amber-400);border-color:var(--amber-400);transform:rotate(12deg)}
+.q-strip.q-taps .q-strack{overflow-x:hidden;scroll-snap-type:none}
+.q-strip.q-taps .q-sdots{display:none}
+.q-tapzone{position:absolute;top:0;bottom:0;width:50%;z-index:1;border:0;padding:0;background:none;cursor:pointer}
+.q-tapzone.left{left:0}.q-tapzone.right{right:0}
+.q-tapzone:disabled{cursor:default}
+.q-tapzone:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
+.q-sbars{position:absolute;left:10px;right:10px;top:6px;z-index:2;display:flex;gap:4px;pointer-events:none}
+.q-sbars i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.4)}
+.q-sbars i.on{background:var(--white)}
+.q-strip.q-taps .q-expand{top:14px}
+.q-strip.q-taps .q-scount{top:14px}
+.q-dotbtn{width:28px;height:44px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:none;cursor:pointer}
+.q-dotbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:-4px;border-radius:8px}
+.q-topbar-lean .q-dots{gap:0}
+.q-split3{align-items:center;gap:8px}
+.q-split3 .q-unsure{flex:0 0 120px}
+.q-split3 .hs-btn{flex:1 1 auto;min-width:0;white-space:nowrap;font-size:18px}
+.q-undo{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:var(--slate-800);color:var(--slate-200);cursor:pointer}
+.q-undo:disabled{opacity:.35;cursor:default}
+.q-undo svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.q-undo:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-track{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
 .q-slide{flex:none;width:100%;box-sizing:border-box;min-width:0;scroll-snap-align:start;overflow-y:auto}
 .q-mchip{display:inline-flex;align-items:center;gap:4px;background:var(--slate-700);border-radius:var(--radius-pill);padding:0 2px;font-size:13px}
@@ -385,8 +411,8 @@ const css = `
 .q-topicon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .q-topicon:focus-visible{outline:3px solid var(--amber-400);outline-offset:-2px}
 .q-badge{position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--amber-400);box-shadow:0 0 0 2px var(--slate-900)}
-.q-strip.q-tall{height:clamp(150px,25dvh,240px)}
-.q-fixes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.q-strip.q-tall{height:clamp(140px,21dvh,240px)}
+.q-fixes{display:flex;flex-wrap:wrap;gap:6px}
 .q-fixes button{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:1px solid var(--slate-600);background:none;color:var(--slate-200);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .q-fixes button[aria-checked="true"]{background:var(--white);border-color:var(--white);color:var(--slate-900)}
 .q-fixes small{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:var(--amber-400);color:var(--slate-900)}
@@ -801,6 +827,7 @@ function PhotoStrip({
   tall,
   said,
   focus,
+  taps,
 }: {
   items: Media[];
   title: string;
@@ -809,6 +836,8 @@ function PhotoStrip({
   said?: () => void;
   /** Jump to a photo: `n` changes on each request so the same photo can be asked for twice. */
   focus?: { i: number; n: number };
+  /** Tap the left or right half to step through, with bars on top; the swipe is left for deciding. */
+  taps?: boolean;
 }) {
   const strack = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -824,7 +853,7 @@ function PhotoStrip({
       </div>
     );
   return (
-    <div className={`q-strip${tall ? ' q-tall' : ''}`}>
+    <div className={`q-strip${tall ? ' q-tall' : ''}${taps ? ' q-taps' : ''}`}>
       <div
         ref={strack}
         className="q-strack"
@@ -862,6 +891,27 @@ function PhotoStrip({
       <span className="q-scount" aria-hidden="true">
         {at + 1} / {items.length}
       </span>
+      {taps && items.length > 1 && (
+        <>
+          <button
+            className="q-tapzone left"
+            aria-label="Previous photo"
+            disabled={at === 0}
+            onClick={() => strack.current?.scrollTo({ left: (at - 1) * strack.current.clientWidth })}
+          />
+          <button
+            className="q-tapzone right"
+            aria-label="Next photo"
+            disabled={at === items.length - 1}
+            onClick={() => strack.current?.scrollTo({ left: (at + 1) * strack.current.clientWidth })}
+          />
+          <span className="q-sbars" aria-hidden="true">
+            {items.map((_, i) => (
+              <i key={i} className={i <= at ? 'on' : ''} />
+            ))}
+          </span>
+        </>
+      )}
       <span className="q-sdots" aria-hidden="true">
         {items.map((_, i) => (
           <i key={i} className={i === at ? 'on' : ''} />
@@ -1876,6 +1926,10 @@ function B({ full }: { full?: boolean }) {
   // Prototype: ?lean=1 plays the leaner pages: contact in the top bar, one summary line per line.
   const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') === '1');
   const [focus, setFocus] = useState<{ key: string; i: number; n: number } | null>(null);
+  // Lean: the line card is swiped to decide, Tinder-style. Right is Looks right, left is Not sure.
+  const [dx, setDx] = useState(0);
+  const drag = useRef<{ x: number; y: number; on: boolean; moved: boolean } | null>(null);
+  const SWIPE = 90;
   const [visitOpen, setVisitOpen] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
@@ -1894,17 +1948,89 @@ function B({ full }: { full?: boolean }) {
   const unsure = lines.filter((l) => verdicts[l.key]?.kind === 'unsure');
   const chosen: Route = route ?? 'message';
   const current = lines[at];
+  const notSure = () => {
+    if (!current) return;
+    setPicked(verdicts[current.key]?.kind === 'unsure' ? verdicts[current.key]!.needs : []);
+    setUnsureFor(current.key);
+  };
+  const undo = () => {
+    const back = lines[at - 1];
+    if (!back) return;
+    setVerdicts((all) => {
+      const next = { ...all };
+      delete next[back.key];
+      return next;
+    });
+    go(at - 1);
+  };
+  const cardEvents = (i: number) =>
+    lean && i === at
+      ? {
+          onPointerDown: (e: React.PointerEvent) => {
+            drag.current = { x: e.clientX, y: e.clientY, on: false, moved: false };
+          },
+          onPointerMove: (e: React.PointerEvent) => {
+            const d = drag.current;
+            if (!d) return;
+            const mx = e.clientX - d.x;
+            const my = e.clientY - d.y;
+            if (!d.on && Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my)) {
+              d.on = true;
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            }
+            if (d.on) {
+              d.moved = true;
+              setDx(mx);
+            }
+          },
+          onPointerUp: () => {
+            const d = drag.current;
+            drag.current = null;
+            if (!d?.on) return;
+            const end = dx;
+            setDx(0);
+            if (end > SWIPE && current) judge(current.key, { kind: 'ok', needs: [] });
+            else if (end < -SWIPE) notSure();
+          },
+          onPointerCancel: () => {
+            drag.current = null;
+            setDx(0);
+          },
+          onClickCapture: (e: React.MouseEvent) => {
+            if (dx !== 0) e.stopPropagation();
+          },
+          style: {
+            transform: dx ? `translateX(${dx}px) rotate(${dx / 25}deg)` : undefined,
+            transition: dx ? 'none' : 'transform .2s ease',
+            touchAction: 'pan-y' as const,
+          },
+        }
+      : {};
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
       <div className={`q-topbar${lean ? ' q-topbar-lean' : ''}`}>
         {lean ? <span className="q-who">Alex · NG5</span> : <span />}
-        <div className="q-dots" aria-hidden="true">
-          {[...lines, null].map((l, i) => (
-            <i
-              key={i}
-              className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
-            />
-          ))}
+        <div className="q-dots" aria-hidden={!lean}>
+          {[...lines, null].map((l, i) =>
+            lean ? (
+              <button
+                key={i}
+                className="q-dotbtn"
+                aria-label={l ? `Go to line ${i + 1}: ${l.title}` : 'Go to the quote'}
+                aria-current={i === at ? 'step' : undefined}
+                onClick={() => go(i)}
+              >
+                <i
+                  className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
+                />
+              </button>
+            ) : (
+              <i
+                key={i}
+                className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
+              />
+            ),
+          )}
         </div>
         {lean ? (
           <span className="q-topicons" role="group" aria-label="Contact Alex">
@@ -1930,16 +2056,26 @@ function B({ full }: { full?: boolean }) {
       </div>
       <div
         ref={track}
-        className="q-track"
+        className={`q-track${lean ? ' q-locked' : ''}`}
         aria-label="Quote lines, swipe to move between them"
         onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
       >
         {lines.map((l, i) => (
           <section
             key={l.key}
-            className="q-slide q-frame"
+            className={`q-slide q-frame${lean && i === at && dx ? ' q-dragging' : ''}`}
             aria-label={`Line ${i + 1} of ${lines.length}: ${l.title}`}
+            {...cardEvents(i)}
           >
+            {lean && i === at && dx !== 0 && (
+              <span
+                className={`q-stamp ${dx > 0 ? 'ok' : 'unsure'}`}
+                style={{ opacity: Math.min(1, Math.abs(dx) / SWIPE) }}
+                aria-hidden="true"
+              >
+                {dx > 0 ? 'Looks right' : 'Not sure'}
+              </span>
+            )}
             <div className="q-content">
               <div className="q-row">
                 {lean ? (
@@ -1975,6 +2111,7 @@ function B({ full }: { full?: boolean }) {
                 items={MEDIA[l.key] ?? []}
                 title={l.title}
                 tall={lean}
+                taps={lean}
                 focus={focus?.key === l.key ? focus : undefined}
               />
               {lean ? (
@@ -1992,6 +2129,14 @@ function B({ full }: { full?: boolean }) {
                           {n === 0 && <small>Likely</small>}
                         </button>
                       ))}
+                      <button
+                        role="radio"
+                        aria-checked={verdicts[l.key]?.needs.includes('a different fix') ?? false}
+                        aria-label="Other fix: none of these. Ben's desk sorts it"
+                        onClick={() => judge(l.key, { kind: 'unsure', needs: ['a different fix'] })}
+                      >
+                        Other fix
+                      </button>
                     </div>
                   )}
                   <div className="q-checks">
@@ -2248,7 +2393,7 @@ function B({ full }: { full?: boolean }) {
             One tap marks this line and moves on. You sort them all together at the end.
           </span>
           <div className="q-needpick" role="group" aria-label="What you need">
-            {NEEDS.map((n) => (
+            {NEEDS.filter((n) => !lean || n !== 'a different fix').map((n) => (
               <button
                 key={n}
                 className={`q-npill${picked.includes(n) ? ' on' : ''}`}
@@ -2333,14 +2478,10 @@ function B({ full }: { full?: boolean }) {
       ) : at >= last ? (
         <Foot lines={lines} />
       ) : (
-        <div className="q-foot q-split">
+        <div className={`q-foot q-split${lean ? ' q-split3' : ''}`}>
           <button
             className="q-unsure"
-            onClick={() => {
-              if (!current) return;
-              setPicked(verdicts[current.key]?.kind === 'unsure' ? verdicts[current.key]!.needs : []);
-              setUnsureFor(current.key);
-            }}
+            onClick={notSure}
             aria-label={`Not sure: need more info on ${current?.title ?? 'this line'}`}
           >
             <span className="q-q" aria-hidden="true">
@@ -2348,6 +2489,13 @@ function B({ full }: { full?: boolean }) {
             </span>
             Not sure
           </button>
+          {lean && (
+            <button className="q-undo" aria-label="Undo: back one line" disabled={at === 0} onClick={undo}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2" />
+              </svg>
+            </button>
+          )}
           <Button
             variant="amber"
             size="lg"

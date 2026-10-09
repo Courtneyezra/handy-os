@@ -749,6 +749,29 @@ Backend: the estimator returns the ranked fixes with their own assumptions, and 
 names the photo that shows it, or none (scoping and the task-type registry, see
 `handyman-quote-scenarios.md`). Assumptions are worded short ("Takes a standard 35mm cartridge").
 
+## Thumb reach, Tinder-style (founder, 9 Oct 2026)
+
+Bottom third decides and adjusts; the middle is looked at and tapped now and then; the top holds the
+rare and the risky. In the lean pages (`&lean=1`):
+
+1. **Swipe the line card to decide.** Right is Looks right, left is Not sure; the card follows the
+   thumb and tilts, with a green "LOOKS RIGHT" or amber "NOT SURE" stamp fading in, and past 90px
+   it decides and the next line comes in. The big buttons stay for anyone who taps. The lines no
+   longer scroll sideways by hand, so the swipe always means a decision.
+2. **Undo** between the two big buttons, small and round (Tinder's rewind): back one line, and that
+   line's verdict is cleared. The dots in the top bar are buttons too, to jump to any line or the
+   quote.
+3. **Photos step by tapping the left or right half**, with thin bars across the top in place of the
+   dots. The horizontal swipe is the decision's alone.
+4. **The fix is chosen in one place.** "Other fix" is the last chip (none of the AI's fixes is
+   right: the line is marked Not sure for a different fix, and Ben's desk sorts it). Wrong fix has
+   left the Not sure sheet, which now reads Photo, Video, Measure, Visit, Other: Not sure only ever
+   means "I need more to price this". The chips wrap rather than scroll, so no sideways scroll
+   fights the card swipe.
+5. Rabbit and tortoise stay just above the big buttons; remove line stays top right; contact stays
+   in the top bar. The offer keeps one big Accept and a quiet Decline link: no Tinder cross, so
+   saying no never becomes a reflex.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
