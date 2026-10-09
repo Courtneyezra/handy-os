@@ -1,7 +1,7 @@
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
@@ -123,6 +123,30 @@ const sent = (call: Awaited<ReturnType<typeof inbound>>) =>
   providers.messaging.sent.filter((s) => s.to === call.phone);
 
 describe('Ben call handoff', () => {
+  it('polls active and unresolved calls without per-call reads for handled completed calls', async () => {
+    const handled = await inbound();
+    await finish(handled);
+    await work();
+    expect(sent(handled)).toHaveLength(1);
+    expect((await file(handled))?.file.stage).toBe('scoping');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const reads = vi.spyOn(scope.tx, 'select');
+      try {
+        expect((await readBenCalls(scope)).items).toEqual([]);
+        expect(reads).toHaveBeenCalledTimes(2);
+      } finally {
+        reads.mockRestore();
+      }
+    });
+    const active = await inbound();
+    const unresolved = await inbound();
+    await finish(unresolved, null);
+    const items = (await withBusiness(t.db, seeded.first, readBenCalls)).items;
+    expect(items.map((item) => item.bridgeId).sort()).toEqual([active.id, unresolved.id].sort());
+    expect(items.find((item) => item.bridgeId === active.id)?.status).toBe('ringing_business');
+    expect(items.find((item) => item.bridgeId === unresolved.id)?.status).toBe('completed');
+    expect((await withBusiness(t.db, seeded.second, readBenCalls)).items).toEqual([]);
+  });
   it('prefills the live call, consumes his confirmed facts once, acknowledges after fit, and scopes the next message without asking the same facts', async () => {
     const call = await inbound();
     expect(

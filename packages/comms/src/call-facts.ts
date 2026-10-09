@@ -15,7 +15,7 @@ import {
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { addressesOfParty, can, loadPrincipal } from '@handy-os/identity';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, notExists, or, sql } from 'drizzle-orm';
 import { attributeTurnToJob, liveJobsOf, openFileOfUnendedJob, unendedJob } from './live-jobs';
 import { linkConversationJob } from './conversations';
 
@@ -186,6 +186,26 @@ export async function readBenCalls(scope: BusinessScope) {
       and(
         eq(schema.bridgeCalls.businessId, scope.businessId),
         inArray(schema.bridgeCalls.status, ['connecting', 'ringing_business', 'connected', 'completed']),
+        or(
+          ne(schema.bridgeCalls.status, 'completed'),
+          notExists(
+            scope.tx
+              .select({ id: schema.caseFiles.id })
+              .from(schema.caseFiles)
+              .where(
+                and(
+                  eq(schema.caseFiles.businessId, scope.businessId),
+                  eq(schema.caseFiles.partyId, schema.bridgeCalls.customerPartyId),
+                  eq(schema.caseFiles.conversationId, schema.bridgeCalls.conversationId),
+                  sql`exists (
+                    select 1 from jsonb_array_elements(${schema.caseFiles.record}->'turns') as call_turn
+                    where call_turn->>'id' = ${schema.bridgeCalls.turnId}::text
+                      and call_turn->>'handledBy' like 'post-call:%'
+                  )`,
+                ),
+              ),
+          ),
+        ),
       ),
     )
     .orderBy(desc(schema.bridgeCalls.occurredAt));
@@ -197,11 +217,6 @@ export async function readBenCalls(scope: BusinessScope) {
     if ((await liveJobsOf(scope, bridge.customerPartyId)).length) continue;
     const held = await openCaseFileOf(scope, bridge.customerPartyId);
     if (held && held.conversationId !== bridge.conversationId) continue;
-    if (
-      bridge.status === 'completed' &&
-      held?.file.turns.find((t) => t.id === bridge.turnId)?.handledBy?.startsWith('post-call:')
-    )
-      continue;
     const [party] = await scope.tx
       .select({ name: schema.parties.displayName })
       .from(schema.parties)
