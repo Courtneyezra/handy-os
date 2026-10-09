@@ -12,6 +12,7 @@ import {
   invariantViolations,
   runsOf,
   appendTurn,
+  startFromPerson,
   type CallOfferDeps,
   type CallSlot,
 } from '@handy-os/desk';
@@ -19,6 +20,7 @@ import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
 import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
 import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
 import { StubDoor, composerWrites, routerReading, scopingReading } from './testing';
+import { openedOn, TEST_KEY } from './test-support';
 
 const TAP = 'leaking kitchen tap';
 
@@ -82,6 +84,46 @@ describe('a lead is scoped automatically', () => {
     expect(run.calls.every((c) => c.caseId === file.id && c.runId === result.runId)).toBe(true);
     expect(conversationCost(file).calls).toBe(3);
   });
+
+  it.each([
+    { retry: 'Thanks for the details.', delivered: true },
+    { retry: 'What make is the tap?', delivered: false },
+  ])(
+    'counts the same-address question beside a returning customer’s composer question (delivered=$delivered)',
+    async ({ retry, delivered }) => {
+      const at = '2026-10-09T10:00:00.000Z';
+      const door = tapDoor(['What make is the tap?', retry], { now: () => new Date(at) });
+      const file = openedOn('Hello again, can you fix my leaking tap?', at);
+      startFromPerson(file, {
+        personId: file.parties[0]!.personId,
+        viaKey: TEST_KEY,
+        viaChannel: 'whatsapp',
+        items: [
+          {
+            kind: 'location',
+            ref: 'earlier-job',
+            label: 'NG9 2AB',
+            status: null,
+            at: '2026-08-01T10:00:00.000Z',
+          },
+        ],
+      });
+      const result = await door.desk.handleTurn(file, file.turns[0]!);
+      const received = door.gate.sent.map((message) => message.body).join(' ');
+      expect(result.composerCalls).toBe(2);
+      expect(result.delivered).toBe(delivered);
+      expect(received).not.toContain('What make is the tap?');
+      if (delivered) {
+        expect(door.gate.sent.at(-1)!.lines).toContainEqual(
+          expect.objectContaining({ kind: 'same_address' }),
+        );
+        expect(received.match(/\?/g)).toHaveLength(1);
+      } else {
+        expect(door.gate.sent).toEqual([]);
+        expect(result.note).toContain('one thing at a time');
+      }
+    },
+  );
 
   it('is ready to quote once the job and a full postcode are on the conversation', async () => {
     const door = new StubDoor({

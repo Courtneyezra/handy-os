@@ -2038,8 +2038,8 @@ export class Desk implements DeskLike {
     const withOneThing = (g: GuardOutcome, text: string): GuardOutcome => {
       const failures = [...g.failures];
       const own = sentLines(text).reduce((t, f) => t.split(f.text).join(' '), text);
-      const n = scopingQuestionCount(own);
-      if (quietTurn && scopingQuestionCount(own) > 0)
+      const n = scopingQuestionCount(attachmentLine ? text.split(attachmentLine.text).join(' ') : text);
+      if (quietTurn && n > 0)
         failures.push(
           `an acknowledgement only, no question: they have ${quietWhy}, so ask them nothing and use no question mark`,
         );
@@ -2116,7 +2116,7 @@ export class Desk implements DeskLike {
       const kept = trimToBudget(own, shape);
       if (!kept) return null;
       const t = await guardAttempt(withLateAck(kept), ids, cited, kept, perSentence);
-      const g = withOneThing(t.guards, kept);
+      const g = withOneThing(t.guards, withLateAck(kept));
       if (!g.ok || !rendersOk(withLateAck(kept))) return null;
       return { own: kept, factIds: ids, kbIds: t.kbIds, sources: [...perSentence], guards: g, was };
     };
@@ -2124,7 +2124,7 @@ export class Desk implements DeskLike {
       reply = `${WAIT_ACK_LINE}\n\n${reply!}`;
     const attempt = await guardAttempt(reply!, factIds, citedKbIds, fixedLineOnly ? null : composed, sources);
     let kbIds: string[] = attempt.kbIds;
-    let guards: GuardOutcome = withOneThing(attempt.guards, composed ?? reply!);
+    let guards: GuardOutcome = withOneThing(attempt.guards, reply!);
     let repeated = repeatsOf(reply!);
     const shorten = overLength(composed ?? reply!);
     const unacknowledged = fixedLineOnly ? null : waitUnacknowledged(composed);
@@ -2211,7 +2211,7 @@ export class Desk implements DeskLike {
           again.output.reply,
           again.output.sources,
         );
-        const g2 = withOneThing(retry.guards, again.output.reply);
+        const g2 = withOneThing(retry.guards, retryReply);
         // The retry stands where it passes the guards and fits the channel. Where it does not fit,
         // the first reply stands if that one passed the guards and fits.
         if (g2.ok && (rendersOk(retryReply) || !guards.ok || !rendersOk(reply!))) {
@@ -2313,7 +2313,7 @@ export class Desk implements DeskLike {
       const kept = trimmed.trim()
         ? withOneThing(
             (await guardAttempt(withLateAck(trimmed), factIds, kbIds, trimmed, sources)).guards,
-            trimmed,
+            withLateAck(trimmed),
           )
         : null;
       const note = `the reply only wrapped up again, as already said (${repeated.join(' | ')}); nothing sent`;
