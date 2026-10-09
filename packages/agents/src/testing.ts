@@ -101,7 +101,6 @@ export const boundedScope = {
 export function scopingReading(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     facts: [],
-    jobUnknowns: [],
     assessment: boundedScope,
     answeredSubjects: [],
     knowledgeQuestion: null,

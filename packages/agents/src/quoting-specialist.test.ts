@@ -152,6 +152,47 @@ describe('every job the thread named is a line of the quote', () => {
   const draft = (file: CaseFile, client: FakeModelClient, quoting: QuotingLane) =>
     quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
 
+  it.each([false, true])('keeps assumptions task-specific with ambiguous titles: %s', async (ambiguous) => {
+    const file = fixture(
+      'replace kitchen mixer tap and bathroom mixer tap, NG9 2AB',
+      'replace kitchen mixer tap; replace bathroom mixer tap',
+    );
+    recordFact(file, {
+      key: 'scoping_assessment',
+      value: JSON.stringify({
+        assessment: {
+          ...boundedScope,
+          lines: [
+            {
+              ...boundedScope.lines[0],
+              task: 'replace kitchen mixer tap',
+              assumptions: ['replacement supplied'],
+            },
+            {
+              ...boundedScope.lines[0],
+              task: 'replace bathroom mixer tap',
+              assumptions: ['source replacement'],
+            },
+          ],
+        },
+        scopeFactIds: scopeFactIds(file),
+        evaluatedTurnId: file.turns[0]!.id,
+      }),
+      source: { kind: 'thread', turnId: file.turns[0]!.id },
+      by: 'scoping',
+    });
+    ask(file, JOB_LIST_SUBJECT, { now: () => new Date('2026-10-03T10:00:00.000Z') });
+    const lines = [tapLine, { ...tapLine, title: 'Replace bathroom mixer tap' }];
+    if (ambiguous) lines.push({ ...tapLine });
+    const client = new FakeModelClient({ specialist: () => ({ lines, missing: [] }) });
+    const { lane: quoting, drafts } = lane();
+    await draft(file, client, quoting);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.lines[0]!.assumptions).toEqual(ambiguous ? [] : ['replacement supplied']);
+    expect(drafts[0]!.lines[1]!.assumptions).toEqual(['source replacement']);
+    if (ambiguous) expect(drafts[0]!.lines[2]!.assumptions).toEqual([]);
+  });
+
   it('asks the model once more by name, and the draft carries the line it then adds', async () => {
     const { lane: quoting, drafts } = lane();
     const client = new FakeModelClient({

@@ -407,10 +407,15 @@ async function quoteThrough(
     )
     .map(lineTitleFor);
   const assessedLines = recordedScope(file)?.assessment.lines ?? [];
-  const lines = toIntakeLines(out.lines, added).map((line) => {
-    const scoped = assessedLines.filter((supported) =>
-      lineCovers({ title: line.title, detail: line.detail ?? null }, supported.task),
-    );
+  const intakeLines = toIntakeLines(out.lines, added);
+  const taskKey = (task: string) => task.trim().replace(/\s+/g, ' ').toLowerCase();
+  const lines = intakeLines.map((line) => {
+    const key = taskKey(line.title);
+    const matches = assessedLines.filter((supported) => taskKey(supported.task) === key);
+    const scoped =
+      matches.length === 1 && intakeLines.filter((candidate) => taskKey(candidate.title) === key).length === 1
+        ? matches
+        : [];
     return {
       ...line,
       assumptions: [

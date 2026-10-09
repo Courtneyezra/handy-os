@@ -387,7 +387,6 @@ export function namesJob(body: string, job: string): boolean {
 /** The single highest-value unresolved detail, never an interview sequence or an ask-count limit. */
 export function nextQuestion(
   file: CaseFile,
-  jobUnknowns: string[] = [],
 ): { subject: QuestionSubject; unknowns: string[]; key?: string } | null {
   if (sameAddressPending(file)) return null;
   const assessment = scopeCurrent(file) ? recordedScope(file)?.assessment : null;
@@ -406,11 +405,7 @@ export function nextQuestion(
       return { subject: 'job', unknowns: ['what work is needed'] };
   }
   const unknown = assessment?.unknowns[0];
-  const details = assessment
-    ? unknown
-      ? [unknown.detail]
-      : []
-    : jobUnknowns.filter((u) => !namesDayOfJob(u)).slice(0, 1);
+  const details = unknown ? [unknown.detail] : [];
   if (details.length && !askedUnanswered(file, 'job'))
     return { subject: 'job', unknowns: details, ...(unknown ? { key: unknown.key } : {}) };
   if (!fullPostcodeIn(file.job.location) && !askedUnanswered(file, 'postcode'))

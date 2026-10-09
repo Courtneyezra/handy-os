@@ -189,7 +189,6 @@ describe("the Scoping lane's run", () => {
           { key: 'location', value: 'NG9 1AB' },
         ],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['job', 'postcode'],
       }),
     });
@@ -228,7 +227,6 @@ describe("the Scoping lane's run", () => {
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['job'],
       }),
     });
@@ -272,7 +270,6 @@ describe("the Scoping lane's run", () => {
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'put up a shelf' }],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['job'],
       }),
     });

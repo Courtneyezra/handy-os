@@ -567,7 +567,6 @@ describe('the call offer (rulings 250, 258, 259)', () => {
                 },
               ],
             },
-            jobUnknowns: [],
             answeredSubjects: ['job'],
           }),
         composer: ({ n }) =>

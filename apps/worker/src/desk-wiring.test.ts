@@ -327,7 +327,6 @@ describe('a worker that stops between the send and the record', () => {
               },
             ],
           },
-          jobUnknowns: [],
           answeredSubjects: ['job'],
         }),
       composer: ({ n }) =>

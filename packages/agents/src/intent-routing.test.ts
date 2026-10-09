@@ -38,7 +38,7 @@ const reading = (intents: Intent[] | null, over: Record<string, unknown> = {}) =
   turnKind: 'question',
   ...over,
 });
-const facts = () => ({ facts: [], assessment: boundedScope, jobUnknowns: [], answeredSubjects: [] });
+const facts = () => ({ facts: [], assessment: boundedScope, answeredSubjects: [] });
 
 /** One WhatsApp message from the drama customer, as the channel layer would land it. */
 interface InboundTurn {

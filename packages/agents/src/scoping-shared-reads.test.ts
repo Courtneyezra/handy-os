@@ -134,7 +134,6 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
             ? {
                 facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
                 assessment: boundedScope,
-                jobUnknowns: [],
                 answeredSubjects: ['job'],
                 knowledgeQuestion: 'do you take card payments?',
               }
@@ -165,7 +164,6 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
         specialist: () => ({
           facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
           assessment: boundedScope,
-          jobUnknowns: [],
           answeredSubjects: ['job'],
           knowledgeQuestion: 'do you work weekends?',
         }),
@@ -198,7 +196,6 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
             ? {
                 facts: [{ key: 'job_type', value: 'leaking gutter' }],
                 assessment: boundedScope,
-                jobUnknowns: [],
                 answeredSubjects: ['job'],
                 knowledgeQuestion: 'is it cash on the day?',
               }
@@ -221,7 +218,6 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
             ? {
                 facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
                 assessment: boundedScope,
-                jobUnknowns: [],
                 answeredSubjects: ['job'],
                 knowledgeQuestion: 'is your guarantee void on card payments?',
               }
@@ -245,7 +241,6 @@ describe('a knowledge question asked inside a scoping turn (X15, `§escalation` 
         specialist: () => ({
           facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
           assessment: boundedScope,
-          jobUnknowns: [],
           answeredSubjects: ['job'],
           knowledgeQuestion: 'do you come out to Beeston?',
         }),
@@ -268,7 +263,6 @@ describe('"What\'s the job?" to a returning person (`§escalation`; answer 148)'
     specialist: () => ({
       facts: [],
       assessment: boundedScope,
-      jobUnknowns: ['which job'],
       answeredSubjects: [],
     }),
   };

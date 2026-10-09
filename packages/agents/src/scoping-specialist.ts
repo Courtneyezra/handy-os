@@ -60,8 +60,6 @@ import {
   asksAboutOurArea,
   fullPostcodeIn,
   RE_AFFIRMS,
-  RE_JOB_PART,
-  SUBJECT_WORDS,
   regulatedMatch,
   turnCanAnswer,
   type LocationParse,
@@ -122,11 +120,6 @@ export const specialistOutputSchema = z.object({
         }),
     )
     .max(12),
-  /**
-   * Short labels of what is still unknown about the job (e.g. "which tap", "size", "material"). Empty when enough is known to price.
-   * Unbounded here on purpose: a label one word too long once failed the whole pass live, facts and all. `clampJobUnknowns` shortens them after.
-   */
-  jobUnknowns: z.array(z.string()).optional(),
   /** Subjects the customer answered in this turn: postcode, access, media (a photo arrived or was declined), job. */
   answeredSubjects: z.array(z.enum(['job', 'postcode', 'access', 'someone_in', 'media'])).max(5),
   /**
@@ -144,32 +137,6 @@ export const specialistOutputSchema = z.object({
   sameAddress: z.enum(['yes', 'no']).nullable().optional(),
 });
 export type SpecialistOutput = z.infer<typeof specialistOutputSchema>;
-
-/** The longest a job unknown may be once read, and how many the proposal carries. */
-export const JOB_UNKNOWN_MAX_CHARS = 40;
-export const JOB_UNKNOWNS_MAX = 4;
-
-/**
- * The model's job unknowns as the proposal carries them: trimmed, a label over the limit cut back at
- * a word boundary, empty and repeated ones dropped, at most four. Never a reason to lose the pass.
- */
-export function clampJobUnknowns(labels: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const raw of labels) {
-    let label = raw.replace(/\s+/g, ' ').trim();
-    if (label.length > JOB_UNKNOWN_MAX_CHARS) {
-      const cut = label.slice(0, JOB_UNKNOWN_MAX_CHARS + 1);
-      const space = cut.lastIndexOf(' ');
-      label = (space > 0 ? cut.slice(0, space) : label.slice(0, JOB_UNKNOWN_MAX_CHARS)).replace(
-        /[\s,;:.(\-–—]+$/,
-        '',
-      );
-    }
-    if (label && !out.includes(label)) out.push(label);
-    if (out.length === JOB_UNKNOWNS_MAX) break;
-  }
-  return out;
-}
 
 const SYSTEM = [
   "You are the Scoping specialist for a small handyman business's desk. You never write to the customer. You read the thread and return facts about the job with no prose.",
@@ -251,28 +218,6 @@ function scopingConnection(
     }),
   });
 }
-
-/**
- * A job unknown about where the job is, never about where on the job something is: "what's the
- * postcode" and "job location" are, "which area of the ceiling", "leak location" and "location of
- * the damp" are not. That is the whole boundary of this filter, so an alternative added here names
- * the job's own whereabouts, never a word that also places something within the job.
- */
-export function aboutWhereTheJobIs(unknown: string): boolean {
-  const u = unknown.replace(RE_JOB_PART, ' ');
-  return SUBJECT_WORDS.postcode!.test(u) || RE_JOB_LOCATION.test(u.trim());
-}
-
-/**
- * This filter and the carried-address guard (`asksWhere` in guards.ts) read the same vocabulary,
- * `SUBJECT_WORDS.postcode`, so a phrasing missing from it defeats both at once: the filter lets the
- * unknown through to the composer and the guard lets the composed question out, since neither
- * recognises the words. They are one belt fastened twice, not two, so never trust the guard to catch
- * what this misses. The labels that list lacks are named here, never by widening that shared list,
- * which serves the ask ledger for every customer.
- */
-const RE_JOB_LOCATION =
-  /^(?:(?:the|exact|job|job's|property|property's|house|home|flat)\s+)*location(?:\s+of\s+(?:the\s+)?(?:job|property|house|home|flat))?\W*$/i;
 
 /** What the Person record carried in, through the shared read server. A refusal reads as nothing known, fail closed. */
 async function personContextRead(
@@ -567,7 +512,7 @@ async function scopeThrough(
           // it is recorded again from their own turn. Restated on any later turn, it is not.
           if (jobConfirmedOnConversation(file) || turn.kind === 'call_transcript') continue;
         }
-        if (file.facts.some((known) => known.key === f.key && known.value === value)) continue;
+        if (file.facts.findLast((known) => known.key === f.key)?.value === value) continue;
         const rec = recordFact(
           file,
           { key: f.key, value, source: { kind: 'thread', turnId: turn.id }, by },

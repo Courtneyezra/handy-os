@@ -100,17 +100,14 @@ export const SCOPING_TOOLS: readonly ToolSpec<ScopingContext>[] = [
       'The single highest-value material unknown or missing location; no repeated facts or day-of-job arrangements.',
     inputSchema: {
       type: 'object',
-      properties: { ...FILE, jobUnknowns: { type: 'array', items: { type: 'string' } } },
+      properties: FILE,
       required: ['caseFileId'],
     },
     readOnly: true,
     run: async (input, ctx) => {
       const file = await ctx.file(str(input.caseFileId));
       if (!file) return { error: 'no such case file' };
-      const unknowns = Array.isArray(input.jobUnknowns)
-        ? input.jobUnknowns.filter((u): u is string => typeof u === 'string')
-        : [];
-      return { next: nextQuestion(file, [...unknowns]), source: { caseFileId: file.id } };
+      return { next: nextQuestion(file), source: { caseFileId: file.id } };
     },
   },
   {

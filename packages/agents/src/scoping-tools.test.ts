@@ -1,3 +1,4 @@
+import type { ScopingAssessment } from '@handy-os/contracts';
 import { boundedScope } from './testing';
 /**
  * Contract 6: describe_media once per media and refused when not fetched; confirm_location;
@@ -61,11 +62,11 @@ function fixture(text = 'hi', media: Turn['media'] = []): CaseFile {
   if (!r.ok) throw new Error(r.reason);
   return r.value;
 }
-function scopeKnown(file: CaseFile) {
+function scopeKnown(file: CaseFile, assessment: ScopingAssessment = boundedScope) {
   recordFact(file, {
     key: 'scoping_assessment',
     value: JSON.stringify({
-      assessment: boundedScope,
+      assessment,
       scopeFactIds: scopeFactIds(file),
       evaluatedTurnId: file.turns[0]!.id,
     }),
@@ -180,9 +181,18 @@ describe('readiness and next_question', () => {
     const file = fixture();
     recordFact(file, { key: 'job_type', value: 'repair wall', source: thread(file), by: 'scoping' });
     for (const detail of ['extent', 'material', 'quantity', 'finish', 'parts']) {
-      expect(nextQuestion(file, [detail, 'lower value'])).toEqual({ subject: 'job', unknowns: [detail] });
+      scopeKnown(file, {
+        ...boundedScope,
+        decision: 'ask_one_question',
+        unknowns: [detail, 'lower value'].map((value) => ({
+          key: value,
+          detail: value,
+          affects: ['duration'],
+        })),
+      });
+      expect(nextQuestion(file)).toEqual({ subject: 'job', unknowns: [detail], key: detail });
       ask(file, 'job');
-      expect(nextQuestion(file, [detail])?.subject).not.toBe('job');
+      expect(nextQuestion(file)?.subject).not.toBe('job');
       answered(file, 'job');
     }
   });
@@ -191,7 +201,7 @@ describe('readiness and next_question', () => {
     recordFact(file, { key: 'job_type', value: 'repair wall', source: thread(file), by: 'scoping' });
     recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
     scopeKnown(file);
-    expect(nextQuestion(file, ['parking', 'who will be in'])?.subject).toBe('timeframe');
+    expect(nextQuestion(file)?.subject).toBe('timeframe');
     ask(file, 'timeframe');
     expect(nextQuestion(file)).toBeNull();
     scopeKnown(file);
@@ -243,7 +253,7 @@ describe('readiness and next_question', () => {
     });
     it('asks the customer to confirm it once, naming it, and never again while unanswered', () => {
       const file = fromCall();
-      expect(nextQuestion(file, ['which panel'])).toEqual({
+      expect(nextQuestion(file)).toEqual({
         subject: 'job',
         unknowns: [
           'whether the job is fence panel blown down, from their call: name the job, and do not mention the phone or a call',

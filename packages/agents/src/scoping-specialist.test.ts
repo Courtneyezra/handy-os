@@ -17,14 +17,7 @@ import {
   type CaseFile,
 } from '@handy-os/desk';
 import { FakeModelClient } from './models/clients';
-import {
-  JOB_UNKNOWN_MAX_CHARS,
-  aboutWhereTheJobIs,
-  clampJobUnknowns,
-  describeOnTurn,
-  scope,
-  specialistOutputSchema,
-} from './scoping-specialist';
+import { describeOnTurn, scope } from './scoping-specialist';
 
 function fixture(text: string): CaseFile {
   const r = open({
@@ -49,58 +42,8 @@ function fixture(text: string): CaseFile {
 
 const LONG = 'which of the internal doors are sticking and which need new hinges';
 
-describe('jobUnknowns', () => {
-  it('clamps the labels: cut back at a word boundary, empty and repeated ones dropped, four at most', () => {
-    expect(
-      clampJobUnknowns([
-        'which of the three bedroom doors needs rehanging first',
-        '  ',
-        'tap type',
-        'tap type',
-        'panel size',
-        'wall or ceiling',
-        'how many',
-      ]),
-    ).toEqual(['which of the three bedroom doors needs', 'tap type', 'panel size', 'wall or ceiling']);
-    expect(clampJobUnknowns(['x'.repeat(60)])).toEqual(['x'.repeat(JOB_UNKNOWN_MAX_CHARS)]);
-    for (const label of clampJobUnknowns([LONG]))
-      expect(label.length).toBeLessThanOrEqual(JOB_UNKNOWN_MAX_CHARS);
-  });
-
-  it('for a carried address, drops only unknowns about where the job is, never a part of the job', () => {
-    const cases: Array<[string, boolean]> = [
-      ["what's the postcode", true],
-      ['the postcode', true],
-      ['which area of town', true],
-      ['location', true],
-      ['job location', true],
-      ['the location', true],
-      ['location of the house', true],
-      ['location of property', true],
-      ['exact location', true],
-      ['house location', true],
-      ['home location', true],
-      ['which area of the ceiling', false],
-      ['what area of the garden', false],
-      ['leak location', false],
-      ['location of the damp', false],
-      ['socket location', false],
-    ];
-    for (const [unknown, where] of cases)
-      expect([unknown, aboutWhereTheJobIs(unknown)]).toEqual([unknown, where]);
-  });
-
-  it('the output schema takes a label over the limit, and more labels than the proposal carries', () => {
-    const out = {
-      facts: [],
-      assessment: boundedScope,
-      jobUnknowns: [LONG, 'a', 'b', 'c', 'd'],
-      answeredSubjects: [],
-    };
-    expect(specialistOutputSchema.safeParse(out).success).toBe(true);
-  });
-
-  it('an over-long label no longer fails the pass: the facts land and the question carries the label shortened', async () => {
+describe('assessment unknowns', () => {
+  it('a material detail lands with the facts and becomes the single question', async () => {
     const file = fixture('Hi, a few of the doors in the house need looking at');
     const client = new FakeModelClient({
       specialist: () => ({
@@ -110,7 +53,6 @@ describe('jobUnknowns', () => {
           decision: 'ask_one_question',
           unknowns: [{ key: 'which-door', detail: LONG, affects: ['duration'] }],
         },
-        jobUnknowns: [LONG, 'how many', 'a', 'b', 'c'],
         answeredSubjects: ['job'],
       }),
     });
@@ -143,7 +85,6 @@ describe('jobUnknowns', () => {
             'lock type',
           ].map((detail) => ({ key: detail, detail, affects: ['duration'] })),
         },
-        jobUnknowns: [],
         answeredSubjects: ['job'],
       }),
     });
@@ -162,6 +103,44 @@ describe('jobUnknowns', () => {
  * location, so "office" and a half postcode never make the file ready and the postcode stays the
  * next question. What they said is not invented into a postcode either.
  */
+describe('fact corrections', () => {
+  it.each([
+    ['location', 'NG9 2AB', 'NG7 2RD'],
+    ['job_type', 'repair kitchen tap', 'repair bathroom tap'],
+    ['job_detail', 'kitchen tap', 'bathroom tap'],
+    ['service_address', 'One Example Street', 'Two Example Street'],
+  ])('records restored %s values with the latest evidence', async (key, first, second) => {
+    const file = fixture('repair kitchen tap');
+    for (const value of [first, second, first, first]) {
+      const appended = appendTurn(file, {
+        at: '2026-10-09T10:00:00.000Z',
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: value,
+        media: [],
+        runId: null,
+        approver: null,
+      });
+      if (!appended.ok) throw new Error(appended.reason);
+      const client = new FakeModelClient({
+        specialist: () => ({
+          facts: [{ key, value }],
+          assessment: boundedScope,
+          answeredSubjects: [],
+        }),
+      });
+      await scope(file, appended.value, file.parties[0]!, client);
+    }
+    const facts = file.facts.filter((fact) => fact.key === key);
+    expect(facts.map((fact) => fact.value)).toEqual([first, second, first]);
+    expect(facts.at(-1)!.source).toMatchObject({ kind: 'thread', turnId: file.turns.at(-2)!.id });
+    if (key === 'location') expect(file.job.location).toBe(first);
+    if (key === 'job_type') expect(file.job.type).toBe(first);
+  });
+});
+
 describe('the location is a full postcode', () => {
   const readLocation = async (said: string) => {
     const file = fixture('Three small jobs to sort out');
@@ -172,7 +151,6 @@ describe('the location is a full postcode', () => {
           { key: 'location', value: said },
         ],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['job', 'postcode'],
       }),
     });
@@ -332,7 +310,6 @@ describe('confirming a job from a call', () => {
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'fence panel blown down' }],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['job'],
       }),
     });
@@ -445,7 +422,6 @@ describe("answers to the desk's pending question", () => {
       specialist: () => ({
         facts: [],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['access'],
       }),
     });
@@ -470,7 +446,6 @@ describe("answers to the desk's pending question", () => {
       specialist: () => ({
         facts: [],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: ['access', 'job'],
       }),
     });
@@ -492,7 +467,6 @@ describe('customer timeframe extraction', () => {
           { key: 'location', value: 'NG9 2AB' },
         ],
         assessment: boundedScope,
-        jobUnknowns: [],
         answeredSubjects: [],
         customerTimeframe: timeframe,
       }),
