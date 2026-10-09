@@ -110,7 +110,9 @@ const css = `
 .v-mark{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
 .v-mark i{display:block;border:3px solid var(--amber-400);border-radius:50%}
 .v-mark b{margin-top:4px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--amber-400);font-size:12px;white-space:nowrap}
-.v-marks{position:absolute;right:12px;top:52px;z-index:3;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.v-marks{position:absolute;right:10px;bottom:8px;z-index:3;width:44px;height:44px;display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:0;background:rgba(15,23,42,.85);color:var(--white);cursor:pointer}
+.v-marks[aria-pressed="true"]{color:var(--amber-400)}
+.v-marks svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .v-marks:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .v-dayhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:-6px}
 .v-fill{white-space:nowrap;font-size:28px;font-weight:800;line-height:1.1;color:var(--white)}
@@ -133,6 +135,24 @@ const css = `
 .v-payside .v-range{width:120px}
 .v-where{font-size:14px;font-weight:600;color:var(--slate-300);margin-top:-8px}
 .v-picks{display:flex;flex-direction:column;gap:6px}
+.v-badges{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.v-badges li{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:3px 8px 3px 6px;border-radius:var(--radius-pill);font-size:12.5px;font-weight:700;white-space:nowrap}
+.v-badges svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.v-badges li.met{background:rgba(220,252,231,.12);color:var(--good-bg);border:1px solid rgba(220,252,231,.35)}
+.v-badges li.miss{color:var(--amber-400);border:2px solid var(--amber-400)}
+.v-badges li.extra{color:var(--slate-200);border:1px solid var(--slate-600)}
+.v-setup .v-card{gap:12px}
+.v-setuptitle{margin:8px 0 0;font-size:24px;font-weight:800;color:var(--white)}
+.v-setupsub{margin:0;font-size:14px;line-height:1.45;color:var(--slate-300)}
+.v-pickgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.v-pickgrid button{width:100%;min-height:96px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;border-radius:var(--radius-inset);border:2px solid var(--slate-700);background:var(--slate-800);color:var(--white);font:inherit;text-align:left;cursor:pointer}
+.v-pickgrid button[aria-pressed="true"]{border-color:var(--amber-400);background:rgba(251,191,36,.1)}
+.v-pickgrid button:disabled{opacity:.45;cursor:not-allowed}
+.v-pickgrid button:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.v-pickgrid svg{width:24px;height:24px;fill:none;stroke:var(--amber-400);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.v-pickgrid b{font-size:15px}
+.v-pickgrid span{font-size:12px;color:var(--slate-300);line-height:1.35}
+.v-setupcount{display:block;text-align:center;font-size:13px;color:var(--slate-300);margin-bottom:6px}
 .v-fitline{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--amber-400)}
 .v-fitline.all{color:var(--good-bg)}
 .v-fitmark{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:var(--amber-400);color:var(--slate-900)}
@@ -475,14 +495,52 @@ const VITAL_ICONS: Record<string, ReactNode> = {
   ),
   ladder: <path d="M8 3v18M16 3v18M8 7h8M8 11h8M8 15h8M8 19h8" />,
   returning: <path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" />,
+  route: (
+    <>
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5" />
+    </>
+  ),
+  bag: <path d="M5 8h14l-1.5 12h-11zM9 8V6a3 3 0 0 1 6 0v2" />,
+  indoor: <path d="M3 11l9-7 9 7M5 10v10h14V10M9 20v-6h6v6" />,
+  week: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4M7 14h2M11 14h2M15 14h2" />
+    </>
+  ),
+  trade: <path d="M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9a4 4 0 0 1-2-2zM5 5l3 3" />,
+  solo: (
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5" />
+    </>
+  ),
 };
-/** What he picked at sign-up as mattering most (up to four). Invented for the mock. */
-const HIS_PICKS: { key: string; icon: string; words: string }[] = [
-  { key: 'close', icon: 'close', words: 'Close to home' },
-  { key: 'short', icon: 'short', words: 'Short jobs' },
-  { key: 'parking', icon: 'parking', words: 'Parking' },
-  { key: 'kit', icon: 'kit', words: 'Usual kit' },
+
+/**
+ * The set he picks from at sign-up: up to four that matter most to him. Each is something a job can
+ * be checked against before it is offered, and matching uses the same picks. Invented wording for
+ * the mock; the real set is a founder decision.
+ */
+export const PICK_SET: { key: string; icon: string; badge: string; long: string }[] = [
+  { key: 'close', icon: 'close', badge: 'Close', long: 'Close to home (under 20 min drive)' },
+  { key: 'short', icon: 'short', badge: 'Short', long: 'Short jobs (half a day or less)' },
+  { key: 'parking', icon: 'parking', badge: 'Parking', long: 'Easy parking at the door' },
+  { key: 'kit', icon: 'kit', badge: 'Usual kit', long: 'Only the kit I already carry' },
+  { key: 'route', icon: 'route', badge: 'Joins up', long: 'Near my other jobs that day' },
+  { key: 'ground', icon: 'ladder', badge: 'No ladders', long: 'Ground level, no tall ladders' },
+  { key: 'solo', icon: 'solo', badge: 'Solo', long: 'One-person jobs' },
+  { key: 'bag', icon: 'bag', badge: 'No shopping', long: 'Materials already there' },
+  { key: 'indoor', icon: 'indoor', badge: 'Indoors', long: 'Indoor work' },
+  { key: 'week', icon: 'week', badge: 'Weekdays', long: 'Weekdays only' },
+  { key: 'trade', icon: 'trade', badge: 'My trades', long: 'The work I am best at' },
+  { key: 'returning', icon: 'returning', badge: 'Regulars', long: 'Customers I have worked for' },
 ];
+const pickOf = (key: string) => PICK_SET.find((p) => p.key === key)!;
+/** What he picked at sign-up as mattering most (up to four). Invented for the mock. */
+const HIS_PICKS = ['close', 'short', 'parking', 'kit'].map(pickOf);
 /** How a job meets each pick: met, or missed with the plain reason. */
 const JOB_FIT: Record<'small' | 'big', Record<string, true | string>> = {
   small: { close: true, short: true, parking: true, kit: true },
@@ -495,39 +553,74 @@ const EXTRAS: Record<'small' | 'big', { icon: string; words: string }[]> = {
 function Picks({ which }: { which: 'small' | 'big' }) {
   const fit = JOB_FIT[which];
   const met = HIS_PICKS.filter((p) => fit[p.key] === true).length;
-  const all = met === HIS_PICKS.length;
   return (
-    <div className="v-picks">
-      <span className={`v-fitline${all ? ' all' : ''}`}>
-        <span className="v-fitmark" aria-hidden="true">
-          {all ? '✓' : '!'}
-        </span>
-        {all ? `Fits all ${HIS_PICKS.length} of your picks` : `Fits ${met} of your ${HIS_PICKS.length} picks`}
-      </span>
-      {(!all || EXTRAS[which].length > 0) && (
-        <ul className="v-vitals" aria-label="Where this job differs from your picks">
-          {HIS_PICKS.filter((p) => fit[p.key] !== true).map((p) => {
-            const r = fit[p.key];
+    <ul className="v-badges" aria-label={`Fits ${met} of your ${HIS_PICKS.length} picks`}>
+      {HIS_PICKS.map((p) => {
+        const r = fit[p.key];
+        return (
+          <li key={p.key} className={r === true ? 'met' : 'miss'}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {VITAL_ICONS[p.icon]}
+            </svg>
+            {r === true ? p.badge : r}
+            <span className="sr">{r === true ? `: ${p.long}, yes` : `: not ${p.long.toLowerCase()}`}</span>
+          </li>
+        );
+      })}
+      {EXTRAS[which].map((v) => (
+        <li key={v.words} className="extra">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {VITAL_ICONS[v.icon]}
+          </svg>
+          {v.words}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Sign-up: he picks up to four that matter most. Prototype: /__variants?s=picks. */
+export function PicksSetup() {
+  const [picked, setPicked] = useState<string[]>(['close', 'short']);
+  const full = picked.length >= 4;
+  return (
+    <div className="v-phone v-dark v-full v-setup">
+      <style>{css}</style>
+      <div className="v-card">
+        <h1 className="v-setuptitle">What matters most to you?</h1>
+        <p className="v-setupsub">
+          Pick up to four. Every job we offer shows how it fits them, and we send you more of the jobs that
+          do.
+        </p>
+        <ul className="v-pickgrid" role="group" aria-label="Your picks, up to four">
+          {PICK_SET.map((p) => {
+            const on = picked.includes(p.key);
             return (
-              <li key={p.key} className={r === true ? 'met' : 'miss'}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  {VITAL_ICONS[p.icon]}
-                </svg>
-                {r === true ? p.words : r}
-                <span className="sr">{r === true ? ': yes' : `: not ${p.words.toLowerCase()}`}</span>
+              <li key={p.key}>
+                <button
+                  aria-pressed={on}
+                  disabled={!on && full}
+                  onClick={() => setPicked(on ? picked.filter((k) => k !== p.key) : [...picked, p.key])}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {VITAL_ICONS[p.icon]}
+                  </svg>
+                  <b>{p.badge}</b>
+                  <span>{p.long}</span>
+                </button>
               </li>
             );
           })}
-          {EXTRAS[which].map((v) => (
-            <li key={v.words}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                {VITAL_ICONS[v.icon]}
-              </svg>
-              {v.words}
-            </li>
-          ))}
         </ul>
-      )}
+      </div>
+      <div className="v-foot">
+        <span className="v-setupcount" role="status">
+          {picked.length} of 4 picked
+        </span>
+        <Button variant="amber" size="lg" disabled={picked.length === 0}>
+          Continue
+        </Button>
+      </div>
     </div>
   );
 }
@@ -751,8 +844,17 @@ function C(s: S) {
           </div>
           {s.paused && <span className="v-ring">Paused until 8am</span>}
           {(MARKS[at] ?? []).length > 0 && (
-            <button className="v-marks" aria-pressed={marksOn} onClick={() => setMarksOn(!marksOn)}>
-              {marksOn ? 'Hide marks' : 'Show marks'}
+            <button
+              className="v-marks"
+              aria-pressed={marksOn}
+              aria-label={marksOn ? 'Hide the marks on the photo' : 'Show the marks on the photo'}
+              onClick={() => setMarksOn(!marksOn)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" strokeDasharray={marksOn ? undefined : '3 3'} />
+                <circle cx="12" cy="12" r="2" />
+                {!marksOn && <path d="M4 4l16 16" />}
+              </svg>
             </button>
           )}
           <span className="v-count" aria-hidden="true">

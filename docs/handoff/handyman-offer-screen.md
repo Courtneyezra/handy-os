@@ -221,6 +221,24 @@ Top to bottom, one full-screen card on a dark background:
    **9 Oct 2026: the job name moves into the summary box.** The uppercase line above the price is
    gone; the price opens the card. The job name ("Fix tap, patch wall hole", 17px bold white) heads
    the dark summary box, above "AI summary · 2 jobs" and its lines.
+   **9 Oct 2026: his picks as badges, and the marks toggle as an icon.** "Fits all 4 of your picks"
+   is replaced by his four picks shown as badges in one row under the drive line: icon and one word
+   ("Close", "Short", "Parking", "Usual kit"), soft green when the job meets it, amber outline with
+   the reason when it does not ("2 days", "Big materials"), and neutral extras ("2 people"). The
+   photo marks toggle is a 44px round icon at the photo's bottom right (a target; amber when marks
+   are on, a struck-through dashed target when off), labelled for screen readers.
+
+   **The pick set (sign-up, `/__variants?s=picks`):** "What matters most to you? Pick up to four."
+   Twelve tiles, two columns, each an icon, a one-word badge and a plain line: Close (under 20 min
+   drive), Short (half a day or less), Parking (easy at the door), Usual kit (only the kit I carry),
+   Joins up (near my other jobs that day), No ladders (ground level), Solo (one-person jobs), No
+   shopping (materials already there), Indoors, Weekdays, My trades (the work I am best at),
+   Regulars (customers I have worked for). Once four are picked the rest grey out. Each pick must be
+   something a job can be checked against before the offer, and matching uses the same picks. The
+   wording and the set are the founder's to settle; the data each needs (drive time, parking from
+   scoping, kit per task type, ladders, materials supplied) comes from scoping and the task-type
+   registry.
+
 3. **Pay**, the largest thing on screen, **marked as an estimate**: a bold "ESTIMATED" label (13px, heaviest weight, near-white) above
    "£96" in Poppins 800 (the heaviest weight; load it), and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
    small amber dot where £96 sits; no sentence. The accessible name on the pay carries the words
