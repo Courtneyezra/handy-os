@@ -2236,8 +2236,8 @@ export class Desk implements DeskLike {
               again.output.sources,
               g2,
             )) ?? (await trimmedForLength(composed!, factIds, citedKbIds, sources, guards));
-          if (!cut)
-            return this.heldSilently(
+          if (!cut) {
+            const refused = await this.heldSilently(
               file,
               party.personId,
               turn,
@@ -2249,6 +2249,10 @@ export class Desk implements DeskLike {
               g2,
               summary,
             );
+            return attachmentLine
+              ? this.offerLineAlone(file, party, turn, ctx, attachmentLine, refused)
+              : refused;
+          }
           flagRefusedReply(
             file,
             {

@@ -135,7 +135,8 @@ const mediaKind = (contentType: string): DocumentKind | null =>
 
 /**
  * Keep each photo and video as a document that points at the provider's copy. `local_only` says the
- * durable file store does not hold it yet; the worker copies and verifies it before desk intake.
+ * durable file store does not hold it yet. WhatsApp import and the email inbox fallback are documented
+ * in docs/object-storage.md.
  */
 async function recordMedia(
   scope: BusinessScope,

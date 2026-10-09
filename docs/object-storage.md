@@ -1,9 +1,9 @@
 # Object storage
 
-Job photos, receipt photos, signatures, invoice PDFs and call recordings use the S3-compatible
+Job photos and customer videos, receipt photos, signatures, invoice PDFs and call recordings use the S3-compatible
 adapter in `packages/money`; [deploy.md](deploy.md) owns the worker's recording-copy flow. No new document kinds are introduced. The API grants uploads only to the job's
 current lead, within their business; the desk and the assignee receive short-lived read links through
-the existing job record and receipt cards. A handyman only offered the job sees its photos, never a
+the existing job record and receipt cards. A handyman only offered the job sees its photos and customer videos, never a
 receipt or a signature.
 
 The production API and worker read the object-storage settings documented in
@@ -28,7 +28,7 @@ photos are limited to 5 MiB. JPEG, PNG, GIF and WebP photos and MP4, QuickTime a
 match their content type and file signature. SVG and other unsupported formats are not copied.
 The worker writes a business-scoped object, verifies its type and SHA-256 by reading it back, then
 records `document.stored`. The turn's existing document ids and `document.job_attributed` events
-bind both files to the enquiry or accepted job. The desk and authorized handyman receive fresh read
+bind the files to the enquiry or accepted job. The desk and authorized handyman receive fresh read
 links from the existing job-sheet response, including customer videos on open offers.
 
 V1 media import is limited to WhatsApp. Email attachments remain in the email provider’s inbox;
@@ -41,7 +41,10 @@ keeps a review item and carries no inferred dimensions or diagnosis. Download or
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a
 call. Unsupported voice notes are named on the turn and get an honest text-or-call alternative;
 no transcript is invented. After offer acceptance, the unsupported attachment is visible in his
-thread so he can choose how to follow up himself. A customer who sends no photo follows the existing text journey.
+thread so he can choose how to follow up himself. Readable text accompanying an unavailable attachment
+continues through the existing subject handling, including refund, complaint and regulated-work holds
+and notifications, before the attachment fallback is added. A customer who sends no photo follows
+the existing text journey.
 The scripted `customer-photo-video-readable` V1 journey proves storage and job binding, with API
 regressions proving authorized readable objects and existing media components rendering videos.
 Its video fixture is a synthetic MP4 header, not a playback sample.
