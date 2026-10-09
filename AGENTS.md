@@ -116,7 +116,8 @@ map above.
 ## Running the checks
 
 Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: the
-database in tests is an embedded Postgres (PGlite), one per test file, in memory.
+database in most tests is an embedded Postgres (PGlite), one per test file, in memory. The contact
+overlap tests start a private real PostgreSQL process from packaged binaries.
 
 ```
 pnpm install
@@ -139,9 +140,10 @@ no baseline of known failures, no counted errors. A second CI job runs the iPhon
 pnpm evals:list     # check every journey and the rulings record, and list them
 ```
 
-That plays nothing and spends nothing. There is no live run yet: the model layer is built
+That plays nothing and spends nothing. The on-demand `pnpm evals:quality` runner calls models under
+the existing spend guard; checks remain scripted. The model layer is built
 (`packages/agents`), the production worker process hosts the queue and starts it, and no check
-calls a model. When a runner is built it starts
+calls a model. Live runners start
 through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
 a time. See `packages/evals/README.md`.
 

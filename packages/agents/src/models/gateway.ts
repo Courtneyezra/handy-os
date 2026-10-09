@@ -59,7 +59,7 @@ import {
 } from './shape';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import { tell, type BalanceSink } from './balance';
-import { noteModelCall } from './spend-meter';
+import { noteModelCall, beforeProviderCall } from './spend-meter';
 import { type ModelCallRecord } from '@handy-os/desk';
 
 export const GATEWAY_NAME = 'openrouter';
@@ -187,6 +187,7 @@ export async function gatewayPost(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? GATEWAY_TIMEOUT_MS);
   try {
+    beforeProviderCall();
     const res = await f(`${deps.baseUrl ?? GATEWAY_BASE_URL}${path}`, {
       method: 'POST',
       headers: {
@@ -217,6 +218,7 @@ export async function gatewayPost(
       model: String(parsed?.model ?? (body as { model?: unknown } | null)?.model ?? 'unknown'),
       shape: gatewayCallShape(body),
       usage: usageOf(parsed?.usage),
+      response: parsed,
     });
     upstreamError(parsed, text);
     return parsed;

@@ -12,11 +12,6 @@ import type {
 } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 
-const stepSchema = z.object({
-  tool: z.string().min(1),
-  input: z.record(z.string(), z.unknown()),
-});
-
 /**
  * One structured call of the quoting package, made by the desk's client. A failure is thrown. An
  * error whose words say `max_tokens` is kept as those words, so the estimator retries once.
@@ -58,6 +53,13 @@ function toolsPrompt(tools: AgentRunRequest['tools']): string {
 export function asEstimatorRunner(client: ModelClient): AgentRunner {
   return {
     async run(request: AgentRunRequest) {
+      // The provider closes object schemas. A free-form record becomes {}, so use each
+      // tool's real schema to allow its arguments through the structured-output protocol.
+      const [first, ...rest] = request.tools.map((tool) =>
+        z.object({ tool: z.literal(tool.name), input: tool.inputSchema }),
+      );
+      if (!first) throw new Error('the estimator needs at least one tool');
+      const stepSchema = z.union([first, ...rest]);
       const system = `${request.system}\n\n${toolsPrompt(request.tools)}`;
       const transcript: string[] = [request.goal];
       for (let turns = 1; turns <= request.maxTurns; turns++) {

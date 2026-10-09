@@ -204,7 +204,9 @@ export function createV1Door(
   db: Database,
   business: SeededBusiness,
   admin: TestDatabase['admin'],
+  options: { receive?: typeof receiveMessage } = {},
 ): JourneyDoor {
+  const recordInbound = options.receive ?? receiveMessage;
   const providers: FakeProviders = createFakeProviders();
   const notifier = createFakeNotifier();
   const handymanPhones = new Map<string, string>();
@@ -406,7 +408,7 @@ export function createV1Door(
             { submissionId: randomUUID(), phone: play.phone, message: text },
             { now },
           )
-        : await receiveMessage(
+        : await recordInbound(
             db,
             business,
             {

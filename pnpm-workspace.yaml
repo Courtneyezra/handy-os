@@ -17,3 +17,4 @@ minimumReleaseAgeExclude:
 # Install scripts are refused unless named here.
 allowBuilds:
   esbuild: true
+  '@embedded-postgres/linux-x64': true

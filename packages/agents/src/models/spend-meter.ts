@@ -33,7 +33,7 @@ export interface MeteredCall {
   kind: string;
   usage: TokenUsage;
   webSearchRequests: number;
-  /** Fractional pence, the search fee included; null when the model is not in the price table. */
+  /** Fractional pence, including search fees; null for unknown models or unusable token usage. */
   costPence: number | null;
 }
 
@@ -45,7 +45,7 @@ export interface SpendBucket {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   webSearches: number;
-  /** Calls on a model the price table does not hold: counted, and priced at nothing. */
+  /** Calls with unknown prices or unusable usage: counted, but their cost cannot be certified. */
   unpricedCalls: number;
 }
 
@@ -69,6 +69,25 @@ interface Meter {
 }
 let meter: Meter | null = null;
 const labels = new AsyncLocalStorage<string>();
+const providerGuards = new AsyncLocalStorage<{
+  before: () => void;
+  after: (call: MeteredCall, response: unknown) => void;
+}>();
+
+export function withProviderSpendGuard<T>(
+  guard: { before: () => void; after: (call: MeteredCall, response: unknown) => void },
+  fn: () => T,
+): T {
+  return providerGuards.run(guard, fn);
+}
+
+export function beforeProviderCall(): void {
+  providerGuards.getStore()?.before();
+}
+
+export function providerSpendGuardActive(): boolean {
+  return providerGuards.getStore() !== undefined;
+}
 
 /**
  * Switch the meter on for this process and answer its id. Asking again changes nothing but the
@@ -119,8 +138,9 @@ const count = (n: unknown): number => {
 };
 
 /**
- * Count one model call. Never throws: the meter must not be what fails the call it counts. A no-op
- * in a process that did not switch the meter on.
+ * Count one model call; missing or unusable token usage is unpriced. Metering failures are
+ * swallowed, but an opt-in provider guard may throw after recording to stop further requests.
+ * A no-op in a process that did not switch the meter on.
  */
 export function noteModelCall(call: {
   provider: MeteredProvider;
@@ -128,8 +148,10 @@ export function noteModelCall(call: {
   shape: string;
   usage: { [K in keyof TokenUsage]?: number | null } | null | undefined;
   webSearchRequests?: number;
+  response?: unknown;
 }): void {
   if (!meter) return;
+  let recorded: MeteredCall | undefined;
   try {
     const usage: TokenUsage = {
       inputTokens: count(call.usage?.inputTokens),
@@ -146,7 +168,7 @@ export function noteModelCall(call: {
         label = null;
       }
     }
-    meter.calls.push({
+    recorded = {
       seq: ++meter.seq,
       at: new Date().toISOString(),
       provider: call.provider,
@@ -154,12 +176,24 @@ export function noteModelCall(call: {
       kind: kindOf(label, call.shape),
       usage,
       webSearchRequests,
-      costPence: computeCallCostPence(usage, call.model, webSearchRequests),
-    });
+      costPence:
+        call.usage &&
+        ['inputTokens', 'outputTokens'].every((key) => {
+          const value = call.usage?.[key as keyof TokenUsage];
+          return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+        }) &&
+        Object.values(call.usage).every(
+          (value) => value == null || (Number.isSafeInteger(value) && value >= 0),
+        )
+          ? computeCallCostPence(usage, call.model, webSearchRequests)
+          : null,
+    };
+    meter.calls.push(recorded);
     if (meter.calls.length > METER_CALLS_MAX) meter.calls.splice(0, meter.calls.length - METER_CALLS_MAX);
   } catch {
     /* not counted */
   }
+  if (recorded) providerGuards.getStore()?.after(recorded, call.response);
 }
 
 export function emptyBucket(): SpendBucket {
