@@ -5,6 +5,7 @@ import {
   modelLayer,
   enableSpendMeter,
   spendSince,
+  withProviderSpendGuard,
   type ModelClient,
   type StructuredCall,
   type StructuredResult,
@@ -43,8 +44,32 @@ export function guardedClient(
       if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
       const cursor = spendSince()?.cursor ?? 0;
       let result: StructuredResult<T> | null = null;
+      let pending = false;
       try {
-        result = await inner.structured(call);
+        result = await withProviderSpendGuard(
+          {
+            before: () => {
+              if (pending) failed ??= 'Unaccounted provider request; cannot certify spend';
+              if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
+              pending = true;
+            },
+            after: (measured, response) => {
+              pending = false;
+              const stopped = guard.add(measured.costPence ?? 0).stop;
+              if (measured.costPence === null) failed = 'Unpriced model call; cannot certify spend';
+              else if (stopped) failed = 'Quality spend cap reached';
+              keep({
+                role: call.role,
+                model: measured.model,
+                provider: measured.provider,
+                response,
+                measured,
+                ...(failed ? { output: null, error: failed } : {}),
+              });
+            },
+          },
+          () => inner.structured(call),
+        );
         keep({
           role: call.role,
           model: call.model,
@@ -53,15 +78,14 @@ export function guardedClient(
           record: result.record,
           error: result.error,
         });
-        if (result.output === null) failed = 'Production model call failed; quality run is incomplete';
+        if (result.output === null) failed ??= 'Production model call failed; quality run is incomplete';
       } catch (error) {
-        failed = error instanceof Error ? error.message : String(error);
+        failed ??= error instanceof Error ? error.message : String(error);
         keep({ role: call.role, model: call.model, output: null, error: failed });
       } finally {
         const measured = spendSince(cursor);
         if (measured) {
-          guard.add(measured.total.pence);
-          if (!measured.total.calls || measured.total.unpricedCalls)
+          if (pending || !measured.total.calls || measured.total.unpricedCalls)
             failed = 'Unpriced model call; cannot certify spend';
         } else failed = 'Missing spend meter; cannot certify spend';
       }

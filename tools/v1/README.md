@@ -106,3 +106,5 @@ report all-25 quality as passed until all 25 completed, outliers were reviewed a
 references are supplied or their exclusion is explicitly accepted.
 
 Tone cases 26–30 cover STOP, complaint, emergency, an expired WhatsApp window and account handoff. They process one inbound turn; case 29 advances the worker clock 25 hours after intake without reopening the window. Every delivered messaging response is retained in the observation and messages-<id>.json, including partial runs. These cases require human tone review, including intentional silence.
+
+The eval installs a scoped provider spend guard: each metered provider response is booked before fallback can issue another request. Missing accounting and cap crossings block the next provider request; direct SDK retries are disabled within this scope. Intermediate provider responses and accounting failures are retained in calls.json. Outside the eval scope, production routing and retry settings are unchanged. The shared meter marks unusable provider usage as unpriced rather than certifying a zero cost.

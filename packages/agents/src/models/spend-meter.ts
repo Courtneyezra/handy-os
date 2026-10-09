@@ -69,6 +69,25 @@ interface Meter {
 }
 let meter: Meter | null = null;
 const labels = new AsyncLocalStorage<string>();
+const providerGuards = new AsyncLocalStorage<{
+  before: () => void;
+  after: (call: MeteredCall, response: unknown) => void;
+}>();
+
+export function withProviderSpendGuard<T>(
+  guard: { before: () => void; after: (call: MeteredCall, response: unknown) => void },
+  fn: () => T,
+): T {
+  return providerGuards.run(guard, fn);
+}
+
+export function beforeProviderCall(): void {
+  providerGuards.getStore()?.before();
+}
+
+export function providerSpendGuardActive(): boolean {
+  return providerGuards.getStore() !== undefined;
+}
 
 /**
  * Switch the meter on for this process and answer its id. Asking again changes nothing but the
@@ -128,8 +147,10 @@ export function noteModelCall(call: {
   shape: string;
   usage: { [K in keyof TokenUsage]?: number | null } | null | undefined;
   webSearchRequests?: number;
+  response?: unknown;
 }): void {
   if (!meter) return;
+  let recorded: MeteredCall | undefined;
   try {
     const usage: TokenUsage = {
       inputTokens: count(call.usage?.inputTokens),
@@ -146,7 +167,7 @@ export function noteModelCall(call: {
         label = null;
       }
     }
-    meter.calls.push({
+    recorded = {
       seq: ++meter.seq,
       at: new Date().toISOString(),
       provider: call.provider,
@@ -165,11 +186,13 @@ export function noteModelCall(call: {
         )
           ? computeCallCostPence(usage, call.model, webSearchRequests)
           : null,
-    });
+    };
+    meter.calls.push(recorded);
     if (meter.calls.length > METER_CALLS_MAX) meter.calls.splice(0, meter.calls.length - METER_CALLS_MAX);
   } catch {
     /* not counted */
   }
+  if (recorded) providerGuards.getStore()?.after(recorded, call.response);
 }
 
 export function emptyBucket(): SpendBucket {

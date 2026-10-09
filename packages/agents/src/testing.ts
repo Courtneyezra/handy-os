@@ -275,3 +275,6 @@ export class StubDoor {
     return result;
   }
 }
+
+export { AnthropicModelClient } from './models/layer';
+export { GatewayModelClient } from './models/gateway';

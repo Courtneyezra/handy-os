@@ -60,7 +60,7 @@ import {
 import type Anthropic from '@anthropic-ai/sdk';
 import { gatewayEnabled } from './gateway-switch';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
-import { noteModelCall } from './spend-meter';
+import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
 import { tracedDescribe, tracedStructured, tracedTranscribe } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
 
@@ -107,13 +107,17 @@ export class AnthropicModelClient implements ModelClient {
         },
       );
       // Created and then parsed here, not by the SDK's `parse`, so a schema misfit is metered with the tokens it was billed.
-      const res = await client.messages.create({
-        model: call.model,
-        max_tokens: call.maxTokens ?? 4000,
-        system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: call.user }],
-        output_config: { format, ...(effort ? { effort } : {}) },
-      });
+      beforeProviderCall();
+      const res = await client.messages.create(
+        {
+          model: call.model,
+          max_tokens: call.maxTokens ?? 4000,
+          system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral' } }],
+          messages: [{ role: 'user', content: call.user }],
+          output_config: { format, ...(effort ? { effort } : {}) },
+        },
+        providerSpendGuardActive() ? { maxRetries: 0 } : undefined,
+      );
       const record = {
         ...recordFromUsage(
           call.role,
@@ -131,6 +135,7 @@ export class AnthropicModelClient implements ModelClient {
         model: call.model,
         shape: 'structured',
         usage: usageOf(res.usage),
+        response: res,
       });
       tell(this.balance, { source: 'anthropic', dry: false, detail: 'a direct call was paid for' });
       if (res.stop_reason === 'refusal')

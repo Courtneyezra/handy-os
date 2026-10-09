@@ -1,13 +1,15 @@
 /** Deterministic evidence for runner accounting and non-pass outcomes; no live model in CI. */
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { QuoteApprovalResult } from '@handy-os/contracts';
 import { enableSpendMeter, noteModelCall, resetSpendMeterForTests, type ModelClient } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { readLedger, SpendGuard, capsFrom, noSpendFlags } from '@handy-os/evals';
 import { runQuality, scoreQuality, type QualityObservation, type QualityReport } from './quality-run';
 import { QUALITY_SCENARIOS } from './quality-scenarios';
+import { GatewayFirstClient } from '@handy-os/agents';
+import { AnthropicModelClient, GatewayModelClient } from '@handy-os/agents/testing';
 import { guardedClient, qualityMain } from './quality-live';
 
 const dirs: string[] = [];
@@ -221,7 +223,7 @@ it.each([false, true])('books provider spend even when the output fails: %s', as
         sent: true,
       });
     expect(guard.spentPence).toBeGreaterThan(0);
-    expect(kept).toHaveLength(1);
+    expect(kept).toHaveLength(2);
     expect(readLedger(location).filter((r) => r.t === 'spend')).toHaveLength(1);
   } finally {
     guard.finish('test');
@@ -361,4 +363,115 @@ it.each([
     error: 'Unpriced model call; cannot certify spend',
   });
   expect(kept.at(-1)).toMatchObject({ output: null, error: result.report.error });
+});
+
+it.each([false, true])(
+  'blocks the real gateway-to-standby request after unsafe accounting: cap crossing %s',
+  async (crossesCap) => {
+    enableSpendMeter();
+    const location = dir();
+    const body = {
+      model: 'anthropic/claude-sonnet-5',
+      choices: [{ finish_reason: 'error', message: { content: 'Retained upstream failure' } }],
+      ...(crossesCap ? { usage: { prompt_tokens: 1000000, completion_tokens: 1000000 } } : {}),
+    };
+    const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+    const create = vi.fn(async () => {
+      throw new Error('Standby must not be requested');
+    });
+    const standby = new AnthropicModelClient('standby');
+    Object.assign(standby, { client: { messages: { create } } });
+    const kept: unknown[] = [];
+    const result = await runQuality({
+      runId: 'fallback-accounting',
+      dir: location,
+      scenarios: QUALITY_SCENARIOS.slice(0, 2),
+      save: () => {},
+      drive: async (_scenario, guard) => {
+        const client = guardedClient(
+          new GatewayFirstClient({
+            gateway: new GatewayModelClient({ apiKey: 'test-key', fetch }),
+            standby,
+          }),
+          guard,
+          (value) => kept.push(value),
+        );
+        await client.structured({
+          role: 'specialist',
+          model: 'claude-sonnet-5',
+          effort: 'medium',
+          system: 'fixture',
+          user: 'fixture',
+          schema: QuoteApprovalResult,
+        });
+        return observed;
+      },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    expect(result.report).toMatchObject({
+      completed: 0,
+      passed: false,
+      status: crossesCap ? 'spend_stopped' : 'incomplete',
+      error: crossesCap ? 'Quality spend cap reached' : 'Unpriced model call; cannot certify spend',
+    });
+    expect(kept).toContainEqual(expect.objectContaining({ provider: 'gateway', response: body }));
+    const spending = readLedger(location).filter((entry) => entry.t === 'spend');
+    expect(spending).toHaveLength(crossesCap ? 1 : 0);
+    expect(result.report.spentPence).toBe(crossesCap ? 936 : 0);
+  },
+);
+
+it('books both safely priced fallback responses once and disables opaque standby retries', async () => {
+  enableSpendMeter();
+  const location = dir();
+  const create = vi.fn(async (_request: unknown, _options?: unknown) => ({
+    content: [{ type: 'text', text: JSON.stringify({ status: 'approved', payPence: 100, sent: true }) }],
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 100, output_tokens: 50 },
+  }));
+  const standby = new AnthropicModelClient('standby');
+  Object.assign(standby, { client: { messages: { create } } });
+  const result = await runQuality({
+    runId: 'safe-fallback',
+    dir: location,
+    scenarios: QUALITY_SCENARIOS.slice(0, 1),
+    save: () => {},
+    drive: async (_scenario, guard) => {
+      const client = guardedClient(
+        new GatewayFirstClient({
+          gateway: new GatewayModelClient({
+            apiKey: 'test-key',
+            fetch: async () =>
+              new Response(
+                JSON.stringify({
+                  model: 'anthropic/claude-sonnet-5',
+                  choices: [{ finish_reason: 'error', message: { content: '' } }],
+                  usage: { prompt_tokens: 100, completion_tokens: 50 },
+                }),
+                { status: 200 },
+              ),
+          }),
+          standby,
+        }),
+        guard,
+        () => {},
+      );
+      const response = await client.structured({
+        role: 'specialist',
+        model: 'claude-sonnet-5',
+        effort: 'medium',
+        system: 'fixture',
+        user: 'fixture',
+        schema: QuoteApprovalResult,
+      });
+      expect(response.output).toEqual({ status: 'approved', payPence: 100, sent: true });
+      return observed;
+    },
+  });
+  expect(result.report.status).toBe('complete_needs_review');
+  expect(result.report.spentPence).toBeCloseTo(0.1092);
+  expect(readLedger(location).filter((entry) => entry.t === 'spend')).toHaveLength(2);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls[0]?.[1]).toEqual({ maxRetries: 0 });
 });
