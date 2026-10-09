@@ -65,6 +65,23 @@ describe('messages on the job', () => {
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', `/jobs/${JOB}`);
   });
 
+  it('makes an unsupported customer voice note visible after he takes over contact', async () => {
+    const voice = { ...thread().messages[0]!, body: '', unopened: ['voice note'] as const };
+    renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread({ messages: [{ ...voice, unopened: [...voice.unopened] }] }), {
+          jobId: JOB,
+        }),
+      },
+    });
+    expect(
+      await screen.findByText('Voice note unavailable here. Text or a call may help.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message Test Customer' })).toBeEnabled();
+  });
+
   it('lets him type while the window is open, and only the quick messages once it is shut', async () => {
     const open = renderApp({
       at: `/jobs/${JOB}/messages`,

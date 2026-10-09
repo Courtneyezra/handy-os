@@ -278,6 +278,8 @@ export interface DeskDeps extends CaseFileDeps {
   /** The reviewed knowledge base. Unset, a reader with no rows. */
   kb?: KbReader;
   scoping?: ScopingDeps;
+  /** V1 production: each undescribed customer attachment is explicitly held for Ben. */
+  reviewCustomerMedia?: boolean;
   /** The business's own fixed lines as reviewed. Unset, the default wording of each. */
   fixedLines?: FixedLineSource;
   /** The call offer (rulings 250, 258, 259). Absent, no call is ever offered. */
@@ -917,6 +919,21 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
+    if (
+      this.deps.reviewCustomerMedia &&
+      (turn.media.some((media) => !media.description) || turn.unopened?.length)
+    ) {
+      this.holdFor(
+        file,
+        'no_source',
+        `customer_media_review:${turn.id}: review the customer’s attachments; no automated description is available`,
+        {
+          turn,
+          detail: 'Ben’s review of the customer’s photos, videos or unsupported attachments',
+        },
+      );
+    }
+
     // A question about whether we are a real person is held for Ben, never denied, and offered a
     // call under the call offer's own rules (rulings 250, 259): none while call-first is off, to a
     // customer who has rung, or where an offer has already been made.
@@ -1054,6 +1071,27 @@ export class Desk implements DeskLike {
         `the router's reading failed and named ${named}: nothing sent, the turn is on top of a person's desk with a page`,
         'hold',
       );
+    }
+
+    // Unsupported voice notes and unreadable media never become invented facts or an empty reply.
+    // A routed job stays with its handyman; picker-only passes must not send this line.
+    if (
+      !ctx.pickerOnly &&
+      (turn.unopened?.length || ((turn.mediaFailed ?? 0) > 0 && !turn.media.some((media) => media.path)))
+    ) {
+      const kind = turn.unopened?.includes('voice note')
+        ? 'voice_note_unavailable'
+        : 'customer_media_unavailable';
+      const line = await this.line(kind);
+      const base = this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        'customer attachment could not be read',
+        'hold',
+      );
+      return this.offerLineAlone(file, party, turn, ctx, line, base);
     }
 
     if (

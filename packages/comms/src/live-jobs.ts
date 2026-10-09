@@ -1,3 +1,4 @@
+import { inboundDocumentIds } from './inbound-media';
 /**
  * Which job a customer's message is about, and when her desk file opens and closes.
  *
@@ -169,7 +170,7 @@ export async function attributeTurnToJob(
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
   if (!row || (await unendedJob(scope, row.jobId)) || !(await unendedJob(scope, input.jobId))) return;
-  const documentIds = (Array.isArray(row.media) ? (row.media as unknown[]) : []).map(String);
+  const documentIds = inboundDocumentIds(row.media);
   const moved = documentIds.length
     ? await scope.tx
         .update(documents)
@@ -338,7 +339,7 @@ export async function readHeldTurn(
       at: row.at,
       channel: row.channel,
       body: row.body,
-      photos: Array.isArray(row.media) ? row.media.length : 0,
+      photos: inboundDocumentIds(row.media).length,
     })),
   };
 }

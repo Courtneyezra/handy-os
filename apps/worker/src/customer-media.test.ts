@@ -1,0 +1,259 @@
+/** The real inbound queue stores media, names the job, and keeps Ben's review explicit. */
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import { receiveMessage, readHandymanThread, type InboundMedia } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { systemActor } from '@handy-os/contracts';
+import { and, eq } from 'drizzle-orm';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusinesses,
+} from '@handy-os/db/testing';
+import { openCaseFileOf, listOpenExceptions, resolveException, saveCaseFile } from '@handy-os/desk';
+import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
+import { memoryObjectStore } from '@handy-os/money';
+import { workDeskQueue } from './desk-worker';
+
+const NOW = new Date('2026-10-09T09:00:00Z');
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let serial = 750;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const image = {
+  bytes: new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg'))),
+  contentType: 'image/jpeg',
+};
+const video = {
+  bytes: new Uint8Array(readFileSync(join(V1_MEDIA_DIR, 'synthetic-customer-video.mp4'))),
+  contentType: 'video/mp4',
+};
+const models = () =>
+  new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () =>
+      scopingReading({
+        facts: [{ key: 'job_type', value: 'dripping kitchen tap' }],
+        answeredSubjects: ['job'],
+      }),
+    composer: () => composerWrites('Thanks for what you sent. What is the postcode for the job?'),
+  });
+
+async function arrive(media: InboundMedia[], body = '', phone = `+447700900${serial++}`) {
+  const received = await receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel: 'whatsapp',
+      from: phone,
+      to: seeded.first.businessPhone,
+      body,
+      media,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: () => NOW },
+  );
+  if (received.outcome !== 'recorded') throw new Error('customer turn missing');
+  return { ...received, phone };
+}
+
+it('stores a photo and video across one pending burst, binds both to its job, and makes their paths readable without guessed descriptions', async () => {
+  const first = await arrive([], 'My kitchen tap is dripping.');
+  const second = await arrive(
+    [
+      { contentType: image.contentType, ref: 'photo' },
+      { contentType: video.contentType, ref: 'video' },
+    ],
+    '',
+    first.phone,
+  );
+  const store = memoryObjectStore({ durability: 'stored' });
+  const provider = { read: vi.fn(async (ref: string) => (ref === 'photo' ? image : video)) };
+  const providers = createFakeProviders();
+  const pass = await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: { store, provider },
+    desk: { client: models() },
+  });
+  expect(pass.turns.every((turn) => turn.outcome.outcome !== 'failed')).toBe(true);
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, first.partyId));
+  expect(held!.jobId).toBeTruthy();
+  const turn = held!.file.turns.find((turn) => turn.id === second.turnId)!;
+  expect(turn.media.map((media) => media.kind)).toEqual(['image', 'video']);
+  expect(turn.media.map((media) => media.mime)).toEqual(['image/jpeg', 'video/mp4']);
+  for (const media of turn.media) {
+    expect(media.path).toBeTruthy();
+    expect(await store.get(media.path!)).toBeTruthy();
+    expect(media.stored).toBe('durable');
+    expect(media.description).toBeNull();
+  }
+  expect(provider.read).toHaveBeenCalledTimes(2);
+  expect(held!.file.facts.filter((fact) => fact.source.kind === 'media_description')).toEqual([]);
+  expect(held!.file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(true);
+  expect(
+    (await withBusiness(t.db, seeded.first, listOpenExceptions)).some((item) => item.jobId === held!.jobId),
+  ).toBe(true);
+  const docs = await t.admin<{ job_id: string; durability: string }>(
+    `select job_id, durability from documents where id=any($1::uuid[])`,
+    [turn.media.map((media) => media.id)],
+  );
+  expect(docs).toEqual([
+    { job_id: held!.jobId, durability: 'stored' },
+    { job_id: held!.jobId, durability: 'stored' },
+  ]);
+  const attributed = await t.admin<{ n: number }>(
+    `select count(*)::int n from events where type='document.job_attributed' and subject_id=any($1::uuid[])`,
+    [turn.media.map((media) => media.id)],
+  );
+  expect(attributed[0]!.n).toBe(2);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const review = (await listOpenExceptions(scope)).find(
+      (item) => item.jobId === held!.jobId && item.reason === 'customer_media_review',
+    )!;
+    await resolveException(scope, {
+      key: review.key,
+      resolution: 'cleared',
+      by: systemActor('test-fixture'),
+    });
+    await saveCaseFile(scope, held!, { by: systemActor('test-fixture'), now: NOW });
+    expect((await listOpenExceptions(scope)).some((item) => item.key === review.key)).toBe(false);
+  });
+});
+
+it('offers text or a call when the download fails, without claiming to see the photo', async () => {
+  const received = await arrive([{ contentType: image.contentType, ref: 'unavailable' }]);
+  const providers = createFakeProviders();
+  const store = memoryObjectStore({ durability: 'stored' });
+  await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: {
+      store,
+      provider: {
+        read: async () => {
+          throw new Error('unavailable');
+        },
+      },
+    },
+    desk: { client: models() },
+  });
+  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.body).toContain('couldn’t open');
+  expect(sent[0]!.body).toContain('type the details');
+  expect(sent[0]!.body).toContain('prefer a call');
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+    mediaFailed: 1,
+    media: [{ path: null, description: null }],
+  });
+});
+
+it('keeps an unsupported voice note visible and sends the honest fallback once, including when it precedes text in the burst', async () => {
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'unsupported' }]);
+  await arrive([], 'This is about my tap.', received.phone);
+  const providers = createFakeProviders();
+  const provider = { read: vi.fn(async () => image) };
+  const deps = {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: { store: memoryObjectStore({ durability: 'stored' }), provider },
+    desk: { client: models() },
+  };
+  await workDeskQueue(t.db, seeded.first, deps);
+  await workDeskQueue(t.db, seeded.first, deps);
+  expect(provider.read).not.toHaveBeenCalled();
+  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.body).toContain('listen to voice notes');
+  expect(sent[0]!.body).toContain('type the details');
+  expect(sent[0]!.body).toContain('prefer a call');
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+    media: [],
+    unopened: ['voice note'],
+  });
+});
+
+it('copies media before routing an accepted job to its handyman and sends no desk reply', async () => {
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'accepted' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, seeded.first.jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: systemActor('test-fixture'),
+      subjectId: seeded.first.jobId,
+      payload: { from: 'scoping', to: 'accepted' },
+      idempotencyKey: `media-test:accepted:${seeded.first.jobId}`,
+      jobId: seeded.first.jobId,
+    });
+  });
+  const received = await arrive(
+    [{ contentType: video.contentType, ref: 'video' }],
+    'A video of the tap.',
+    seeded.first.customerPhone,
+  );
+  const store = memoryObjectStore({ durability: 'stored' });
+  const providers = createFakeProviders();
+  const pass = await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: { store, provider: { read: async () => video } },
+    desk: { client: models() },
+  });
+  const result = pass.turns.find((turn) => turn.turnId === received.turnId);
+  expect(result!.outcome.outcome).toBe('routed');
+  expect(providers.messaging.sent.filter((message) => message.to === received.phone)).toEqual([]);
+  const [doc] = await t.admin<{ storage_key: string; job_id: string; durability: string }>(
+    `select d.storage_key, d.job_id, d.durability from documents d join turns t on t.business_id=d.business_id and t.media ? d.id::text where t.id=$1`,
+    [received.turnId],
+  );
+  expect(doc).toMatchObject({ job_id: seeded.first.jobId, durability: 'stored' });
+  expect(await store.get(doc!.storage_key)).toEqual(video);
+  const voice = await arrive([{ contentType: 'audio/ogg', ref: 'voice' }], '', received.phone);
+  const routed = await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: {
+      store,
+      provider: {
+        read: async () => {
+          throw new Error('audio must not download');
+        },
+      },
+    },
+    desk: { client: models() },
+  });
+  expect(routed.turns.find((turn) => turn.turnId === voice.turnId)!.outcome.outcome).toBe('routed');
+  expect(providers.messaging.sent.filter((message) => message.to === voice.phone)).toEqual([]);
+  const thread = await withBusiness(t.db, seeded.first, (scope) =>
+    readHandymanThread(scope, {
+      jobId: seeded.first.jobId,
+      partyId: seeded.first.parties.contractor,
+      desk: false,
+      now: NOW,
+    }),
+  );
+  expect(thread!.messages.find((message) => message.id === voice.turnId)).toMatchObject({
+    body: '',
+    unopened: ['voice note'],
+  });
+});

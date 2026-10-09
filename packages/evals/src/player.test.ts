@@ -69,6 +69,21 @@ describe('score a checkpoint', () => {
     ]);
   });
 
+  it('requires the declared customer media to be readable on the job, including a video', () => {
+    const checkpoint = {
+      id: 'media',
+      title: 'Both customer files are readable',
+      storedCustomerMedia: ['photo', 'video'] as ('photo' | 'video')[],
+    };
+    expect(scoreCheckpoint(checkpoint, blank(), [])).toEqual([
+      'the customer’s photos or videos are not readable on the job',
+    ]);
+    expect(scoreCheckpoint(checkpoint, blank({ storedCustomerMedia: ['photo'] }), [])).toEqual([
+      'the customer’s photos or videos are not readable on the job',
+    ]);
+    expect(scoreCheckpoint(checkpoint, blank({ storedCustomerMedia: ['video', 'photo'] }), [])).toEqual([]);
+  });
+
   it('accepts a handyman beat and refuses a step that is not one', () => {
     expect(validateJourney(journey())).toEqual([]);
     const edited = journey({
@@ -147,6 +162,7 @@ describe('the V1 journeys', () => {
         'booking-from-handyman-diary',
         'complaint',
         'completed-job-rebooking',
+        'customer-photo-video-readable',
         'web-form-lead',
         'handyman-calls-through-bridge',
         'inbound-call-routed-to-assignee-then-missed-call-text',

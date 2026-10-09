@@ -38,6 +38,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   attributeTurnToJob,
+  inboundDocumentIds,
+  inboundUnopened,
+  storeCustomerTurnMedia,
+  type CustomerMediaDeps,
   conversationControl,
   setConversationControl,
   heldForJob,
@@ -126,6 +130,7 @@ export interface IntakeDeps {
   now?: () => Date;
   /** The quiet window. By default the signed eight seconds (ruling 91). */
   quietMs?: number;
+  media?: CustomerMediaDeps;
 }
 
 type TurnRow = typeof turns.$inferSelect;
@@ -167,9 +172,38 @@ export async function handleInboundTurn(
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
   await withBusiness(db, context, (scope) => resetEndedContact(scope, turnId, now()));
+  if (deps.media) {
+    // Copy the whole pending burst before preparing it; a text turn may claim a later photo too.
+    const turnIds = await withBusiness(db, context, async (scope) => {
+      const [row] = await scope.tx
+        .select()
+        .from(turns)
+        .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+      if (!row || row.direction !== 'inbound' || !row.partyIdentifierId) return [];
+      const [from] = await scope.tx
+        .select({ partyId: partyIdentifiers.partyId })
+        .from(partyIdentifiers)
+        .where(
+          and(
+            eq(partyIdentifiers.businessId, scope.businessId),
+            eq(partyIdentifiers.id, row.partyIdentifierId),
+          ),
+        );
+      if (!from || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return [];
+      return [
+        ...new Set([
+          turnId,
+          ...(await unreadOn(scope, row.conversationId, row.channel)).map((turn) => turn.id),
+        ]),
+      ];
+    });
+    for (const id of turnIds) await storeCustomerTurnMedia(db, context, id, deps.media);
+  }
   const routed = await withBusiness(db, context, (scope) => routeOrHold(scope, turnId, now(), quietMs));
   if (routed) return routed;
-  const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), quietMs));
+  const prepared = await withBusiness(db, context, (scope) =>
+    prepare(scope, turnId, now(), quietMs, deps.media),
+  );
   if (!prepared.go) return prepared.outcome;
 
   const { held, turnIds, holder, route } = prepared;
@@ -315,7 +349,13 @@ async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date
     });
 }
 
-async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs: number): Promise<Prepared> {
+async function prepare(
+  scope: BusinessScope,
+  turnId: string,
+  now: Date,
+  quietMs: number,
+  mediaDeps?: CustomerMediaDeps,
+): Promise<Prepared> {
   const [row] = await scope.tx
     .select()
     .from(turns)
@@ -406,7 +446,7 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
     if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
   }
 
-  const media = await mediaOf(scope, burst);
+  const media = await mediaOf(scope, burst, mediaDeps);
   const [first, ...rest] = burst as [TurnRow, ...TurnRow[]];
   let file: CaseFile;
   if (standing) {
@@ -634,16 +674,34 @@ async function unreadOn(scope: BusinessScope, conversationId: string, channel: C
 }
 
 /** Each turn's photos and videos, as the conversation carries them: the documents the channel layer kept. */
-async function mediaOf(scope: BusinessScope, rows: TurnRow[]): Promise<Map<string, TurnMedia[]>> {
-  const idsOf = (row: TurnRow) => (Array.isArray(row.media) ? (row.media as unknown[]) : []).map(String);
+async function mediaOf(
+  scope: BusinessScope,
+  rows: TurnRow[],
+  deps?: CustomerMediaDeps,
+): Promise<Map<string, TurnMedia[]>> {
+  const idsOf = (row: TurnRow) => inboundDocumentIds(row.media);
   const ids = rows.flatMap(idsOf);
   const kept = ids.length
     ? await scope.tx
-        .select({ id: documents.id, kind: documents.kind, durability: documents.durability })
+        .select({
+          id: documents.id,
+          kind: documents.kind,
+          durability: documents.durability,
+          storageKey: documents.storageKey,
+        })
         .from(documents)
         .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, ids)))
     : [];
-  const byId = new Map(kept.map((d) => [d.id, d]));
+  const readable = await Promise.all(
+    kept.map(async (doc) => {
+      const head =
+        deps && !doc.storageKey.startsWith('provider/')
+          ? await deps.store.head(doc.storageKey).catch(() => null)
+          : null;
+      return { ...doc, mime: head?.contentType ?? null };
+    }),
+  );
+  const byId = new Map(readable.map((d) => [d.id, d]));
   return new Map(
     rows.map((row) => [
       row.id,
@@ -655,8 +713,8 @@ async function mediaOf(scope: BusinessScope, rows: TurnRow[]): Promise<Map<strin
           {
             id,
             kind,
-            mime: `${kind}/*`,
-            path: null,
+            mime: doc.mime ?? `${kind}/*`,
+            path: doc.mime ? doc.storageKey : null,
             url: null,
             description: null,
             stored: doc.durability === 'stored' ? 'durable' : 'local_only',
@@ -684,6 +742,8 @@ function land(file: CaseFile, partyId: string, row: TurnRow, media: TurnMedia[])
     kind: kindOf(row, media),
     body: turnWords(row),
     media,
+    unopened: inboundUnopened(row.media),
+    mediaFailed: media.filter((item) => !item.path).length,
     runId: null,
     approver: null,
     ...(row.deliveryId ? { deliveryId: `${row.channel}:${row.deliveryId}` } : {}),
@@ -735,6 +795,8 @@ async function openFor(
         kind: kindOf(first, media),
         body: turnWords(first),
         media,
+        unopened: inboundUnopened(first.media),
+        mediaFailed: media.filter((item) => !item.path).length,
         ...(first.deliveryId ? { deliveryId: `${first.channel}:${first.deliveryId}` } : {}),
       },
     },

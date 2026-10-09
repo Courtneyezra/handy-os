@@ -25,7 +25,8 @@ const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying'])
  * Pictures on the sheet. Counts elsewhere stay on PHOTO_KINDS; a receipt and a signature are files
  * too, for the desk and the job's handyman. A handyman only offered the job sees the photos.
  */
-const SHEET_KINDS = [...PHOTO_KINDS, 'receipt', 'signature'] as const;
+const MEDIA_KINDS = [...PHOTO_KINDS, 'customer_video'] as const;
+const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'signature'] as const;
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -119,7 +120,7 @@ export async function jobSheet(
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        inArray(documents.kind, viewer === 'offered' ? PHOTO_KINDS : SHEET_KINDS),
+        inArray(documents.kind, viewer === 'offered' ? MEDIA_KINDS : SHEET_KINDS),
       ),
     )
     .orderBy(recordedOrder(documents, 'documents'));

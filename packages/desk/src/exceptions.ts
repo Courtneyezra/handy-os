@@ -697,7 +697,7 @@ async function alreadyResolved(scope: BusinessScope, key: string): Promise<boole
 }
 
 /**
- * Raise a card for each complaint or refund the conversation is still holding. A refund on a job
+ * Raise a card for each complaint, refund or customer-media review the conversation is still holding. A refund on a job
  * whose ask names one positive `£` figure is a refund card (above £250 it is the founder's). One
  * with no figure, or more than one, or before there is a job, is a complaint, so Ben can name the
  * amount. A card he has already closed is not opened again by a later save of the same item. The
@@ -708,12 +708,27 @@ export async function raiseConversationHolds(
   input: {
     jobId: string | null;
     conversationId: string;
-    held: readonly { id: string; exception: string | null; asked: string }[];
+    held: readonly { id: string; exception: string | null; asked: string; reason?: string }[];
     by: Actor;
     at?: Date;
   },
 ): Promise<void> {
   for (const item of input.held) {
+    if (item.reason?.startsWith('customer_media_review:')) {
+      const key = `held:customer_media_review:${item.id}`;
+      if (!(await alreadyResolved(scope, key)))
+        await raiseException(scope, {
+          kind: 'held',
+          key,
+          reason: 'customer_media_review',
+          jobId: input.jobId,
+          conversationId: input.conversationId,
+          by: input.by,
+          at: input.at,
+          context: {},
+        });
+      continue;
+    }
     if (item.exception !== 'complaint' && item.exception !== 'refund') continue;
     const amount = item.exception === 'refund' && input.jobId ? poundsAsked(item.asked) : null;
     if (amount && input.jobId) {

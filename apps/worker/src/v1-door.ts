@@ -7,6 +7,8 @@
  * or a live provider, and a beat the product cannot play from this door throws.
  */
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
@@ -40,7 +42,14 @@ import {
   saveCaseFile,
   serviceAddressOf,
 } from '@handy-os/desk';
-import type { Beat, Journey, JourneyDoor, BeatObservation } from '@handy-os/evals';
+import {
+  JOURNEY_MEDIA_DIR,
+  V1_MEDIA_DIR,
+  type Beat,
+  type Journey,
+  type JourneyDoor,
+  type BeatObservation,
+} from '@handy-os/evals';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import {
   invoiceFeePence,
@@ -49,6 +58,7 @@ import {
   recordPaymentRequested,
   settleCheckout,
   createFakePaymentProvider,
+  memoryObjectStore,
 } from '@handy-os/money';
 import { jobNeeds, matchJob, respondToOffer, startOfferChain } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@handy-os/orchestration/testing';
@@ -189,6 +199,18 @@ export function createV1Door(
   const now = () => new Date(clock.ms);
   const gateNotifier = createHandymanNotifier(db, providers, now);
   const bridge = { publicBaseUrl: 'https://api.handy.example.invalid', voice, providers };
+  const mediaStore = memoryObjectStore({ durability: 'stored' });
+  const providerMedia = new Map<string, { bytes: Uint8Array; contentType: string }>();
+  const media = {
+    store: mediaStore,
+    provider: {
+      read: async (ref: string) => {
+        const object = providerMedia.get(ref);
+        if (!object) throw new Error('scripted customer media unavailable');
+        return object;
+      },
+    },
+  };
   let currentText = '';
   let benReplies = 0;
   let phones = 820;
@@ -300,9 +322,30 @@ export function createV1Door(
       { now },
     );
 
-  const customer = async (text: string, channel: 'whatsapp' | 'sms' | 'email' | 'form'): Promise<void> => {
+  const customer = async (
+    text: string,
+    channel: 'whatsapp' | 'sms' | 'email' | 'form',
+    attachments: string[] = [],
+  ): Promise<void> => {
     if (channel === 'email') throw new Error('the door does not play email');
     currentText = text;
+    const inbound = attachments.map((name) => {
+      const contentType = name.endsWith('.jpg')
+        ? 'image/jpeg'
+        : name.endsWith('.mp4')
+          ? 'video/mp4'
+          : name.endsWith('.ogg')
+            ? 'audio/ogg'
+            : 'image/png';
+      const ref = `scripted/${randomUUID()}/${name}`;
+      providerMedia.set(ref, {
+        bytes: new Uint8Array(
+          readFileSync(join(existsSync(join(V1_MEDIA_DIR, name)) ? V1_MEDIA_DIR : JOURNEY_MEDIA_DIR, name)),
+        ),
+        contentType,
+      });
+      return { contentType, ref };
+    });
     const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
     const arrived =
       channel === 'form'
@@ -320,6 +363,7 @@ export function createV1Door(
               from: `${prefix}${play.phone}`,
               to: `${prefix}${business.businessPhone}`,
               body: text,
+              media: inbound,
               providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
             },
             { now },
@@ -329,6 +373,7 @@ export function createV1Door(
     for (let pass = 0; pass < 3; pass++) {
       const done = await workDeskQueue(db, business, {
         publicBaseUrl: 'https://quotes.example.invalid',
+        media,
         providers,
         now,
         bridge,
@@ -881,7 +926,7 @@ export function createV1Door(
         return;
       }
       case 'customer':
-        await customer(beat.text ?? '', beat.channel ?? 'whatsapp');
+        await customer(beat.text ?? '', beat.channel ?? 'whatsapp', beat.media);
         return;
       case 'ben_reply':
         await replyAsBen(journey.id, beat.text);
@@ -1274,7 +1319,27 @@ export function createV1Door(
       !!pack.property_id &&
       !!pack.address?.line1 &&
       !!pack.scope.summary;
+    const storedCustomerMedia: ('photo' | 'video')[] = [];
+    if (play.jobId) {
+      const docs = await withBusiness(db, business, (scope) =>
+        scope.tx
+          .select()
+          .from(schema.documents)
+          .where(
+            and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.jobId, play.jobId!)),
+          ),
+      );
+      for (const doc of docs) {
+        if (
+          (doc.kind === 'customer_photo' || doc.kind === 'customer_video') &&
+          doc.durability === 'stored' &&
+          (await mediaStore.get(doc.storageKey))
+        )
+          storedCustomerMedia.push(doc.kind === 'customer_photo' ? 'photo' : 'video');
+      }
+    }
     return {
+      storedCustomerMedia,
       offerPackReady,
       invoiceIssued: play.jobId
         ? (

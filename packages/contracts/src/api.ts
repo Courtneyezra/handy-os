@@ -965,6 +965,8 @@ export const ThreadMessage = z.object({
   /** Who it reads as. The desk's own replies are `desk`; his are `handyman`. */
   from: z.enum(['customer', 'handyman', 'desk']),
   body: z.string(),
+  /** Unsupported customer attachments remain visible after he takes over contact. */
+  unopened: z.array(z.enum(['voice note', 'document'])).optional(),
   status: z.enum(['received', 'pending', 'sent', 'delivered']),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessage>;

@@ -60,12 +60,18 @@ export type FixedLineKind =
   | 'first_contact_ack'
   | 'callback_to_ben'
   | 'late_media_ack'
+  | 'voice_note_unavailable'
+  | 'customer_media_unavailable'
   | 'lead_time'
   | 'missed_call'
   | 'bridge_ben_missed'
   | 'bridge_customer_missed';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
+  voice_note_unavailable:
+    'I can’t listen to voice notes here. Could you type the details, or would you prefer a call?',
+  customer_media_unavailable:
+    'I couldn’t open what you sent. Could you resend it or type the details, or would you prefer a call?',
   gas: "Thanks for getting in touch. We don't take on gas work, so a Gas Safe registered engineer is the one to call for this.\n\nThanks\nBen",
   asbestos:
     "Thanks for getting in touch. We don't take on asbestos work, so an asbestos specialist is the one to call for this.\n\nThanks\nBen",

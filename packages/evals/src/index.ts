@@ -24,6 +24,7 @@ export {
   loadV1Journeys,
   PROGRESS_STEPS,
   V1_DIR,
+  V1_MEDIA_DIR,
   type Journey,
   type JourneyFixture,
   type JourneyStart,

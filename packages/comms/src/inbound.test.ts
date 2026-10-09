@@ -16,6 +16,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { sendMessage } from './gate';
+import { inboundDocumentIds, inboundUnopened } from './inbound-media';
 import {
   parseMailbox,
   readCallRecording,
@@ -234,9 +235,10 @@ describe('an inbound WhatsApp or SMS', () => {
     const [turn] = await t.admin<{ media: string[] }>(`select media from turns where id = $1`, [
       result.turnId,
     ]);
+    expect(inboundUnopened(turn!.media)).toEqual(['document']);
     const kept = await t.admin(
       `select kind, storage_key, durability, party_id from documents where id = any($1::uuid[]) order by storage_key`,
-      [turn!.media],
+      [inboundDocumentIds(turn!.media)],
     );
     expect(kept).toEqual([
       {

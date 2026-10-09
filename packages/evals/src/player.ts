@@ -29,6 +29,7 @@ export interface BeatObservation {
   booked: boolean;
   invoiceFeePence?: number;
   handymanNotified?: boolean;
+  storedCustomerMedia?: ('photo' | 'video')[];
   /** The booked day's name, when one is booked and the door knows it. */
   bookedFor?: string | null;
   forBen: boolean;
@@ -250,6 +251,13 @@ export function scoreCheckpoint(
     const wanted = checkpoint.benNotifiedCount ?? 1;
     if (count < wanted) fail(`Ben was told ${checkpoint.benNotified} ${count} times, wanted ${wanted}`);
   }
+
+  if (
+    checkpoint.storedCustomerMedia &&
+    JSON.stringify([...checkpoint.storedCustomerMedia].sort()) !==
+      JSON.stringify([...(observed.storedCustomerMedia ?? [])].sort())
+  )
+    fail('the customer’s photos or videos are not readable on the job');
 
   if (checkpoint.forBen !== undefined && observed.forBen !== checkpoint.forBen)
     fail(checkpoint.forBen ? 'nothing is waiting for Ben' : 'something is still waiting for Ben');
