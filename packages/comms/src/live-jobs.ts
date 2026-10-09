@@ -9,7 +9,7 @@
  *
  * A turn is put on a job in three ways, and never on one that has ended:
  *
- * - The enquiry's own turns name the job the file was opened for. That job is not live yet.
+ * - The enquiry's own turns name the job the file was opened for until contact transfers to a lead.
  * - A live job (a handyman holds it, stage in {@link LIVE_JOB_STAGES}) takes a turn only when she
  *   has exactly one, or the turn already names that one. It is his. An open file for a different
  *   job is left as it is.
@@ -29,7 +29,7 @@ import { conversationOf } from './conversations';
 
 const { assignments, documents, events, jobs, turns } = schema;
 
-/** Any open job with a lead belongs to him, from offer acceptance through completion. */
+/** Candidate live stages; liveJobsOf also checks transfer evidence and Ben takeover. */
 export const LIVE_JOB_STAGES = [
   'enquiry',
   'scoping',

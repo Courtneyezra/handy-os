@@ -47,14 +47,13 @@ utility copy has no default ContentSid and remains unsent outside that window un
 that exact copy. After approval, configure the business setting `comms.approved_templates` with
 `{ "handy_handyman_notice": { "id": "<approved HX ContentSid>", "approved": true } }` and set
 `app.public_origin` to the HTTPS app origin. Merely entering a SID does not attest approval.
-Missing approval, origin, providers, refusal or delivery failure puts the notice on Ben's queue;
+A closed-window notice missing approval or origin, an unconfigured provider, a refusal, a pending
+send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
-Customer contact transfers to the lead in the offer-acceptance transaction, before booking.
-Ben's own desk reply takes over that contact. Declining accepted work before customer acceptance,
-or Ben reoffering an unreviewed accepted job, releases the lead and returns contact cleanly.
-An unreviewed assignment reaches Ben after two hours counted Monday–Friday, 08:00–18:00 UK time.
-The reminder is assistance on Ben's queue; it sends no general nudge and applies no penalty.
+Customer contact and accepted-offer review behavior are described in the product guide's
+[S9](../README.md#s9--messages-and-calls) and
+[assignment guidance](../README.md#assign-by-hand--not-drawn).
 
 Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again.
 

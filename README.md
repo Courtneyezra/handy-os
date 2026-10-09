@@ -592,7 +592,14 @@ and is counted ("1 of 2"). It does not appear beside the first.
 [Prototype](docs/design/v1-screens.html#S9).
 
 - **Purpose.** Let him talk to her as the assigned handyman, on the business number, with the safety checks in the way.
-- **Who.** The assigned handyman. She sees the business name and the business number, never his number.
+- **Who.** The lead handyman from offer acceptance, before the customer books. She sees the business
+  name and the business number, never his number. Customer messages and calls route to him;
+  Ben's own desk reply takes over contact. Acceptance preserves any existing Ben takeover.
+  Declining accepted work before customer acceptance, or Ben reassigning it, releases the old lead.
+  Contact returns to the desk unless another live job or Ben still holds it.
+  Stale AI replies and released handymen's messages cannot leave after transfer, including delayed
+  SMS fallback. Pending call callbacks recheck ownership before disclosure or connection.
+  The desk may still send the deterministic diary picker for a booked job's date change.
 - **Shown.** Her name and the job. A banner that says which number she sees and that the thread is kept
   on the job. The thread, including messages the desk sent. Presets: On my way, Running late, Arrived,
   Need access. A composer. Call.
@@ -763,7 +770,11 @@ A tab on [S10](docs/design/v1-screens.html#S10A).
 
 #### Assign by hand — not drawn
 
-From an unassigned card on S10.
+From an unassigned card on S10, or an accepted-offer review card. Accepted work without a human
+quote approval or edit reaches Ben after two working hours, counted Monday–Friday, 08:00–18:00 UK
+time. Customer acceptance also ends eligibility. This is assistance on Ben's queue: no general
+nudge or penalty. Ben can choose an eligible handyman and Assign, offer it round again, or mark
+it Done with a note; quote review or release clears the reminder.
 
 - **Purpose.** Place a job the chain could not place.
 - **Who.** Ben.
@@ -771,7 +782,7 @@ From an unassigned card on S10.
 - **Actions.** Assign. Offer again. Ring the customer, through the business number.
 - **Empty.** Nobody left who covers the area. The screen says so and leaves ring-the-customer as the action.
 - **Loading.** Availability is being read.
-- **Error.** The assignment did not save. The job is still unassigned.
+- **Error.** The assignment did not save. The previous assignment state remains.
 - **Expired.** The customer's wait keeps growing. The card stays.
 - **Waiting.** He has offered it again and the new clock is running. The card shows that clock.
 - **Rules.** Ben is the end of the chain. The customer is not told the names of the handymen who declined.

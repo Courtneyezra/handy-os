@@ -1,8 +1,8 @@
 /**
  * A notice to a handyman: an offer, a quote ready for him, or a change to a job he holds.
  *
- * It leaves through the one outbound gate, as WhatsApp text (or SMS, when the gate carries
- * it that way). The words are a lead, the job's title, the area, and a link into his app. Never
+ * It leaves through the one outbound gate. Channel and approved-template configuration are owned
+ * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
  * the customer's price, the door, or the full postcode: those stay off the message until the job
  * is booked, and this notice does not wait for that.
  *
