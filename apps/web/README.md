@@ -12,11 +12,13 @@ tracker and the web form:
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
   available. Acceptance succeeds before the success animation and transition to quote check.
   The offer summary shows all returned task sizes and no proposed booking date.
+  On the offer and the assigned handyman's job sheet, returned material costs appear as a
+  unit cost and line total when the quantity is known; materials without a cost have no money figure.
   On the quote check he pages through one line at a time using tappable dots, adjusts time,
   and changes materials in a modal sheet,
   and reviews his quote document with live pay before sending it; removal and undo preserve
-  the edited line and its position. Returned receipt costs appear wherever materials are shown;
-  catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
+  the edited line and its position. On quote check, returned receipt costs appear wherever materials
+  are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
   pay is shown as unavailable and not final. Quote navigation records no per-line verdict.
   Call uses the existing assigned-handyman route; conversation is linked only with a live visit.

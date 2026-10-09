@@ -131,6 +131,24 @@ export function JobOffer({
             ))}
           </ul>
         )}
+        {sheet.data?.materials.some((material) => material.unitCostPence !== undefined) && (
+          <section aria-label="Material costs">
+            <h3>Materials</h3>
+            <ul>
+              {sheet.data.materials.map((material, index) => (
+                <li key={index} className="hs-row hs-sp">
+                  <span>{material.name}</span>
+                  {material.unitCostPence !== undefined && material.quantity !== null ? (
+                    <span>
+                      {formatPence(material.unitCostPence)} each ·{' '}
+                      {formatPence(material.unitCostPence * material.quantity)}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </Card>
       {answer.isError && !offerClosed(answer.error) && (
         <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>

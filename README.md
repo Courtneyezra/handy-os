@@ -441,7 +441,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Expired.** The 30 working minutes have passed. The screen says it has gone to the next handyman.
   Accept is gone.
 - **Waiting.** Outside working hours the clock is paused and the screen says it starts at 8am. The offer is still his.
-- **Rules.** Offer timeout from the V1 definition. Area only until the job is booked. His pay only.
+- **Rules.** Offer timeout from the V1 definition. Area only until the job is booked. See the
+  [settled pay and materials decision](#handyman-pay-and-materials).
   Free to decline.
 - **Chosen variant.** One offer fills the screen, with the 30-minute clock. A list of offers was the variant not chosen.
 
@@ -511,7 +512,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Error.** The sheet did not load. Retry. Call and message stay available if the job is already on the phone.
 - **Expired.** The appointment time has passed and he has not set off. The sheet remains, and S8-A is the place to say he is late.
 - **Waiting.** Booked, before the day. The sheet is readable as soon as she has booked, so he can pick materials up.
-- **Rules.** Full address only once booked. His pay only. Day-of notes live here, collected from her
+- **Rules.** Full address only once booked. The
+  [settled pay and materials decision](#handyman-pay-and-materials) applies. Day-of notes live here, collected from her
   after acceptance (ruling 257). What the thread learned is meant to reach this sheet (ruling 202).
 - **Chosen variant.** One scrolling sheet. The customer's price is off it.
 

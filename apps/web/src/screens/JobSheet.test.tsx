@@ -39,7 +39,7 @@ describe('the job sheet', () => {
       within(materials)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Grout, white2 kg', 'Sanitary silicone1 tube']);
+    ).toEqual(['Grout, white2 kg£6.50 each · £13.00', 'Sanitary silicone1 tube']);
 
     // On record, and this fixture has no file address: each photo says it cannot be viewed yet.
     expect(
@@ -250,7 +250,7 @@ describe('the job sheet', () => {
       within(section('Materials'))
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Grout, white2 kg', 'Sanitary silicone1 tube']);
+    ).toEqual(['Grout, white2 kg£6.50 each · £13.00', 'Sanitary silicone1 tube']);
     expect(screen.getByRole('checkbox', { name: 'Packed Grout, white' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Message' }));
     expect(await screen.findByRole('heading', { name: 'Messages' })).toBeInTheDocument();

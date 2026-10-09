@@ -5,7 +5,7 @@ Handy OS has two surfaces with one voice. Customer pages (the quote page, the tr
 - Plain words, short sentences, one idea on a control. She never adds up the price, guesses whether materials are included, or hunts for who is coming. He never reads a paragraph to accept a job.
 - Labels name the outcome: "Book Thu 8 Oct · pay £61 deposit", "Accept job", "Approve and send to Priya", "Refund £60", "Ask Ben for more time".
 - Say the consequence next to the choice: "Then it goes to the next handyman. Saying no costs you nothing." "Balance £183 when the work is done."
-- The handyman sees **his pay only**: "You earn £96", "Plus £64 back for the materials you buy". The customer's price is never on his offer, job sheet, day or extra-work screen. Payout copy stays "Paid after sign-off".
+- For money on handyman screens, follow the [settled pay and materials decision](../../README.md#handyman-pay-and-materials). Payout copy stays "Paid after sign-off".
 - The customer sees who is coming, by first name and initial, with "ID checked · insured · rated 4.9".
 - Area, not address, until the job is booked ("Beeston NG9 · 2.1 miles from you").
 - Customer messages sound like a person at the business: warm, brief, specific. At most three bubbles a turn, about 160 characters each, one question. Holding line: "We're putting your quote together and will send it here."
