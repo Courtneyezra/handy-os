@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type BridgeStatus } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type Database, type Transaction } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -161,6 +161,58 @@ async function setSetting(business: SeededBusiness, key: string, value: unknown,
       payload: { key },
       idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
     });
+  });
+}
+
+function contactOrderedDatabase(): Database {
+  return new Proxy(t.db, {
+    get(db, key) {
+      if (key !== 'transaction') {
+        const value: unknown = Reflect.get(db, key);
+        return typeof value === 'function' ? value.bind(db) : value;
+      }
+      return (work: (tx: Transaction) => Promise<unknown>) =>
+        db.transaction(async (tx) => {
+          const locked = new Set<unknown>();
+          const wrap = (query: object, table?: unknown, locking = false): object =>
+            new Proxy(query, {
+              get(target, method) {
+                const value: unknown = Reflect.get(target, method);
+                if (typeof value !== 'function') return value;
+                if (method === 'then') {
+                  if (locking) {
+                    if (
+                      table === schema.bridgeCalls &&
+                      ![schema.jobs, schema.parties, schema.conversations].every((contact) =>
+                        locked.has(contact),
+                      )
+                    )
+                      throw new Error('bridge lock would wait behind competing contact foreign-key locks');
+                    locked.add(table);
+                  }
+                  return value.bind(target);
+                }
+                return (...args: unknown[]) => {
+                  const next: unknown = Reflect.apply(value, target, args);
+                  return next && typeof next === 'object'
+                    ? wrap(next, method === 'from' ? args[0] : table, locking || method === 'for')
+                    : next;
+                };
+              },
+            });
+          return work(
+            new Proxy(tx, {
+              get(target, method) {
+                const value: unknown = Reflect.get(target, method);
+                if (typeof value !== 'function') return value;
+                return method === 'select'
+                  ? (...args: unknown[]) => wrap(Reflect.apply(value, target, args))
+                  : value.bind(target);
+              },
+            }),
+          );
+        });
+    },
   });
 }
 
@@ -770,6 +822,102 @@ describe('a handyman calling the customer', () => {
     expect(review?.n).toBe(1);
     transcriber.text = '[Handyman]: On my way.';
   });
+  it('handles answer and status callbacks before the provider returns the parent leg', async () => {
+    const db = contactOrderedDatabase();
+    const runId = `early-callback:${randomUUID()}`;
+    const place = voice.placeCall.bind(voice);
+    let parent: string | null = null;
+    const early = vi.spyOn(voice, 'placeCall').mockImplementationOnce(async (request) => {
+      const result = await place(request);
+      parent = result.sid;
+      const [bridge] = await t.admin<{ id: string }>('select id from bridge_calls where run_id = $1', [
+        runId,
+      ]);
+      if (!bridge) throw new Error('expected pending bridge');
+      expect(
+        await onAssigneeAnswered(
+          db,
+          seeded.first,
+          bridge.id,
+          {
+            answeredBy: 'human',
+            callSid: result.sid,
+          },
+          deps(),
+        ),
+      ).toContain(seeded.first.customerPhone);
+      await onAssigneeStatus(
+        db,
+        seeded.first,
+        bridge.id,
+        {
+          callStatus: 'completed',
+          callSid: result.sid,
+          durationSeconds: null,
+        },
+        deps(),
+      );
+      return result;
+    });
+    try {
+      const call = placed(
+        await placeAssignedCall(db, handyman(), { jobId: seeded.first.jobId, runId }, deps()),
+      );
+      expect((await row(call.bridgeId)).status).toBe('customer_missed');
+      expect(await parentSid(call.bridgeId)).toBe(parent);
+      expect((await callOf(call.bridgeId)).ended).toBe(true);
+    } finally {
+      early.mockRestore();
+    }
+  });
+
+  it.each(['connected', 'missed', 'dial failure'] as const)(
+    'completes the %s lifecycle with contact locks before bridge writes',
+    async (ending) => {
+      const db = contactOrderedDatabase();
+      if (ending === 'dial failure') voice.failNext();
+      const result = await placeAssignedCall(db, handyman(), { jobId: seeded.first.jobId }, deps());
+      if (ending === 'dial failure') {
+        expect(result).toEqual({ ok: false, reason: 'dial_failed' });
+        return;
+      }
+      const call = placed(result);
+      await onAssigneeAnswered(
+        db,
+        seeded.first,
+        call.bridgeId,
+        { answeredBy: 'human', callSid: null },
+        deps(),
+      );
+      if (ending === 'connected')
+        await onCustomerAnswered(
+          db,
+          seeded.first,
+          call.bridgeId,
+          {
+            callStatus: 'answered',
+            callSid: null,
+            durationSeconds: null,
+          },
+          deps(),
+        );
+      await onCustomerDialEnded(
+        db,
+        seeded.first,
+        call.bridgeId,
+        {
+          dialStatus: ending === 'connected' ? 'completed' : 'no-answer',
+          dialCallSid: null,
+          durationSeconds: ending === 'connected' ? 20 : null,
+        },
+        deps(),
+      );
+      expect((await row(call.bridgeId)).status).toBe(
+        ending === 'connected' ? 'completed' : 'customer_missed',
+      );
+      expect((await callOf(call.bridgeId)).ended).toBe(true);
+    },
+  );
 });
 
 describe('an inbound call to the business number', () => {
