@@ -2042,7 +2042,7 @@ export async function recordImportedQuote(
   if (
     input.standing === 'approved' &&
     (typeof input.agreedLabourSharePercent !== 'number' ||
-      !Number.isFinite(input.agreedLabourSharePercent) ||
+      !Number.isInteger(input.agreedLabourSharePercent) ||
       input.agreedLabourSharePercent < 0 ||
       input.agreedLabourSharePercent > 100)
   )

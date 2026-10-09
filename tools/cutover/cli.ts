@@ -43,7 +43,7 @@ export async function main(args: string[]): Promise<void> {
     typeof agreedLabourShares !== 'object' ||
     Array.isArray(agreedLabourShares) ||
     !Object.values(agreedLabourShares).every(
-      (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100,
+      (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100,
     )
   )
     throw new CutoverError('agreed labour shares must map source quote ids to percentages');

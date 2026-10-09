@@ -976,3 +976,43 @@ describe('through the payment provider seam', () => {
     });
   });
 });
+
+it('records two manual transfers with a reused reference and keeps payout retries idempotent', async () => {
+  const records = await first(async (scope) => {
+    const payouts = [];
+    for (let n = 0; n < 2; n++) {
+      const { jobId } = await signedOffJob(scope, seeded.first, { lines: BLINDS_LINES });
+      const payout = await approvePayout(scope, {
+        jobId,
+        contractorPartyId: handyman(),
+        labourPence: 5000,
+        materialsPence: 0,
+        signedOffAt: new Date('2026-10-12T16:00:00Z'),
+        by: TEST,
+      });
+      const input = {
+        payoutId: payout.payoutId,
+        paidAt: new Date('2026-10-12T17:00:00Z'),
+        provider: 'manual_bank_transfer',
+        providerReference: 'Handy payment',
+        by: TEST,
+      };
+      expect(await markPayoutPaid(scope, input)).toEqual({ paid: true, paidOn: '2026-10-12' });
+      expect(await markPayoutPaid(scope, input)).toEqual({ paid: false, paidOn: '2026-10-12' });
+      expect(await accountBalance(scope, 'contractor_payable', { jobId, partyId: handyman() })).toBe(0);
+      expect(await accountBalance(scope, 'bank', { jobId })).toBe(-payout.netPence);
+      payouts.push(input);
+    }
+    return payouts;
+  });
+  for (const original of records) {
+    for (const changed of [
+      { ...original, providerReference: 'Changed reference' },
+      { ...original, paidAt: new Date('2026-10-13T17:00:00Z') },
+    ]) {
+      await expect(first((scope) => markPayoutPaid(scope, changed))).rejects.toThrow(
+        'different payment record',
+      );
+    }
+  }
+});

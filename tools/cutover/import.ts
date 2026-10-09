@@ -660,7 +660,7 @@ export async function importSnapshot(
         if (
           r.is_draft !== true &&
           (typeof agreedShare !== 'number' ||
-            !Number.isFinite(agreedShare) ||
+            !Number.isInteger(agreedShare) ||
             agreedShare < 0 ||
             agreedShare > 100)
         )

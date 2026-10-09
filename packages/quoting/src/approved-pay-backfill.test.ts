@@ -7,6 +7,8 @@ import { MIGRATIONS_FOLDER, seedTestBusinesses } from '@handy-os/db/testing';
 import { expect, it } from 'vitest';
 import { loadQuoteForJob } from './quotes';
 import { payOf } from './pay';
+import { recordImportedQuote } from './price-writer';
+import { systemActor } from '@handy-os/contracts';
 
 it('backfills pre-launch approvals once by business and freezes their displayed pay', async () => {
   const client = new PGlite();
@@ -48,6 +50,34 @@ it('backfills pre-launch approvals once by business and freezes their displayed 
     expect(second!.current!.pricing).toEqual({ handymanLabourSharePercent: 73 });
     expect(payOf(first!.current!, 99)).toBe(payOf(first!.current!, 1));
     expect(() => payOf({ ...first!.current!, pricing: {} }, 61)).toThrow('snapshot');
+    expect(() => payOf({ ...first!.current!, pricing: { handymanLabourSharePercent: 63.5 } }, 61)).toThrow(
+      TypeError,
+    );
+    const before = await client.query('SELECT count(*)::int AS n FROM events');
+    await expect(
+      withBusiness(db, seeded.first, (scope) =>
+        recordImportedQuote(scope, {
+          jobId: seeded.first.jobId,
+          sourceKey: 'fractional-share',
+          standing: 'approved',
+          approvedByPartyId: seeded.first.parties.operator,
+          agreedLabourSharePercent: 63.5,
+          lines: [
+            {
+              description: 'Synthetic work',
+              category: 'other',
+              minutes: 60,
+              labourPence: 1000,
+              materialsPence: 0,
+            },
+          ],
+          depositPence: 0,
+          by: systemActor('test'),
+        }),
+      ),
+    ).rejects.toThrow('agreed labour share');
+    expect((await client.query('SELECT count(*)::int AS n FROM events')).rows).toEqual(before.rows);
+
     await client.exec(`BEGIN; ALTER TABLE settings DISABLE TRIGGER require_event;
       UPDATE settings SET value = '22'::jsonb WHERE key = 'pricing.handyman_labour_share_percent';
       ALTER TABLE settings ENABLE TRIGGER require_event; ${migration} COMMIT;`);

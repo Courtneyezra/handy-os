@@ -376,6 +376,19 @@ describe('synthetic old-schema cutover', () => {
     ).rejects.toThrow('matching dry-run');
   });
 
+  it('skips a fractional agreed share before writing any quote or event', async () => {
+    const before = await target.admin('select count(*)::int as n from events');
+    const preview = await importSnapshot(target.db, snapshot, {
+      ...options,
+      agreedLabourShares: { 'quote-1': 63.5 },
+    });
+    expect(preview.rows.find((row) => row.id === 'quote-1')).toMatchObject({
+      outcome: 'skipped',
+      reason: 'approved quote needs its reconciled old-system labour share',
+    });
+    expect(await target.admin('select count(*)::int as n from events')).toEqual(before);
+  });
+
   it('uses the one permission check for the person standing behind sent prices', async () => {
     await expect(
       importSnapshot(target.db, snapshot, { ...options, approverPartyId: businesses.first.parties.customer }),

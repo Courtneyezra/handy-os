@@ -193,7 +193,7 @@ numbers. Tests use embedded Postgres for both databases and never connect to the
 
 The importer creates approved versions for non-draft source quotes. Supply
 `--agreed-labour-shares` as a JSON object mapping source quote ids to their
-reconciled labour-share percentages from the old system's agreed pay. It is
+reconciled whole labour-share percentages (0–100) from the old system's agreed pay. It is
 included in the preview fingerprint. An approved quote without a valid mapping
 is skipped for manual reconciliation; the destination's current share is never
 substituted. These shares are persisted in the approval snapshot, including on
