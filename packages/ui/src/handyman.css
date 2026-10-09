@@ -490,10 +490,11 @@
 .hs-media-hero {
   position: relative;
 }
-.hs-media-swipe {
+.hs-media.hs-media-swipe {
   width: 100%;
   height: 30dvh;
   display: flex;
+  flex-wrap: nowrap;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
