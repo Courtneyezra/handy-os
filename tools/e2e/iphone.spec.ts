@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Page, type TestInfo } from '@playwright/test';
 
 interface Fixture {
   businessId: string;
@@ -8,22 +8,6 @@ interface Fixture {
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
-}
-// Let scrolling settle before sending a physical touch at the visible target.
-async function touch(target: Locator) {
-  await target.tap({ trial: true });
-  let previous = '';
-  await expect
-    .poll(async () => {
-      const box = await target.boundingBox();
-      const current = JSON.stringify(box);
-      const settled = box !== null && current === previous;
-      previous = current;
-      return settled;
-    })
-    .toBe(true);
-  const box = (await target.boundingBox())!;
-  await target.page().touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 async function person(page: Page, name: string) {
   await page.goto('/');
@@ -56,7 +40,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   const messageBox = (await message.boundingBox())!;
   expect(messageBox.width).toBeGreaterThanOrEqual(44);
   expect(messageBox.height).toBeGreaterThanOrEqual(44);
-  await touch(message);
+  await message.tap();
   await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Need access', exact: true }).tap();
   await expect(page.getByText('Sent. She sees it from the Handy number.')).toBeVisible();
@@ -104,11 +88,11 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   const confirmationBox = (await confirmationLabel.boundingBox())!;
   expect(confirmationBox.width).toBeGreaterThanOrEqual(44);
   expect(confirmationBox.height).toBeGreaterThanOrEqual(44);
-  await touch(confirmationLabel);
+  await confirmationLabel.tap();
   await expect(confirmation).toBeChecked();
   await shot(page, info, '10-handyman-photos');
   await expect(confirmation).toBeChecked();
-  await touch(page.getByRole('button', { name: 'Finish job' }));
+  await page.getByRole('button', { name: 'Finish job' }).tap();
   await expect(
     page.getByText('The customer and the address are not shown once the job is finished.'),
   ).toBeVisible();
@@ -161,7 +145,7 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await page.getByRole('button', { name: 'Review quote', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeVisible();
   await shot(page, info, 'handyman-check-quote');
-  await touch(page.getByRole('button', { name: 'Send quote', exact: true }));
+  await page.getByRole('button', { name: 'Send quote', exact: true }).tap();
   await expect(page.getByText(/Approved\. The customer has the link/)).toBeVisible();
   await shot(page, info, 'handyman-quote-approved');
 });
