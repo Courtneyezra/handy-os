@@ -454,7 +454,7 @@ async function scopeThrough(
   ]
     .filter(Boolean)
     .join('\n');
-  // A job from a call alone is confirmed only by the customer naming it in their own words or a
+  // A job from an unconfirmed call needs the customer naming it in their own words or a
   // plain yes to the one confirmation question (answer 186): the model restating the job it was
   // told is known, on a message that never mentions it, confirms nothing, and nor does a reply
   // that only engages with the question. A "which job?" is answered by naming the job; a no sends

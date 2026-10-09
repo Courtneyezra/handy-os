@@ -971,7 +971,7 @@ async function readRoute(
       'booking',
       turn.body,
     );
-  // A job read off a call alone waits for the conversation to confirm it (answer 186), which only
+  // A job read off an unconfirmed call waits for the conversation to confirm it (answer 186), which only
   // Scoping records or asks for, so until the file is ready every customer turn keeps Scoping,
   // whatever the call made the router read (a price promised on the call reads as after_quote).
   const awaitingConfirm =
