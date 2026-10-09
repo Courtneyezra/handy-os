@@ -189,7 +189,11 @@ export function TabBar({ current, work = 0 }: { current: 'work' | 'today' | 'mes
         </Icon>
         Today
       </a>
-      <a className="w-tab" href="/__variants?s=work">
+      <a
+        className="w-tab"
+        href="/__variants?s=messages"
+        aria-current={current === 'messages' ? 'page' : undefined}
+      >
         <Icon>
           <path d="M4 5h16v11H9l-5 4z" />
         </Icon>

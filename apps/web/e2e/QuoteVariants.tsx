@@ -1979,12 +1979,15 @@ function B({ full }: { full?: boolean }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [unsureFor, setUnsureFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
-  const [threadAt, setThreadAt] = useState<number[] | null>(null);
+  // Prototype: ?thread=1 opens on the conversation, as the Messages inbox does.
+  const [threadAt, setThreadAt] = useState<number[] | null>(() =>
+    new URLSearchParams(window.location.search).get('thread') === '1' ? [] : null,
+  );
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [route, setRoute] = useState<Route | null>(null);
   const [done, setDone] = useState<Route | null>(null);
   // Prototype: ?lean=1 plays the leaner pages: contact in the top bar, one summary line per line.
-  const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') === '1');
+  const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') !== '0');
   const [focus, setFocus] = useState<{ key: string; i: number; n: number } | null>(null);
   // Lean: the line card is swiped to decide, Tinder-style. Right is Looks right, left is Not sure.
   const [dx, setDx] = useState(0);

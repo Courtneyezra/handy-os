@@ -859,6 +859,20 @@ fallback, and its price through the one price writer), the bring list, and the E
 "Paid Friday" assumes a payout day; contractor payouts have no live provider yet, so the real words
 wait on that. A triggered fallback should move the "About £" on the done screen.
 
+## Messages: his inbox across jobs (founder, 9 Oct 2026; prototype `/__variants?s=messages`)
+
+One row per job's conversation: the job photo (Handy's team as an amber "H"), the customer's first
+name, the job and area, the last thing that happened, and the time. **Needs a reply** comes first,
+in amber, with an unread dot: the customer wrote last and he has not answered. Then **Everything
+else** by time: a conversation with a waiting message shows "Waiting · goes when Jordan replies" in
+amber with a clock; one whose latest thing is an event shows it in green ("Quote accepted · deposit
+paid"); Ben at Handy sits in the same list as "Your team". A row opens that job's conversation
+(the same sheet as from the job, with its chips and event rows). The glance line: "1 needs a reply
+· all through the Handy number". Same tab bar.
+
+The new quote pages are now the default in the prototype (`lean`); `&lean=0` shows the old ones for
+comparison. The offer's Accept lands on the new pages.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
