@@ -1,9 +1,9 @@
 /** One soft assistance deadline: accepted work left unreviewed reaches Ben after two office hours. */
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseException } from '@handy-os/desk';
 import { addWorkingMinutes, isWithinClock, nextWorkingSlot, OFFICE_HOURS } from '@handy-os/scheduling';
-import { and, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, like, or } from 'drizzle-orm';
 
 export async function reviewAcceptedAssignment(
   scope: BusinessScope,
@@ -18,7 +18,6 @@ export async function reviewAcceptedAssignment(
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       assignedAt: assignments.assignedAt,
-      contractorPartyId: assignments.contractorPartyId,
     })
     .from(assignments)
     .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
@@ -50,7 +49,6 @@ export async function reviewAcceptedAssignment(
     });
     return 'deferred';
   }
-  const by = partyActor(lead.contractorPartyId);
   const [reviewed] = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)
@@ -63,8 +61,8 @@ export async function reviewAcceptedAssignment(
         eq(quoteVersions.businessId, scope.businessId),
         eq(quotes.jobId, lead.jobId),
         or(
-          and(eq(quoteVersions.approvedBy, by), gte(quoteVersions.approvedAt, lead.assignedAt)),
-          and(eq(quoteVersions.createdBy, by), gte(quoteVersions.createdAt, lead.assignedAt)),
+          and(like(quoteVersions.approvedBy, 'party:%'), gte(quoteVersions.approvedAt, lead.assignedAt)),
+          and(like(quoteVersions.createdBy, 'party:%'), gte(quoteVersions.createdAt, lead.assignedAt)),
         ),
       ),
     )

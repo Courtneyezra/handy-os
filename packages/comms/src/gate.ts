@@ -159,6 +159,7 @@ export interface OutboundMessage {
   /** The agent run that produced it. Required of an agent sender, which is refused without one. */
   runId?: string;
   contactRevision?: string;
+  datePicker?: boolean;
   jobId?: string;
 }
 
@@ -238,6 +239,7 @@ interface Plan {
   conversationId: string;
   runId: string | null;
   approver: Actor;
+  datePicker?: boolean;
 }
 
 interface Delivery {
@@ -266,7 +268,7 @@ export async function sendMessage(
   const now = (deps.now ?? (() => new Date()))();
   const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
   if (!decision.go) return decision.result;
-  const delivery = await deliver(decision.plan, deps.providers);
+  const delivery = await guardedDelivery(db, context, decision.plan, deps.providers);
   return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery));
 }
 
@@ -374,7 +376,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   if (entry.kind === 'agent' && conversation?.control === 'handyman') {
     const [addressed] = message.jobId
       ? await scope.tx
-          .select({ id: jobs.id })
+          .select({ id: jobs.id, stage: jobs.stage })
           .from(jobs)
           .where(
             and(
@@ -387,7 +389,15 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     const assigned = await liveJobsOf(scope, message.toPartyId);
     // An explicit new enquiry can be scoped beside her existing visit. No unnamed automated reply
     // or reply on an assigned job competes with its handyman.
-    if (!addressed || assigned.some((job) => job.jobId === addressed.id))
+    if (
+      !addressed ||
+      (assigned.some((job) => job.jobId === addressed.id) &&
+        !(
+          message.sender === 'agent.desk' &&
+          message.datePicker &&
+          ['scheduled', 'in_progress'].includes(addressed.stage)
+        ))
+    )
       return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
   }
 
@@ -521,6 +531,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       direction: 'outbound',
       channel,
       sender: message.sender,
+      ...(message.datePicker ? { datePicker: true } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),
@@ -548,6 +559,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       conversationId: opened.conversationId,
       runId: message.runId ?? null,
       approver: who,
+      datePicker: message.datePicker,
     },
   };
 }
@@ -685,6 +697,95 @@ async function attempt(channel: MessageChannel, send: () => Promise<{ id: string
 
 const sentBy = (a: SendAttempt): Delivery['sent'] =>
   a.ok && a.deliveryId ? { channel: a.channel, deliveryId: a.deliveryId } : null;
+
+async function guardedDelivery(
+  db: Database,
+  context: BusinessContext,
+  plan: Plan,
+  providers: Providers,
+): Promise<Delivery> {
+  return withBusiness(db, context, async (scope) => {
+    if (plan.jobId)
+      await scope.tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
+        .for('update');
+    await scope.tx
+      .select({ id: parties.id })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, plan.partyId)))
+      .for('update');
+    await scope.tx
+      .select({ id: schema.conversations.id })
+      .from(schema.conversations)
+      .where(
+        and(
+          eq(schema.conversations.businessId, scope.businessId),
+          eq(schema.conversations.id, plan.conversationId),
+        ),
+      )
+      .for('update');
+    const contact = await conversationControl(scope, plan.conversationId);
+    if (
+      contact.control === 'human' &&
+      (plan.entry.kind !== 'person' ||
+        (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer))
+    )
+      return { attempts: [], sent: null };
+    if (plan.entry.kind === 'agent') {
+      const [recorded] = await scope.tx
+        .select({ seq: events.seq })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.subjectId, plan.turnId),
+            eq(events.type, 'turn.recorded'),
+          ),
+        );
+      const [changed] = await scope.tx
+        .select({ seq: events.seq })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.subjectId, plan.conversationId),
+            eq(events.type, 'conversation.control_changed'),
+          ),
+        )
+        .orderBy(desc(events.seq))
+        .limit(1);
+      if (changed && recorded && changed.seq > recorded.seq) return { attempts: [], sent: null };
+      if (contact.control === 'handyman') {
+        const assigned = await liveJobsOf(scope, plan.partyId);
+        const [job] = plan.jobId
+          ? await scope.tx
+              .select({ stage: jobs.stage })
+              .from(jobs)
+              .where(
+                and(
+                  eq(jobs.businessId, scope.businessId),
+                  eq(jobs.id, plan.jobId),
+                  eq(jobs.customerPartyId, plan.partyId),
+                ),
+              )
+          : [];
+        if (
+          !job ||
+          (assigned.some((job) => job.jobId === plan.jobId) &&
+            !(
+              plan.sender === 'agent.desk' &&
+              plan.datePicker &&
+              ['scheduled', 'in_progress'].includes(job.stage)
+            ))
+        )
+          return { attempts: [], sent: null };
+      }
+    }
+    return deliver(plan, providers);
+  });
+}
 
 /** Ask the providers, in the order the plan allows. The only code in the system that does. */
 async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
@@ -863,12 +964,10 @@ export async function deliveryReported(
   const step = await withBusiness(db, context, (scope) => noteReport(scope, report));
   if (!('plan' in step)) return step;
   const { plan, whatsappFailure, recorded } = step;
-  const tried = await attempt('sms', () =>
-    deps.providers.messaging.sendSms({ from: plan.from.sms!, to: plan.to, body: smsBody(plan.body) }),
-  );
+  const delivery = await guardedDelivery(db, context, plan, deps.providers);
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
   const result = await withBusiness(db, context, (scope) =>
-    settle(scope, plan, { attempts: [whatsapp, tried], sent: sentBy(tried), whatsappFailure }),
+    settle(scope, plan, { ...delivery, attempts: [whatsapp, ...delivery.attempts], whatsappFailure }),
   );
   return result.outcome === 'sent'
     ? { outcome: 'fell_back', turnId: plan.turnId, deliveryId: result.deliveryId!, whatsappFailure }
@@ -899,6 +998,7 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
 }
 
 interface RecordedSend {
+  datePicker?: boolean;
   sender: string | null;
   idempotencyKey: string | null;
 }
@@ -919,6 +1019,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
   const sender = (recorded?.payload as { sender?: string } | undefined)?.sender;
   const prefix = recordedKey('');
   return {
+    datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
     sender: sender ?? null,
     idempotencyKey: recorded?.key.startsWith(prefix) ? recorded.key.slice(prefix.length) : null,
   };
@@ -1034,5 +1135,6 @@ async function fallbackPlan(
     conversationId: turn.conversationId,
     runId: turn.runId,
     approver: turn.approver as Actor,
+    datePicker: (await recordedSend(scope, turn.id)).datePicker,
   };
 }

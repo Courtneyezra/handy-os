@@ -1167,6 +1167,7 @@ export class Desk implements DeskLike {
           bubbles: rendered.bubbles,
           runId,
           key: `${ctx.turnId}:date-change`,
+          datePicker: true,
           lines: [],
           factIds,
           kbIds: [],
@@ -2443,6 +2444,7 @@ export class Desk implements DeskLike {
       kbIds: string[];
       calls: ModelCallRecord[];
       answers?: string[];
+      datePicker?: boolean;
     },
   ): Promise<
     | {
@@ -2493,6 +2495,7 @@ export class Desk implements DeskLike {
       kbIds: string[];
       calls: ModelCallRecord[];
       answers?: string[];
+      datePicker?: boolean;
     },
   ): Promise<
     | {
@@ -2517,6 +2520,7 @@ export class Desk implements DeskLike {
     try {
       result = await this.deps.gate.send({
         sender: DESK_SENDER,
+        ...(input.datePicker ? { datePicker: true } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,
         ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),

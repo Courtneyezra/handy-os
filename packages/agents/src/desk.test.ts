@@ -1043,6 +1043,7 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
       else expect(received.join(' ')).not.toMatch(/£15|\bfee\b/i);
       expect(file.held).toHaveLength(0);
       expect(door.gate.sent).toHaveLength(1);
+      expect(door.gate.sent[0]).toMatchObject({ datePicker: true });
       expect(door.calls('composer')).toBe(0);
     },
   );

@@ -268,6 +268,88 @@ describe('V1: cold-window notices are delivered or visibly held for Ben', () => 
 });
 
 describe('V1: accepted contact has one voice and Ben can step in', () => {
+  it('does not carry a pre-acceptance AI reply by SMS after transfer', async () => {
+    const f = await fixture();
+    await f.writes('Here are the details.');
+    const providers = createFakeProviders(randomUUID());
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'agent.desk',
+        approver: agentActor('desk'),
+        toPartyId: f.customer,
+        jobId: f.jobId,
+        body: 'An old reply.',
+        runId: 'step8-before-acceptance',
+        idempotencyKey: randomUUID(),
+      },
+      { providers, now: () => NOW },
+    );
+    expect(sent.outcome).toBe('sent');
+    if (sent.outcome !== 'sent') throw new Error('expected initial WhatsApp send');
+    await f.answer('accepted');
+    expect(
+      await deliveryReported(
+        t.db,
+        business,
+        {
+          deliveryId: sent.deliveryId!,
+          status: 'failed',
+          code: 63024,
+        },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'failed' });
+    expect(providers.messaging.sent.map((message) => message.channel)).toEqual(['whatsapp']);
+  });
+
+  it('permits the deterministic picker on assigned booked work while refusing general replies', async () => {
+    const f = await fixture();
+    await f.writes('Can we move the booked date?');
+    await f.answer('accepted');
+    await inside(async (scope) => {
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, f.jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, f.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: TEST,
+        subjectId: f.jobId,
+        payload: { from: job!.stage, to: 'scheduled' },
+        idempotencyKey: randomUUID(),
+      });
+    });
+    const providers = createFakeProviders(randomUUID());
+    const message = {
+      sender: 'agent.desk' as const,
+      approver: agentActor('desk'),
+      toPartyId: f.customer,
+      jobId: f.jobId,
+      body: "Choose a new date from your handyman's diary: https://app.example.invalid/quote/test#change-date\n\nYour booking stays until you confirm.",
+      runId: 'step8-picker',
+      idempotencyKey: randomUUID(),
+    };
+    expect(await sendMessage(t.db, business, message, { providers, now: () => NOW })).toMatchObject({
+      outcome: 'refused',
+      reason: 'person_in_control',
+    });
+    expect(
+      await sendMessage(
+        t.db,
+        business,
+        { ...message, datePicker: true, idempotencyKey: randomUUID() },
+        { providers, now: () => NOW },
+      ),
+    ).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent).toHaveLength(1);
+  });
+
   it('transfers both directions once before booking; stale AI cannot send', async () => {
     const f = await fixture();
     const first = await f.writes('Here are the details.');
@@ -463,39 +545,42 @@ describe('V1: accepted review deadline assists Ben within working hours', () => 
     );
   });
 
-  it('counts a quote edit as review before the deadline', async () => {
-    const f = await fixture();
-    const accepted = await f.answer('accepted');
-    if (accepted.response !== 'accepted') throw new Error('expected acceptance');
-    const version = (await inside((scope) => loadCurrentQuoteVersions(scope, [f.jobId]))).get(f.jobId)!;
-    const [line] = await inside((scope) =>
-      scope.tx
-        .select({ key: schema.quoteLines.lineKey })
-        .from(schema.quoteLines)
-        .where(
-          and(
-            eq(schema.quoteLines.businessId, scope.businessId),
-            eq(schema.quoteLines.quoteVersionId, version.id),
+  it.each(['handyman', 'operator'] as const)(
+    'counts a %s quote edit as review before the deadline',
+    async (editor) => {
+      const f = await fixture();
+      const accepted = await f.answer('accepted');
+      if (accepted.response !== 'accepted') throw new Error('expected acceptance');
+      const version = (await inside((scope) => loadCurrentQuoteVersions(scope, [f.jobId]))).get(f.jobId)!;
+      const [line] = await inside((scope) =>
+        scope.tx
+          .select({ key: schema.quoteLines.lineKey })
+          .from(schema.quoteLines)
+          .where(
+            and(
+              eq(schema.quoteLines.businessId, scope.businessId),
+              eq(schema.quoteLines.quoteVersionId, version.id),
+            ),
           ),
+      );
+      await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: version.id,
+          byPartyId: editor === 'handyman' ? f.handyman : business.parties.operator,
+          edit: { lines: [{ lineKey: line!.key, minutes: 75 }] },
+        },
+        new Date(NOW.getTime() + 10 * 60_000),
+      );
+      expect(
+        await inside((scope) =>
+          reviewAcceptedAssignment(scope, accepted.assignmentId, addWorkingMinutes(NOW, 120, OFFICE_HOURS)),
         ),
-    );
-    await approveOrEditQuote(
-      t.db,
-      business,
-      {
-        versionId: version.id,
-        byPartyId: f.handyman,
-        edit: { lines: [{ lineKey: line!.key, minutes: 75 }] },
-      },
-      new Date(NOW.getTime() + 10 * 60_000),
-    );
-    expect(
-      await inside((scope) =>
-        reviewAcceptedAssignment(scope, accepted.assignmentId, addWorkingMinutes(NOW, 120, OFFICE_HOURS)),
-      ),
-    ).toBe('skipped');
-    expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
-  });
+      ).toBe('skipped');
+      expect((await cards()).filter((card) => card.jobId === f.jobId)).toHaveLength(0);
+    },
+  );
 
   it('skips released work and defers a delayed weekend run to office opening', async () => {
     const f = await fixture();
