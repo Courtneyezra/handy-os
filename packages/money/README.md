@@ -134,7 +134,9 @@ but not yet done are the accountant's.
 - **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
   V1 pays handymen by manual bank transfer. Ben signs off the paid job and records a verified
   transfer with its reference, date and exact payable amount in the desk. The recording posts to
-  the bank account once and does not call a payout provider.
+  the bank account once and does not call a payout provider. A reference may be reused across
+  transfers; repeating the same payout record is idempotent, while a different reference or date
+  for an already recorded manual payout is refused.
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says

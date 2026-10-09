@@ -94,7 +94,7 @@ These are the choices from the prototype review. The variants that were not chos
   lets the handyman in are always the same person.
 - Multi-trade planning, a task graph, and a materials-ordering loop.
 - The mature contractor build: accreditation gates, team jobs, staged payments, and payout machinery
-  past the words "paid after sign-off". The light recruit pipeline and the light photo check are in V1.
+  beyond V1 manual bank transfers (see [the money guide](packages/money/README.md#not-built)). The light recruit pipeline and the light photo check are in V1.
 - An investor screen. An investor sees a summary drawn from the founder's numbers, so every figure on
   the founder view has to open the jobs behind it.
 - A marketing site, past the enquiry form that starts a lead.
@@ -588,7 +588,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Error.** A photo failed. He can retry that photo. Finish does not pretend it arrived.
 - **Expired.** No expiry. An unfinished close stays on the phone until the photos are on.
 - **Waiting.** He has tapped finish and Ben has not checked the photos. His card can say the check is
-  happening. The receipt check does not block her balance or his "paid after sign-off" once the balance is paid.
+  happening. The receipt check does not block her balance. Sign-off waits for checked receipts; see
+  [the money guide](packages/money/README.md#the-balance-invoice).
 - **Rules.** Photos are required. They are what she sees on S14 and what Ben checks. Materials off the list need the receipt photo.
 - **Chosen variant.** Photos, the scope, then one finish button. Payout copy stays "paid after sign-off".
 
@@ -1030,7 +1031,7 @@ whole catalogue is expected to pass.
 
 ### Later phases, so the design leaves room
 
-Phase 3 adds accreditation gates, payout machinery past "paid after sign-off", disputes and team jobs.
+Phase 3 adds accreditation gates, automated contractor payouts, disputes and team jobs.
 The V1 quality tab and the V1 handymen tab are the light versions. They should not have to be thrown
 away when those arrive.
 
@@ -1108,6 +1109,7 @@ never the customer's price. He sees material costs where the existing data provi
 Payouts are manual for V1, with no payout-day promise. This replaces ruling 263's customer-price
 visibility for the handyman.
 See [the web app README](apps/web/README.md) for the implemented quote-check behavior.
+For approved pay, sign-off and manual payments, see [the money guide](packages/money/README.md#the-balance-invoice).
 
 ## For developers
 

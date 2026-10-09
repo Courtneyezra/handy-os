@@ -5,7 +5,7 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
-  check, jobs with the customer and booked jobs. The needs-you count combines open offers and
+  check, jobs with the customer, booked jobs and finished work. The needs-you count combines open offers and
   quotes to check. Offer cards show his pay, estimated time, the customer's timeframe when known,
   and a countdown ring (or words when paused). Every card opens the **job page**
   (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
@@ -28,7 +28,8 @@ tracker and the web form:
   his pay, the customer and the address, with directions, a call through the Handy number and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
-  check and changes neither the quote nor his pay.
+  check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
+  See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
   with quick messages and visible labels for unsupported customer attachments. See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
@@ -49,10 +50,11 @@ tracker and the web form:
   time; Ben marks it Done after the call. Accepted-offer review cards provide a handyman picker,
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
-  how long it waited for first human contact, flagged once overdue. Beside it, every open job
+  how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
   (`/desk/jobs`), with **Build a quote** for Ben. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
-  the review-and-send flow. Receipts
+  the review-and-send flow. The job page also offers Ben sign-off and verified bank-transfer recording;
+  see [the money guide](../../packages/money/README.md#not-built) for the manual payment rules. Receipts
   sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
