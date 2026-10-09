@@ -14,6 +14,7 @@ import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 import { OfferVariants, PicksSetup } from './OfferVariants';
 import { QuoteVariants } from './QuoteVariants';
+import { WorkVariants } from './WorkVariants';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
 const token = quoteTokenOf(location.pathname);
@@ -22,6 +23,8 @@ createRoot(document.getElementById('root')!).render(
   <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
     {location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'quote' ? (
       <QuoteVariants />
+    ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'work' ? (
+      <WorkVariants />
     ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'picks' ? (
       <PicksSetup />
     ) : location.pathname === '/__variants' ? (

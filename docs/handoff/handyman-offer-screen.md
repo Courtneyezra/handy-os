@@ -805,6 +805,30 @@ waits in "Quotes to check"), **My profile and picks**, **Sign out**. The real bu
 Work tab, the quote's verdicts and changes persist so leaving loses nothing, and Sign out goes
 through the existing auth seam. Prototype: tap "SS" on `&lean=1`.
 
+## The Work tab, in the same style (founder, 9 Oct 2026; prototype `/__variants?s=work`)
+
+The rest of the handyman app follows the offer and quote pages, page by page: Work tab first, then
+On the day, then his messages and his profile. The Work tab:
+
+- **Top:** his avatar (account sheet: profile and picks, sign out), "My work", and one glance line:
+  "2 need you · today, shelves in the box room". Only what he can act on now is counted; a quote
+  waiting on Alex is not.
+- **New offers** (amber, first, because they are timed): photo, job name, "About £63 · 2½ hours",
+  "12 min · NG5 · this week", his four picks as icons only (green met, amber missed), and the small
+  countdown ring. Opens the offer.
+- **Quotes to check** (amber): photo, job name, a bar per line (green checked, amber not sure, grey
+  not yet) and its state ("1 of 3 lines checked", or "Waiting for Alex's photo" in amber with a
+  clock). Opens the quote at the line he left.
+- **With the customer:** "Quote sent · about £38 for you", sent how long ago.
+- **Booked:** a date tile (today outlined amber, "Today 9"; "Thu 15"), job name, "Morning · NG7",
+  "About £50 · deposit paid" in green. Dates appear only once the customer has booked.
+- **Bottom tab bar** in thumb reach: Work (with the "need you" count), Today, Messages (unread
+  count). Today and Messages are the next pages to design.
+
+Real data: `handymanWork` already returns offers, toApprove, quoted and booked
+(`apps/web/src/screens/HandymanWork.tsx`); it needs per-line verdicts for the progress bars, the
+waiting reason, a thumbnail per job, and the pick fit per offer.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
