@@ -11,6 +11,12 @@ import {
   placeAssignedCall,
   sendMessage,
   setConversationControl,
+  beginInboundCall,
+  onAssigneeAnswered,
+  onCustomerAnswered,
+  onBridgeWhisper,
+  onBridgeAccepted,
+  onInboundDialEnded,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
@@ -48,6 +54,7 @@ import { handleInboundTurn } from './desk-intake';
 const TEST = systemActor('step8-test');
 const NOW = new Date('2026-10-09T16:30:00Z'); // Friday 17:30 UK: two office hours end Monday 09:30.
 const SID = `HX${'8'.repeat(32)}`;
+const step8Voice = createFakeVoiceProvider();
 let t: TestDatabase;
 let business: SeededBusiness;
 let serial = 840;
@@ -721,7 +728,7 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
         (await f.principal(f.handyman))!,
         { jobId: f.jobId },
         {
-          voice: createFakeVoiceProvider(),
+          voice: step8Voice,
           providers,
           publicBaseUrl: 'https://api.example.invalid',
           now: () => NOW,
@@ -729,6 +736,134 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       ),
     ).toMatchObject({ ok: false, reason: 'forbidden' });
   });
+});
+
+describe('V1: pending voice bridges retain current contact authorization', () => {
+  const transitions = ['retained', 'reassigned', 'declined', 'Ben takeover'] as const;
+  async function change(
+    f: Awaited<ReturnType<typeof fixture>>,
+    transition: (typeof transitions)[number],
+    conversationId: string,
+  ) {
+    if (transition === 'declined') await f.answer('declined');
+    if (transition === 'reassigned') {
+      const operator = (await f.principal(business.parties.operator))!;
+      await inside((scope) =>
+        reassignAcceptedJob(
+          scope,
+          {
+            jobId: f.jobId,
+            contractorPartyId: f.next,
+            by: operator,
+          },
+          NOW,
+        ),
+      );
+    }
+    if (transition === 'Ben takeover')
+      await inside((scope) =>
+        setConversationControl(scope, {
+          conversationId,
+          control: 'human',
+          by: partyActor(business.parties.operator),
+          at: NOW,
+        }),
+      );
+  }
+
+  it.each(transitions)('checks first outbound dial and callback retry after %s', async (transition) => {
+    for (const retry of [false, true]) {
+      const f = await fixture();
+      const turn = await f.writes('Please call about the job.');
+      await f.answer('accepted');
+      const deps = {
+        publicBaseUrl: 'https://api.example.invalid',
+        voice: step8Voice,
+        now: () => NOW,
+      };
+      const call = await placeAssignedCall(t.db, (await f.principal(f.handyman))!, { jobId: f.jobId }, deps);
+      expect(call.ok).toBe(true);
+      if (!call.ok) throw new Error('expected pending bridge');
+      const answer = { answeredBy: 'human', callSid: null };
+      if (retry)
+        expect(await onAssigneeAnswered(t.db, business, call.bridgeId, answer, deps)).toContain('<Dial');
+      await change(f, transition, turn.conversationId);
+      const twiml = await onAssigneeAnswered(t.db, business, call.bridgeId, answer, deps);
+      if (transition === 'retained') expect(twiml).toContain(f.phone);
+      else expect(twiml).toContain('<Hangup/>');
+      await onCustomerAnswered(
+        t.db,
+        business,
+        call.bridgeId,
+        {
+          callStatus: 'answered',
+          callSid: null,
+          durationSeconds: null,
+        },
+        deps,
+      );
+      const [bridge] = await t.admin<{ status: string }>('select status from bridge_calls where id = $1', [
+        call.bridgeId,
+      ]);
+      expect(bridge?.status).toBe(
+        transition === 'retained' ? 'connected' : retry ? 'connecting' : 'ringing_assignee',
+      );
+    }
+  });
+
+  it.each(transitions)(
+    'checks inbound redial, whisper and connection after %s, retaining Ben assistance',
+    async (transition) => {
+      const f = await fixture();
+      const turn = await f.writes('Please call about the job.');
+      await f.answer('accepted');
+      await setting('call.ben_e164', '+447700900999');
+      const deps = {
+        publicBaseUrl: 'https://api.example.invalid',
+        voice: step8Voice,
+        now: () => NOW,
+      };
+      const inbound = { callSid: `CA${randomUUID()}`, from: f.phone, to: business.businessPhone };
+      expect(await beginInboundCall(t.db, business, inbound, deps)).toContain(f.handymanPhone);
+      const [bridge] = await t.admin<{ id: string }>(
+        'select id from bridge_calls where parent_call_sid = $1',
+        [inbound.callSid],
+      );
+      if (!bridge) throw new Error('expected inbound bridge');
+      await change(f, transition, turn.conversationId);
+      const redial = await beginInboundCall(t.db, business, inbound, deps);
+      const whisper = await onBridgeWhisper(t.db, business, bridge.id, deps);
+      const connected = await onBridgeAccepted(t.db, business, bridge.id, '1', deps);
+      if (transition === 'retained') {
+        expect(redial).toContain(f.handymanPhone);
+        expect(whisper).toContain('<Gather');
+        expect(connected).not.toContain('<Hangup');
+      } else {
+        expect(redial).toContain('<Hangup/>');
+        expect(whisper).toContain('<Hangup/>');
+        expect(connected).toContain('<Hangup/>');
+        const [pending] = await t.admin<{ status: string }>('select status from bridge_calls where id = $1', [
+          bridge.id,
+        ]);
+        expect(pending?.status).toBe('ringing_assignee');
+        expect(
+          await onInboundDialEnded(
+            t.db,
+            business,
+            bridge.id,
+            'assignee',
+            {
+              dialStatus: 'no-answer',
+              dialCallSid: null,
+              durationSeconds: null,
+            },
+            deps,
+          ),
+        ).toContain('+447700900999');
+        expect(await beginInboundCall(t.db, business, inbound, deps)).toContain('+447700900999');
+      }
+    },
+  );
 });
 
 describe('V1: accepted review deadline assists Ben within working hours', () => {

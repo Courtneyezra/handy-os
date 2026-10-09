@@ -195,6 +195,57 @@ async function lockBridge(scope: BusinessScope, id: string): Promise<Bridge | nu
   return row ?? null;
 }
 
+async function lockBridgeContact(
+  scope: BusinessScope,
+  row: Pick<Bridge, 'jobId' | 'customerPartyId' | 'conversationId'>,
+): Promise<void> {
+  if (row.jobId)
+    await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)))
+      .for('no key update');
+  if (row.customerPartyId)
+    await scope.tx
+      .select({ id: parties.id })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.customerPartyId)))
+      .for('update');
+  if (row.conversationId)
+    await scope.tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, row.conversationId)))
+      .for('update');
+}
+
+async function lockContactBridge(scope: BusinessScope, id: string): Promise<Bridge | null> {
+  const [row] = await scope.tx.select().from(bridgeCalls).where(own(scope, id)).limit(1);
+  if (!row) return null;
+  await lockBridgeContact(scope, row);
+  return lockBridge(scope, id);
+}
+
+async function bridgeContactAllowed(scope: BusinessScope, row: Bridge): Promise<boolean> {
+  if (!row.contractorPartyId) return true;
+  if (!row.jobId || !row.customerPartyId || !row.conversationId) return false;
+  const [job] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId, stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)));
+  if (
+    !job ||
+    job.customerPartyId !== row.customerPartyId ||
+    job.closedAt ||
+    FINISHED_STAGES.some((stage) => stage === job.stage)
+  )
+    return false;
+  return (
+    (await liveLead(scope, row.jobId)) === row.contractorPartyId &&
+    (await conversationOf(scope, row.customerPartyId))?.control !== 'human'
+  );
+}
+
 async function bridgeByParent(scope: BusinessScope, sid: string): Promise<Bridge | null> {
   const [row] = await scope.tx
     .select()
@@ -261,12 +312,13 @@ async function closeStale(scope: BusinessScope, contractorPartyId: string, now: 
         eq(bridgeCalls.contractorPartyId, contractorPartyId),
         inArray(bridgeCalls.status, [...OPEN]),
       ),
-    )
-    .for('update');
+    );
   for (const row of rows) {
     const limit = row.status === 'connected' ? CONNECTED_STALE_MS : OPEN_STALE_MS;
     if (now.getTime() - row.updatedAt.getTime() < limit) continue;
-    await advance(scope, row, OPEN, 'failed', { error: 'stale' }, now);
+    const current = await lockContactBridge(scope, row.id);
+    if (!current || now.getTime() - current.updatedAt.getTime() < limit) continue;
+    await advance(scope, current, OPEN, 'failed', { error: 'stale' }, now);
   }
 }
 
@@ -835,10 +887,10 @@ export async function onAssigneeAnswered(
 ): Promise<string> {
   const now = clock(deps);
   return withBusiness(db, context, async (scope) => {
-    let row = await lockBridge(scope, bridgeId);
-    if (!row || row.direction !== 'outbound') return HANGUP_TWIML;
+    let row = await lockContactBridge(scope, bridgeId);
+    if (!row || row.direction !== 'outbound' || !(await bridgeContactAllowed(scope, row)))
+      return HANGUP_TWIML;
     if (answer.callSid) row = await attachParentCall(scope, row, answer.callSid, now);
-    // A retry of a call already being connected rebuilds the dial. It does not ask the rules again.
     if (row.status === 'connecting' || row.status === 'connected') {
       const settings = await loadCallSettings(scope);
       const line = await businessLine(scope);
@@ -930,8 +982,8 @@ export async function onCustomerAnswered(
   if (callStatus !== 'in-progress' && callStatus !== 'answered') return;
   const now = clock(deps);
   await withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
-    if (!row) return;
+    const row = await lockContactBridge(scope, bridgeId);
+    if (!row || !(await bridgeContactAllowed(scope, row))) return;
     await advance(
       scope,
       row,
@@ -1327,6 +1379,7 @@ async function inboundDial(
 async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): Promise<string | 'miss'> {
   if (row.status === 'missed' || row.status === 'customer_missed') return 'miss';
   if (row.status !== 'ringing_assignee' && row.status !== 'ringing_business') return HANGUP_TWIML;
+  if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
   const settings = await loadCallSettings(scope);
   const leg: 'assignee' | 'business' = row.status === 'ringing_assignee' ? 'assignee' : 'business';
   const to =
@@ -1356,7 +1409,9 @@ export async function beginInboundCall(
     if (to !== line.number || from === line.number) return { kind: 'hangup' as const };
     const existing = inbound.callSid ? await bridgeByParent(scope, inbound.callSid) : null;
     if (existing) {
-      const instruction = await inboundNow(scope, existing, deps);
+      const current = await lockContactBridge(scope, existing.id);
+      if (!current) return { kind: 'hangup' as const };
+      const instruction = await inboundNow(scope, current, deps);
       return instruction === 'miss'
         ? { kind: 'miss' as const, bridgeId: existing.id }
         : { kind: 'twiml' as const, twiml: instruction };
@@ -1629,7 +1684,7 @@ export async function onInboundDialEnded(
 ): Promise<string> {
   const now = clock(deps);
   const outcome = await withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
+    const row = await lockContactBridge(scope, bridgeId);
     const settings = await loadCallSettings(scope);
     if (!row) return { kind: 'hangup' as const, voice: settings.voice };
     const expected = inboundLeg(row);
@@ -1709,7 +1764,8 @@ export async function onBridgeNotice(
   bridgeId: string,
 ): Promise<string> {
   return withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
+    const row = await lockContactBridge(scope, bridgeId);
+    if (row && !(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
     if (!row || !recordingOn(row)) return emptyTwiml();
     const settings = await loadCallSettings(scope);
     return sayTwiml(settings.voice, settings.recordingNotice);
@@ -1727,9 +1783,10 @@ export async function onBridgeWhisper(
   deps: Pick<BridgeDeps, 'publicBaseUrl'>,
 ): Promise<string> {
   return withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
+    const row = await lockContactBridge(scope, bridgeId);
     if (!row) return emptyTwiml();
     if (row.direction !== 'inbound' || row.status !== 'ringing_assignee') return HANGUP_TWIML;
+    if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
     const settings = await loadCallSettings(scope);
     const urls = bridgeUrls(deps.publicBaseUrl, scope.businessId, row.id);
     return screenTwiml(settings.voice, row.whisper, urls.accept);
@@ -1749,10 +1806,11 @@ export async function onBridgeAccepted(
 ): Promise<string> {
   const now = clock(deps);
   return withBusiness(db, context, async (scope) => {
-    const row = await lockBridge(scope, bridgeId);
+    const row = await lockContactBridge(scope, bridgeId);
     if (!row || row.direction !== 'inbound' || digits.trim() !== '1') return HANGUP_TWIML;
     if (row.status !== 'ringing_assignee' && !(row.status === 'connected' && row.contractorPartyId))
       return HANGUP_TWIML;
+    if (!(await bridgeContactAllowed(scope, row))) return HANGUP_TWIML;
     await advance(scope, row, ['ringing_assignee'], 'connected', {}, now);
     const settings = await loadCallSettings(scope);
     return recordingOn(row) ? sayTwiml(settings.voice, settings.recordingNotice) : emptyTwiml();
