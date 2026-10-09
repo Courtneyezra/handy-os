@@ -536,10 +536,6 @@ const css = `
 .q-compose{display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:8px}
 .q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
-.q-sendbtn[aria-disabled="true"]{background:var(--slate-600);color:var(--slate-400);cursor:not-allowed}
-.q-nudgebtn{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-pill);background:var(--amber-400);color:var(--slate-900);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
-.q-nudgebtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.q-nudgebtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-window{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--amber-400);padding-top:8px}
 .q-window i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
@@ -1630,13 +1626,11 @@ function ThreadSheet({
   useEffect(() => {
     if (sent.length) list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [sent, replied]);
-  const send = (text: string) => setSent((all) => [...all, { text, held: !open }]);
-  // Window shut: Send is off until he nudges. The nudge goes at once; anything typed waits for Alex.
-  const shut = !open && !nudged;
-  const nudge = () => {
-    setNudged(true);
-    if (draft.trim()) send(draft.trim());
-    setDraft('');
+  // Window shut: Send works as normal. The first send also sends the nudge, and his words wait
+  // for Alex's reply. He never has to know a nudge exists.
+  const send = (text: string) => {
+    if (!open) setNudged(true);
+    setSent((all) => [...all, { text, held: !open }]);
   };
   const reply = () => {
     setReplied(true);
@@ -1767,20 +1761,17 @@ function ThreadSheet({
           </button>
         </div>
       )}
-      {/* Normal sending needs no words; a line shows only when the window is shut. */}
-      {!open && (
+      {/* Normal sending needs no words; a line shows only while his messages wait for Alex. */}
+      {!open && nudged && (
         <span className="q-window" role="status">
           <i aria-hidden="true" />
-          {nudged
-            ? 'Alex has been nudged. Your messages go when they reply.'
-            : "Alex hasn't written for a while. Nudge them first."}
+          Alex has been nudged. Your messages go when they reply.
         </span>
       )}
       <form
         className="q-compose"
         onSubmit={(e) => {
           e.preventDefault();
-          if (shut) return;
           if (draft.trim()) send(draft.trim());
           setDraft('');
         }}
@@ -1795,19 +1786,7 @@ function ThreadSheet({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        {shut && (
-          <button type="button" className="q-nudgebtn" onClick={nudge}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />
-            </svg>
-            Nudge
-          </button>
-        )}
-        <button
-          className="q-sendbtn"
-          aria-disabled={shut}
-          aria-label={shut ? 'Send is off until you nudge Alex' : 'Send to Alex'}
-        >
+        <button className="q-sendbtn" aria-label="Send to Alex">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 12l16-8-6 16-2-6z" />
           </svg>
