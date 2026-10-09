@@ -8,6 +8,7 @@ import {
   confirmBenCallFacts,
   noteBridgeRecording,
   onInboundDialEnded,
+  onCustomerAnswered,
   readBenCalls,
   conversationControl,
   callFile,
@@ -212,6 +213,49 @@ describe('Ben call handoff', () => {
     await work(model);
     expect(sent(call)).toHaveLength(1);
     expect(model.calls.filter((c) => c.system.includes('completed call with Ben'))).toHaveLength(1);
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+  });
+  it('wakes live confirmed facts consumed while connected when completion has no transcript', async () => {
+    const call = await inbound();
+    await onCustomerAnswered(
+      t.db,
+      seeded.first,
+      call.id,
+      { callStatus: 'in-progress', callSid: null, durationSeconds: null },
+      call.deps,
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, facts, actor, now()),
+    );
+    const model = client();
+    const live = await work(model);
+    expect(live.turns.length).toBeGreaterThan(0);
+    expect(sent(call)).toEqual([]);
+    expect((await file(call))?.file.stage).toBe('first_contact');
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      call.deps,
+    );
+    await work(model);
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]?.body).toContain('Hi Alex, good to speak just now about leaking kitchen tap');
+    const held = (await file(call))!;
+    expect(held.file.stage).toBe('scoping');
+    expect(held.file.job).toMatchObject({ type: facts.job, location: facts.postcode });
+    expect(model.calls).toHaveLength(0);
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      call.deps,
+    );
     await work(model);
     expect(sent(call)).toHaveLength(1);
   });

@@ -1293,6 +1293,22 @@ async function finishConnected(
       now,
     );
     await rememberTranscript(scope, finished, null, now);
+    const [completed] = await scope.tx
+      .select({ turnId: bridgeCalls.turnId })
+      .from(bridgeCalls)
+      .where(own(scope, finished.id));
+    if (completed?.turnId)
+      await appendEvent(scope, {
+        type: 'turn.call_completed',
+        actor: BRIDGE,
+        subjectId: completed.turnId,
+        payload: {},
+        idempotencyKey: `turn.call_completed:${finished.id}`,
+        occurredAt: now,
+        channel: 'call',
+        ...(finished.jobId ? { jobId: finished.jobId } : {}),
+        ...(finished.customerPartyId ? { partyId: finished.customerPartyId } : {}),
+      });
   });
 }
 
