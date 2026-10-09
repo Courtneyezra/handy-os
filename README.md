@@ -100,7 +100,7 @@ These are the choices from the prototype review. The variants that were not chos
   the founder view has to open the jobs behind it.
 - A marketing site, past the enquiry form that starts a lead.
 - Anything past the prices a person acts on. The customer sees a fixed price, what is included, a
-  deposit and a balance. The handyman sees his pay for that job and the words "paid after sign-off".
+  deposit and a balance. For the handyman's pay display, see [the money guide](packages/money/README.md#the-balance-invoice).
 
 ## 2. The people and how they move through V1
 

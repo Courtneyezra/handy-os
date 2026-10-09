@@ -192,9 +192,10 @@ numbers. Tests use embedded Postgres for both databases and never connect to the
 ## Approved pay at import
 
 The importer creates approved versions for non-draft source quotes. Supply
-`--agreed-labour-shares` as the path to a UTF-8 JSON file mapping source quote ids to their
+the required `--agreed-labour-shares` option as the path to a UTF-8 JSON file mapping source quote ids to their
 reconciled whole labour-share percentages (0–100) from the old system's agreed pay. It is
-included in the preview fingerprint. An approved quote without a valid mapping
+included in the preview fingerprint. The CLI rejects malformed files or any share outside
+that whole-percentage range before connecting. An approved quote without a mapping
 is skipped for manual reconciliation; the destination's current share is never
 substituted. These shares are persisted in the approval snapshot, including on
 reruns, which leave existing versions untouched.

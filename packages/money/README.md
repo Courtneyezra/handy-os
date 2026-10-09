@@ -217,7 +217,10 @@ invoice collection and its stricter opt-out rules are owned by
   Desk sign-off requires finished work, full customer payment, approved pay, a lead handyman
   and checked receipts. It calls `signOffJob`, which retains the tax and agreement gates, closes
   the job on the property and posts the payable. His app retains finished work and shows owed, paid, materials,
-  and any tax withheld or VAT added. Pay tiers are not built.
+  and any tax withheld or VAT added. Before sign-off, owed is the approved pay including
+  reimbursable materials, with tax still to be calculated. After sign-off it is the net payable;
+  recording the transfer moves that amount from owed to paid and shows the payment date.
+  Pay tiers are not built.
 - Production completion queues `invoice.present` in the completion transaction and immediately
   calls the existing balance presenter. The worker retries that same presentation after a provider
   failure or interrupted request; its provider key, invoice and outbound notice keys stay the same.
