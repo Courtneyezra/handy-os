@@ -132,7 +132,8 @@ but not yet done are the accountant's.
 
 - **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
   V1 pays handymen by manual bank transfer. Ben signs off the paid job and records a verified
-  transfer with its reference, date and exact payable amount in the desk. The recording posts to
+  transfer with its reference, date and exact payable amount in the desk. Ben confirms it reached
+  the handyman; a future transfer date is refused. The recording posts to
   the bank account once and does not call a payout provider. A reference may be reused across
   transfers; repeating the same payout record is idempotent, while a different reference or date
   for an already recorded manual payout is refused.

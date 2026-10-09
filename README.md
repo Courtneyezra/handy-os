@@ -54,7 +54,8 @@ Also in V1, from the same definition and the 6 October additions:
 - The customer sees the handyman's name on the quote. The handyman sees the area on an offer and the
   full address only once the job is booked. He sees his own pay. The customer's price stays off his screens.
 - He buys materials and is paid them back with the job. Anything not on the price list is added with a
-  receipt photo. Ben checks the receipt afterwards. The receipt does not hold the job up.
+  receipt photo. Ben checks the receipt afterwards. See [the money guide](packages/money/README.md#the-balance-invoice)
+  for receipt checks and payment.
 - A blocked message is stopped, the reason is explained, and he fixes it himself.
 - Each quote link carries a mini preview image of that quote.
 - Handy guarantees a job booked through Handy. If something is not right, the customer says so and the
@@ -194,9 +195,8 @@ the job's details or to report extra work.
    to pick up and what to bring, and how to get in. The full address is on this screen because the job is booked.
 8. **M8 Taps through the job** ([S8-A](docs/design/v1-screens.html#S8A), [S8-B](docs/design/v1-screens.html#S8B)).
    On my way, Arrived, Complete. She is told at each one. "Found extra work" is always there.
-9. **M9 Finishes** ([S8-C](docs/design/v1-screens.html#S8C)). Photos and the scope ticked. Once the work is
-   signed off and she has paid, his money for the job shows as on its way. The words on screen are
-   "paid after sign-off".
+9. **M9 Finishes** ([S8-C](docs/design/v1-screens.html#S8C)). Photos and the scope ticked. For his owed
+   and paid amounts after completion, see [the money guide](packages/money/README.md#the-balance-invoice).
 
 ### Ben
 
@@ -218,8 +218,9 @@ going fine, gather one decision from several screens, or do the scoping, matchin
    Ruling 248: a held item chases Ben after 2 hours and the founder after 4, counted from when the item
    arrived, in Monday to Friday 8am to 6pm.
 6. **B6 Checks completed work.** Completion photos next to the scope. Pass, or flag rework and the same
-   handyman goes back under the guarantee. Receipts for materials added by photo sit here too, and they
-   do not hold the job up. This is a tab on [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
+   handyman goes back under the guarantee. Receipts for materials added by photo sit here too; see
+   [the money guide](packages/money/README.md#the-balance-invoice) for their effect on sign-off.
+   This is a tab on [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
 7. **B7 Recruits.** Each candidate and their stage: applied, vetted (identity, and insurance on file
    with an expiry), onboarded. The three current handymen come first. This is a tab on
    [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
@@ -754,7 +755,8 @@ A tab on [S10](docs/design/v1-screens.html#S10A).
 - **Error.** A photo will not open. He can retry. He is not asked to pass a photo he cannot see.
 - **Expired.** No expiry. The oldest check is visible from the queue card.
 - **Waiting.** A rework flag is out and the handyman has not been back. The original check stays visible with that status.
-- **Rules.** Photos are checked against the scope. Receipts do not hold a job up.
+- **Rules.** Photos are checked against the scope. For receipt checks and sign-off, see
+  [the money guide](packages/money/README.md#the-balance-invoice).
 - **Chosen variant.** Not drawn. Use the same slate and amber cards as S10 and S11.
 
 #### Handymen — not drawn (B7)
