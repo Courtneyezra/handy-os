@@ -50,6 +50,20 @@ provider is named until a call is made, so the suite runs with no credentials. T
 [on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses the production
 model layer under the [shared spend guard](../evals/README.md#the-spend-cap-and-the-run-lock).
 
+The text-model boundary sends a plain object schema on both direct and gateway routes.
+`models/output-schema.ts` inlines local definitions and writes nullable values as type arrays
+(for example `type: ["string", "null"]`, supported by the
+[provider's structured-output contract](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
+It sends no `anyOf`, `oneOf`, `$defs` or references; alternative object shapes and recursive
+references fail before a provider request. The original Zod schema still parses the response,
+so existing validation and raw-output/accounting behaviour remain in place.
+
+The estimator step is one object with a tool name and declared argument fields. Inactive fields
+can be omitted or null; the selected tool validates its own input before execution. Named query,
+time, material and procedure arguments survive the strict provider format. The provider-boundary
+regression checks every current output/tool schema and executes both real estimator tools without
+credentials. These deterministic checks do not claim live model-quality validation.
+
 Most of this package was lifted from `handyservices-app`: see
 [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).
 

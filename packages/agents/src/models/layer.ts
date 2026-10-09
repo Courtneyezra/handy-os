@@ -63,6 +63,7 @@ import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
 import { tracedDescribe, tracedStructured, tracedTranscribe } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
+import { flatOutputSchema } from './output-schema';
 
 /** The three calls that sit inside a customer's turn, and so have the standby behind them (answer 198). */
 const IN_TURN_ROLES: ReadonlySet<ModelCallRecord['role']> = new Set<ModelCallRecord['role']>([
@@ -100,12 +101,10 @@ export class AnthropicModelClient implements ModelClient {
       const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod');
       const client = await this.get();
       // The helper is declared over zod v3's type and implemented over zod/v4's; the schema is v4.
-      const format = keepingRawText(
-        zodOutputFormat(call.schema as unknown as Parameters<typeof zodOutputFormat>[0]),
-        (text) => {
-          raw = text;
-        },
-      );
+      const original = zodOutputFormat(call.schema as unknown as Parameters<typeof zodOutputFormat>[0]);
+      const format = keepingRawText({ ...original, schema: flatOutputSchema(original.schema) }, (text) => {
+        raw = text;
+      });
       // Created and then parsed here, not by the SDK's `parse`, so a schema misfit is metered with the tokens it was billed.
       beforeProviderCall();
       const res = await client.messages.create(

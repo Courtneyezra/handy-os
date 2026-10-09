@@ -61,6 +61,7 @@ import { GATEWAY_KEY_ENV } from './gateway-switch';
 import { tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall } from './spend-meter';
 import { type ModelCallRecord } from '@handy-os/desk';
+import { flatOutputSchema } from './output-schema';
 
 export const GATEWAY_NAME = 'openrouter';
 export const GATEWAY_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -312,7 +313,7 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
   const fallbacks = fallbacksFor(call.role)
     .map(gatewaySlug)
     .filter((s): s is string => !!s && s !== slug);
-  const schema = z.toJSONSchema(call.schema as ZodType, { io: 'output' });
+  const schema = flatOutputSchema(z.toJSONSchema(call.schema as ZodType, { io: 'output' }));
   const effort = supportsEffort(call.model) ? call.effort : null;
   return {
     model: slug,
