@@ -9,8 +9,8 @@ the missing-credential preflight failed. Actual spend was 0p. No provider or mod
 The report was retained under ignored `eval-results/<run>/report.json`.
 
 The worker environment had neither `ANTHROPIC_API_KEY` nor a configured production gateway key.
-No secret files or another worker's environment were inspected. An actual guarded model run is
-still required once the intended model credential/route is provided by Firstmate.
+No secret files or another worker's environment were inspected. The subsequent guarded run is
+recorded in [the first paid run and reviewed outliers](first-live-quality-results.md).
 
 Reviewed outliers: none exist yet because no scenario ran. Task/category/time accuracy, scoping
 question count, Ben handover and price/pay differences are **not measured**. No missing metric is

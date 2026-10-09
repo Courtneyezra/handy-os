@@ -33,7 +33,7 @@ export interface MeteredCall {
   kind: string;
   usage: TokenUsage;
   webSearchRequests: number;
-  /** Fractional pence, the search fee included; null when the model is not in the price table. */
+  /** Fractional pence, including search fees; null for unknown models or unusable token usage. */
   costPence: number | null;
 }
 
@@ -45,7 +45,7 @@ export interface SpendBucket {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   webSearches: number;
-  /** Calls on a model the price table does not hold: counted, and priced at nothing. */
+  /** Calls with unknown prices or unusable usage: counted, but their cost cannot be certified. */
   unpricedCalls: number;
 }
 

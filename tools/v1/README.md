@@ -57,6 +57,9 @@ This runner tightens the default £5/run cap to US$5 (£3.90 at the spend meter'
 The runner offers no cap override or parallel bypass. `EVAL_SPEND_DIR` has its existing meaning;
 leave it at the machine's shared location outside isolated guard tests. Every actual provider
 call is booked from the existing spend meter immediately after it, even when its schema fails.
+The scoped provider guard books responses before fallback and disables direct SDK retries;
+outside this eval scope, production routing and retry settings are unchanged. Missing or unusable
+provider usage is unpriced, never certified as zero cost.
 The next provider call cannot start after a cap or an accounting failure. A failed final model
 result stops the run; a priced gateway failure may use the production standby within the cap.
 The estimate before starting is 15p/scoped-job scenario; actual metered costs determine when to stop. An in-flight call can
@@ -66,7 +69,8 @@ allow circular questions to exercise the production handover. This is a fixed st
 customer simulator or imported job history.
 
 `eval-results/<run>/report.json` is persisted before starting and after every scenario. Model
-outputs, raw unusable answers and route/cost records are retained in `calls.json` after each call.
+outputs, intermediate provider responses, accounting failures, raw unusable answers and route/cost
+records are retained in `calls.json` after each call.
 Signals record interruption and close the guard; an uncatchable kill leaves `status: running`,
 which is incomplete, and the machine ledger retains already booked calls. Incomplete, refused,
 unpriced and spend-stopped runs never pass. Exit 3 means a guard refusal/spend stop; exit 1 means
@@ -111,5 +115,3 @@ report all-25 quality as passed until all 25 completed, outliers were reviewed a
 references are supplied or their exclusion is explicitly accepted.
 
 Tone cases 26–30 cover STOP, complaint, emergency, an expired WhatsApp window and account handoff. They process one inbound turn; case 29 advances the worker clock 25 hours after intake without reopening the window. Every delivered messaging response is retained in the observation and messages-<id>.json, including partial runs. These cases require human tone review, including intentional silence.
-
-The eval installs a scoped provider spend guard: each metered provider response is booked before fallback can issue another request. Missing accounting and cap crossings block the next provider request; direct SDK retries are disabled within this scope. Intermediate provider responses and accounting failures are retained in calls.json. Outside the eval scope, production routing and retry settings are unchanged. The shared meter marks unusable provider usage as unpriced rather than certifying a zero cost.
