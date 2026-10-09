@@ -299,7 +299,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       .select({ id: jobs.id })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, addressedJobId)))
-      .for('update');
+      .for('no key update');
 
   const [party] = await scope.tx
     .select({ id: parties.id })
@@ -722,7 +722,7 @@ async function guardedDelivery(
         .select({ id: jobs.id })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
-        .for('update');
+        .for('no key update');
     await scope.tx
       .select({ id: parties.id })
       .from(parties)

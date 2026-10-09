@@ -20,7 +20,7 @@ export async function reviewAcceptedAssignment(
     .select({ id: jobs.id, stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, assignment.jobId)))
-    .for('update');
+    .for('no key update');
   if (!job) return 'skipped';
   const [lead] = await scope.tx
     .select({

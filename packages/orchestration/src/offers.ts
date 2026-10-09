@@ -163,7 +163,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> 
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
-    .for('update');
+    .for('no key update');
   if (!job) throw new JobNotFoundError(jobId);
   return job;
 }

@@ -289,7 +289,7 @@ async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date
       .select({ id: jobs.id })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)))
-      .for('update');
+      .for('no key update');
   await scope.tx
     .select({ id: parties.id })
     .from(parties)
