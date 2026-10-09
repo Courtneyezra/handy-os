@@ -22,7 +22,8 @@ import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
   ask,
-  isReady,
+  scopedReady,
+  recordedScope,
   isTurnOf,
   ledgerEntry,
   messagesOf,
@@ -39,7 +40,7 @@ import {
 import type { IntakeLine } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 import { traceSpecialist } from './trace-views';
-import { jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from './job-coverage';
+import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines, uncoveredJobs } from './job-coverage';
 import { ToolConnection, isRefusal } from './tools/connection';
 import { laneSharedContext } from './tools/shared-server';
 import { frozenCopy } from './tools/servers';
@@ -257,7 +258,7 @@ function quotingConnection(
 
 /**
  * Draft a quote for the assigned handyman, or say why this turn does not. Never prose.
- * A job that is not ready (job type, full postcode, confirmed) is not drafted.
+ * A job without a current supported task/category/time assessment and confirmed full postcode is not drafted.
  */
 export function quote(
   file: CaseFile,
@@ -321,7 +322,7 @@ async function quoteThrough(
       note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
     });
   }
-  if (!isReady(file)) {
+  if (!scopedReady(file)) {
     return base({
       proposal: emptyProposal(),
       note: 'quoting: the job is not ready to draft',
@@ -341,6 +342,7 @@ async function quoteThrough(
 
   const user = [
     `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
+    `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
     'Thread, oldest first (the newest turn is marked >>):',
     threadFor(file, turn),
   ].join('\n');
@@ -404,7 +406,31 @@ async function quoteThrough(
       (job) => !out.missing.some((m) => RE_NOT_A_LINE.test(m) && lineCovers({ title: m, detail: null }, job)),
     )
     .map(lineTitleFor);
-  const lines = toIntakeLines(out.lines, added);
+  const assessedLines = recordedScope(file)?.assessment.lines ?? [];
+  const intakeLines = toIntakeLines(out.lines, added);
+  const matches = intakeLines.map((line) => {
+    const words = jobWords(line.title);
+    return assessedLines.filter((supported) => {
+      const taskWords = jobWords(supported.task);
+      return (
+        words.size > 0 && words.size === taskWords.size && [...words].every((word) => taskWords.has(word))
+      );
+    });
+  });
+  for (const supported of assessedLines.filter((line) => line.assumptions.length > 0)) {
+    const candidates = matches.filter((tasks) => tasks.includes(supported));
+    if (candidates.length !== 1 || candidates[0]!.length !== 1)
+      return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
+  }
+  const lines = intakeLines.map((line, index) => ({
+    ...line,
+    assumptions: [
+      ...new Set([
+        ...(line.assumptions ?? []),
+        ...matches[index]!.flatMap((supported) => supported.assumptions),
+      ]),
+    ],
+  }));
   const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
   try {
     const drafted = await deps.lane.draft.draft({

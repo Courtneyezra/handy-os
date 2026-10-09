@@ -181,6 +181,9 @@ describe('the V1 journeys', () => {
         'progress-tracked-to-completion-with-photos',
         'quote-to-booking',
         'scope-change-mid-job-requote-reapprove',
+        'scoping-clear-photo',
+        'scoping-one-useful-question',
+        'scoping-stalled-to-ben',
       ].sort(),
     );
     expect(loaded.journeys.filter((item) => item.pending)).toEqual([]);

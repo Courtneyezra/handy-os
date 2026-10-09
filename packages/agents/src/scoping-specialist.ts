@@ -9,7 +9,7 @@
  * decides the proposal deterministically, every tool called through the Scoping lane's MCP
  * connection (the Scoping server and the shared read server only, mcp/connection.ts), which reads
  * and never writes: the specialist records what the tools return, and the run carries the record
- * of every call: readiness, the next question in the fixed order,
+ * of every call: the assessment, readiness, the highest-value next question,
  * whether to thank for media, a hold on regulated work. It never offers a call: calls are not
  * offered at intake, and the surviving callback offer rides with the quote (answer 143). The specialist
  * never sees the customer and holds no send tool.
@@ -35,8 +35,11 @@
  * ever the work we do, so the quote drafted from it never carries the regulated item.
  */
 import { z } from 'zod';
-import { CustomerTimeframe } from '@handy-os/contracts';
+import { CustomerTimeframe, ScopingAssessment } from '@handy-os/contracts';
 import {
+  recordedScope,
+  scopeFactIds,
+  SCOPING_ASSESSMENT_KEY,
   turnsAsRead,
   answered,
   askedUnanswered,
@@ -44,6 +47,7 @@ import {
   jobConfirmedOnConversation,
   pendingAsks,
   recordFact,
+  setStage,
   type CaseFile,
   type ModelCallRecord,
   type Party,
@@ -56,14 +60,10 @@ import {
   asksAboutOurArea,
   fullPostcodeIn,
   RE_AFFIRMS,
-  RE_JOB_PART,
-  SUBJECT_WORDS,
   regulatedMatch,
   turnCanAnswer,
   type LocationParse,
-  provenCarriedLocation,
   regulatedWithoutLine,
-  namesDayOfJob,
 } from '@handy-os/desk';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 import {
@@ -106,6 +106,7 @@ export const FACT_KEYS = [
 
 export const specialistOutputSchema = z.object({
   customerTimeframe: CustomerTimeframe.nullable().optional(),
+  assessment: ScopingAssessment,
   facts: z
     .array(
       z
@@ -119,11 +120,6 @@ export const specialistOutputSchema = z.object({
         }),
     )
     .max(12),
-  /**
-   * Short labels of what is still unknown about the job (e.g. "which tap", "size", "material"). Empty when enough is known to price.
-   * Unbounded here on purpose: a label one word too long once failed the whole pass live, facts and all. `clampJobUnknowns` shortens them after.
-   */
-  jobUnknowns: z.array(z.string()),
   /** Subjects the customer answered in this turn: postcode, access, media (a photo arrived or was declined), job. */
   answeredSubjects: z.array(z.enum(['job', 'postcode', 'access', 'someone_in', 'media'])).max(5),
   /**
@@ -142,43 +138,19 @@ export const specialistOutputSchema = z.object({
 });
 export type SpecialistOutput = z.infer<typeof specialistOutputSchema>;
 
-/** The longest a job unknown may be once read, and how many the proposal carries. */
-export const JOB_UNKNOWN_MAX_CHARS = 40;
-export const JOB_UNKNOWNS_MAX = 4;
-
-/**
- * The model's job unknowns as the proposal carries them: trimmed, a label over the limit cut back at
- * a word boundary, empty and repeated ones dropped, at most four. Never a reason to lose the pass.
- */
-export function clampJobUnknowns(labels: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const raw of labels) {
-    let label = raw.replace(/\s+/g, ' ').trim();
-    if (label.length > JOB_UNKNOWN_MAX_CHARS) {
-      const cut = label.slice(0, JOB_UNKNOWN_MAX_CHARS + 1);
-      const space = cut.lastIndexOf(' ');
-      label = (space > 0 ? cut.slice(0, space) : label.slice(0, JOB_UNKNOWN_MAX_CHARS)).replace(
-        /[\s,;:.(\-–—]+$/,
-        '',
-      );
-    }
-    if (label && !out.includes(label)) out.push(label);
-    if (out.length === JOB_UNKNOWNS_MAX) break;
-  }
-  return out;
-}
-
 const SYSTEM = [
   "You are the Scoping specialist for a small handyman business's desk. You never write to the customer. You read the thread and return facts about the job with no prose.",
   'customerTimeframe: when the customer gives timing for this job, extract urgency (urgent, this_week, next_two_weeks, flexible, by_date or null), byDate (ISO date only for an explicit unambiguous deadline, otherwise null), and label (short exact words from the customer). Never infer urgency from the defect or invent a deadline. Missing timing is null. A timeframe is a preference, never a booking promise.',
   'Facts, each with a short value: job_type (what the job is, e.g. "leaking kitchen tap", "replace one fence panel"; when there are several jobs, list them in one value; only work we do: never gas work (a boiler, a combi, a gas hob, fire or appliance) or asbestos work, which we do not take on, so a message asking for a boiler removal and a ceiling repair has job_type "ceiling repair" and one asking only for gas or asbestos work has no job_type; a boiler cupboard or casing is joinery and ours, and so is artex), job_detail (a detail that matters for pricing, one per fact), location (a postcode, an outward code like NG9, or a named area, exactly as they gave it), access (parking near them), someone_in (whether someone will be in to let us in, or a key safe or keys), prefers_text ("true" when they say text only or cannot take calls), already_rung ("true" when they say they already called us), media_declined ("true" when they decline to send photos), customer_name (if they give it), promise_of_more ("true" when they promise to send something later).',
   'Only what the thread supports. Never invent. Never a figure of money.',
   'Photo descriptions help you understand what the customer asked for. A defect, damage or wear seen only in a photo is not a job_detail and not part of job_type unless the customer asked for that work.',
-  'jobUnknowns: up to four short labels, each under 40 characters, of what a handyman would still check before pricing the work in job_type, never about gas or asbestos work (e.g. "which of the three jobs first", "tap type", "panel size", "hole size", "how many"). Before listing one, read the whole thread and every photo description again: a thing the customer has already said in any message (the room, where in it, the size, how many, the material, what the thing is, whether they have the part or want it supplied) or that a photo description already shows is known, not unknown, and is never listed, in those words or any others. Never list the arrangements for the day of the job (parking, access, keys, who will be in): they are not asked before the quote is accepted. Most jobs have at least one unknown until the customer has described it properly; empty when the job is clear enough to price, and an empty list is better than a label the thread already answers.',
   "knowledgeQuestion: a question in the newest turn about the business rather than this job (which areas you cover, whether you visit first, how payment works, parts, insurance, the guarantee, your email address), in the customer's own words; null when there is none. A question about the job itself, its price or its timing is never one.",
   'When the customer volunteers a full service address, also record service_address with a JSON string value containing line1, optional line2, town and postcode, exactly as given. Never infer a door from a postcode. This adds no pre-quote address or access question.',
   'answeredSubjects: which of job, postcode, access (parking), someone_in, media the customer dealt with in the newest turn. A turn that answers the pending question, or engages with it (asks which one we mean, asks for clarification, gives a partial answer), counts as answering it. A photo arriving or being declined counts as media.',
   'sameAddress: only when told the desk asked whether this job is at the same address as their earlier job: "yes" when the customer says it is, "no" when it is not or they give another address, null when the newest turn does not say; null otherwise.',
+  'assessment: inspect ALL known call facts, the entire thread and every available photo/video description on each turn. Return decision ready_to_draft | ask_one_question | needs_ben, with reasons. For every supported task give task, a category from the closed vocabulary, minutesLow/minutesHigh (positive working minutes, or null if unbounded), confidence, basis and assumptions. Estimate time using your knowledge of the work; never rely on imported job history. A finite range must be defensible from this evidence; never invent measurements or promise duration to the customer.',
+  'assessment.unknowns: list only material unknowns that change price, duration, skills or safety, highest value first, each with a stable key, a short detail label and affects (price, duration, skills, safety). Never re-ask facts known from any call, message or media description. Preserve the SAME key across turns if the same issue remains unresolved, even when wording changes. No fixed question limit: continue while useful new information is arriving. When no bounded estimate can be supported, or the conversation is circular or repeatedly unanswered, choose needs_ben and explain the evidence. Unknown day-of-job access, parking or someone-in arrangements are assumptions, never questions before booking. Photos/video help early but are optional; a clear photo job can be ready with no questions. Timing is optional and never a reason to delay a draft. The handyman chooses whether to accept and approve work.',
+  'Do not list hypothetical checks an expert might do if reasonable explicit assumptions support a bounded estimate. A vague job gets the single most useful clarification, rather than a checklist. assessment lines must cover ALL work the customer requested; visible damage alone does not authorise additional work.',
   'Reply with the JSON object only.',
 ].join('\n');
 
@@ -193,7 +165,6 @@ const KB_PICK_SYSTEM = [
 
 function threadFor(file: CaseFile, turn: Turn): string {
   return turnsAsRead(file)
-    .slice(-16)
     .map((t) => {
       const media = t.media.length
         ? ` [${t.media.map((m) => (m.description ? `${m.kind}: ${m.description.description}` : `${m.kind} (not described)`)).join('; ')}]`
@@ -204,6 +175,8 @@ function threadFor(file: CaseFile, turn: Turn): string {
 }
 
 export interface ScopingDeps extends DescribeDeps {
+  /** Trusted local location directory, never model-inferred coverage. */
+  serviceArea?: (postcode: string) => boolean;
   now?: () => Date;
   /** The reviewed knowledge base, read through the shared server (X15). Unset, a reader with no rows, so nothing is answered from it. */
   kb?: KbReader;
@@ -245,28 +218,6 @@ function scopingConnection(
     }),
   });
 }
-
-/**
- * A job unknown about where the job is, never about where on the job something is: "what's the
- * postcode" and "job location" are, "which area of the ceiling", "leak location" and "location of
- * the damp" are not. That is the whole boundary of this filter, so an alternative added here names
- * the job's own whereabouts, never a word that also places something within the job.
- */
-export function aboutWhereTheJobIs(unknown: string): boolean {
-  const u = unknown.replace(RE_JOB_PART, ' ');
-  return SUBJECT_WORDS.postcode!.test(u) || RE_JOB_LOCATION.test(u.trim());
-}
-
-/**
- * This filter and the carried-address guard (`asksWhere` in guards.ts) read the same vocabulary,
- * `SUBJECT_WORDS.postcode`, so a phrasing missing from it defeats both at once: the filter lets the
- * unknown through to the composer and the guard lets the composed question out, since neither
- * recognises the words. They are one belt fastened twice, not two, so never trust the guard to catch
- * what this misses. The labels that list lacks are named here, never by widening that shared list,
- * which serves the ask ledger for every customer.
- */
-const RE_JOB_LOCATION =
-  /^(?:(?:the|exact|job|job's|property|property's|house|home|flat)\s+)*location(?:\s+of\s+(?:the\s+)?(?:job|property|house|home|flat))?\W*$/i;
 
 /** What the Person record carried in, through the shared read server. A refusal reads as nothing known, fail closed. */
 async function personContextRead(
@@ -353,6 +304,15 @@ async function recordDescriptions(
   persistDescriptions(turn, described.fresh);
   const factIds: string[] = [];
   for (const d of described.described) {
+    if (
+      file.facts.some(
+        (fact) =>
+          fact.source.kind === 'media_description' &&
+          fact.source.mediaId === d.mediaId &&
+          fact.value === d.description.slice(0, 300),
+      )
+    )
+      continue;
     const f = recordFact(
       file,
       {
@@ -447,6 +407,8 @@ async function scopeThrough(
   if (sameAddressLapsed(file)) answered(file, 'postcode', deps);
   const confirming = sameAddressPending(file);
   const user = [
+    `Known facts (including the confirmed call handoff): ${JSON.stringify(file.facts.filter((f) => f.key !== SCOPING_ASSESSMENT_KEY).map((f) => ({ key: f.key, value: f.value, source: f.source })))}`,
+    `Previous assessment: ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
     `Known so far: job type ${file.job.type ?? 'unknown'}; location ${file.job.location ?? 'unknown'}; access ${file.facts.find((f) => f.key === 'access')?.value ?? 'unknown'}; someone in ${file.facts.find((f) => f.key === 'someone_in')?.value ?? 'unknown'}.`,
     confirming ? 'The desk asked whether this job is at the same address as their earlier job.' : '',
     'Thread, oldest first (the newest turn is marked >>):',
@@ -480,7 +442,7 @@ async function scopeThrough(
       jobConfirmedOnConversation(file) ||
       turn.kind === 'call_transcript' ||
       namesJob(turn.body, file.job.type));
-  let jobUnknowns: string[] = [];
+  let assessment: ScopingAssessment | null = null;
   let knowledgeQuestion: string | null = null;
   let knowledgeAnswered: string | null = null;
   let knowledgeHold: string | null = null;
@@ -492,10 +454,11 @@ async function scopeThrough(
       system: SYSTEM,
       user,
       schema: specialistOutputSchema,
-      maxTokens: 800,
+      maxTokens: 2200,
     });
     calls.push(res.record);
     if (res.output) {
+      assessment = res.output.assessment;
       const timeframe = res.output.customerTimeframe;
       if (timeframe && turn.body.includes(timeframe.label)) {
         const rec = recordFact(
@@ -549,6 +512,11 @@ async function scopeThrough(
           // it is recorded again from their own turn. Restated on any later turn, it is not.
           if (jobConfirmedOnConversation(file) || turn.kind === 'call_transcript') continue;
         }
+        const known =
+          f.key === 'job_detail'
+            ? file.facts.some((fact) => fact.key === f.key && fact.value === value)
+            : file.facts.findLast((fact) => fact.key === f.key)?.value === value;
+        if (known) continue;
         const rec = recordFact(
           file,
           { key: f.key, value, source: { kind: 'thread', turnId: turn.id }, by },
@@ -578,11 +546,6 @@ async function scopeThrough(
       for (const s of res.output.answeredSubjects)
         if ((s !== 'job' || confirmingJob) && turnCanAnswer(s, turn.body, turn.media.length > 0, pending))
           answered(file, s, deps);
-      // The arrangements for the day of the job are never a job unknown before the quote is accepted (answer 257).
-      jobUnknowns = clampJobUnknowns(res.output.jobUnknowns.filter((u) => !namesDayOfJob(u)));
-      // Where the job is, is never a job unknown for a returning customer whose address we carry: the
-      // same-address line asks it (answer 224). The model, shown no location, listed "postcode" live.
-      if (provenCarriedLocation(file)) jobUnknowns = jobUnknowns.filter((u) => !aboutWhereTheJobIs(u));
       knowledgeQuestion = res.output.knowledgeQuestion?.trim() || null;
     } else error = res.error;
   }
@@ -672,15 +635,64 @@ async function scopeThrough(
     if (!knowledgeAnswered) knowledgeHold = knowledgeQuestion;
   }
 
+  const assessed = await answer<{ assessment: ScopingAssessment }>(conn, 'assess_scope', {
+    caseFileId: file.id,
+    assessment,
+  });
+  const postcode = fullPostcodeIn(file.job.location);
+  if (postcode && deps.serviceArea && !deps.serviceArea(postcode)) {
+    assessed.assessment.decision = 'needs_ben';
+    assessed.assessment.reasons.push(
+      'The service area cannot be confirmed from the trusted postcode directory',
+    );
+  }
+  const scopeFact = recordFact(
+    file,
+    {
+      key: SCOPING_ASSESSMENT_KEY,
+      value: JSON.stringify({
+        assessment: assessed.assessment,
+        scopeFactIds: scopeFactIds(file),
+        evaluatedTurnId: turn.id,
+      }),
+      source: { kind: 'thread', turnId: turn.id },
+      by,
+    },
+    deps,
+  );
+  if (scopeFact.ok) factIds.push(scopeFact.value.id);
+  else {
+    error = `scoping assessment not recorded: ${scopeFact.reason}`;
+    // A refused new assessment must revoke an earlier ready verdict, even if its scope facts
+    // happen to be unchanged. Record a safe failure marker through the same fact path.
+    assessed.assessment = { decision: 'needs_ben', reasons: [error], lines: [], unknowns: [] };
+    const failedScope = recordFact(
+      file,
+      {
+        key: SCOPING_ASSESSMENT_KEY,
+        value: JSON.stringify({
+          assessment: assessed.assessment,
+          scopeFactIds: scopeFactIds(file),
+          evaluatedTurnId: turn.id,
+        }),
+        source: { kind: 'thread', turnId: turn.id },
+        by,
+      },
+      deps,
+    );
+    if (failedScope.ok) factIds.push(failedScope.value.id);
+  }
   const ready = (await answer<{ ready: boolean }>(conn, 'readiness', { caseFileId: file.id })).ready;
+  if (!ready && file.stage === 'ready' && !file.job.quoteRef)
+    setStage(file, 'scoping', 'new evidence no longer supports a ready scoping assessment', deps);
   const next =
     stopped || reply === 'clarify'
       ? null
       : (
-          await answer<{ next: { subject: QuestionSubject; unknowns: string[] } | null }>(
+          await answer<{ next: { subject: QuestionSubject; unknowns: string[]; key?: string } | null }>(
             conn,
             'next_question',
-            { caseFileId: file.id, jobUnknowns },
+            { caseFileId: file.id },
           )
         ).next;
   const proposal: Proposal = {
@@ -691,6 +703,19 @@ async function scopeThrough(
     thankForMedia: mediaReceived(file) && !file.ledger.find((l) => l.subject === 'media')?.thankedAt,
     ready,
     holds: [
+      ...(assessed.assessment.decision === 'needs_ben' && !stopped
+        ? [
+            {
+              reason: 'no_source' as const,
+              match: [
+                `Scoping needs Ben: ${assessed.assessment.reasons.join('; ')}`,
+                `Supported work: ${assessed.assessment.lines.map((line) => `${line.task} (${line.category.replaceAll('_', ' ')}; ${line.minutesLow ?? 'unbounded'}–${line.minutesHigh ?? 'unbounded'} working minutes; ${line.basis})`).join('; ') || 'not yet established'}`,
+                `Material unknowns: ${assessed.assessment.unknowns.map((unknown) => unknown.detail).join('; ') || 'none recorded'}`,
+                `Assumptions: ${assessed.assessment.lines.flatMap((line) => line.assumptions).join('; ') || 'none recorded'}`,
+              ].join('. '),
+            },
+          ]
+        : []),
       ...(reg.regulated
         ? [{ reason: 'regulated' as const, match: reg.match!, ...(rest ? { rest } : {}) }]
         : []),
@@ -706,10 +731,13 @@ async function scopeThrough(
     proposal.mentionPhotos = true;
     if (proposal.nextQuestion?.subject === 'media') proposal.nextQuestion = null;
   }
-  const note = knowledgeAnswered
-    ? `scoping: kb ${knowledgeAnswered} for "${knowledgeQuestion}"`
-    : knowledgeHold
-      ? `scoping: no reviewed row for "${knowledgeHold}"`
-      : null;
+  const note =
+    assessed.assessment.decision === 'needs_ben'
+      ? `scoping needs Ben: ${assessed.assessment.reasons.join('; ')}`
+      : knowledgeAnswered
+        ? `scoping: kb ${knowledgeAnswered} for "${knowledgeQuestion}"`
+        : knowledgeHold
+          ? `scoping: no reviewed row for "${knowledgeHold}"`
+          : null;
   return { specialist: 'scoping', factIds, proposal, calls, error, notes, note };
 }

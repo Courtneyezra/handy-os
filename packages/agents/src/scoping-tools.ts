@@ -9,16 +9,22 @@
  *                     (the page's `§mcp` Scoping row, X17), so the reply can mention one light
  *                     detail of what has just arrived (answer 92).
  *   confirm_location  postcode, outward code or a named area, with confidence.
- *   readiness         job type and a full postcode; photos never required. A place word such as
+ *   readiness         supported tasks, categories, bounded time and full postcode; photos optional. A place word such as
  *                     "office" and a half postcode are never the location, so neither starts a
  *                     quote (answer 167, and the page's `§case study` J).
- *   next_question     the one subject to ask next, in the fixed order job, location, access,
- *                     photos; refuses a subject asked and unanswered, and photos asked once. The
- *                     postcode keeps being asked until a full one is on the file (answer 167).
+ *   next_question     the highest-value material unknown, or the missing postcode;
+ *                     never day-of-job arrangements; refuses a subject asked and unanswered. The
+ *                     postcode remains necessary; stalled questioning is handled by assessScope.
  *   regulated         gas or asbestos only, artex included in neither (answer 169); the work we do
  *                     a regulated message also asks for.
  */
+import { ScopingAssessment } from '@handy-os/contracts';
 import {
+  scopedReady,
+  recordedScope,
+  scopeCurrent,
+  scopeFactIds,
+  namesDayOfJob,
   askedUnanswered,
   everAsked,
   factFor,
@@ -187,7 +193,7 @@ export function confirmLocation(text: string): LocationParse {
 // ---------------------------------------------------------------- readiness
 
 /**
- * Ready is the job type and a full postcode (answer 167). The case-study thread listed three jobs
+ * Draft readiness is supported tasks, categories and bounded working time, plus a confirmed job and full postcode (V1 step 7, 9 October 2026). The case-study thread listed three jobs
  * "at the office" and a quote began drafting seven seconds later with the postcode "OFFICE"; a
  * location that is not a full postcode leaves the file not ready, so nothing drafts from it.
  */
@@ -197,7 +203,8 @@ export function readiness(file: CaseFile): { ready: boolean; missing: string[] }
   if (!fullPostcodeIn(file.job.location)) missing.push('a full postcode');
   if (file.job.type && !jobConfirmedOnConversation(file))
     missing.push('the job confirmed on the conversation');
-  return { ready: isReady(file) && missing.length === 0, missing };
+  if (!scopedReady(file)) missing.push('supported tasks, categories and a defensible time estimate');
+  return { ready: scopedReady(file) && missing.length === 0, missing };
 }
 
 /**
@@ -248,8 +255,6 @@ export type QuestionSubject = 'job' | 'postcode' | 'same_address' | 'media' | 't
  * questions and wait for the booking. The `access` and `someone_in` facts and ask-ledger subjects
  * stay: a customer may volunteer either, and Ben may ask on a call or in his own words.
  */
-export const QUESTION_ORDER: readonly QuestionSubject[] = ['job', 'postcode', 'timeframe', 'media'];
-
 export function mediaReceived(file: CaseFile): boolean {
   return file.turns.some((t) => t.direction === 'inbound' && t.media.length > 0);
 }
@@ -257,11 +262,6 @@ export function mediaReceived(file: CaseFile): boolean {
 export function mediaDeclined(file: CaseFile): boolean {
   return /^(true|yes)$/i.test(factFor(file, 'media_declined')?.value ?? '');
 }
-
-/** A scoper asks about the job one detail at a time until it is clear enough to price, but not for ever. */
-export const JOB_ASKS_MAX = 3;
-/** How many times a detail of the job is asked once the conversation is ready to quote: the one ask, never a repeat. */
-export const JOB_ASKS_WHEN_READY = 1;
 
 /**
  * The job confirmation has been asked since the job type standing on the file was recorded: the
@@ -384,83 +384,106 @@ export function namesJob(body: string, job: string): boolean {
   );
 }
 
-/**
- * The one subject to ask next, in the fixed order (`QUESTION_ORDER`: the job, the postcode, photos;
- * never a day-of-job question, answer 257). A subject is skipped when it is established as
- * a fact, or already asked and unanswered; the job is asked again, one detail at a time, while
- * the specialist still names unknowns and the last job question was answered, up to JOB_ASKS_MAX;
- * photos are skipped once asked, received or declined. A job from an unconfirmed call is put to
- * the customer once, naming it, so the conversation can confirm it (`§nets` R11; answer 186); if
- * they say it is not the job, what the job is is asked as an ordinary job question.
- */
+/** The single highest-value unresolved detail, never an interview sequence or an ask-count limit. */
 export function nextQuestion(
   file: CaseFile,
-  jobUnknowns: string[] = [],
-): { subject: QuestionSubject; unknowns: string[] } | null {
-  // While the same-address confirmation stands open nothing else is asked: a bare yes after any other
-  // question could be answering that one, so the desk never competes with its own open line.
+): { subject: QuestionSubject; unknowns: string[]; key?: string } | null {
   if (sameAddressPending(file)) return null;
-  // Once the line is answered with a no or has lapsed, the ordinary postcode question comes next, ahead
-  // of any job detail still outstanding, so a customer who never confirms is asked it on the lapse turn.
-  if (
-    everAsked(file, SAME_ADDRESS_ASKED) &&
-    ledgerEntry(file, 'postcode')?.askCount === 1 &&
-    !askedUnanswered(file, 'postcode') &&
-    !fullPostcodeIn(file.job.location)
-  )
-    return { subject: 'postcode', unknowns: [] };
-  for (const subject of QUESTION_ORDER) {
-    if (askedUnanswered(file, subject)) continue;
-    if (subject === 'job') {
-      if (!file.job.type) return { subject, unknowns: jobUnknowns };
-      if (!jobConfirmedOnConversation(file)) {
-        if (!jobConfirmationAsked(file))
-          return {
-            subject,
-            unknowns: [
-              `whether the job is ${file.job.type}, from their call: name the job, and do not mention the phone or a call`,
-            ],
-          };
-        if (callJobRejected(file) && (ledgerEntry(file, 'job')?.askCount ?? 0) < JOB_ASKS_MAX)
-          return { subject, unknowns: jobUnknowns.length ? jobUnknowns : ['what the job is'] };
-        continue;
-      }
-      // Once the job and a full postcode are both on the conversation it is ready to quote (ruling 3: "the job and
-      // the location, photos optional"; anything still missing is asked from the price screen), so a detail of the
-      // job is asked once at most and never again: three turns running on "what's the wall type" kept a ready job
-      // from being drafted (the journey catalogue of 4 Oct 2026, ranked fix 6).
-      const asksAllowed = isReady(file) ? JOB_ASKS_WHEN_READY : JOB_ASKS_MAX;
-      if (jobUnknowns.length && (ledgerEntry(file, 'job')?.askCount ?? 0) < asksAllowed)
-        return { subject, unknowns: jobUnknowns };
-      continue;
-    }
-    // Asked until a full postcode is on the file: "office" or a half postcode answers nothing (answer 167).
-    // A returning customer whose earlier job's postcode was carried in is first asked to confirm the job
-    // is at the same address, never told it (answer 224); after that ask the ordinary postcode question stands.
-    if (subject === 'postcode') {
-      if (!fullPostcodeIn(file.job.location))
-        return {
-          subject: sameAddressAskable(file) && !everAsked(file, 'postcode') ? 'same_address' : subject,
-          unknowns: [],
-        };
-      continue;
-    }
-    if (subject === 'timeframe') {
-      if (
-        ['first_contact', 'scoping', 'ready'].includes(file.stage) &&
-        !factFor(file, 'customer_timeframe') &&
-        !everAsked(file, 'timeframe')
-      )
-        return { subject, unknowns: [] };
-      continue;
-    }
-    if (subject === 'media') {
-      if (!everAsked(file, 'media') && !mediaReceived(file) && !mediaDeclined(file))
-        return { subject, unknowns: [] };
-      continue;
-    }
+  const assessment = scopeCurrent(file) ? recordedScope(file)?.assessment : null;
+  if (assessment?.decision === 'needs_ben') return null;
+  if (!file.job.type && !askedUnanswered(file, 'job'))
+    return { subject: 'job', unknowns: ['what work is needed'] };
+  if (file.job.type && !jobConfirmedOnConversation(file)) {
+    if (!jobConfirmationAsked(file))
+      return {
+        subject: 'job',
+        unknowns: [
+          `whether the job is ${file.job.type}, from their call: name the job, and do not mention the phone or a call`,
+        ],
+      };
+    if (callJobRejected(file) && !askedUnanswered(file, 'job'))
+      return { subject: 'job', unknowns: ['what work is needed'] };
   }
+  const unknown = assessment?.unknowns[0];
+  const details = unknown ? [unknown.detail] : [];
+  if (details.length && !askedUnanswered(file, 'job'))
+    return { subject: 'job', unknowns: details, ...(unknown ? { key: unknown.key } : {}) };
+  if (!fullPostcodeIn(file.job.location) && !askedUnanswered(file, 'postcode'))
+    return {
+      subject: sameAddressAskable(file) && !everAsked(file, 'postcode') ? 'same_address' : 'postcode',
+      unknowns: [],
+    };
+  // Timing is optional and can accompany a ready draft; it never gates it. A fully evidenced photo
+  // enquiry needs no further scoping question. Photos/video are invited politely by mentionPhotos.
+  if (
+    !mediaReceived(file) &&
+    ['first_contact', 'scoping', 'ready'].includes(file.stage) &&
+    !factFor(file, 'customer_timeframe') &&
+    !everAsked(file, 'timeframe')
+  )
+    return { subject: 'timeframe', unknowns: [] };
   return null;
+}
+
+/** Read-only reasoning contract. The specialist's proposed judgement is checked against the evidence and ask history. */
+export function assessScope(file: CaseFile, raw: unknown): ScopingAssessment {
+  const parsed = ScopingAssessment.safeParse(raw);
+  const assessment: ScopingAssessment = parsed.success
+    ? parsed.data
+    : {
+        decision: 'needs_ben',
+        reasons: ['No usable scoping assessment was returned'],
+        lines: [],
+        unknowns: [],
+      };
+  const reasons = [...assessment.reasons];
+  const unknowns = assessment.unknowns.filter((u) => !namesDayOfJob(u.detail));
+  // A stable material-unknown key is recorded only after that question actually leaves the gate.
+  // Seeing it again is a circular question even if the model marked the broad job subject answered.
+  const previous = recordedScope(file);
+  const progressed = previous && scopeFactIds(file).some((id) => !previous.scopeFactIds.includes(id));
+  const circular = !progressed && unknowns.find((u) => everAsked(file, `scope:${u.key}`));
+  const unanswered = ['job', 'postcode'].find((subject) => {
+    if (!askedUnanswered(file, subject)) return false;
+    const index = turnIndex(file, ledgerEntry(file, subject)?.askedTurnId);
+    return (
+      file.turns.slice(index + 1).filter((t) => t.direction === 'inbound' && t.kind !== 'call_transcript')
+        .length >= 2
+    );
+  });
+  if (circular || unanswered)
+    return {
+      ...assessment,
+      unknowns,
+      decision: 'needs_ben',
+      reasons: [
+        ...reasons,
+        circular
+          ? `The material question about ${circular.detail} remains unresolved after it was asked; do not repeat it`
+          : `The ${unanswered} question has repeatedly gone unanswered`,
+      ],
+    };
+  if (assessment.decision === 'needs_ben') return { ...assessment, unknowns };
+  if (unknowns.length || !isReady(file))
+    return {
+      ...assessment,
+      unknowns,
+      decision: 'ask_one_question',
+      reasons: [...reasons, ...readiness(file).missing.filter((m) => !m.startsWith('supported tasks'))],
+    };
+  const bounded =
+    assessment.lines.length > 0 &&
+    assessment.lines.every(
+      (line) => line.minutesLow !== null && line.minutesHigh !== null && line.confidence !== 'low',
+    );
+  if (!bounded)
+    return {
+      ...assessment,
+      unknowns,
+      decision: 'needs_ben',
+      reasons: [...reasons, 'A defensible bounded time estimate cannot be supported'],
+    };
+  return { ...assessment, unknowns, decision: 'ready_to_draft' };
 }
 
 /**

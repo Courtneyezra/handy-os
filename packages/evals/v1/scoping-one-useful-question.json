@@ -1,0 +1,49 @@
+{
+  "id": "scoping-one-useful-question",
+  "title": "A vague job gets one useful clarification then drafts",
+  "kind": "regression",
+  "note": "V1 roadmap step 7, founder decision 9 October 2026: supported work, category and defensible AI time; one highest-value question, optional media, no fixed question count; Ben handles stalls. Scripted model readings prove the pipeline contract, not live model accuracy.",
+  "persona": {
+    "name": "Morgan Example",
+    "about": "An invented homeowner with a kitchen fixture job."
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "title": "A vague job gets one useful clarification then drafts",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Something is wrong with my kitchen tap. NG1 1AA.",
+          "checkpoints": [
+            {
+              "id": "clarify",
+              "title": "One material question and a polite optional media invitation",
+              "replied": true,
+              "quote": "none",
+              "maxQuestions": 1,
+              "asksQuestion": true,
+              "says": ["what happens when the tap is shut", "photo|video"],
+              "neverSays": ["postcode.*\\?", "park(?:ing)?", "someone.*in"],
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "It keeps dripping when shut. It is a single mixer tap; the isolation valve works and I have the replacement.",
+          "checkpoints": [
+            {
+              "id": "bounded",
+              "title": "The clarification supports a category and bounded time, so the draft follows",
+              "quote": "draft",
+              "maxQuestions": 1,
+              "noPrice": true,
+              "neverSays": ["what happens when the tap is shut"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

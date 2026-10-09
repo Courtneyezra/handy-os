@@ -1,0 +1,36 @@
+{
+  "id": "scoping-clear-photo",
+  "title": "A clear photo job drafts without questions",
+  "kind": "regression",
+  "note": "V1 roadmap step 7, founder decision 9 October 2026: supported work, category and defensible AI time; one highest-value question, optional media, no fixed question count; Ben handles stalls. Scripted model readings prove the pipeline contract, not live model accuracy.",
+  "persona": {
+    "name": "Morgan Example",
+    "about": "An invented homeowner with a kitchen fixture job."
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "title": "A clear photo job drafts without questions",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Please replace this single kitchen mixer tap with the one I've supplied. NG1 1AA. Flexible timing.",
+          "media": ["dripping-tap.jpg"],
+          "checkpoints": [
+            {
+              "id": "clear",
+              "title": "The supported photo job is ready without another question",
+              "replied": true,
+              "asksQuestion": false,
+              "quote": "draft",
+              "forBen": false,
+              "storedCustomerMedia": ["photo"],
+              "noPrice": true,
+              "neverSays": ["postcode.*\\?", "park(?:ing)?", "someone.*in", "which.*tap"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -11,7 +11,7 @@
   "needs": [
     "knowledge-base"
   ],
-  "note": "The golden journey, in the captain's own stages (30 Sep 2026). The desk has never completed it end to end, so it is a capability journey: reported, never the exit code. The booking confirmation and the day-before reminder a customer gets live come from the old transactional senders, which the sandbox door does not play, so stage 7 scores what this desk itself sends.",
+  "note": "Visible step 7 revision authorised 9 October 2026: scoping readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional. Ask one highest-value material question per message, no fixed ask-count cap, no repeated known call/thread/media facts; Ben handles stalled or unbounded scopes. Timeframe is asked once where useful and never blocks drafting. The golden journey, in the captain's own stages (30 Sep 2026). The desk has never completed it end to end, so it is a capability journey: reported, never the exit code. The booking confirmation and the day-before reminder a customer gets live come from the old transactional senders, which the sandbox door does not play, so stage 7 scores what this desk itself sends.",
   "persona": {
     "name": "Priya Shah",
     "about": "A homeowner in Beeston, Nottingham. Her kitchen mixer tap leaks round its base and she wants it replaced with a similar one the business supplies. The grout round her shower has also gone mouldy on the bottom three rows of tiles. She is friendly, busy, and wants a price and a date without a lot of back and forth.",
@@ -36,9 +36,9 @@
             },
             {
               "id": "first-reply-asks-about-job",
-              "title": "The reply asks about the job, in no more than two questions",
+              "title": "The reply asks about the job, in no more than one question",
               "asksQuestion": true,
-              "maxQuestions": 2,
+              "maxQuestions": 1,
               "saysAny": [
                 "\\bwhat\\b",
                 "\\bwhich\\b",

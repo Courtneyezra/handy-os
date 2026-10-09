@@ -25,7 +25,7 @@
             {
               "id": "ben-location",
               "title": "Ben gets the scoped work when the service area cannot be confirmed",
-              "quote": "draft",
+              "quote": "none",
               "forBen": true,
               "offerPackReady": false
             }
@@ -33,5 +33,6 @@
         }
       ]
     }
-  ]
+  ],
+  "note": "Visible step 7 revision, 9 October 2026: an unconfirmed service area now reaches Ben before drafting, rather than after a draft."
 }

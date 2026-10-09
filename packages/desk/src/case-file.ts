@@ -1331,7 +1331,10 @@ export const INTERNAL_FACT_KEYS: readonly string[] = [
 
 /** True when the fact was written for Ben, not for the customer. Matches the key and any `key:label` form. */
 export function isInternalFact(fact: Pick<Fact, 'key'>): boolean {
-  return INTERNAL_FACT_KEYS.some((k) => fact.key === k || fact.key.startsWith(`${k}:`));
+  return (
+    fact.key === 'scoping_assessment' ||
+    INTERNAL_FACT_KEYS.some((k) => fact.key === k || fact.key.startsWith(`${k}:`))
+  );
 }
 
 /**
@@ -2054,10 +2057,11 @@ export function jobConfirmedOnConversation(file: CaseFile): boolean {
 }
 
 /**
- * Ready means the job type and a full postcode both on the file, and the job confirmed by the
+ * Basic intake eligibility means the job type and a full postcode both on the file, and the job confirmed by the
  * conversation (`§nets` R11; X18; answers 3, 167, 175, 186). Photos are optional, per the captain.
  * "OFFICE", "UNKNOWN" or half a postcode is not a location here, so none of them starts a draft
  * (the page's `§case study` J); unconfirmed call facts never make a file ready (answer 186).
+ * `scopedReady` adds the current task/category/time assessment required before any automatic draft.
  */
 export function isReady(file: CaseFile): boolean {
   return !!file.job.type && !!fullPostcodeIn(file.job.location) && jobConfirmedOnConversation(file);

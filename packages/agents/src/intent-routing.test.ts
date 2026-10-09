@@ -1,3 +1,4 @@
+import { boundedScope } from './testing';
 /**
  * Intent-first routing through the desk (the page's `§routing`, Contract 3 and 3a): every turn's
  * route kept on the conversation with its intent, its continuity and at most two lanes; a third
@@ -13,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendTurn,
+  recordFact,
   noFixedLineSource,
   type CaseFile,
   type DeskResult,
@@ -36,7 +38,7 @@ const reading = (intents: Intent[] | null, over: Record<string, unknown> = {}) =
   turnKind: 'question',
   ...over,
 });
-const facts = () => ({ facts: [], jobUnknowns: [], answeredSubjects: [] });
+const facts = () => ({ facts: [], assessment: boundedScope, answeredSubjects: [] });
 
 /** One WhatsApp message from the drama customer, as the channel layer would land it. */
 interface InboundTurn {
@@ -187,7 +189,7 @@ describe('intent-first routing on the desk', () => {
     expect(later.file.intent).toBeNull();
   });
 
-  it('at ready, Scoping runs only on a turn the router routes to it, never by default until the quote (answers 147, 187)', async () => {
+  it('without a drafter, a ready case runs Scoping on the subjects the router routes to it', async () => {
     const scopingCall = (c: { role: string; system: string }) =>
       c.role === 'specialist' && c.system.startsWith('You are the Scoping specialist');
     const said: Array<[Intent[] | null, string, string]> = [
@@ -209,6 +211,16 @@ describe('intent-first routing on the desk', () => {
     const file = first.file;
     file.job.type = 'leaking tap';
     file.job.location = 'NG9 2AB';
+    for (const [key, value] of [
+      ['job_type', 'leaking tap'],
+      ['location', 'NG9 2AB'],
+    ])
+      recordFact(file, {
+        key: key!,
+        value: value!,
+        source: { kind: 'thread', turnId: file.turns[0]!.id },
+        by: 'scoping',
+      });
     file.stage = 'ready';
     const ran: boolean[] = [];
     for (const [i, text] of [
@@ -601,13 +613,22 @@ describe('intent-first routing on the desk', () => {
     const out = await gateway.inbound(turn('My fence has blown down', '2026-09-11T10:00:00.000Z'));
     expect(out.result).toMatchObject({ decision: 'hold', delivered: false, bubbles: [] });
     expect(out.file.turns.filter((t) => t.direction === 'outbound')).toEqual([]);
-    expect(out.file.held).toHaveLength(1);
-    expect(out.file.held[0]!).toMatchObject({ onTop: true, missing: { kind: 'rule' } });
-    expect(out.file.held[0]!.reason).toMatch(/^router_failed: /);
+    expect(out.file.held).toHaveLength(2);
+    expect(out.file.held.some((item) => item.reason.includes('No usable scoping assessment'))).toBe(true);
+    expect(out.file.held.find((item) => item.reason.startsWith('router_failed: '))!).toMatchObject({
+      onTop: true,
+      missing: { kind: 'rule' },
+    });
+    expect(out.file.held.find((item) => item.reason.startsWith('router_failed: '))!.reason).toMatch(
+      /^router_failed: /,
+    );
     expect(out.file.routes[0]!.fallback).toMatchObject({ error: 'router down', failed: 'composer_failed' });
     expect(out.file.routes[0]!.fallback?.pagedAt).toBeTruthy();
     expect(pages).toHaveLength(1);
-    expect(pages[0]!).toMatchObject({ caseId: out.file.id, itemId: out.file.held[0]!.id });
+    expect(pages[0]!).toMatchObject({
+      caseId: out.file.id,
+      itemId: out.file.held.find((item) => item.reason.startsWith('router_failed: '))!.id,
+    });
     expect(pages[0]!.message).not.toContain('fence');
     // The card goes above every other card on Ben's desk, held ones included: another conversation's ordinary item is not on top.
     const other = await desk({

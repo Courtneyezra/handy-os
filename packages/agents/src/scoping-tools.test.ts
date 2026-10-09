@@ -1,7 +1,9 @@
+import type { ScopingAssessment } from '@handy-os/contracts';
+import { boundedScope } from './testing';
 /**
  * Contract 6: describe_media once per media and refused when not fetched; confirm_location;
- * readiness is job type and a full postcode, photos never required; next_question in the fixed order
- * with its refusals; offer_call's three refusals; regulated is gas and asbestos only, artex neither.
+ * V1 assessment readiness and question selection follow the contract in packages/agents/README.md;
+ * photos remain optional; offer_call's three refusals; regulated is gas and asbestos only, artex neither.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -18,6 +20,7 @@ import {
   regulatedNotGasMatch,
   scopingQuestionCount,
   textAsks,
+  scopeFactIds,
   type CaseFile,
   type Turn,
 } from '@handy-os/desk';
@@ -31,7 +34,6 @@ import {
   readiness,
   regulated,
   workBesideRegulated,
-  QUESTION_ORDER,
 } from './scoping-tools';
 
 function fixture(text = 'hi', media: Turn['media'] = []): CaseFile {
@@ -59,6 +61,18 @@ function fixture(text = 'hi', media: Turn['media'] = []): CaseFile {
   });
   if (!r.ok) throw new Error(r.reason);
   return r.value;
+}
+function scopeKnown(file: CaseFile, assessment: ScopingAssessment = boundedScope) {
+  recordFact(file, {
+    key: 'scoping_assessment',
+    value: JSON.stringify({
+      assessment,
+      scopeFactIds: scopeFactIds(file),
+      evaluatedTurnId: file.turns[0]!.id,
+    }),
+    source: thread(file),
+    by: 'scoping',
+  });
 }
 const thread = (file: CaseFile) => ({ kind: 'thread' as const, turnId: file.turns[0]!.id });
 
@@ -137,10 +151,15 @@ describe('confirm_location', () => {
 describe('readiness and next_question', () => {
   it('ready is the job type and a full postcode; photos never required', () => {
     const file = fixture();
-    expect(readiness(file)).toEqual({ ready: false, missing: ['job type', 'a full postcode'] });
+    expect(readiness(file).missing).toEqual([
+      'job type',
+      'a full postcode',
+      'supported tasks, categories and a defensible time estimate',
+    ]);
     recordFact(file, { key: 'job_type', value: 'leaking tap', source: thread(file), by: 'scoping' });
     expect(readiness(file).ready).toBe(false);
     recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
+    scopeKnown(file);
     expect(readiness(file).ready).toBe(true);
   });
   // Answer 167, and the page's `§case study` J: a place word or a half postcode never starts a quote.
@@ -150,79 +169,43 @@ describe('readiness and next_question', () => {
       const file = fixture();
       recordFact(file, { key: 'job_type', value: 'three small jobs', source: thread(file), by: 'scoping' });
       recordFact(file, { key: 'location', value: where, source: thread(file), by: 'scoping' });
-      expect(readiness(file)).toEqual({ ready: false, missing: ['a full postcode'] });
+      expect(readiness(file).missing).toContain('a full postcode');
       expect(nextQuestion(file)?.subject).toBe('postcode');
       recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
+      scopeKnown(file);
       expect(readiness(file).ready).toBe(true);
       expect(nextQuestion(file)?.subject).not.toBe('postcode');
     },
   );
-  it('asks in the fixed order job, location, parking, someone in, photos, and never a subject asked and unanswered or photos twice', () => {
+  it('asks only the highest-value material detail and has no fixed ask-count cap', () => {
     const file = fixture();
-    expect(nextQuestion(file)?.subject).toBe('job');
-    recordFact(file, { key: 'job_type', value: 'leaking tap', source: thread(file), by: 'scoping' });
-    expect(nextQuestion(file, ['which tap'])).toEqual({ subject: 'job', unknowns: ['which tap'] });
-    ask(file, 'job');
-    expect(nextQuestion(file, ['which tap'])?.subject).toBe('postcode');
-    // Answered, and still unknowns: the job again, one detail at a time, up to the cap.
-    answered(file, 'job');
-    expect(nextQuestion(file, ['tap brand'])?.subject).toBe('job');
-    ask(file, 'job');
-    answered(file, 'job');
-    ask(file, 'job');
-    answered(file, 'job');
-    expect(nextQuestion(file, ['still more'])?.subject).toBe('postcode');
-    expect(nextQuestion(file, [])?.subject).toBe('postcode');
-    recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
-    // Parking and whether someone will be in are day-of-job questions and are never in the order before acceptance (answer 257).
-    expect(nextQuestion(file)?.subject).toBe('timeframe');
-    ask(file, 'timeframe');
-    expect(nextQuestion(file)?.subject).toBe('media');
-    ask(file, 'media');
-    expect(nextQuestion(file)).toBeNull();
-  });
-  it('asks a detail of the job once at most when the job and a full postcode are already known (ruling 3; ranked fix 6)', () => {
-    const file = fixture();
-    recordFact(file, { key: 'job_type', value: 'retile bathroom wall', source: thread(file), by: 'scoping' });
-    recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
-    expect(readiness(file).ready).toBe(true);
-    // Ready, and a detail still unknown: it is asked, the once.
-    expect(nextQuestion(file, ['what the wall is made of'])).toEqual({
-      subject: 'job',
-      unknowns: ['what the wall is made of'],
-    });
-    ask(file, 'job');
-    // Unanswered, it is never asked again; answered or not, no further job detail is asked on a ready conversation.
-    expect(nextQuestion(file, ['what the wall is made of'])?.subject).toBe('timeframe');
-    ask(file, 'timeframe');
-    expect(nextQuestion(file, ['what the wall is made of'])?.subject).toBe('media');
-    answered(file, 'job');
-    expect(nextQuestion(file, ['what the wall is made of'])?.subject).toBe('media');
-    expect(nextQuestion(file, ['tile size'])?.subject).toBe('media');
-  });
-  it('never asks parking or whether someone will be in: day-of-job questions wait until the quote is accepted (answer 257)', () => {
-    const file = fixture();
-    recordFact(file, { key: 'job_type', value: 'leaking tap', source: thread(file), by: 'scoping' });
-    recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
-    expect(QUESTION_ORDER).not.toContain('access');
-    expect(QUESTION_ORDER).not.toContain('someone_in');
-    expect(nextQuestion(file)?.subject).toBe('timeframe');
-    ask(file, 'timeframe');
-    expect(nextQuestion(file)?.subject).toBe('media');
-    ask(file, 'media');
-    for (const stage of ['scoping', 'ready', 'quoted'] as const) {
-      file.stage = stage;
-      expect(nextQuestion(file)).toBeNull();
+    recordFact(file, { key: 'job_type', value: 'repair wall', source: thread(file), by: 'scoping' });
+    for (const detail of ['extent', 'material', 'quantity', 'finish', 'parts']) {
+      scopeKnown(file, {
+        ...boundedScope,
+        decision: 'ask_one_question',
+        unknowns: [detail, 'lower value'].map((value) => ({
+          key: value,
+          detail: value,
+          affects: ['duration'],
+        })),
+      });
+      expect(nextQuestion(file)).toEqual({ subject: 'job', unknowns: [detail], key: detail });
+      ask(file, 'job');
+      expect(nextQuestion(file)?.subject).not.toBe('job');
+      answered(file, 'job');
     }
-    // Volunteered, the facts are kept on the file; they change nothing about what is asked.
-    recordFact(file, { key: 'access', value: 'parking outside', source: thread(file), by: 'scoping' });
-    recordFact(file, {
-      key: 'someone_in',
-      value: 'key safe by the door',
-      source: thread(file),
-      by: 'scoping',
-    });
+  });
+  it('never proposes day-of-job arrangements; timing is asked once and photos are optional', () => {
+    const file = fixture();
+    recordFact(file, { key: 'job_type', value: 'repair wall', source: thread(file), by: 'scoping' });
+    recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
+    scopeKnown(file);
+    expect(nextQuestion(file)?.subject).toBe('timeframe');
+    ask(file, 'timeframe');
     expect(nextQuestion(file)).toBeNull();
+    scopeKnown(file);
+    expect(readiness(file).ready).toBe(true);
   });
   describe('a job from a call alone (`§nets` R11; answer 186)', () => {
     const fromCall = () => {
@@ -266,14 +249,11 @@ describe('readiness and next_question', () => {
       return file;
     };
     it('readiness names the unconfirmed job as missing', () => {
-      expect(readiness(fromCall())).toEqual({
-        ready: false,
-        missing: ['the job confirmed on the conversation'],
-      });
+      expect(readiness(fromCall()).missing).toContain('the job confirmed on the conversation');
     });
     it('asks the customer to confirm it once, naming it, and never again while unanswered', () => {
       const file = fromCall();
-      expect(nextQuestion(file, ['which panel'])).toEqual({
+      expect(nextQuestion(file)).toEqual({
         subject: 'job',
         unknowns: [
           'whether the job is fence panel blown down, from their call: name the job, and do not mention the phone or a call',
@@ -304,6 +284,7 @@ describe('readiness and next_question', () => {
         source: { kind: 'thread', turnId: file.turns.at(-1)!.id },
         by: 'scoping',
       });
+      scopeKnown(file);
       expect(readiness(file)).toEqual({ ready: true, missing: [] });
       expect(nextQuestion(file)?.subject).not.toBe('job');
     });
@@ -454,7 +435,7 @@ describe('readiness and next_question', () => {
     recordFact(received, { key: 'location', value: 'NG7 2PQ', source: thread(received), by: 'scoping' });
     recordFact(received, { key: 'access', value: 'fine', source: thread(received), by: 'scoping' });
     recordFact(received, { key: 'someone_in', value: 'yes', source: thread(received), by: 'scoping' });
-    expect(nextQuestion(received)?.subject).toBe('timeframe');
+    expect(nextQuestion(received)).toBeNull();
     ask(received, 'timeframe');
     expect(nextQuestion(received)).toBeNull();
   });
@@ -714,6 +695,7 @@ describe('optional timeframe', () => {
     recordFact(file, { key: 'location', value: 'NG9 2AB', source: thread(file), by: 'scoping' });
     ask(file, 'media');
     expect(nextQuestion(file)?.subject).toBe('timeframe');
+    scopeKnown(file);
     expect(readiness(file).ready).toBe(true);
     ask(file, 'timeframe');
     expect(nextQuestion(file)).toBeNull();

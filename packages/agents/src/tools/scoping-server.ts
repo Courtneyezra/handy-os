@@ -6,6 +6,7 @@
  */
 import { type CaseFile, type Turn } from '@handy-os/desk';
 import {
+  assessScope,
   confirmLocation,
   nextQuestion,
   readTurnMedia,
@@ -66,8 +67,25 @@ export const SCOPING_TOOLS: readonly ToolSpec<ScopingContext>[] = [
     run: (input) => ({ ...confirmLocation(str(input.text)), source: { text: str(input.text) } }),
   },
   {
+    name: 'assess_scope',
+    description:
+      'Judge ready_to_draft, ask_one_question or needs_ben from supported work, category, bounded time, material unknowns and conversation progress; return reasons.',
+    inputSchema: {
+      type: 'object',
+      properties: { ...FILE, assessment: { type: 'object' } },
+      required: ['caseFileId', 'assessment'],
+    },
+    readOnly: true,
+    run: async (input, ctx) => {
+      const file = await ctx.file(str(input.caseFileId));
+      if (!file) return { error: 'no such case file' };
+      return { assessment: assessScope(file, input.assessment), source: { caseFileId: file.id } };
+    },
+  },
+  {
     name: 'readiness',
-    description: 'Whether the case file has the job type and the location, and which is missing.',
+    description:
+      'Whether the file has supported tasks, categories, a defensible time range and full postcode; photos and timing never block.',
     inputSchema: { type: 'object', properties: FILE, required: ['caseFileId'] },
     readOnly: true,
     run: async (input, ctx) => {
@@ -79,20 +97,17 @@ export const SCOPING_TOOLS: readonly ToolSpec<ScopingContext>[] = [
   {
     name: 'next_question',
     description:
-      'The one subject to ask next on the case file, in the fixed order job, postcode, access, photos, given what is still unknown about the job; null when nothing is left to ask.',
+      'The single highest-value material unknown or missing location; no repeated facts or day-of-job arrangements.',
     inputSchema: {
       type: 'object',
-      properties: { ...FILE, jobUnknowns: { type: 'array', items: { type: 'string' } } },
+      properties: FILE,
       required: ['caseFileId'],
     },
     readOnly: true,
     run: async (input, ctx) => {
       const file = await ctx.file(str(input.caseFileId));
       if (!file) return { error: 'no such case file' };
-      const unknowns = Array.isArray(input.jobUnknowns)
-        ? input.jobUnknowns.filter((u): u is string => typeof u === 'string')
-        : [];
-      return { next: nextQuestion(file, [...unknowns]), source: { caseFileId: file.id } };
+      return { next: nextQuestion(file), source: { caseFileId: file.id } };
     },
   },
   {

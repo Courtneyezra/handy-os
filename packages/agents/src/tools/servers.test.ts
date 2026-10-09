@@ -1,3 +1,4 @@
+import { boundedScope } from '../testing';
 /**
  * The tool servers (Contract 6; ruling 178): which servers each connector reaches, that no tool
  * writes, that a refused call is recorded and never thrown, and the Scoping lane's own run through
@@ -187,7 +188,7 @@ describe("the Scoping lane's run", () => {
           { key: 'job_type', value: 'leaking kitchen tap' },
           { key: 'location', value: 'NG9 1AB' },
         ],
-        jobUnknowns: [],
+        assessment: boundedScope,
         answeredSubjects: ['job', 'postcode'],
       }),
     });
@@ -225,7 +226,7 @@ describe("the Scoping lane's run", () => {
     const client = new FakeModelClient({
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
-        jobUnknowns: [],
+        assessment: boundedScope,
         answeredSubjects: ['job'],
       }),
     });
@@ -268,7 +269,7 @@ describe("the Scoping lane's run", () => {
     const client = new FakeModelClient({
       specialist: () => ({
         facts: [{ key: 'job_type', value: 'put up a shelf' }],
-        jobUnknowns: [],
+        assessment: boundedScope,
         answeredSubjects: ['job'],
       }),
     });

@@ -557,7 +557,7 @@ describe('guards', () => {
     const before = input(parking, { speaker: 'handyman' });
     expect(before.file.stage).not.toBe('accepted');
     expect(runGuards(before).guards.ask_ledger.result).toBe('fail');
-    before.file.stage = 'accepted';
+    before.file.stage = 'booked';
     expect(runGuards(before).guards.ask_ledger.result).toBe('pass');
   });
   it('business claim: a superlative about us is a claim, and stands only on a reviewed row cited verbatim', () => {
@@ -930,7 +930,7 @@ describe('guards', () => {
         .ask_ledger.result,
     ).toBe('fail');
   });
-  it('ask ledger: a day-of-job question (parking, keys, who will be in) is refused before the quote is accepted and passes after (answer 257)', () => {
+  it('ask ledger: a day-of-job question (parking, keys, who will be in) is refused before the job is booked and passes after (answer 257)', () => {
     const f = fixture();
     const base = {
       file: f.file,
@@ -961,17 +961,17 @@ describe('guards', () => {
       ["What's the parking like on your street?", 'job'],
       ["What's your postcode, and is there parking outside?", 'postcode'],
     ];
-    for (const stage of ['first_contact', 'scoping', 'ready', 'quoted'] as const) {
+    for (const stage of ['first_contact', 'scoping', 'ready', 'quoted', 'accepted'] as const) {
       f.file.stage = stage;
       for (const reply of dayOf) {
         const g = runGuards({ ...base, reply });
         expect(g.guards.ask_ledger.result, `${stage}: ${reply}`).toBe('fail');
-        expect(g.guards.ask_ledger.note).toMatch(/before the quote is accepted/);
+        expect(g.guards.ask_ledger.note).toMatch(/before the job is booked/);
       }
       for (const [reply, proposedSubject] of alongside) {
         const g = runGuards({ ...base, reply, proposedSubject });
         expect(g.guards.ask_ledger.result, `${stage}: ${reply}`).toBe('fail');
-        expect(g.guards.ask_ledger.note).toMatch(/before the quote is accepted/);
+        expect(g.guards.ask_ledger.note).toMatch(/before the job is booked/);
       }
       expect(runGuards({ ...base, reply: 'Are you in Nottingham itself?' }).guards.ask_ledger.result).toBe(
         'pass',
@@ -998,7 +998,7 @@ describe('guards', () => {
       runGuards({ ...base, reply: 'Thanks.\n\nWill someone be in on Tuesday?', fixedLines: [his] }).guards
         .ask_ledger.result,
     ).toBe('pass');
-    f.file.stage = 'accepted';
+    f.file.stage = 'booked';
     for (const reply of dayOf) expect(runGuards({ ...base, reply }).guards.ask_ledger.result).toBe('pass');
   });
   it('ask ledger: reciting a quote assumption about access is not asking about it', () => {

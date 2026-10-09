@@ -273,8 +273,16 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
   image is a mini quote: the price, the jobs, the handyman, and a line that she can pick a date.
 - **Actions.** She replies with text and photos. She can accept a call, pick a slot, or send photos
   instead, once the job is described (rulings 250, 258, 259). She can say stop.
-- **Empty.** A new thread. The first reply asks what the work is, names no price and no date, and does
-  not offer a call yet.
+- **Empty.** A new thread. If the enquiry does not identify the work, the first reply asks what
+  it is, names no price and no date, and does not offer a call yet. Known work is not asked again.
+- **Scoping.** The desk uses the whole thread, confirmed call facts and available photo or video
+  descriptions to identify each task, its category and a bounded AI working-time estimate. It asks
+  one highest-value question about an unknown that affects price, duration, skills or safety.
+  There is no fixed question limit: useful new evidence permits a follow-up; circular or repeatedly
+  unanswered questions go to Ben. Photos or short video are invited early, once, and remain optional.
+  A clear photo enquiry can proceed without questions. A light timeframe question is asked once
+  where useful and never blocks a draft. Unsupported estimates or unplaced locations go to Ben.
+  Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** A send failure is recovered by sending again. She is not shown an error code. A photo that
   did not arrive is asked for once, in plain words.
@@ -347,7 +355,7 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 - **Who.** The homeowner.
 - **Shown.** The day and the arrival window. The handyman's name and the job, including how long it
   takes. A tracker: quote accepted (with the deposit), booked, on the way, arrived, done (photos, then
-  the balance). After acceptance, the day-of questions: parking and who will be in, answered on WhatsApp.
+  the balance). After booking, the day-of questions follow the [message rules](#notification-and-message-tone).
   The guarantee.
 - **Actions.** Change the date (journey `date-change`: the picker link, the £15 fee only inside 24
   hours, the reply does not claim the move is done). Message us (the thread).
@@ -358,7 +366,7 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
   way to message. It does not pretend he is on the way.
 - **Waiting.** Booked, before the day. "On the way" explains that she will be told when he sets off.
 - **Rules.** 257, 136, 230, 252. Journeys: `quote-to-booking`, `booked-job-questions`, `date-change`.
-- **Chosen variant.** One tracker on the quote link. Day-of questions only after acceptance.
+- **Chosen variant.** One tracker on the quote link. Day-of questions follow the [message rules](#notification-and-message-tone).
 
 #### S13-B — Updated quote
 
@@ -515,7 +523,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Waiting.** Booked, before the day. The sheet is readable as soon as she has booked, so he can pick materials up.
 - **Rules.** Full address only once booked. The
   [settled pay and materials decision](#handyman-pay-and-materials) applies. Day-of notes live here, collected from her
-  after acceptance (ruling 257). What the thread learned is meant to reach this sheet (ruling 202).
+  under the [message rules](#notification-and-message-tone). What the thread learned is meant to reach this sheet (ruling 202).
 - **Chosen variant.** One scrolling sheet. The customer's price is off it.
 
 #### S7 — Suggested day
@@ -904,7 +912,7 @@ lines and approved template copy, including its variables, retain their punctuat
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
   Opt-out, routing silence and human control still apply.
 - No price and no date until they are on a quote the business has approved. Anything said about money after that is a figure on her quote, to the penny (ruling 35).
-- No parking, keys, access or who will be in before she has accepted (ruling 257).
+- No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.

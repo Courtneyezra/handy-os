@@ -118,7 +118,7 @@ loosens a later run. A run the cap or the lock refused or stopped exits 3.
 ## V1 coverage and remaining gaps
 
 All phase 1 journeys run with scripted model responses, fake channel, voice,
-payment and object providers, and an embedded database. The signed catalogue remains unchanged.
+payment and object providers, and an embedded database. Signed scoping expectations were visibly revised for roadmap step 7 on 9 October 2026; the manifest records that decision and the changed files.
 The worker tests cover the offer chain, quote guardrails, complaints, haggling, business-number
 messages, form intake and both call directions. The API tests cover the existing book-and-pay
 routes, diary exceptions, progress with licensed photos, accepted extra work, the balance and
@@ -152,3 +152,11 @@ declines, so both the timed path and the refusal are played.
 The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
 V1 call handoff and its missing-transcript exception. The
 [product guide](../../README.md#notification-and-message-tone) owns the call-to-scoping behavior.
+
+The step 7 journeys `scoping-clear-photo`, `scoping-one-useful-question` and
+`scoping-stalled-to-ben` exercise a ready photo job without questions, one useful clarification
+followed by a draft, and a circular scope reaching Ben without a guessed quote. The unplaced-location
+journey now requires Ben before drafting. These execute the worker and existing price writer with
+scripted model outputs; they establish the reasoning contract and routing, not real-model accuracy.
+The signed `quote-to-booking`, `web-form-lead` and `returning-customer` files record the same
+readiness change and one-question rule explicitly, with new hashes in `journeys.signed.json`.
