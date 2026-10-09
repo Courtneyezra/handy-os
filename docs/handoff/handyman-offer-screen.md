@@ -768,7 +768,11 @@ rare and the risky. In the lean pages (`&lean=1`):
    left the Not sure sheet, which now reads Photo, Video, Measure, Visit, Other: Not sure only ever
    means "I need more to price this". The chips wrap rather than scroll, so no sideways scroll
    fights the card swipe.
-5. Rabbit and tortoise stay just above the big buttons; remove line stays top right; contact stays
+5. **The sticky bar is three round icons, no words** (founder, 9 Oct 2026): an amber-ringed "?"
+   (Not sure, 68px) on the left, a small grey undo arrow (48px) in the middle, and a filled amber
+   tick (Looks right, 80px, the largest) on the right, under the thumb. Each has a spoken label; the
+   onboarding wizard teaches the three symbols.
+6. Rabbit and tortoise stay just above the round buttons; remove line stays top right; contact stays
    in the top bar. The offer keeps one big Accept and a quiet Decline link: no Tinder cross, so
    saying no never becomes a reflex.
 

@@ -267,13 +267,17 @@ const css = `
 .q-dotbtn{width:28px;height:44px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:none;cursor:pointer}
 .q-dotbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:-4px;border-radius:8px}
 .q-topbar-lean .q-dots{gap:0}
-.q-split3{align-items:center;gap:8px}
-.q-split3 .q-unsure{flex:0 0 120px}
-.q-split3 .hs-btn{flex:1 1 auto;min-width:0;white-space:nowrap;font-size:18px}
-.q-undo{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--slate-600);background:var(--slate-800);color:var(--slate-200);cursor:pointer}
-.q-undo:disabled{opacity:.35;cursor:default}
-.q-undo svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.q-undo:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-roundbar{flex-direction:row;align-items:center;justify-content:center;gap:28px;padding-top:8px;padding-bottom:10px}
+.q-round{display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;background:var(--slate-800)}
+.q-round svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.q-round.unsure{width:68px;height:68px;border:2px solid var(--amber-400);color:var(--amber-400)}
+.q-round.unsure svg{width:32px;height:32px;stroke-width:2.6}
+.q-round.undo{width:48px;height:48px;border:1px solid var(--slate-600);color:var(--slate-300)}
+.q-round.undo svg{width:20px;height:20px;stroke-width:2}
+.q-round.undo:disabled{opacity:.35;cursor:default}
+.q-round.ok{width:80px;height:80px;border:0;background:var(--amber-400);color:var(--slate-900);box-shadow:0 6px 20px rgba(251,191,36,.25)}
+.q-round.ok svg{width:38px;height:38px;stroke-width:3}
+.q-round:focus-visible{outline:3px solid var(--white);outline-offset:3px}
 .q-track{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
 .q-slide{flex:none;width:100%;box-sizing:border-box;min-width:0;scroll-snap-align:start;overflow-y:auto}
 .q-mchip{display:inline-flex;align-items:center;gap:4px;background:var(--slate-700);border-radius:var(--radius-pill);padding:0 2px;font-size:13px}
@@ -2477,8 +2481,39 @@ function B({ full }: { full?: boolean }) {
         </div>
       ) : at >= last ? (
         <Foot lines={lines} />
+      ) : lean ? (
+        <div className="q-foot q-roundbar">
+          <button
+            className="q-round unsure"
+            onClick={notSure}
+            aria-label={`Not sure: need more info on ${current?.title ?? 'this line'}`}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 9a3 3 0 1 1 4.5 2.6c-.9.5-1.5 1.2-1.5 2.2v.7M12 18v.5" />
+            </svg>
+          </button>
+          <button
+            className="q-round undo"
+            aria-label="Undo: back one line"
+            disabled={at === 0}
+            onClick={undo}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2" />
+            </svg>
+          </button>
+          <button
+            className="q-round ok"
+            aria-label={`Looks right: ${current?.title ?? 'this line'}`}
+            onClick={() => current && judge(current.key, { kind: 'ok', needs: [] })}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+          </button>
+        </div>
       ) : (
-        <div className={`q-foot q-split${lean ? ' q-split3' : ''}`}>
+        <div className={`q-foot q-split`}>
           <button
             className="q-unsure"
             onClick={notSure}
@@ -2489,13 +2524,6 @@ function B({ full }: { full?: boolean }) {
             </span>
             Not sure
           </button>
-          {lean && (
-            <button className="q-undo" aria-label="Undo: back one line" disabled={at === 0} onClick={undo}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2" />
-              </svg>
-            </button>
-          )}
           <Button
             variant="amber"
             size="lg"
