@@ -9,7 +9,7 @@ import tapPhoto from './media/dripping-tap.jpg';
 import holePhoto from './media/hole-in-wall.png';
 import mouldPhoto from './media/mould-on-grout.jpg';
 
-const css = `
+export const css = `
 .w-phone{position:relative;width:100%;height:100dvh;display:flex;flex-direction:column;background:var(--slate-900);color:var(--white);font-family:var(--font-sans)}
 .w-top{display:flex;align-items:center;gap:6px;padding:8px 12px 4px}
 .w-top h1{margin:0;font-size:22px;font-weight:800}
@@ -71,7 +71,7 @@ const css = `
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;
 
-const Icon = ({ children, className }: { children: ReactNode; className?: string }) => (
+export const Icon = ({ children, className }: { children: ReactNode; className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
     {children}
   </svg>
@@ -167,6 +167,36 @@ function Ring({ seconds }: { seconds: number }) {
       </svg>
       <b aria-hidden="true">{Math.ceil(left / 60)}m</b>
     </span>
+  );
+}
+
+/** The app's three places, in thumb reach. */
+export function TabBar({ current, work = 0 }: { current: 'work' | 'today' | 'messages'; work?: number }) {
+  return (
+    <nav className="w-tabs" aria-label="Your app">
+      <a className="w-tab" href="/__variants?s=work" aria-current={current === 'work' ? 'page' : undefined}>
+        <Icon>
+          <rect x="3" y="7" width="18" height="13" rx="2" />
+          <path d="M9 7V4h6v3M3 12h18" />
+        </Icon>
+        Work
+        {work > 0 && <span className="w-badge">{work}</span>}
+      </a>
+      <a className="w-tab" href="/__variants?s=today" aria-current={current === 'today' ? 'page' : undefined}>
+        <Icon>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />
+        </Icon>
+        Today
+      </a>
+      <a className="w-tab" href="/__variants?s=work">
+        <Icon>
+          <path d="M4 5h16v11H9l-5 4z" />
+        </Icon>
+        Messages
+        <span className="w-badge">1</span>
+      </a>
+    </nav>
   );
 }
 
@@ -315,30 +345,7 @@ export function WorkVariants() {
           </>
         )}
       </main>
-      <nav className="w-tabs" aria-label="Your app">
-        <a className="w-tab" href="/__variants?s=work" aria-current="page">
-          <Icon>
-            <rect x="3" y="7" width="18" height="13" rx="2" />
-            <path d="M9 7V4h6v3M3 12h18" />
-          </Icon>
-          Work
-          {needYou > 0 && <span className="w-badge">{needYou}</span>}
-        </a>
-        <a className="w-tab" href="/__variants?s=work">
-          <Icon>
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />
-          </Icon>
-          Today
-        </a>
-        <a className="w-tab" href="/__variants?s=work">
-          <Icon>
-            <path d="M4 5h16v11H9l-5 4z" />
-          </Icon>
-          Messages
-          <span className="w-badge">1</span>
-        </a>
-      </nav>
+      <TabBar current="work" work={needYou} />
       {meOpen && (
         <div
           className="w-sheet"

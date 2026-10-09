@@ -829,6 +829,36 @@ Real data: `handymanWork` already returns offers, toApprove, quoted and booked
 (`apps/web/src/screens/HandymanWork.tsx`); it needs per-line verdicts for the progress bars, the
 waiting reason, a thumbnail per job, and the pick fit per offer.
 
+## Today: the job on the day, one big next step (founder, 9 Oct 2026; prototype `/__variants?s=today`)
+
+Uber-driver style: the day's job on top, one big amber button at the bottom for the next step, a
+five-part bar under the title showing where he is. Steps:
+
+1. **Before he goes:** the job card (job, morning, Alex, NG7, drive time) with round icons for
+   directions, message and call; "With Alex in" picks (10, 20, 30, 45 min); "Bring" (stud finder,
+   drill, brackets, from the quote's kit and materials). Button: **I'm on my way** ("Alex is told
+   you'll be there in about 20 min": the on-my-way template, ETA filled from his pick).
+2. **On the way:** "Alex knows you're on the way"; Running late and Can't get in as chips (their
+   templates). Button: **I'm here**.
+3. **Check before you start** (new; the arrival check from the scenarios doc): each of the quote's
+   assumptions with Yes or No. A No shows its fallback in an amber dashed box ("No stud: heavy-duty
+   fixings · About ½ hour more. Alex approves it on their phone"; "Not there: we rebook · Your
+   call-out is paid"). **Start the work** stays greyed ("Check each one first") until every one is
+   answered.
+4. **The work:** each line with a Before and an After photo tile (taken tiles show the photo and a
+   tick); "Found more work" (described, never priced: the engine or Ben prices it, as today) and
+   "Add a receipt" (the existing receipt flow). **Job done** stays greyed until every line has its
+   After photo.
+5. **Done:** a green tick, "Shelves in the box room, done", "About £50", "Paid Friday · photos sent
+   to Alex with the invoice", and the next booked job.
+
+Today's tab bar is the same as the Work tab's. Real build: `JobDay.tsx` already has on my way,
+arrived, finish, before and after photos per task, receipts and extra work; new are the arrival
+check (assumptions and fallbacks from the quote version, the customer's one-tap approval of a
+fallback, and its price through the one price writer), the bring list, and the ETA pick. **Open:**
+"Paid Friday" assumes a payout day; contractor payouts have no live provider yet, so the real words
+wait on that. A triggered fallback should move the "About £" on the done screen.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two
