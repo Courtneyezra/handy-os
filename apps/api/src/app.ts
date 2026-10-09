@@ -32,6 +32,7 @@ import {
   BenCallFacts,
   HandymanMessageRequest,
   JobReceiptRequest,
+  ManualPayoutRequest,
   OfferRespondRequest,
   partyActor,
   RouteHeldTurnRequest,
@@ -106,6 +107,7 @@ import {
   type CommandDeps,
 } from './commands';
 import { manualQuoteStart } from './views/manual-quote';
+import { deskJobMoney, jobPay, recordManualFromDesk, signOffFromDesk } from './job-money';
 import { deskBrief } from './views/brief';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
@@ -325,6 +327,44 @@ export function createApp({
   serve('handymanWork', ({ scope, principal, now }) =>
     handymanWork(scope, principal.partyId, now, draftQuotes),
   );
+  serve('jobPay', ({ scope, principal, params }) =>
+    isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
+  );
+  serve('deskJobMoney', async ({ scope, params }) => {
+    if (!isUuid(params.jobId)) return null;
+    try {
+      return await deskJobMoney(scope, params.jobId);
+    } catch (error) {
+      if (error instanceof MoneyNotFoundError) return null;
+      throw error;
+    }
+  });
+  for (const key of ['signOffJob', 'recordManualPayout'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId');
+      if (!jobId || !isUuid(jobId)) return refuse(404, 'not_found');
+      const raw = await c.req.json().catch(() => null);
+      const parsed = route.body.safeParse(raw);
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const now = auth.now?.() ?? new Date();
+        const result = await withBusiness(auth.db, principal, (scope) =>
+          key === 'signOffJob'
+            ? signOffFromDesk(scope, principal, jobId, now)
+            : recordManualFromDesk(scope, principal, jobId, ManualPayoutRequest.parse(parsed.data), now),
+        );
+        return c.json(route.response.parse(result));
+      } catch (error) {
+        if (error instanceof MoneyNotFoundError) return refuse(404, 'not_found');
+        if (error instanceof MoneyRuleError) return refuse(422, 'money_not_ready');
+        if (error instanceof PermissionDeniedError) return refuse(403, 'forbidden');
+        throw error;
+      }
+    });
+  }
   serve('handymanDay', ({ scope, principal, now }) => handymanDay(scope, principal.partyId, now));
 
   const offerRespond = API_ROUTES.offerRespond;
@@ -704,6 +744,14 @@ export function createApp({
     db: auth.db,
     notices,
     photos,
+    balance:
+      quotePage?.payments && notices
+        ? {
+            provider: quotePage.payments,
+            pdf: { documents: quotePage.documents, publicBaseUrl: quotePage.publicBaseUrl },
+            now: auth.now,
+          }
+        : null,
     quoteLinkUrl: quotePage
       ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
       : null,

@@ -1,5 +1,5 @@
 /**
- * The desk's reads: the exceptions queue and the list of open jobs.
+ * The desk's reads: the exceptions queue and the list of active and finished jobs.
  *
  * The queue is the exceptions table. A lane raises into it, including the checkout lane when money
  * books nothing, a paid job has no date, or a later quote replaces the one the customer paid for.
@@ -235,9 +235,7 @@ async function runningFine(scope: BusinessScope, onTheQueue: ReadonlySet<string>
   const open = await scope.tx
     .select({ jobId: jobs.id })
     .from(jobs)
-    .where(
-      and(eq(jobs.businessId, scope.businessId), isNull(jobs.closedAt), inArray(jobs.stage, OPEN_STAGES)),
-    );
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, OPEN_STAGES)));
   return open.filter((row) => !onTheQueue.has(row.jobId)).length;
 }
 
@@ -357,13 +355,13 @@ export async function withReceiptPhotos(
 /** How many jobs the desk's list carries at most. It is a list to look through, not a report. */
 const DESK_JOBS_LIMIT = 200;
 
-/** Every open job in the business, newest first, with who holds it. */
+/** Active and finished jobs in the business, newest first, with who holds them. */
 export async function deskJobs(scope: BusinessScope): Promise<DeskJobsView> {
   const open = await scope.tx
     .select({ jobId: jobs.id })
     .from(jobs)
     .where(
-      and(eq(jobs.businessId, scope.businessId), isNull(jobs.closedAt), inArray(jobs.stage, OPEN_STAGES)),
+      and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, [...OPEN_STAGES, 'done', 'closed'])),
     )
     .orderBy(desc(jobs.createdAt), desc(jobs.id))
     .limit(DESK_JOBS_LIMIT);

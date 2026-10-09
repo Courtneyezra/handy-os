@@ -1,0 +1,82 @@
+{
+  "id": "completion-to-manual-bank-transfer",
+  "title": "Completion sends one collectible balance and Ben records the handyman's bank transfer once",
+  "kind": "regression",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner paying the balance after the work is finished.",
+    "style": "Pays the invoice received."
+  },
+  "fixture": "quote-page",
+  "stages": [
+    {
+      "id": "money-loop",
+      "title": "From finished work to paid handyman",
+      "beats": [
+        {
+          "do": "handyman_approve",
+          "lines": [
+            {
+              "line": "shelves",
+              "minutes": 105
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "daysAhead": 1
+        },
+        {
+          "do": "handyman_progress",
+          "step": "on_my_way"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "arrived"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "photo"
+        },
+        {
+          "do": "handyman_progress",
+          "step": "complete",
+          "checkpoints": [
+            {
+              "id": "collectible-balance",
+              "title": "The invoice reaches the customer without a separate desk run",
+              "replied": true,
+              "says": ["invoice", "pay"],
+              "handymanPay": "awaiting_sign_off"
+            }
+          ]
+        },
+        {
+          "do": "pay_balance"
+        },
+        {
+          "do": "ben_sign_off",
+          "checkpoints": [
+            {
+              "id": "owed",
+              "title": "His approved pay remains visible as owed",
+              "handymanPay": "owed"
+            }
+          ]
+        },
+        {
+          "do": "ben_record_transfer",
+          "reference": "EXAMPLE-MANUAL-TRANSFER",
+          "paidOn": "2026-10-06",
+          "checkpoints": [
+            {
+              "id": "paid",
+              "title": "The verified transfer appears as paid in his app",
+              "handymanPay": "paid"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -242,16 +242,26 @@ export async function markPayoutPaid(
         .for('update')
     : [];
   if (!payout) throw new NotFoundError('payout', String(input.payoutId));
-  if (payout.status === 'paid' && payout.paidOn) return { paid: false, paidOn: payout.paidOn };
-
+  if (!input.provider.trim() || !input.providerReference.trim() || !Number.isFinite(input.paidAt.getTime()))
+    throw new MoneyRuleError('a payout payment needs its provider, reference and date');
   const paidOn = ukDate(input.paidAt);
+  if (payout.status === 'paid' && payout.paidOn) {
+    if (
+      input.provider === 'manual_bank_transfer' &&
+      (payout.provider !== input.provider ||
+        payout.providerReference !== input.providerReference ||
+        payout.paidOn !== paidOn)
+    )
+      throw new MoneyRuleError('this payout already has a different payment record');
+    return { paid: false, paidOn: payout.paidOn };
+  }
   const { entryId } = await postEntry(scope, {
     kind: 'contractor_payout_paid',
     jobId: payout.jobId,
     occurredAt: input.paidAt,
     postings: [
       debit('contractor_payable', payout.netPence, payout.contractorPartyId),
-      credit('provider_clearing', payout.netPence),
+      credit(input.provider === 'manual_bank_transfer' ? 'bank' : 'provider_clearing', payout.netPence),
     ],
     by: input.by,
     idempotencyKey: `contractor_payout_paid:${payout.id}`,

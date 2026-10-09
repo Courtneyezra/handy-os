@@ -69,6 +69,7 @@ export interface ImportOptions {
   businessId: string;
   cutoverAt: Date;
   approverPartyId: string;
+  agreedLabourShares?: Readonly<Record<string, number>>;
   dryRun: boolean;
   expectedFingerprint?: string;
 }
@@ -98,6 +99,7 @@ export async function importSnapshot(
         businessId: options.businessId,
         cutoverAt: options.cutoverAt.toISOString(),
         approverPartyId: options.approverPartyId,
+        agreedLabourShares: options.agreedLabourShares ?? {},
       }),
     )
     .digest('hex');
@@ -654,6 +656,15 @@ export async function importSnapshot(
         }
         if (!Number.isSafeInteger(minutes) || (minutes < 1 && !r.completed_at))
           throw new Skip('open quote has no trustworthy duration; manual review required');
+        const agreedShare = options.agreedLabourShares?.[r.id];
+        if (
+          r.is_draft !== true &&
+          (typeof agreedShare !== 'number' ||
+            !Number.isInteger(agreedShare) ||
+            agreedShare < 0 ||
+            agreedShare > 100)
+        )
+          throw new Skip('approved quote needs its reconciled old-system labour share');
         // A single preserved total avoids reinterpreting legacy batch discounts and extras.
         const jobId = await ensureJob(
           'personalized_quotes',
@@ -668,6 +679,7 @@ export async function importSnapshot(
           sourceKey: r.id,
           standing: r.is_draft === true ? 'draft' : 'approved',
           approvedByPartyId: options.approverPartyId,
+          agreedLabourSharePercent: agreedShare,
           lines: [
             {
               description: string(r.job_description) || 'Imported work',

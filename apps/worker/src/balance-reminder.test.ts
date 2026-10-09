@@ -42,6 +42,72 @@ const DAY = 86_400_000;
 const pdf = { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid' };
 
 describe('the balance reminder on the queue', () => {
+  it('retries queued presentation after a provider failure and delivers one invoice after a notice failure', async () => {
+    const at = new Date(Date.now() + 100 * DAY);
+    const business = seeded.first;
+    const jobId = await withBusiness(t.db, business, async (scope) => {
+      await liftOptOut(scope, { consentId: business.consentId, by: TEST });
+      const jobId = await newJob(scope, business);
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+      await addCompletionPhoto(scope, jobId);
+      return jobId;
+    });
+    const payments = createFakePaymentProvider();
+    const providers = createFakeProviders('-presentation');
+    const requestPayment = payments.requestPayment;
+    let providerAttempts = 0;
+    payments.requestPayment = async (request) => {
+      if (++providerAttempts === 1) throw new Error('temporary payment outage');
+      return requestPayment(request);
+    };
+    const handler = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments,
+      comms: { providers },
+      invoicePdf: pdf,
+    })['invoice.present'];
+    const work = {
+      id: randomUUID(),
+      businessId: business.businessId,
+      type: 'invoice.present' as const,
+      payload: { jobId },
+      attempt: 1,
+    };
+    await expect(handler(work, at)).rejects.toThrow('temporary payment outage');
+    await expect(
+      completeJob(
+        t.db,
+        business,
+        { jobId, by: TEST },
+        {
+          provider: payments,
+          pdf,
+          at,
+          deliver: async () => {
+            throw new Error('process stopped before notice delivery');
+          },
+        },
+      ),
+    ).rejects.toThrow('process stopped before notice delivery');
+    await handler(work, at);
+    await handler(work, at);
+    expect(providerAttempts).toBe(2);
+    expect(providers.email.sent).toHaveLength(1);
+    const invoices = await t.admin<{ balance_provider_reference: string }>(
+      'select balance_provider_reference from invoices where business_id = $1 and job_id = $2',
+      [business.businessId, jobId],
+    );
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0]?.balance_provider_reference).toBeTruthy();
+  });
+
   it('sends the invoice and the three reminders, and uses SMS when WhatsApp is shut', async () => {
     const at = new Date(Date.now() + 2 * DAY);
     await withBusiness(t.db, seeded.first, (scope) =>

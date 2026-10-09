@@ -28,6 +28,7 @@ import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
 import { JobDay } from './JobDay';
 import { JobFacts } from './JobFacts';
+import { DeskJobMoney, JobPay } from './JobMoney';
 
 const ON_THE_DAY = new Set(['scheduled', 'in_progress', 'verifying']);
 
@@ -133,13 +134,6 @@ function directionsHref(visit: NonNullable<Sheet['visit']>): string | null {
   const { line1, line2, town, postcode } = visit.address;
   const query = [line1, line2, town, postcode].filter(Boolean).join(', ');
   return query ? `https://maps.google.com/maps?q=${encodeURIComponent(query)}` : null;
-}
-
-/** His pay for this job, when a quote exists. A missing quote is not a fault on the sheet. */
-function JobPay({ jobId }: { jobId: string }) {
-  const quote = useRoute('handymanQuote', { jobId });
-  if (!quote.data) return null;
-  return <p>This job pays you {formatPence(quote.data.payPence)}. Paid after sign-off.</p>;
 }
 
 function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
@@ -331,6 +325,7 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
       {viewer === 'desk' && (
         <>
           <ForBen jobId={job.jobId} />
+          {['done', 'closed'].includes(job.stage) && <DeskJobMoney jobId={jobId} />}
           <Section title="Who holds it">
             <Card>
               {lead ? (

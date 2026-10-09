@@ -26,7 +26,7 @@ From the repository root, with Node 24 and the pinned pnpm installed, run
 ```sh
 pnpm exec tsx tools/cutover/cli.ts \
   --business "$CUTOVER_BUSINESS_ID" --approver "$CUTOVER_OPERATOR_PARTY_ID" \
-  --cutover-at "$CUTOVER_INSTANT" --report "$CUTOVER_PREVIEW_REPORT"
+  --agreed-labour-shares "$CUTOVER_AGREED_SHARES" --cutover-at "$CUTOVER_INSTANT" --report "$CUTOVER_PREVIEW_REPORT"
 ```
 
 `CUTOVER_INSTANT` is the fixed UTC cutover instant, reused unchanged on every rerun. The operator
@@ -53,7 +53,7 @@ After founder approval, use the preview's fingerprint and the same frozen source
 ```sh
 pnpm exec tsx tools/cutover/cli.ts --apply \
   --business "$CUTOVER_BUSINESS_ID" --approver "$CUTOVER_OPERATOR_PARTY_ID" \
-  --cutover-at "$CUTOVER_INSTANT" --expected-fingerprint "$CUTOVER_FINGERPRINT" \
+  --agreed-labour-shares "$CUTOVER_AGREED_SHARES" --cutover-at "$CUTOVER_INSTANT" --expected-fingerprint "$CUTOVER_FINGERPRINT" \
   --report "$CUTOVER_APPLY_REPORT"
 ```
 
@@ -188,3 +188,14 @@ from the field allowlist and this document. Only duration is interpreted from qu
 the destination's erasable party rows, never event payloads. The synthetic source test uses an independent synthetic SQL schema with relevant
 columns from that schema and invents every row, using `.invalid` email addresses and Ofcom drama
 numbers. Tests use embedded Postgres for both databases and never connect to the old database.
+
+## Approved pay at import
+
+The importer creates approved versions for non-draft source quotes. Supply
+the required `--agreed-labour-shares` option as the path to a UTF-8 JSON file mapping source quote ids to their
+reconciled whole labour-share percentages (0–100) from the old system's agreed pay. It is
+included in the preview fingerprint. The CLI rejects malformed files or any share outside
+that whole-percentage range before connecting. An approved quote without a mapping
+is skipped for manual reconciliation; the destination's current share is never
+substituted. These shares are persisted in the approval snapshot, including on
+reruns, which leave existing versions untouched.

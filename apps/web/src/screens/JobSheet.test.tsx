@@ -272,7 +272,7 @@ describe('the job sheet', () => {
       `/jobs/${JOB_ID}/messages`,
     );
     expect(within(visit).getByRole('button', { name: 'Call' })).toBeInTheDocument();
-    expect(await screen.findByText('This job pays you £88.00. Paid after sign-off.')).toBeInTheDocument();
+    expect(await screen.findByText('This job pays you £88.00.')).toBeInTheDocument();
     expect(
       within(section('Materials'))
         .getAllByRole('listitem')

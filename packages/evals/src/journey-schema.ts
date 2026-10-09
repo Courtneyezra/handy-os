@@ -105,6 +105,7 @@ export interface Checkpoint {
   handymanNotified?: boolean;
   /** Customer attachments readable from the store and bound to this job. */
   storedCustomerMedia?: ('photo' | 'video')[];
+  handymanPay?: 'awaiting_sign_off' | 'owed' | 'paid';
   /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
   benNotified?: string;
   benNotifiedCount?: number;
@@ -162,7 +163,8 @@ export type Beat =
   | (BeatBase & { do: 'inbound_call'; transcript?: string | null })
   | (BeatBase & { do: 'handyman_extra' })
   | (BeatBase & { do: 'pay_balance' })
-  | (BeatBase & { do: 'ben_sign_off' });
+  | (BeatBase & { do: 'ben_sign_off' })
+  | (BeatBase & { do: 'ben_record_transfer'; reference: string; paidOn: string });
 
 /** A step of a visit, in the order the job records them. */
 export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'photo', 'complete'] as const;
@@ -209,6 +211,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_extra',
   'pay_balance',
   'ben_sign_off',
+  'ben_record_transfer',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -229,6 +232,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_extra',
   'pay_balance',
   'ben_sign_off',
+  'ben_record_transfer',
 ];
 
 export interface Stage {
@@ -320,6 +324,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'invoiceFeePence',
   'handymanNotified',
   'storedCustomerMedia',
+  'handymanPay',
   'benNotified',
   'benNotifiedCount',
   'forBen',
@@ -507,6 +512,14 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_decide decision must be approve or decline`);
       if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_message needs text`);
+      if (
+        b.do === 'ben_record_transfer' &&
+        (typeof b.reference !== 'string' ||
+          !b.reference.trim() ||
+          typeof b.paidOn !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(b.paidOn))
+      )
+        problems.push(`${bat}: ben_record_transfer needs its reference and paidOn date`);
       if (b.do === 'handyman_progress' && !(PROGRESS_STEPS as readonly string[]).includes(b.step))
         problems.push(`${bat}: handyman_progress step must be one of ${PROGRESS_STEPS.join(', ')}`);
       if (b.checkpoints !== undefined) {
@@ -544,6 +557,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               c.storedCustomerMedia.some((kind: unknown) => kind !== 'photo' && kind !== 'video'))
           )
             problems.push(`${cat}: storedCustomerMedia must name photos or videos`);
+          if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))
+            problems.push(`${cat}: handymanPay must be awaiting_sign_off, owed or paid`);
           if (c.saysLinePrice !== undefined) {
             try {
               if (typeof c.saysLinePrice !== 'string') throw new Error();

@@ -75,6 +75,7 @@ describe('the date picker lane', () => {
         sourceKey: `test:${randomUUID()}`,
         standing: 'approved',
         approvedByPartyId: business.parties.contractor,
+        agreedLabourSharePercent: 60,
         lines: [
           {
             description: 'Imported work',

@@ -74,6 +74,8 @@ export const QUEUE_REGISTRY = {
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */
   'checkout.cancel_payment': { payload: z.strictObject({ checkoutId: id }) },
   /** A balance reminder is due, or the day-30 escalation that sends nothing. */
+  /** Completion commits this work before any provider or notice is attempted. */
+  'invoice.present': { payload: z.strictObject({ jobId: id }) },
   'invoice.remind': { payload: z.strictObject({ invoiceId: id, step: reminderStep }) },
 } as const satisfies Record<string, QueueJobDefinition>;
 

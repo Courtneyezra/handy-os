@@ -124,9 +124,39 @@ export const OfferCard = z.object({
 });
 export type OfferCard = z.infer<typeof OfferCard>;
 
+/** His money only: the approved amount before tax, and what remains owed or has been paid. */
+export const JobPayView = z.object({
+  approvedPayPence: z.number().int().nonnegative().nullable(),
+  materialsPence: z.number().int().nonnegative(),
+  owedPence: z.number().int().nonnegative(),
+  paidPence: z.number().int().nonnegative(),
+  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'paid']),
+  paidOn: z.iso.date().nullable(),
+  taxDeductionPence: z.number().int().nonnegative().optional(),
+  vatPence: z.number().int().nonnegative().optional(),
+});
+export type JobPayView = z.infer<typeof JobPayView>;
+
+export const DeskJobMoneyView = JobPayView.extend({
+  payoutId: id.nullable(),
+  customerPaid: z.boolean(),
+  blockers: z.array(z.string()),
+  transferReference: z.string().nullable(),
+});
+export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
+
+export const ManualPayoutRequest = z.object({
+  reference: z.string().trim().min(1).max(200),
+  paidOn: z.iso.date(),
+  amountPence: z.number().int().positive(),
+  verified: z.literal(true),
+});
+export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
+
 export const AssignedJobCard = JobCard.extend({
   customerName: z.string(),
   assignedAt: at,
+  pay: JobPayView.optional(),
 });
 export type AssignedJobCard = z.infer<typeof AssignedJobCard>;
 
@@ -140,6 +170,7 @@ export const HandymanWorkView = z.object({
   quoted: z.array(AssignedJobCard),
   /** His jobs the customer has accepted, up to the work being signed off. */
   booked: z.array(AssignedJobCard),
+  completed: z.array(AssignedJobCard).optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 
@@ -1636,6 +1667,30 @@ export const API_ROUTES = {
     anyOf: ['quotes.approve_within_guardrails', 'jobs.report_progress'],
     body: JobReceiptRequest,
     response: JobReceiptResult,
+  },
+  jobPay: {
+    path: '/v1/jobs/:jobId/pay',
+    anyOf: ['jobs.view_assigned'],
+    response: JobPayView,
+  },
+  deskJobMoney: {
+    path: '/v1/desk/jobs/:jobId/money',
+    anyOf: ['desk.view_all'],
+    response: DeskJobMoneyView,
+  },
+  signOffJob: {
+    path: '/v1/desk/jobs/:jobId/sign-off',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: DeskJobMoneyView,
+  },
+  recordManualPayout: {
+    path: '/v1/desk/jobs/:jobId/manual-payout',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: ManualPayoutRequest,
+    response: DeskJobMoneyView,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

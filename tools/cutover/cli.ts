@@ -1,4 +1,4 @@
-import { open, unlink } from 'node:fs/promises';
+import { open, readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client, Pool } from 'pg';
@@ -15,6 +15,7 @@ export async function main(args: string[]): Promise<void> {
     '--cutover-at',
     '--expected-fingerprint',
     '--report',
+    '--agreed-labour-shares',
   ]);
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
@@ -36,6 +37,16 @@ export async function main(args: string[]): Promise<void> {
     approverPartyId = required('--approver'),
     cutoverAt = new Date(required('--cutover-at'));
   const reportPath = required('--report');
+  const agreedLabourShares: unknown = JSON.parse(await readFile(required('--agreed-labour-shares'), 'utf8'));
+  if (
+    !agreedLabourShares ||
+    typeof agreedLabourShares !== 'object' ||
+    Array.isArray(agreedLabourShares) ||
+    !Object.values(agreedLabourShares).every(
+      (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100,
+    )
+  )
+    throw new CutoverError('agreed labour shares must map source quote ids to percentages');
   const sourceUrl = process.env.SOURCE_DATABASE_URL,
     targetUrl = process.env.DATABASE_URL;
   if (!sourceUrl || !targetUrl) throw new CutoverError('SOURCE_DATABASE_URL and DATABASE_URL are required');
@@ -65,6 +76,7 @@ export async function main(args: string[]): Promise<void> {
     const report = await importSnapshot(drizzle(target, { schema }), snapshot, {
       businessId,
       approverPartyId,
+      agreedLabourShares: agreedLabourShares as Record<string, number>,
       cutoverAt,
       dryRun: !flags.has('--apply'),
       expectedFingerprint: flags.get('--expected-fingerprint'),

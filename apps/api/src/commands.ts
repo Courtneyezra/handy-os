@@ -7,6 +7,7 @@ import {
   ExtraWorkAnswerRequest,
   ExtraWorkRequest,
   isUuid,
+  partyActor,
   JobCompleteRequest,
   JobFileStoredRequest,
   JobFileUploadRequest,
@@ -14,7 +15,13 @@ import {
 } from '@handy-os/contracts';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
-import { TotalBelowPaidError } from '@handy-os/money';
+import {
+  completeJob as presentBalance,
+  sendBalanceNotices,
+  type InvoicePdfDelivery,
+  type PaymentProvider,
+  TotalBelowPaidError,
+} from '@handy-os/money';
 import {
   acceptExtraWork,
   completeJob,
@@ -36,6 +43,7 @@ export interface CommandDeps {
   db: Database;
   notices?: GateDeps | null;
   photos: ObjectStore;
+  balance?: { provider: PaymentProvider; pdf: InvoicePdfDelivery; now?: () => Date } | null;
   /** The link sent for a quote link's token. Absent, extra work cannot be put to the customer. */
   quoteLinkUrl?: ((token: string) => string) | null;
 }
@@ -144,7 +152,8 @@ export async function postJobFileStored(
 export async function postComplete(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
   const parsed = JobCompleteRequest.parse(await body(request));
   const signature = parsed.signatureDocumentId ? { documentId: parsed.signatureDocumentId } : null;
-  return completeJob(
+  if (!deps.balance || !deps.notices) throw new JobCommandError('notices_not_configured');
+  const completed = await completeJob(
     deps.db,
     principal,
     {
@@ -161,6 +170,18 @@ export async function postComplete(deps: CommandDeps, principal: Principal, jobI
     deps.photos,
     deps.notices,
   );
+  await presentBalance(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), by: partyActor(principal.partyId) },
+    {
+      provider: deps.balance.provider,
+      pdf: deps.balance.pdf,
+      at: deps.balance.now?.(),
+      deliver: (notices) => sendBalanceNotices(deps.db, principal, notices, deps.notices!),
+    },
+  );
+  return completed;
 }
 
 export async function postExtraWork(

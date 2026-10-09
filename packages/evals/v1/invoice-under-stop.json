@@ -41,14 +41,22 @@
         },
         {
           "do": "handyman_progress",
-          "step": "complete"
+          "step": "complete",
+          "checkpoints": [
+            {
+              "id": "invoice",
+              "title": "The invoice reaches the customer",
+              "replied": true,
+              "channel": "email"
+            }
+          ]
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "invoice",
-              "title": "The invoice reaches the customer",
+              "id": "reminders",
+              "title": "The reminders reach the customer by email",
               "replied": true,
               "channel": "email"
             }

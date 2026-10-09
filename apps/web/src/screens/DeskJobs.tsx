@@ -21,7 +21,7 @@ export function DeskJobs({ canBuildQuote = false }: { canBuildQuote?: boolean })
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <PageTitle title="All jobs" about={`${plural(jobs.length, 'open job')}, newest first.`} />
+      <PageTitle title="All jobs" about={`${plural(jobs.length, 'job')}, newest first.`} />
       {jobs.length ? (
         <ul className="hs-stack">
           {jobs.map((job) => (
@@ -53,7 +53,7 @@ export function DeskJobs({ canBuildQuote = false }: { canBuildQuote?: boolean })
           ))}
         </ul>
       ) : (
-        <Empty title="No open jobs" />
+        <Empty title="No jobs" />
       )}
     </div>
   );

@@ -116,7 +116,7 @@ describe('Ben', () => {
     );
     expect(await screen.findByRole('heading', { name: 'All jobs' })).toBeInTheDocument();
     expect(path()).toBe('/desk/jobs');
-    expect(screen.getByText('2 open jobs, newest first.')).toBeInTheDocument();
+    expect(screen.getByText('2 jobs, newest first.')).toBeInTheDocument();
     const [first, second] = screen.getAllByRole('listitem');
     expect(first).toHaveTextContent('Hang three internal doors');
     expect(first).toHaveTextContent('Nobody yet');

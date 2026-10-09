@@ -973,6 +973,9 @@ describe('the operator decides', () => {
       approvedBy: partyActor(operator()),
       envelopeCheck: 'outside',
     });
+    expect((await version(seeded.first, heldVersionId)).pricing).toMatchObject({
+      handymanLabourSharePercent: 50,
+    });
     expect((await version(seeded.first, versionId)).status).toBe('superseded');
     const quote = await jobQuote(seeded.first, jobId);
     expect(quote).toMatchObject({ current: { id: heldVersionId }, held: null });

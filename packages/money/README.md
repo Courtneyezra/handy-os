@@ -75,9 +75,8 @@ categories when the invoice is issued. On a job within the scheme the deduction 
 handyman's **labour only, never his materials**: 20% if he is registered, 30% if he is unverified,
 nothing if he has gross payment status. The database holds the same line (`payouts_deduction_check`).
 
-**A payout is due after sign-off**: completion photos on the job and the customer's balance paid. It
-also needs the handyman on record: a tax profile, and an accepted contractor agreement with the
-statements clause.
+**A payout is due after sign-off.** See [the balance invoice](#the-balance-invoice) for the
+production sign-off requirements, including receipt checks and contractor paperwork.
 
 **A VAT-registered handyman** is self-billed (with a self-billing agreement in force, started on a
 date and reviewed yearly). On a job within the scheme the construction reverse charge applies: he
@@ -132,7 +131,12 @@ but not yet done are the accountant's.
 ## Not built
 
 - **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
-  contractor payouts require a later Stripe Connect onboarding integration.
+  V1 pays handymen by manual bank transfer. Ben signs off the paid job and records a verified
+  transfer with its reference, date and exact payable amount in the desk. Ben confirms it reached
+  the handyman; a future transfer date is refused. The recording posts to
+  the bank account once and does not call a payout provider. A reference may be reused across
+  transfers; repeating the same payout record is idempotent, while a different reference or date
+  for an already recorded manual payout is refused.
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
@@ -208,7 +212,22 @@ invoice collection and its stricter opt-out rules are owned by
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.
-- The handyman's pay is an input at sign-off. Pay tiers are not built.
+- The production desk derives the handyman's pay from his approved quote, preserving its labour
+  share rather than applying a later pricing setting. Checked day receipts are reimbursed at cost.
+  Desk sign-off requires finished work, full customer payment, approved pay, a lead handyman
+  and checked receipts. It calls `signOffJob`, which retains the tax and agreement gates, closes
+  the job on the property and posts the payable. His app retains finished work and shows owed, paid, materials,
+  and any tax withheld or VAT added. Before sign-off, owed is the approved pay including
+  reimbursable materials, with tax still to be calculated. After sign-off it is the net payable;
+  recording the transfer moves that amount from owed to paid and shows the payment date.
+  Pay tiers are not built.
+- Production completion queues `invoice.present` in the completion transaction and immediately
+  calls the existing balance presenter. The worker retries that same presentation after a provider
+  failure or interrupted request; its provider key, invoice and outbound notice keys stay the same.
+  Customer payment settles through the existing verified balance webhook.
+- `completion-to-manual-bank-transfer` is the scripted V1 regression through the real API routes,
+  including duplicate completion, webhook and bank-transfer records, unpaid and missing-paperwork
+  refusals, receipt reimbursement and the handyman's finished-work view.
 - Signing off sets the job's stage to `closed`. That is the record of the job on its property.
 
 ## The fallback: the agent/marketplace model
@@ -237,3 +256,20 @@ Moving to it would be a change to the product before it is a change to this pack
 In this package it would mean a ledger in which the customer's money is held for the handyman rather
 than earned by Handy, invoices in his name, a fee statement in place of the payout statement, and the
 threshold watch measured on job value. None of that is started.
+
+## Pre-launch approved pay backfill
+
+Migration `0040_prelaunch_approved_pay` fills missing labour-share snapshots on
+versions with an approver, including offered and superseded versions, using the
+valid share setting recorded for the same business. Existing snapshots and
+unapproved versions remain unchanged. A missing or invalid business setting
+aborts the migration for reconciliation rather than guessing a share.
+
+This is a one-off pre-launch data correction authorised on 9 October 2026:
+there are no live customer jobs and staging was wiped. The migration temporarily
+disables only the quote-version event guard within its transaction to populate
+historical pricing metadata without inventing new approvals, then restores it.
+It must not be reused as a policy for recovering historical live pay. All new
+approvals persist the share; approved pay displays and payouts use the snapshot
+and never substitute the current setting. For cutover approved pay, see
+[the import guide](../../docs/cutover.md#approved-pay-at-import).
