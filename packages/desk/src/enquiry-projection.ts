@@ -113,8 +113,9 @@ export async function projectEnquiry(
     Math.abs(input.location.longitude) <= 180
       ? input.location
       : null;
-  const latitude = placed?.latitude ?? property?.latitude ?? null;
-  const longitude = placed?.longitude ?? property?.longitude ?? null;
+  const previousPlacement = previous?.postcode === postcode ? previous : undefined;
+  const latitude = placed?.latitude ?? property?.latitude ?? previousPlacement?.latitude ?? null;
+  const longitude = placed?.longitude ?? property?.longitude ?? previousPlacement?.longitude ?? null;
   if (!property) {
     const [created] = await scope.tx
       .insert(schema.properties)

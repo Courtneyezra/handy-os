@@ -154,6 +154,67 @@ it('uses draft on-site time for matching without tasks', async () => {
   expect(await ids(jobId)).not.toContain(who);
 });
 
+it.each([false, true])(
+  'retains matching after a same-postcode door correction (reuse: %s)',
+  async (reuse) => {
+    const by = systemActor('test-fixture');
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill], radiusMiles: 5 });
+    const jobId = await job({ skills: [skill], priced: true });
+    const { file, turn } = openConversation({
+      personId: seeded.first.parties.customer,
+      text: 'Repair at the confirmed service address',
+    });
+    const fact = (key: string, value: string) =>
+      recordFact(file, {
+        key,
+        value,
+        source: { kind: 'thread', turnId: turn.id },
+        by: 'scoping',
+      });
+    const address = (line1: string, postcode = 'NG1 1AA') =>
+      JSON.stringify({ line1, town: 'Nottingham', postcode });
+    fact('job_type', 'Repair tap');
+    fact('location', 'NG1 1AA');
+    fact('service_address', address(`24 Fiction Lane ${skill}`));
+    await inFirst((scope) => projectEnquiry(scope, { jobId, file, by, location: TEST_CENTRE }));
+    const propertyId = () =>
+      inFirst(async (scope) => {
+        const [row] = await scope.tx
+          .select({ id: schema.jobs.propertyId })
+          .from(schema.jobs)
+          .where(eq(schema.jobs.id, jobId));
+        return row!.id;
+      });
+    const previousId = await propertyId();
+    expect(await ids(jobId)).toEqual([who]);
+    fact('service_address', address(`26 Fiction Lane ${skill}`));
+    let reusedId: string | null = null;
+    if (reuse) {
+      const otherJobId = await job({ skills: [skill], location: null });
+      await inFirst((scope) => projectEnquiry(scope, { jobId: otherJobId, file, by }));
+      reusedId = await inFirst(async (scope) => {
+        const [row] = await scope.tx
+          .select({ id: schema.jobs.propertyId })
+          .from(schema.jobs)
+          .where(eq(schema.jobs.id, otherJobId));
+        return row!.id;
+      });
+      expect((await inFirst((scope) => jobNeeds(scope, otherJobId))).location).toBeNull();
+    }
+    await inFirst((scope) => projectEnquiry(scope, { jobId, file, by }));
+    expect(await propertyId()).not.toBe(previousId);
+    if (reuse) expect(await propertyId()).toBe(reusedId);
+    expect((await inFirst((scope) => jobNeeds(scope, jobId))).location).toEqual(TEST_CENTRE);
+    expect(await ids(jobId)).toEqual([who]);
+    fact('location', 'NG2 2AA');
+    fact('service_address', address(`28 Fiction Lane ${skill}`, 'NG2 2AA'));
+    await inFirst((scope) => projectEnquiry(scope, { jobId, file, by }));
+    expect((await inFirst((scope) => jobNeeds(scope, jobId))).location).toBeNull();
+    expect(await ids(jobId)).toEqual([]);
+  },
+);
+
 describe('area', () => {
   it('offers a job inside his radius and not one outside it', async () => {
     const skill = newSkill();
