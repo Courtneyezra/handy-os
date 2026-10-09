@@ -218,6 +218,9 @@ Top to bottom, one full-screen card on a dark background:
    a dark track, "24:15" inside, "to decide" under it), at the right of the price block, so the price
    and the time to decide read together. It counts down each second; the ring is redrawn, not
    transitioned. Out of hours: the "Paused until 8am" pill on the photo, no ring.
+   **9 Oct 2026: the job name moves into the summary box.** The uppercase line above the price is
+   gone; the price opens the card. The job name ("Fix tap, patch wall hole", 17px bold white) heads
+   the dark summary box, above "AI summary · 2 jobs" and its lines.
 3. **Pay**, the largest thing on screen, **marked as an estimate**: a bold "ESTIMATED" label (13px, heaviest weight, near-white) above
    "£96" in Poppins 800 (the heaviest weight; load it), and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
    small amber dot where £96 sits; no sentence. The accessible name on the pay carries the words

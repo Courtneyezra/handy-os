@@ -104,6 +104,7 @@ const css = `
 .v-fit{font-size:14px;color:var(--slate-300)}
 .v-fit b{color:var(--white)}
 .v-sum-ai{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--radius-inset);background:var(--slate-800)}
+.v-sumtitle{margin:0;font-size:17px;font-weight:800;color:var(--white);line-height:1.25}
 .v-sum-ai p{margin:0;font-size:14px;line-height:1.45;color:var(--slate-200)}
 .v-card > *{flex:none}
 .v-mark{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
@@ -354,11 +355,12 @@ const LINES = [
     time: sizeWords(90),
   },
 ];
-function Summary({ lines = LINES }: { lines?: { title: string; time: string }[] }) {
+function Summary({ lines = LINES, title }: { lines?: { title: string; time: string }[]; title?: string }) {
   const shown = lines.slice(0, 2);
   const more = lines.length - shown.length;
   return (
     <section className="v-sum-ai" aria-label="AI summary of the job">
+      {title && <h3 className="v-sumtitle">{title}</h3>}
       <span className="v-ai">
         AI summary · {lines.length} {lines.length === 1 ? 'job' : 'jobs'}
         {more > 0 ? ` · +${more} more` : ''}
@@ -764,11 +766,6 @@ function C(s: S) {
         </div>
       )}
       <div className={`v-card v-head-${s.head ?? 'c'}`}>
-        {s.head === 'c' && (
-          <span className="v-jobeyebrow" title={(s.days ?? 1) > 1 ? BIG.title : JOB}>
-            {(s.days ?? 1) > 1 ? BIG.title : JOB}
-          </span>
-        )}
         <div className="v-pricerow">
           <div
             className="v-priceunit"
@@ -801,7 +798,10 @@ function C(s: S) {
         )}
         <span className="v-where">12 min drive · NG5 · wanted this week</span>
         <Picks which={(s.days ?? 1) > 1 ? 'big' : 'small'} />
-        <Summary lines={(s.days ?? 1) > 1 ? BIG.lines : LINES} />
+        <Summary
+          lines={(s.days ?? 1) > 1 ? BIG.lines : LINES}
+          title={s.head === 'c' ? ((s.days ?? 1) > 1 ? BIG.title : JOB) : undefined}
+        />
       </div>
       <Foot onAccept={() => setDone(true)} />
     </div>
