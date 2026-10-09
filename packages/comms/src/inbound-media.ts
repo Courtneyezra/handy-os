@@ -30,6 +30,12 @@ export interface CustomerMediaProvider {
   read(ref: string): Promise<{ bytes: Uint8Array; contentType: string }>;
 }
 
+class CustomerMediaDownloadError extends Error {
+  constructor(readonly status: number) {
+    super(`customer media download failed (${status})`);
+  }
+}
+
 async function boundedBody(response: Response): Promise<Uint8Array> {
   const declared = Number(response.headers.get('content-length'));
   if (declared > MAX_CUSTOMER_VIDEO_BYTES) throw new Error('customer media too large');
@@ -95,7 +101,7 @@ export function createTwilioCustomerMediaProvider(config: {
           url = next;
           continue;
         }
-        if (!response.ok) throw new Error('customer media download failed');
+        if (!response.ok) throw new CustomerMediaDownloadError(response.status);
         return {
           bytes: await boundedBody(response),
           contentType: (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase(),
@@ -139,6 +145,13 @@ export function validCustomerMedia(
 export interface CustomerMediaDeps {
   store: ObjectStore;
   provider: CustomerMediaProvider;
+  /** Only ids and the failed stage: never provider URLs, credentials or response bodies. */
+  onFailure?: (about: {
+    turnId: string;
+    documentId: string;
+    stage: 'storage' | 'download' | 'validation' | 'put' | 'verification';
+    status?: number;
+  }) => void;
 }
 
 /** A failed copy remains an unreadable provider pointer; intake supplies the honest fallback. */
@@ -174,13 +187,18 @@ export async function storeCustomerTurnMedia(
     if (!doc.storageKey.startsWith('provider/')) continue;
     let contentHash: string;
     let storageKey: string;
+    let stage: 'storage' | 'download' | 'validation' | 'put' | 'verification' = 'storage';
     try {
       if (deps.store.durability !== 'stored') throw new Error('customer files require durable storage');
+      stage = 'download';
       const object = await deps.provider.read(doc.storageKey.slice('provider/'.length));
+      stage = 'validation';
       if (!validCustomerMedia(doc.kind, object)) throw new Error('customer media validation failed');
       contentHash = createHash('sha256').update(object.bytes).digest('hex');
       storageKey = `${context.businessId}/customer-media/${doc.id}/${contentHash}`;
+      stage = 'put';
       await deps.store.put(storageKey, object.bytes, object.contentType);
+      stage = 'verification';
       const copied = await deps.store.get(storageKey);
       if (
         !copied ||
@@ -188,8 +206,14 @@ export async function storeCustomerTurnMedia(
         createHash('sha256').update(copied.bytes).digest('hex') !== contentHash
       )
         throw new Error('customer media copy verification failed');
-    } catch {
+    } catch (error) {
       // Provider and storage failures are represented by an unreadable document at intake.
+      deps.onFailure?.({
+        turnId,
+        documentId: doc.id,
+        stage,
+        ...(error instanceof CustomerMediaDownloadError ? { status: error.status } : {}),
+      });
       continue;
     }
     // Database errors propagate to the queue; a failed commit must be retried.

@@ -1,6 +1,6 @@
 /** The production worker's composition, on the test database with a fake `fetch`: nothing leaves the process. */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import { receiveMessage } from '@handy-os/comms';
 import { systemActor, type ProductionConfig } from '@handy-os/contracts';
@@ -88,6 +88,109 @@ afterAll(() => t.close());
 const calls = () => requests.filter((r) => r.url.endsWith('/Calls.json'));
 
 describe('the production worker composition', () => {
+  it.each([200, 401])(
+    'imports an MM WhatsApp photo inline or logs its download failure (HTTP %s)',
+    async (status) => {
+      const at = new Date('2026-10-09T09:00:00Z');
+      const messageSid = `MM${'a'.repeat(32)}`;
+      const mediaSid = `ME${'b'.repeat(32)}`;
+      const png = new Uint8Array(Buffer.from('89504e470d0a1a0a', 'hex'));
+      const http = vi.fn<typeof fetch>(async (input, init) => {
+        const url = String(input);
+        if (url.includes(`/Messages/${messageSid}/Media/`))
+          return status === 200
+            ? new Response(null, {
+                status: 302,
+                headers: { location: 'https://media.twiliocdn.com/test-photo' },
+              })
+            : new Response('provider body with secret information', { status });
+        if (url === 'https://media.twiliocdn.com/test-photo')
+          return new Response(png, { headers: { 'content-type': 'image/png' } });
+        if (url.startsWith('https://store.example.invalid/')) {
+          if (init?.method === 'PUT') return new Response(null, { status: 200 });
+          return new Response(png, { headers: { 'content-type': 'image/png' } });
+        }
+        return fakeFetch(input, init);
+      });
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const stagingConfig = {
+          ...config(seeded.first.businessId),
+          staging: true,
+          stagingAllowlist: { phones: ['+447700900962'], emails: ['demo@example.invalid'] },
+        };
+        const parts = workerComposition(t.db, stagingConfig, http);
+        const arrived = await receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: '+447700900962',
+            to: seeded.first.businessPhone,
+            body: 'My tap is dripping.',
+            providerMessageId: `${messageSid}-${status}`,
+            media: [{ contentType: 'image/png', ref: `twilio/messages/${messageSid}/media/${mediaSid}` }],
+          },
+          { now: () => at },
+        );
+        if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+        await workDeskQueue(t.db, seeded.first, {
+          providers: parts.providers,
+          media: parts.media,
+          quietMs: 0,
+          now: () => at,
+          desk: {
+            client: new FakeModelClient({
+              router: () => routerReading(),
+              specialist: () => scopingReading(),
+              composer: () => composerWrites('Thanks.'),
+            }),
+          },
+        });
+        const [doc] = await t.admin<{
+          id: string;
+          storage_key: string;
+          durability: string;
+          content_hash: string | null;
+        }>(
+          'select d.id, d.storage_key, d.durability, d.content_hash from documents d join turns t on t.business_id=d.business_id and t.media ? d.id::text where t.id=$1',
+          [arrived.turnId],
+        );
+        const downloaded = http.mock.calls.find(([input]) =>
+          String(input).includes(`/Messages/${messageSid}/Media/`),
+        );
+        expect(downloaded?.[1]?.headers).toMatchObject({
+          authorization: `Basic ${Buffer.from('ACtest:test-token').toString('base64')}`,
+        });
+        if (status === 200) {
+          expect(doc).toMatchObject({
+            durability: 'stored',
+            content_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+          });
+          expect(doc!.storage_key).toContain('/customer-media/');
+          expect(
+            http.mock.calls.find(([input]) => String(input).includes('twiliocdn.com'))?.[1]?.headers,
+          ).toEqual({});
+          expect(log).not.toHaveBeenCalled();
+        } else {
+          expect(doc).toMatchObject({ durability: 'local_only', content_hash: null });
+          expect(log).toHaveBeenCalledExactlyOnceWith(
+            JSON.stringify({
+              about: 'customer media import',
+              turnId: arrived.turnId,
+              documentId: doc!.id,
+              stage: 'download',
+              status,
+              error: 'Error: customer media copy failed',
+            }),
+          );
+        }
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
   it("hands the desk the voice bridge, so a call now is offered in Ben's hours", async () => {
     const at = new Date('2026-10-06T10:00:00Z');
     const now = () => at;
