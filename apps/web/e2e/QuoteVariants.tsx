@@ -537,6 +537,9 @@ const css = `
 .q-sendbtn{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .q-sendbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .q-sendbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+.q-xbtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--slate-700);color:var(--white);cursor:pointer}
+.q-xbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.q-xbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-window{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--amber-400);padding-top:8px}
 .q-window i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
 .q-held{opacity:.6;border:1px dashed var(--slate-400)}
@@ -1650,9 +1653,11 @@ function ThreadSheet({
     >
       <div className="q-row">
         <b style={{ fontSize: 17 }}>Conversation</b>
-        <Button variant="slate" block={false} autoFocus onClick={close}>
-          Close
-        </Button>
+        <button className="q-xbtn" autoFocus onClick={close} aria-label="Close the conversation">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
       </div>
       <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
         Their WhatsApp · details hidden until booked
