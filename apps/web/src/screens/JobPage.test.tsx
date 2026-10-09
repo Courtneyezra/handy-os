@@ -87,7 +87,8 @@ describe('the job page, with an open offer', () => {
     expect(panel).not.toHaveTextContent('Proposed');
     expect(panel).not.toHaveTextContent('Thu 8 Oct');
     expect(panel).toHaveTextContent("for half a day's work");
-    expect(panel.textContent?.match(/£\d/g)).toHaveLength(1);
+    expect(await within(panel).findByText(/£6\.50 each · £13\.00/)).toBeInTheDocument();
+    expect(panel.textContent?.match(/£\d/g)).toHaveLength(3);
     const accept = within(panel).getByRole('button', { name: 'Accept job' });
     const decline = within(panel).getByRole('button', { name: 'Decline' });
     expect(accept).toHaveClass('hs-btn-amber', 'hs-btn-lg');

@@ -258,6 +258,14 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
                   {material.quantity !== null && (
                     <span>{`${material.quantity}${material.unit ? ` ${material.unit}` : ''}`}</span>
                   )}
+                  {viewer === 'assigned' &&
+                    material.unitCostPence !== undefined &&
+                    material.quantity !== null && (
+                      <span>
+                        {formatPence(material.unitCostPence)} each ·{' '}
+                        {formatPence(material.unitCostPence * material.quantity)}
+                      </span>
+                    )}
                 </li>
               ))}
             </ul>

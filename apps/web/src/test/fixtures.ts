@@ -127,7 +127,7 @@ export const sheet = (over: Partial<JobSheet> = {}): JobSheet => ({
     { taskId: uuid(302), title: 'Re-grout and seal', trade: null, estimatedMinutes: 120, status: 'pending' },
   ],
   materials: [
-    { name: 'Grout, white', quantity: 2, unit: 'kg' },
+    { name: 'Grout, white', quantity: 2, unit: 'kg', unitCostPence: 650 },
     { name: 'Sanitary silicone', quantity: 1, unit: 'tube' },
   ],
   photos: [
