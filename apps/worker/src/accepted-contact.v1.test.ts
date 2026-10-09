@@ -10,10 +10,18 @@ import {
   sendHandymanMessage,
   placeAssignedCall,
   sendMessage,
+  setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+  type Transaction,
+} from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -267,6 +275,55 @@ describe('V1: cold-window notices are delivered or visibly held for Ben', () => 
   });
 });
 
+function transferBeforeContactLock(transfer: (scope: BusinessScope) => Promise<unknown>): Database {
+  let transferred = false;
+  return new Proxy(t.db, {
+    get(db, key) {
+      if (key !== 'transaction') {
+        const value: unknown = Reflect.get(db, key);
+        return typeof value === 'function' ? value.bind(db) : value;
+      }
+      return (work: (tx: Transaction) => Promise<unknown>) =>
+        db.transaction(async (tx) => {
+          const queryProxy = (query: object, conversation = false): object =>
+            new Proxy(query, {
+              get(target, method) {
+                const value: unknown = Reflect.get(target, method);
+                if (typeof value !== 'function') return value;
+                if (method === 'then') return value.bind(target);
+                return (...args: unknown[]) => {
+                  if (method === 'for' && conversation && !transferred) {
+                    transferred = true;
+                    return transfer({ businessId: business.businessId, tx }).then(() =>
+                      Reflect.apply(value, target, args),
+                    );
+                  }
+                  const next: unknown = Reflect.apply(value, target, args);
+                  return next && typeof next === 'object'
+                    ? queryProxy(
+                        next,
+                        conversation || (method === 'from' && args[0] === schema.conversations),
+                      )
+                    : next;
+                };
+              },
+            });
+          return work(
+            new Proxy(tx, {
+              get(target, method) {
+                const value: unknown = Reflect.get(target, method);
+                if (typeof value !== 'function') return value;
+                if (method === 'select')
+                  return (...args: unknown[]) => queryProxy(Reflect.apply(value, target, args));
+                return value.bind(target);
+              },
+            }),
+          );
+        });
+    },
+  });
+}
+
 describe('V1: accepted contact has one voice and Ben can step in', () => {
   it('does not carry a pre-acceptance AI reply by SMS after transfer', async () => {
     const f = await fixture();
@@ -403,6 +460,129 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       );
     },
   );
+
+  it.each(['acceptance', 'reassignment', 'decline', 'Ben takeover'] as const)(
+    'keeps a %s completed just before intake acquires the contact lock',
+    async (transition) => {
+      const f = await fixture();
+      await f.writes('Details of the old job.');
+      await f.answer('accepted');
+      await inside(async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: 'done' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, f.jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: TEST,
+          subjectId: f.jobId,
+          payload: { from: 'quoted', to: 'done' },
+          idempotencyKey: randomUUID(),
+        });
+      });
+      const reply = await f.writes('I have another job.');
+      const nextJob = await addTestJob(t.db, business, {
+        customerPartyId: f.customer,
+        skills: ['test'],
+        priced: true,
+      });
+      const offer = await inside((scope) =>
+        startOfferChain(scope, { jobId: nextJob, by: TEST }, NOW, { match: f.match }),
+      );
+      if (offer.outcome !== 'offered') throw new Error('expected next offer');
+      if (transition === 'reassignment' || transition === 'decline')
+        await inside(async (scope) =>
+          respondToOffer(
+            scope,
+            {
+              offerId: offer.offerId,
+              response: 'accepted',
+              by: (await loadPrincipal(scope, offer.contractorPartyId))!,
+            },
+            NOW,
+            { match: f.match },
+          ),
+        );
+      const db = transferBeforeContactLock(async (scope) => {
+        if (transition === 'Ben takeover')
+          return setConversationControl(scope, {
+            conversationId: reply.conversationId,
+            control: 'human',
+            by: partyActor(business.parties.operator),
+            at: NOW,
+          });
+        if (transition === 'reassignment')
+          return reassignAcceptedJob(
+            scope,
+            {
+              jobId: nextJob,
+              contractorPartyId: f.next,
+              by: (await loadPrincipal(scope, business.parties.operator))!,
+            },
+            NOW,
+          );
+        if (transition === 'decline')
+          return respondToOffer(
+            scope,
+            {
+              offerId: offer.offerId,
+              response: 'declined',
+              by: (await loadPrincipal(scope, offer.contractorPartyId))!,
+            },
+            NOW,
+            { match: f.match },
+          );
+        return respondToOffer(
+          scope,
+          {
+            offerId: offer.offerId,
+            response: 'accepted',
+            by: (await loadPrincipal(scope, offer.contractorPartyId))!,
+          },
+          NOW,
+          { match: f.match },
+        );
+      });
+      const handled = handleInboundTurn(db, business, reply.turnId, {
+        desk: refusesDesk,
+        now: () => NOW,
+        quietMs: 0,
+      });
+      if (transition === 'acceptance' || transition === 'reassignment')
+        expect(await handled).toMatchObject({
+          outcome: 'routed',
+          contractorPartyId: transition === 'acceptance' ? offer.contractorPartyId : f.next,
+        });
+      else await expect(handled).rejects.toThrow('the desk could not handle');
+      expect(await inside((scope) => conversationOf(scope, f.customer))).toMatchObject({
+        control: transition === 'Ben takeover' ? 'human' : transition === 'decline' ? 'desk' : 'handyman',
+      });
+    },
+  );
+
+  it('returns ended handyman contact to the desk when no live jobs remain', async () => {
+    const f = await fixture();
+    await f.writes('Details.');
+    await f.answer('accepted');
+    await inside(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, f.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: TEST,
+        subjectId: f.jobId,
+        payload: { from: 'quoted', to: 'done' },
+        idempotencyKey: randomUUID(),
+      });
+    });
+    const reply = await f.writes('I have another job.');
+    await expect(
+      handleInboundTurn(t.db, business, reply.turnId, { desk: refusesDesk, now: () => NOW, quietMs: 0 }),
+    ).rejects.toThrow('the desk could not handle');
+    expect(await inside((scope) => conversationOf(scope, f.customer))).toMatchObject({ control: 'desk' });
+  });
 
   it('transfers both directions once before booking; stale AI cannot send', async () => {
     const f = await fixture();

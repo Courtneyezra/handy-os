@@ -166,6 +166,7 @@ export async function handleInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
+  await withBusiness(db, context, (scope) => resetEndedContact(scope, turnId, now()));
   const routed = await withBusiness(db, context, (scope) => routeOrHold(scope, turnId, now(), quietMs));
   if (routed) return routed;
   const prepared = await withBusiness(db, context, (scope) => prepare(scope, turnId, now(), quietMs));
@@ -264,6 +265,56 @@ export async function dropBurstOf(
 
 // ---------------------------------------------------------------- landing the turn
 
+async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date): Promise<void> {
+  const [row] = await scope.tx
+    .select({
+      direction: turns.direction,
+      jobId: turns.jobId,
+      conversationId: turns.conversationId,
+      partyId: partyIdentifiers.partyId,
+    })
+    .from(turns)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, turns.businessId),
+        eq(partyIdentifiers.id, turns.partyIdentifierId),
+      ),
+    )
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!row || row.direction !== 'inbound' || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, row.partyId)))
+    return;
+  if (row.jobId)
+    await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)))
+      .for('update');
+  await scope.tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.partyId)))
+    .for('update');
+  await scope.tx
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(
+      and(
+        eq(schema.conversations.businessId, scope.businessId),
+        eq(schema.conversations.id, row.conversationId),
+      ),
+    )
+    .for('update');
+  const control = await conversationControl(scope, row.conversationId);
+  if (control.control === 'handyman' && (await liveJobsOf(scope, row.partyId)).length === 0)
+    await setConversationControl(scope, {
+      conversationId: row.conversationId,
+      control: 'desk',
+      by: DESK_INTAKE,
+      at: now,
+    });
+}
+
 async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs: number): Promise<Prepared> {
   const [row] = await scope.tx
     .select()
@@ -284,14 +335,6 @@ async function prepare(scope: BusinessScope, turnId: string, now: Date, quietMs:
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
-  const control = await conversationControl(scope, row.conversationId);
-  if (control.control === 'handyman' && live.length === 0)
-    await setConversationControl(scope, {
-      conversationId: row.conversationId,
-      control: 'desk',
-      by: DESK_INTAKE,
-      at: now,
-    });
   const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
   const leaseEnds = handed?.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
