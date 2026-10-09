@@ -98,7 +98,7 @@ describe('Ben', () => {
     ).toEqual(['Needs you', 'All jobs']);
   });
 
-  it('opens the list of every job, which says who holds each and that it is to look at', async () => {
+  it('opens the list of every job, which says who holds each and offers manual quoting', async () => {
     const jobs = answer('deskJobs', {
       jobs: [
         { ...job(1, { title: 'Hang three internal doors' }), customerName: 'Test Customer', leadName: null },
@@ -115,7 +115,7 @@ describe('Ben', () => {
     );
     expect(await screen.findByRole('heading', { name: 'All jobs' })).toBeInTheDocument();
     expect(path()).toBe('/desk/jobs');
-    expect(screen.getByText('2 open jobs, newest first. To look, not to change.')).toBeInTheDocument();
+    expect(screen.getByText('2 open jobs, newest first.')).toBeInTheDocument();
     const [first, second] = screen.getAllByRole('listitem');
     expect(first).toHaveTextContent('Hang three internal doors');
     expect(first).toHaveTextContent('Nobody yet');

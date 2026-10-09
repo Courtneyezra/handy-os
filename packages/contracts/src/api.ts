@@ -1180,6 +1180,44 @@ export type QuoteLineEdit = z.infer<typeof QuoteLineEdit>;
 export const QuoteEditRequest = z.strictObject({ lines: z.array(QuoteLineEdit).max(100) });
 export type QuoteEditRequest = z.infer<typeof QuoteEditRequest>;
 
+/** Ben supplies scope and inputs; the engine supplies every selling price. */
+export const ManualQuoteRequest = QuoteEditRequest.extend({
+  lines: QuoteEditRequest.shape.lines.min(1),
+});
+export type ManualQuoteRequest = z.infer<typeof ManualQuoteRequest>;
+export const ManualQuoteSendRequest = ManualQuoteRequest.extend({
+  previewKey: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const ManualQuotePreview = z.object({
+  previewKey: z.string(),
+  totalPence: z.number().int().nonnegative(),
+  depositPence: z.number().int().nonnegative(),
+  lines: z.array(
+    z.object({
+      lineKey: z.string(),
+      description: z.string(),
+      minutes: z.number().int().nonnegative(),
+      amountPence: z.number().int().nonnegative(),
+      materials: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() })),
+    }),
+  ),
+});
+export type ManualQuotePreview = z.infer<typeof ManualQuotePreview>;
+export const ManualQuoteStartView = z.object({
+  jobId: id,
+  available: z.boolean(),
+  services: z.array(
+    z.object({
+      skuCode: z.string(),
+      name: z.string(),
+      shape: z.enum(['fixed', 'per_unit', 'tiered']),
+      tiers: z.array(z.string()),
+    }),
+  ),
+  materials: z.array(z.object({ skuCode: z.string(), name: z.string() })),
+  receipts: z.array(z.object({ documentId: id, createdAt: z.iso.datetime() })),
+});
+
 /**
  * What the handyman sends to approve or edit a quote, and to preview an edit: the version on his
  * screen and, when he changed anything, the lines he changed. No lines approves it as it stands.
@@ -1446,6 +1484,30 @@ export const API_ROUTES = {
         { message: 'say who it goes to, or to offer it round again' },
       ),
     response: ExceptionActionResult,
+  },
+  deskManualQuote: {
+    path: '/v1/desk/jobs/:jobId/manual-quote',
+    anyOf: ['approvals.decide'],
+    response: ManualQuoteStartView,
+  },
+  deskManualQuotePreview: {
+    path: '/v1/desk/jobs/:jobId/manual-quote/preview',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: ManualQuoteRequest,
+    response: ManualQuotePreview,
+  },
+  deskManualQuoteSend: {
+    path: '/v1/desk/jobs/:jobId/manual-quote/send',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: ManualQuoteSendRequest,
+    response: z.object({
+      quoteId: id,
+      versionId: id,
+      versionNo: z.number().int().positive(),
+      created: z.boolean(),
+    }),
   },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
   /** The 8am brief. Before 08:00 London it says the brief has not opened. It sends nothing. */

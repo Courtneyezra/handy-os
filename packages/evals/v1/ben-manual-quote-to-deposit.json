@@ -1,0 +1,87 @@
+{
+  "id": "ben-manual-quote-to-deposit",
+  "title": "Ben builds a quote from work inputs and the customer books and pays",
+  "kind": "capability",
+  "fixture": "manual-quote",
+  "persona": {
+    "name": "Taylor Sample",
+    "about": "An existing customer with an unquoted job for shelves and a tap.",
+    "style": "Uses the quote page."
+  },
+  "stages": [
+    {
+      "id": "manual-to-booked",
+      "title": "Manual scope through handyman review to deposit",
+      "beats": [
+        {
+          "do": "ben_manual_quote",
+          "lines": [
+            {
+              "lineKey": "shelves",
+              "add": {
+                "title": "Put up three shelves",
+                "category": "shelving",
+                "minutes": 90
+              },
+              "materials": [
+                {
+                  "skuCode": "MAT-TAP-CART-35",
+                  "quantity": 1
+                }
+              ]
+            },
+            {
+              "lineKey": "tap",
+              "add": {
+                "skuCode": "TAP-CARTRIDGE-01"
+              }
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "draft-only",
+              "title": "The manual quote waits for the handyman",
+              "quote": "draft",
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "handyman_respond",
+          "response": "accepted"
+        },
+        {
+          "do": "handyman_approve",
+          "checkpoints": [
+            {
+              "id": "approved-sent",
+              "title": "The approved quote reaches the customer",
+              "quote": "sent",
+              "hasQuoteLink": true,
+              "replied": true
+            }
+          ]
+        },
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "daysAhead": 1,
+          "checkpoints": [
+            {
+              "id": "deposit-booked",
+              "title": "The customer pays the deposit and books a diary slot",
+              "quote": "accepted",
+              "booked": true,
+              "quoteLines": ["shelves", "tap"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

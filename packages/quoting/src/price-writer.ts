@@ -25,9 +25,10 @@
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
  * written with its event in the same transaction, through the one event path.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   refuseProductionHost,
+  type ManualQuotePreview,
   agentActor,
   isJobCategory,
   isUuid,
@@ -628,6 +629,11 @@ async function storeEngineDraft(
   settings: Awaited<ReturnType<typeof loadPricingSettings>>['settings'],
   notify = true,
 ): Promise<DraftedQuote> {
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('update');
   const found = await findEngineDraft(scope, input.jobId);
   if (!found) throw new JobNotFoundError(input.jobId);
   if (found.existing) return found.existing;
@@ -710,27 +716,207 @@ async function storeEngineDraft(
     lines: draftLines(priced, input.estimate),
     idempotencyKey: draftKey(input.jobId, scopeVersion),
   });
-  const leadId = await liveLeadPartyId(scope, input.jobId);
-  if (notify && leadId) {
+  if (notify) await notifyDraft(scope, input.jobId, versionId);
+  return { quoteId: quote.id, versionId, versionNo, created: true };
+}
+
+// ---------------------------------------------------------------- Ben's manual draft
+
+export class ManualQuoteConflictError extends Error {
+  constructor() {
+    super('Reload and review the quote: this job or its price has changed.');
+  }
+}
+
+async function requireManualOperator(scope: BusinessScope, partyId: string) {
+  const principal = isUuid(partyId) ? await loadPrincipal(scope, partyId) : null;
+  if (!principal || !can(principal, 'approvals.decide'))
+    throw new PermissionDeniedError(partyId, 'approvals.decide');
+}
+
+async function manualJob(scope: BusinessScope, jobId: string) {
+  if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('update');
+  if (!job) throw new JobNotFoundError(jobId);
+  if (job.closedAt || !['enquiry', 'scoping'].includes(job.stage)) throw new ManualQuoteConflictError();
+  return job;
+}
+
+async function priceManual(scope: BusinessScope, job: typeof jobs.$inferSelect, body: unknown) {
+  const checked = validateQuoteEdit(body, []);
+  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
+  const { settings } = await loadPricingSettings(scope);
+  const receipts = await receiptIds(scope, job.id);
+  let plan: EditPlan;
+  try {
+    plan = await planEdit([], checked.edit, {
+      skuLookup: await loadSkuLookup(scope),
+      editor: 'operator',
+      hasReceipt: (documentId) => receipts.has(documentId),
+    });
+  } catch (error) {
+    if (
+      error instanceof SkuResolutionError ||
+      error instanceof UnknownMaterialError ||
+      error instanceof UnknownReceiptError
+    )
+      throw new QuoteEditRejectedError([error.message]);
+    throw error;
+  }
+  // The operator's entered time is the reviewed baseline, as catalogue time is on a listed service.
+  // The existing envelope column carries this baseline; timeSource keeps its human provenance.
+  for (const line of plan.lines) {
+    line.facts.aiMinutes = line.facts.minutes;
+    line.facts.checkThis = false;
+    line.facts.checkReason = null;
+  }
+  const totals = reprice(
+    { lines: plan.lines.map((l) => l.reprice), signals: STANDARD_SIGNALS, batchDiscountPercent: 0 },
+    settings,
+  );
+  const depositPence = depositFor(
+    totals.finalPricePence,
+    totals.totalMaterialsWithMarginPence,
+    settings.depositPercent,
+  );
+  const previewKey = createHash('sha256')
+    .update(
+      JSON.stringify({
+        businessId: scope.businessId,
+        jobId: job.id,
+        scopeVersion: job.scopeVersion,
+        plan,
+        totals,
+        depositPence,
+        vatRateBps: await vatRateFor(scope, settings),
+      }),
+    )
+    .digest('hex');
+  const preview: ManualQuotePreview = {
+    previewKey,
+    totalPence: totals.finalPricePence,
+    depositPence,
+    lines: totals.lineItems.map((l) => ({
+      lineKey: l.lineId,
+      description: l.description,
+      minutes: l.timeEstimateMinutes,
+      amountPence: l.guardedPricePence + l.materialsWithMarginPence + l.adjustmentPence,
+      materials: l.materials.map((m) => ({ name: m.name, quantity: m.quantity })),
+    })),
+  };
+  return { preview, plan, totals, settings };
+}
+
+/** A preview writes nothing and needs no model or estimator. */
+export async function previewManualQuote(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; edit: unknown },
+): Promise<ManualQuotePreview> {
+  return withBusiness(db, context, async (scope) => {
+    await requireManualOperator(scope, input.byPartyId);
+    const job = await manualJob(scope, input.jobId);
+    const [quote] = await scope.tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
+    if (quote) throw new ManualQuoteConflictError();
+    return (await priceManual(scope, job, input.edit)).preview;
+  });
+}
+
+/** Review-and-send starts the existing offer/approval path; only the handyman's approved quote reaches the customer. */
+export async function startManualQuote(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string },
+): Promise<DraftedQuote> {
+  return withBusiness(db, context, async (scope) => {
+    await requireManualOperator(scope, input.byPartyId);
+    const checked = validateQuoteEdit(input.edit, []);
+    if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
+    const requestKey = createHash('sha256').update(JSON.stringify(checked.edit)).digest('hex');
+    const job = await manualJob(scope, input.jobId);
+    const [existing] = await scope.tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
+    if (existing) {
+      const [version] = await scope.tx
+        .select()
+        .from(quoteVersions)
+        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, existing.id)));
+      if (
+        version?.createdBy === partyActor(input.byPartyId) &&
+        (version.pricing as { manualPreviewKey?: string }).manualPreviewKey === input.previewKey &&
+        (version.pricing as { manualRequestKey?: string }).manualRequestKey === requestKey
+      )
+        return { quoteId: existing.id, versionId: version.id, versionNo: version.versionNo, created: false };
+      throw new ManualQuoteConflictError();
+    }
+    const { preview, plan, totals, settings } = await priceManual(scope, job, input.edit);
+    if (preview.previewKey !== input.previewKey) throw new ManualQuoteConflictError();
+    const by = partyActor(input.byPartyId);
+    const quoteId = randomUUID();
+    const versionId = randomUUID();
+    await scope.tx.insert(quotes).values({ id: quoteId, businessId: scope.businessId, jobId: job.id });
+    await appendEvent(scope, {
+      type: 'quote.opened',
+      actor: by,
+      subjectId: quoteId,
+      payload: { jobId: job.id },
+      jobId: job.id,
+      idempotencyKey: `quote.opened:${job.id}`,
+    });
+    await writeVersion(scope, {
+      id: versionId,
+      quoteId,
+      jobId: job.id,
+      versionNo: 1,
+      status: 'draft',
+      supersedesVersionId: null,
+      scopeVersion: job.scopeVersion,
+      createdBy: by,
+      approvedBy: null,
+      envelope: null,
+      engineTotalPence: totals.finalPricePence,
+      totals,
+      depositPence: preview.depositPence,
+      band: null,
+      pricing: {
+        signals: STANDARD_SIGNALS,
+        batchDiscountPercent: 0,
+        manualPreviewKey: preview.previewKey,
+        manualRequestKey: requestKey,
+      },
+      messaging: null,
+      vatRateBps: await vatRateFor(scope, settings),
+      lines: totals.lineItems.map((priced, i) => ({ priced, facts: plan.lines[i]!.facts })),
+      idempotencyKey: `quote.manual:${job.id}:${preview.previewKey}`,
+    });
+    await notifyDraft(scope, job.id, versionId);
+    return { quoteId, versionId, versionNo: 1, created: true };
+  });
+}
+
+async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string) {
+  const leadId = await liveLeadPartyId(scope, jobId);
+  if (leadId)
     await enqueueJob(scope, {
       type: 'handyman.notify',
-      payload: {
-        jobId: input.jobId,
-        contractorPartyId: leadId,
-        kind: 'quote_to_approve',
-        subjectId: versionId,
-      },
+      payload: { jobId, contractorPartyId: leadId, kind: 'quote_to_approve', subjectId: versionId },
       dedupeKey: `handyman.quote_to_approve:${versionId}`,
     });
-  }
-  if (notify && !leadId) {
+  else
     await enqueueJob(scope, {
       type: 'offer.start',
-      payload: { jobId: input.jobId, versionId },
-      dedupeKey: `offer.start:${input.jobId}:${versionId}`,
+      payload: { jobId, versionId },
+      dedupeKey: `offer.start:${jobId}:${versionId}`,
     });
-  }
-  return { quoteId: quote.id, versionId, versionNo, created: true };
 }
 
 // ---------------------------------------------------------------- the handyman's approve or edit
@@ -1104,6 +1290,7 @@ export async function approveOrEditQuote(
       if (held) {
         await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
       }
+      await flagReceiptsOnVersion(scope, base.id, base.jobId, by);
       return {
         quoteId: base.quoteId,
         jobId: base.jobId,

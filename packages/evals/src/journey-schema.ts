@@ -35,6 +35,7 @@
  * name a `channel` other than WhatsApp. A checkpoint may name the `rulings` it is taken from, by
  * answer number in docs/rulings.md; rulings.test.ts fails a citation that record does not hold.
  */
+import { ManualQuoteRequest, type ManualQuoteRequest as ManualInputs } from '@handy-os/contracts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,6 +122,7 @@ export type Beat =
   | (BeatBase & { do: 'customer'; text?: string; goal?: string; media?: string[]; channel?: CustomerChannel })
   /** Ben types a reply by hand on the conversation. */
   | (BeatBase & { do: 'ben_reply'; text: string })
+  | (BeatBase & { do: 'ben_manual_quote'; lines: ManualInputs['lines'] })
   /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
   | (BeatBase & {
       do: 'ben_send_quote';
@@ -162,6 +164,7 @@ export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 
 /** Where a V1 journey may begin, when that is not a customer's first message. */
 export const JOURNEY_FIXTURES = [
+  'manual-quote',
   'offer-chain',
   'draft-quote',
   'assigned-message',
@@ -179,6 +182,7 @@ export type BeatKind = Beat['do'];
 export const BEAT_KINDS: readonly BeatKind[] = [
   'customer',
   'ben_reply',
+  'ben_manual_quote',
   'ben_send_quote',
   'clock',
   'run',
@@ -201,6 +205,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
 export const REPLYING_BEATS: readonly BeatKind[] = [
   'customer',
   'ben_reply',
+  'ben_manual_quote',
   'ben_send_quote',
   'run',
   'accept',
@@ -418,6 +423,8 @@ export function validateJourney(j: unknown, mediaDir?: string): string[] {
         problems.push(`${bat}: do must be one of ${BEAT_KINDS.join(', ')}`);
         return;
       }
+      if (b.do === 'ben_manual_quote' && !ManualQuoteRequest.safeParse({ lines: b.lines }).success)
+        problems.push(`${bat}: manual quote must carry work inputs`);
       if (b.do === 'customer') {
         const hasText = typeof b.text === 'string' && !!b.text.trim();
         const hasGoal = typeof b.goal === 'string' && !!b.goal.trim();
