@@ -2427,7 +2427,7 @@ function B({ full }: { full?: boolean }) {
             </button>
           </div>
           <nav className="q-menu" aria-label="Your account">
-            <a href="/">
+            <a href="/__variants?s=work">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="3" y="7" width="18" height="13" rx="2" />
                 <path d="M9 7V4h6v3" />
