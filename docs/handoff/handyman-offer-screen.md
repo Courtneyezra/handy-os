@@ -213,6 +213,11 @@ Top to bottom, one full-screen card on a dark background:
    icon and bold dark "24 min left" (16px, heaviest weight), whole minutes only. Out of hours it is
    the quiet dark pill "Paused until 8am". This replaces the earlier blinking decision and is back in
    line with the original "must not animate" rule.
+   **Superseded, 9 Oct 2026: a circle timer beside the price.** The pill and the bar under the photo
+   are gone. The time left is the existing `OfferClock` ring from `packages/ui` (72px, amber arc on
+   a dark track, "24:15" inside, "to decide" under it), at the right of the price block, so the price
+   and the time to decide read together. It counts down each second; the ring is redrawn, not
+   transitioned. Out of hours: the "Paused until 8am" pill on the photo, no ring.
 3. **Pay**, the largest thing on screen, **marked as an estimate**: a bold "ESTIMATED" label (13px, heaviest weight, near-white) above
    "£96" in Poppins 800 (the heaviest weight; load it), and under it a minimal range: a thin 150px line from "£88" to "£104" (11px, muted) with a
    small amber dot where £96 sits; no sentence. The accessible name on the pay carries the words

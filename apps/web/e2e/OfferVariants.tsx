@@ -31,6 +31,11 @@ const css = `
 .v-grid{display:flex;flex-wrap:nowrap;gap:24px;align-items:flex-start;transform-origin:top left}
 .v-ringonly{flex-direction:column;align-items:center;gap:2px}
 .v-ringonly > div{display:none}
+.v-pricerow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.v-clockbox{flex:none;display:flex;flex-direction:column;align-items:center;gap:0}
+.v-clocksm svg{width:72px;height:72px}
+.v-clocksm .arc{stroke:var(--amber-400)}
+.v-clocksm text{fill:var(--white)}
 .v-ringcap{font-size:12px;font-weight:600;text-align:center;opacity:.8}
 .v-det summary::after{content:'+';margin-left:8px}
 .v-det[open] summary::after{content:'-'}
@@ -684,6 +689,12 @@ function Accepted({ onReplay }: { onReplay: () => void }) {
 }
 
 function C(s: S) {
+  const [left, setLeft] = useState(SECONDS);
+  useEffect(() => {
+    if (s.paused) return;
+    const id = window.setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000);
+    return () => window.clearInterval(id);
+  }, [s.paused]);
   const [marksOn, setMarksOn] = useState(true);
   const [at, setAt] = useState(0);
   const [done, setDone] = useState(false);
@@ -736,15 +747,7 @@ function C(s: S) {
               </div>
             ))}
           </div>
-          <span className={`v-ring${s.paused ? '' : ' v-timer'}`}>
-            {!s.paused && (
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="13" r="7" />
-                <path d="M12 10v3l2 2M10 3h4" />
-              </svg>
-            )}
-            {s.paused ? 'Paused until 8am' : '24 min left'}
-          </span>
+          {s.paused && <span className="v-ring">Paused until 8am</span>}
           {(MARKS[at] ?? []).length > 0 && (
             <button className="v-marks" aria-pressed={marksOn} onClick={() => setMarksOn(!marksOn)}>
               {marksOn ? 'Hide marks' : 'Show marks'}
@@ -758,11 +761,6 @@ function C(s: S) {
               <i key={m.src} className={i === at ? 'on' : ''} />
             ))}
           </div>
-          {!s.paused && (
-            <div className="v-herobar" role="img" aria-label="24 minutes left to decide">
-              <i style={{ width: `${(SECONDS / 1800) * 100}%` }} />
-            </div>
-          )}
         </div>
       )}
       <div className={`v-card v-head-${s.head ?? 'c'}`}>
@@ -771,15 +769,23 @@ function C(s: S) {
             {(s.days ?? 1) > 1 ? BIG.title : JOB}
           </span>
         )}
-        <div
-          className="v-priceunit"
-          aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}.`}
-        >
-          <span className="v-priceline" aria-hidden="true">
-            <span className="v-about">About</span>
-            <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
-          </span>
-          <span className="v-unitbig">for {workWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
+        <div className="v-pricerow">
+          <div
+            className="v-priceunit"
+            aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}.`}
+          >
+            <span className="v-priceline" aria-hidden="true">
+              <span className="v-about">About</span>
+              <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
+            </span>
+            <span className="v-unitbig">for {workWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
+          </div>
+          {s.media && !s.paused && (
+            <div className="v-clockbox">
+              <OfferClock seconds={left} className="v-ringonly v-clocksm" />
+              <span className="v-ringcap">to decide</span>
+            </div>
+          )}
         </div>
         {!s.media && (
           <div>
