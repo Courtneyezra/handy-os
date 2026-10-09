@@ -45,7 +45,14 @@ reason.
 ## Ben's manual quote
 
 From All jobs, Ben can build a quote for an existing customer/job while it is in enquiry or scoping
-and has no quote. `previewManualQuote` validates added lines through the existing edit planner and
+and has no quote and is not closed. Choose **Build a quote**, add custom work with its category and
+time in minutes, or price-list work with its units or service size where needed. Add materials to
+each work line; for a stored receipt, enter the material name, quantity and unit cost from the receipt.
+Choose **Preview engine price** to review the lines, customer total and deposit, then **Send for
+handyman review**. **Back to editing** lets Ben revise the inputs before sending. Handymen cannot
+start a blank quote in V1.
+
+`previewManualQuote` validates added lines through the existing edit planner and
 prices catalogue services or custom descriptions and entered minutes through `reprice`. Materials
 come from the price list or receipt documents already stored on that job. No estimator or model is
 called and the preview writes no rows or events.
@@ -55,7 +62,8 @@ the current settings and catalogue; a changed price or scope requires a fresh re
 job, writes version 1 through the one price writer with typed events, and queues the existing offer
 chain or the assigned handyman's approval notice. Retrying the same submission creates nothing
 again. The operator's entered minutes form the reviewed baseline for the existing time steps, with
-`timeSource: operator` preserving their provenance. The handyman reviews first; their approved quote is delivered through the outbound gate to
+`timeSource: operator` preserving their provenance. The handyman reviews first; their approved quote
+is delivered through the outbound gate to
 the existing customer quote page, diary and deposit flow. This path creates no customer or enquiry.
 Receipt costs still require an existing uploaded receipt and are flagged for Ben when approved.
 

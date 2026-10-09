@@ -656,8 +656,9 @@ this note closes. Waiting: the quote has not gone to the customer. Ben's side of
 ### Ben's desk
 
 Phone-first, so it works when he is out. The same list becomes columns on a laptop. Tabs on the
-prototype: Needs me, Quality, Handymen, All jobs. All jobs is the read-only list already at
-`/desk/jobs`: a job that needs no decision does not sit in Needs me.
+prototype: Needs me, Quality, Handymen, All jobs. For the built desk and its actions, including
+Ben's V1 manual quote, see [the web app guide](apps/web/README.md). A job that needs no decision
+does not sit in Needs me.
 
 #### S15 — 8am brief
 
@@ -679,7 +680,8 @@ prototype: Needs me, Quality, Handymen, All jobs. All jobs is the read-only list
 
 #### S10 — Exceptions queue
 
-[Prototype](docs/design/v1-screens.html#S10A). The built read-only queue is `/desk`.
+[Prototype](docs/design/v1-screens.html#S10A). For the built queue's actions, see
+[the web app guide](apps/web/README.md).
 
 - **Purpose.** Answer "what do I do next?" with one ranked list.
 - **Who.** Ben. A card above his limit is labelled as with the founder. He does not decide it.

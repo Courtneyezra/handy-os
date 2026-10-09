@@ -33,7 +33,9 @@ tracker and the web form:
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
   time; Ben marks it Done after the call. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. Beside it, every open job
-  (`/desk/jobs`), to look at. Receipts
+  (`/desk/jobs`), with **Build a quote** for Ben. See
+  [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
+  the review-and-send flow. Receipts
   sit on Quality (`/desk/quality`) as well as the queue, and do not hold a job up. Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above
