@@ -113,6 +113,22 @@ describe('the job page, with an open offer', () => {
     ).toEqual(['Rake out the old grout.', 'Re-grout and seal.', 'Clear up after.']);
   });
 
+  it('shows the size of every returned task', async () => {
+    const tasks = [
+      ...sheet().tasks,
+      {
+        ...sheet().tasks[0]!,
+        taskId: '00000000-0000-4000-8000-000000000303',
+        title: 'Clear up',
+        estimatedMinutes: 30,
+      },
+    ];
+    renderApp({ at, answers: offerAnswers({ tasks }) });
+    const title = await screen.findByText('Clear up');
+    expect(title.closest('li')).toHaveTextContent('Clear upUnder an hour');
+    expect(screen.getByText('AI summary · 3 jobs')).toBeInTheDocument();
+  });
+
   it('falls back to the task titles when there is no summary', async () => {
     renderApp({ at, answers: offerAnswers({ scope: { summary: null, version: 1 } }) });
     const scope = await screen.findByRole('region', { name: 'The job' });

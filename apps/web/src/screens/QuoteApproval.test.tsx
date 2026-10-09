@@ -51,15 +51,61 @@ describe('checking a quote', () => {
     await review();
     await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Replace the tap cartridge' }));
     expect(screen.queryByText('Removed: Replace the tap cartridge')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Line 2: Replace the tap cartridge' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
     await userEvent.click(
       screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
     );
+    await review();
     await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     expect(
       calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`)?.body,
     ).toEqual({ versionId: quote.versionId, lines: [{ lineKey: 'line_1', remove: true }] });
+  });
+  it('restores edited drafts in original order after undoing multiple removals', async () => {
+    const quote = handymanQuote(JOB);
+    const other = { ...quote.lines[0]!, lineKey: 'line_2', description: 'Patch a wall' };
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', { ...quote, lines: [...quote.lines, other] }, { jobId: JOB }),
+        ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuoteDecision',
+          { status: 'approved', payPence: 5000, sent: true },
+          { jobId: JOB },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await materials();
+    await userEvent.click(screen.getByRole('button', { name: 'More Tap cartridge' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Not needed: remove Patch a wall from the quote' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Replace the tap cartridge' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Patch a wall' }));
+    expect(
+      within(screen.getByLabelText('Your quote'))
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Replace the tap cartridgeTap cartridge × 21h', 'Patch a wallTap cartridge × 145 min']);
+    await linePage();
+    expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 1h' })).toBeInTheDocument();
+    await review();
+    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+    expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
+    expect(
+      calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`)?.body,
+    ).toEqual({
+      versionId: quote.versionId,
+      lines: [{ lineKey: 'line_1', minutes: 60, materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 2 }] }],
+    });
   });
   beforeAll(() => {
     if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
@@ -170,12 +216,17 @@ describe('checking a quote', () => {
     const file = new File([Uint8Array.from([1, 2, 3, 4])], 'receipt.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Receipt photo'), file);
     await userEvent.click(screen.getByRole('button', { name: 'Add the receipt' }));
-    expect(await screen.findByText('Shop tape × 2 receipt photo')).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('£4.50');
+    expect(await screen.findByText('Shop tape × 2 · £4.50 each · £9.00 receipt photo')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(
+      screen.getByRole('button', { name: 'Edit materials for Replace the tap cartridge' }),
+    ).toHaveTextContent('£4.50 each · £9.00');
     await review();
+    expect(screen.getByLabelText('Your quote')).toHaveTextContent('£4.50 each · £9.00');
     await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
+    await linePage();
+    expect(screen.getByRole('region', { name: /Line 1 of 1/ })).toHaveTextContent('£4.50 each · £9.00');
     const posted = calls.find((call) => call.method === 'POST' && call.path.endsWith('/quote'));
     expect(posted?.body).toEqual({
       versionId: quote.versionId,

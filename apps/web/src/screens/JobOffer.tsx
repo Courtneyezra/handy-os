@@ -126,7 +126,7 @@ export function JobOffer({
         )}
         {sheet.data && (
           <ul>
-            {sheet.data.tasks.slice(0, 2).map((task) => (
+            {sheet.data.tasks.map((task) => (
               <li key={task.taskId} className="hs-row hs-sp">
                 <span>{task.title}</span>
                 {task.estimatedMinutes !== null && (

@@ -40,6 +40,13 @@ interface DraftLine {
   materials: DraftMaterial[];
 }
 
+const materialLabel = (material: DraftMaterial): string =>
+  `${material.name} × ${material.quantity}${
+    material.receiptUnitPence != null
+      ? ` · ${formatPence(material.receiptUnitPence)} each · ${formatPence(material.receiptUnitPence * material.quantity)}`
+      : ''
+  }${material.receipt ? ' receipt photo' : ''}`;
+
 const materialKey = (material: DraftMaterial): string =>
   material.receipt
     ? `receipt:${material.receiptDocumentId ?? material.name}:${material.quantity}`
@@ -241,10 +248,7 @@ function LineEditor({
             <h3 className="hs-ey hs-mut">Materials on this line</h3>
             <ul className="hs-mat-on">
               {line.materials.map((material) => (
-                <li key={material.key}>
-                  {material.name} × {material.quantity}
-                  {material.receipt ? ' receipt photo' : ''}
-                </li>
+                <li key={material.key}>{materialLabel(material)}</li>
               ))}
             </ul>
           </div>
@@ -259,9 +263,7 @@ function LineEditor({
           >
             <b>Materials</b>
             <span>
-              {line.materials.length
-                ? line.materials.map((material) => `${material.quantity} × ${material.name}`).join(', ')
-                : 'No materials yet'}
+              {line.materials.length ? line.materials.map(materialLabel).join(', ') : 'No materials yet'}
             </span>
             <OutlineIcon>
               <path d="M5 15L15 5l4 4L9 19H5zM13 7l4 4" />
@@ -300,9 +302,7 @@ function LineEditor({
                       </li>
                     ))}
                     {receipts.map((material) => (
-                      <li key={material.key}>
-                        {material.name} × {material.quantity} receipt photo
-                      </li>
+                      <li key={material.key}>{materialLabel(material)}</li>
                     ))}
                   </ul>
                 )}
@@ -394,12 +394,14 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
   const track = useRef<HTMLDivElement>(null);
   const [forVersion, setForVersion] = useState(view.versionId);
   const [drafts, setDrafts] = useState<DraftLine[]>(() => view.lines.map(toDraft));
+  const [removedDrafts, setRemovedDrafts] = useState<DraftLine[]>([]);
   const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean } | null>(null);
   const [updating, setUpdating] = useState(false);
   if (view.versionId !== forVersion) {
     setForVersion(view.versionId);
     setPage(0);
     setDrafts(view.lines.map(toDraft));
+    setRemovedDrafts([]);
   }
 
   const locked = !view.editable || decide.data != null;
@@ -537,6 +539,7 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
                 setDrafts((current) => current.map((item) => (item.lineKey === next.lineKey ? next : item)))
               }
               onRemove={() => {
+                setRemovedDrafts((current) => [...current, line]);
                 setDrafts((current) => current.filter((item) => item.lineKey !== line.lineKey));
                 go(Math.min(index, drafts.length - 1));
               }}
@@ -582,7 +585,12 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
                   key={line.lineKey}
                   onClick={() => go(index)}
                 >
-                  <span>{line.description}</span>
+                  <span>
+                    {line.description}
+                    {line.materials.length > 0 && (
+                      <small>{line.materials.map(materialLabel).join(', ')}</small>
+                    )}
+                  </span>
                   <b>{minutesLabel(line.minutes)}</b>
                 </button>
               ))
@@ -597,7 +605,21 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
                   {!locked && (
                     <Button
                       variant="ghost"
-                      onClick={() => setDrafts((current) => [...current, toDraft(line)])}
+                      onClick={() => {
+                        const removed = removedDrafts.find((draft) => draft.lineKey === line.lineKey);
+                        if (!removed) return;
+                        setDrafts((current) =>
+                          [...current, removed].sort(
+                            (left, right) =>
+                              view.lines.findIndex((item) => item.lineKey === left.lineKey) -
+                              view.lines.findIndex((item) => item.lineKey === right.lineKey),
+                          ),
+                        );
+                        setRemovedDrafts((current) =>
+                          current.filter((draft) => draft.lineKey !== line.lineKey),
+                        );
+                        go(drafts.length + 1);
+                      }}
                     >
                       Undo removal of {line.description}
                     </Button>
