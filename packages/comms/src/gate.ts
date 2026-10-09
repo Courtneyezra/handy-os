@@ -12,7 +12,8 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  *      a person holding the capability, a handyman assigned to this customer, or the one named
  *      agent or system. No row, no send. An agent's send names the run that produced it.
  *   2. The sender is switched on, if it is one that can be switched off.
- *   3. No person is in control of the customer, unless the send is a person's own.
+ *   3. Contact ownership permits the sender and the draft's contact revision is still current;
+ *      Ben's takeover also stops the assigned handyman. See decide and guardedDelivery below.
  *   4. The person has an address on the channel, in its one stored form.
  *   5. The opt-out ledger, over every address the person is known by, applying purpose and sender
  *      policy through identity's optOutCovers (rulings 133, 196, 213).
@@ -27,8 +28,10 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  * among them, is not, unless the sender's registry row says any failure goes by SMS (the invoice).
  *
  * Every send is on the record before it is on the wire: the turn is written `pending` with its
- * event, the provider is asked outside the transaction, and the outcome is written with its own
- * event. A refusal is an event too. A send retried with the same idempotency key is answered from
+ * event, and the outcome is written with its own event. AI and assigned-handyman delivery holds
+ * transfer locks through provider IO so ownership cannot change between authorization and send;
+ * other delivery releases its authorization transaction before IO to keep pending-notice reads
+ * available. A refusal is an event too. A send retried with the same idempotency key is answered from
  * the record and never sent twice: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
  * what went. The one gap this leaves is a process that dies between the provider's answer and the
