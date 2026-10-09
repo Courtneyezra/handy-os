@@ -250,7 +250,6 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
                     />
                   ) : null}
                   <span>{material.name}</span>
-                  {material.unitCostPence != null && <span>{formatPence(material.unitCostPence)} each</span>}
                   {material.quantity !== null && (
                     <span>{`${material.quantity}${material.unit ? ` ${material.unit}` : ''}`}</span>
                   )}
