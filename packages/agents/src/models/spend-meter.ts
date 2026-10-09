@@ -138,8 +138,9 @@ const count = (n: unknown): number => {
 };
 
 /**
- * Count one model call. Never throws: the meter must not be what fails the call it counts. A no-op
- * in a process that did not switch the meter on.
+ * Count one model call; missing or unusable token usage is unpriced. Metering failures are
+ * swallowed, but an opt-in provider guard may throw after recording to stop further requests.
+ * A no-op in a process that did not switch the meter on.
  */
 export function noteModelCall(call: {
   provider: MeteredProvider;

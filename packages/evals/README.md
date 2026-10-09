@@ -102,8 +102,7 @@ reported and never the exit code. All fifteen are `capability` today.
 
 ## The spend cap and the run lock
 
-The on-demand V1 quality runner (`pnpm evals:quality`, documented in `tools/v1/README.md`) starts
-through `beginGuard` and is held to three rules:
+The shared `beginGuard` contract provides three default rules:
 
 - **£5 a run** unless raised with `--max-run-gbp`. A run projected over it does not start; a run that
   passes it stops, keeping what it has.
@@ -115,6 +114,10 @@ through `beginGuard` and is held to three rules:
 
 Only a flag on the run itself raises a cap or lifts the lock. Nothing left in a shell or an environment
 loosens a later run. A run the cap or the lock refused or stopped exits 3.
+
+The [on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses
+`beginGuard` with a tighter run cap and exposes none of these override flags; its guide owns
+the command, accounting and retained-results contract.
 
 ## V1 coverage and remaining gaps
 

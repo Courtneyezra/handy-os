@@ -46,8 +46,9 @@ call bridge, which is `packages/comms`'s.
 ## No model is called by a check
 
 Every test drives the desk through the stub door or a scripted client. No key is read and no
-provider is named until a call is made, so the suite runs with no credentials. A live run, when one
-exists, starts through the spend guard (`packages/evals/README.md`).
+provider is named until a call is made, so the suite runs with no credentials. The
+[on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses the production
+model layer under the [shared spend guard](../evals/README.md#the-spend-cap-and-the-run-lock).
 
 Most of this package was lifted from `handyservices-app`: see
 [`docs/desk-lift-provenance.md`](../../docs/desk-lift-provenance.md).

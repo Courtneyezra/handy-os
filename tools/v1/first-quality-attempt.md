@@ -14,7 +14,6 @@ still required once the intended model credential/route is provided by Firstmate
 
 Reviewed outliers: none exist yet because no scenario ran. Task/category/time accuracy, scoping
 question count, Ben handover and price/pay differences are **not measured**. No missing metric is
-reported as zero error or success. The 25-scenario source itself has only two numerical time
-references and no numerical customer-price or handyman-pay references; founder/Ben comparison
-figures, or an explicit decision on their exclusion, remain needed for numerical accuracy claims.
+reported as zero error or success. The [source classification and review limits](README.md#source-classification-and-review-limits)
+define which reference comparisons remain unavailable.
 Scripted and PostgreSQL checks prove service paths and contention, not model judgement or bank delivery.

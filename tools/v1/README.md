@@ -53,8 +53,9 @@ This runner tightens the default £5/run cap to US$5 (£3.90 at the spend meter'
 The runner offers no cap override or parallel bypass. `EVAL_SPEND_DIR` has its existing meaning;
 leave it at the machine's shared location outside isolated guard tests. Every actual provider
 call is booked from the existing spend meter immediately after it, even when its schema fails.
-The next call cannot start after a cap, a model failure or an unpriced call. The estimate before
-starting is 15p/scoped-job scenario; actual metered costs determine when to stop. An in-flight call can
+The next provider call cannot start after a cap or an accounting failure. A failed final model
+result stops the run; a priced gateway failure may use the production standby within the cap.
+The estimate before starting is 15p/scoped-job scenario; actual metered costs determine when to stop. An in-flight call can
 reach the cap before its usage is known, as in the existing guard contract. No raised cap is assumed.
 Six customer turns bound each scenario; fixed follow-up replies disclose no new knowledge and
 allow circular questions to exercise the production handover. This is a fixed stress set, not a
