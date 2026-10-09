@@ -11,6 +11,7 @@ export interface EnquiryLocation {
   longitude: number;
 }
 export interface EnquiryWork {
+  lineId: string;
   title: string;
   detail?: string | null;
   assumptions?: readonly string[];
@@ -190,6 +191,7 @@ export async function projectEnquiry(
         ...(job.scope as Record<string, unknown>),
         summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
         lines: work.map((line) => ({
+          lineId: line.lineId,
           title: line.title,
           detail: line.detail ?? null,
           assumptions: line.assumptions ?? [],

@@ -37,6 +37,7 @@ async function enquiry() {
   const project = (
     lines = [
       {
+        lineId: 'tap',
         title: 'Repair the kitchen tap',
         detail: 'Customer supplies the tap',
         assumptions: ['isolation works'],
@@ -98,7 +99,12 @@ it('refuses an address at a different postcode and never projects another busine
   await project();
   expect(await withBusiness(t.db, businesses.first, (scope) => serviceAddressOf(scope, jobId))).toBeNull();
   await withBusiness(t.db, businesses.second, (scope) =>
-    projectEnquiry(scope, { jobId, file, by: BY, lines: [{ title: 'Wrong business title' }] }),
+    projectEnquiry(scope, {
+      jobId,
+      file,
+      by: BY,
+      lines: [{ lineId: 'wrong', title: 'Wrong business title' }],
+    }),
   );
   expect(await withBusiness(t.db, businesses.second, (scope) => serviceAddressOf(scope, jobId))).toBeNull();
   const [objective] = await t.admin<{ title: string }>(

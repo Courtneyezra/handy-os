@@ -152,7 +152,7 @@ export async function loadJobs(
       ? draft.lines
           .map((line) => {
             const original = projectedLines.find(
-              (item: unknown) => text(field(item, 'title')) === line.description,
+              (item: unknown) => text(field(item, 'lineId')) === line.lineKey,
             );
             return [line.description, text(field(original, 'detail'))].filter(Boolean).join(': ');
           })
