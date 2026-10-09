@@ -48,7 +48,8 @@ other scenarios carry only the textual evidence the source supplied: no fabricat
 or description is treated as known. This is not evidence of live provider delivery or vision
 accuracy across all 25 cases.
 
-The existing `beginGuard` owns the machine-wide run lock and £5/run, £20/rolling-24-hour ledger.
+The existing `beginGuard` owns the machine-wide run lock and £20/rolling-24-hour ledger.
+This runner tightens the default £5/run cap to US$5 (£3.90 at the spend meter's fixed 0.78 FX).
 The runner offers no cap override or parallel bypass. `EVAL_SPEND_DIR` has its existing meaning;
 leave it at the machine's shared location outside isolated guard tests. Every actual provider
 call is booked from the existing spend meter immediately after it, even when its schema fails.

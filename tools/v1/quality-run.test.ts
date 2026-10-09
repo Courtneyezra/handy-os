@@ -109,7 +109,7 @@ it('spend stop preserves results, releases the lock, and never starts the next s
     scenarios: QUALITY_SCENARIOS.slice(0, 2),
     drive: async (_s, g) => {
       driven++;
-      g.add(500);
+      g.add(390);
       return observed;
     },
     save: () => {},
@@ -118,10 +118,11 @@ it('spend stop preserves results, releases the lock, and never starts the next s
     status: 'spend_stopped',
     completed: 1,
     passed: false,
-    spentPence: 500,
+    spentPence: 390,
   });
   expect(result.exitCode).toBe(3);
   expect(driven).toBe(1);
+  expect(readLedger(location)[0]).toMatchObject({ runCapPence: 390, dayCapPence: 2000 });
   expect(readLedger(location).at(-1)).toMatchObject({ t: 'end', outcome: 'spend_stopped' });
   const next = SpendGuard.begin({
     runId: 'next',
