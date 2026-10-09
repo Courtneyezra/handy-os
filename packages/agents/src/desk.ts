@@ -1073,27 +1073,6 @@ export class Desk implements DeskLike {
       );
     }
 
-    // Unsupported voice notes and unreadable media never become invented facts or an empty reply.
-    // A routed job stays with its handyman; picker-only passes must not send this line.
-    if (
-      !ctx.pickerOnly &&
-      (turn.unopened?.length || ((turn.mediaFailed ?? 0) > 0 && !turn.media.some((media) => media.path)))
-    ) {
-      const kind = turn.unopened?.includes('voice note')
-        ? 'voice_note_unavailable'
-        : 'customer_media_unavailable';
-      const line = await this.line(kind);
-      const base = this.nothing(
-        file,
-        party.personId,
-        runId,
-        calls,
-        'customer attachment could not be read',
-        'hold',
-      );
-      return this.offerLineAlone(file, party, turn, ctx, line, base);
-    }
-
     if (
       turn.media.length &&
       !coveredByReply(file, turn) &&
@@ -1244,6 +1223,22 @@ export class Desk implements DeskLike {
         'not a date change the picker answers: the turn stays with the assigned handyman',
       );
 
+    const attachmentLine =
+      turn.unopened?.length || ((turn.mediaFailed ?? 0) > 0 && !turn.media.some((media) => media.path))
+        ? await this.line(
+            turn.unopened?.includes('voice note') ? 'voice_note_unavailable' : 'customer_media_unavailable',
+          )
+        : null;
+    if (attachmentLine && !turn.body.trim())
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        attachmentLine,
+        this.nothing(file, party.personId, runId, calls, 'customer attachment could not be read', 'hold'),
+      );
+
     // The call offer (rulings 250, 258, 259), only while call-first is switched on: an offer
     // standing on the conversation is read against this turn in code. A decline is recorded before
     // any lane runs, so Scoping scopes from photos on this very turn.
@@ -1328,13 +1323,15 @@ export class Desk implements DeskLike {
           lateAck: lateAck?.(opensWithWaitAck(body)) ?? null,
           ask: askLine,
         }).map((l) => l.text),
+        attachmentLine?.text,
       ]
         .filter(Boolean)
         .join('\n\n');
-      return signedOff && !afterLine && !askLine ? `${joined}\n${SIGN_OFF_LINES}` : joined;
+      return signedOff && !afterLine && !askLine && !attachmentLine ? `${joined}\n${SIGN_OFF_LINES}` : joined;
     };
     const sentLines = (own: string | null) => [
       ...fixedLines,
+      ...(attachmentLine ? [attachmentLine] : []),
       ...(afterLine ? [afterLine] : []),
       ...(lateAck ? [lateAck(own !== null && opensWithWaitAck(own))] : []),
       ...(askLine && !fixedLineOnly ? [askLine] : []),
@@ -1881,6 +1878,23 @@ export class Desk implements DeskLike {
               );
             }
             if (unanswered.length) held = true;
+            if (attachmentLine)
+              return this.offerLineAlone(
+                file,
+                party,
+                turn,
+                ctx,
+                attachmentLine,
+                this.silentOnHold(
+                  file,
+                  party.personId,
+                  runId,
+                  calls,
+                  composerCalls,
+                  summarise(route, specialists),
+                  held,
+                ),
+              );
             return this.silentOnHold(
               file,
               party.personId,
@@ -1938,6 +1952,11 @@ export class Desk implements DeskLike {
           }
         }
       }
+    }
+
+    if (fixedLineOnly && attachmentLine) {
+      for (const line of fixedLines) line.text = writtenWords(line.text);
+      reply = `${writtenWords(reply!)}\n\n${attachmentLine.text}`;
     }
 
     const summary = summarise(route, specialists);
@@ -2017,9 +2036,9 @@ export class Desk implements DeskLike {
             ? 'they have already rung us'
             : 'a call is offered only by the desk’s own line, once the job is described';
     const withOneThing = (g: GuardOutcome, text: string): GuardOutcome => {
-      const n = scopingQuestionCount(text);
       const failures = [...g.failures];
-      const own = fixedLines.reduce((t, f) => t.split(f.text).join(' '), text);
+      const own = sentLines(text).reduce((t, f) => t.split(f.text).join(' '), text);
+      const n = scopingQuestionCount(own);
       if (quietTurn && scopingQuestionCount(own) > 0)
         failures.push(
           `an acknowledgement only, no question: they have ${quietWhy}, so ask them nothing and use no question mark`,
@@ -2056,11 +2075,14 @@ export class Desk implements DeskLike {
         own,
         render(choice.channel, own, { name: party.name, verbatim: signedWords(own) }).bubbles,
       );
-      const appended = appendedLines({
-        after: afterLine,
-        lateAck: lateAck?.(opensWithWaitAck(own)) ?? null,
-        ask: askLine,
-      });
+      const appended = [
+        ...appendedLines({
+          after: afterLine,
+          lateAck: lateAck?.(opensWithWaitAck(own)) ?? null,
+          ask: askLine,
+        }),
+        ...(attachmentLine ? [attachmentLine] : []),
+      ];
       if (!appended.length) return brief;
       if (brief.channel === 'sms')
         return { ...brief, charBudget: Math.max(0, brief.charBudget - appendedChars(appended)) };

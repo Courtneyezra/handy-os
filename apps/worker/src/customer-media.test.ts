@@ -15,7 +15,13 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { openCaseFileOf, listOpenExceptions, resolveException, saveCaseFile } from '@handy-os/desk';
+import {
+  DEFAULT_FIXED_LINES,
+  openCaseFileOf,
+  listOpenExceptions,
+  resolveException,
+  saveCaseFile,
+} from '@handy-os/desk';
 import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
 import { workDeskQueue } from './desk-worker';
@@ -188,6 +194,65 @@ it('keeps an unsupported voice note visible and sends the honest fallback once, 
     unopened: ['voice note'],
   });
 });
+
+it.each([
+  { text: 'Please refund £50', exception: 'refund', mediaType: 'audio/ogg', burst: false },
+  { text: 'Can you service my gas boiler?', exception: 'regulated', mediaType: 'image/jpeg', burst: false },
+  { text: 'Please refund £50', exception: 'refund', mediaType: 'application/pdf', burst: true },
+])(
+  'handles $exception text before the attachment fallback ($mediaType, burst=$burst)',
+  async ({ text, exception, mediaType, burst }) => {
+    const received = await arrive(
+      burst ? [] : [{ contentType: mediaType, ref: `unavailable-${randomUUID()}` }],
+      text,
+    );
+    if (burst) await arrive([{ contentType: mediaType, ref: 'unsupported' }], '', received.phone);
+    const providers = createFakeProviders();
+    const notify = vi.fn(async () => {});
+    const client = new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: exception === 'refund' ? 'complaint_refund_trust' : 'regulated_work',
+          asks: [
+            { intent: exception === 'refund' ? 'complaint_refund_trust' : 'regulated_work', words: text },
+          ],
+          exception,
+        }),
+    });
+    await workDeskQueue(t.db, seeded.first, {
+      providers,
+      now: () => NOW,
+      quietMs: 0,
+      media: {
+        store: memoryObjectStore({ durability: 'stored' }),
+        provider: {
+          read: async () => {
+            throw new Error('unavailable');
+          },
+        },
+      },
+      desk: { client, notify },
+    });
+    const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+    const reply = sent.map((message) => message.body).join('\n');
+    expect(reply).toContain(DEFAULT_FIXED_LINES[exception === 'refund' ? 'refund' : 'gas'].split('\n')[0]);
+    const fallback = mediaType === 'audio/ogg' ? 'listen to voice notes' : 'couldn’t open';
+    expect(reply.split(fallback)).toHaveLength(2);
+    const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+    if (exception === 'refund') {
+      expect(held!.file.held.some((item) => item.exception === 'refund')).toBe(true);
+      expect(
+        (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
+          (item) => item.reason === 'refund' && item.conversationId === held!.conversationId,
+        ),
+      ).toBe(true);
+    } else {
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'regulated_work', lineSent: true }),
+      );
+    }
+  },
+);
 
 it('copies media before routing an accepted job to its handyman and sends no desk reply', async () => {
   await withBusiness(t.db, seeded.first, async (scope) => {
