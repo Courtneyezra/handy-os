@@ -61,7 +61,12 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
   };
   const objects = s3ObjectStore({ ...config.objectStorage, ...fetched });
   const documents = documentStoreFromObjectStore(objects);
-  const media = { store: objects, provider: createTwilioCustomerMediaProvider(twilio) };
+  const media = {
+    store: objects,
+    provider: createTwilioCustomerMediaProvider(twilio),
+    onFailure: (about: { turnId: string; documentId: string; stage: string; status?: number }) =>
+      reportFailure({ about: 'customer media import', ...about }, new Error('customer media copy failed')),
+  };
   const transcriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...fetched,

@@ -77,19 +77,24 @@ describe('the customer media copy', () => {
     expect(events).toEqual([{ payload: { durability: 'stored' } }]);
   });
 
-  it.each(['download', 'validation', 'copy-verification'])(
+  it.each(['storage', 'download', 'validation', 'put', 'verification'])(
     'leaves a %s failure as an unreadable provider pointer',
     async (failure) => {
       const turn = await arrival('video/mp4');
-      const store = memoryObjectStore({ durability: 'stored' });
+      const store = memoryObjectStore({ durability: failure === 'storage' ? 'local_only' : 'stored' });
+      const onFailure = vi.fn();
       const provider = {
         read: async () => {
           if (failure === 'download') throw new Error('provider unavailable');
           return { bytes: failure === 'validation' ? png : mp4, contentType: 'video/mp4' };
         },
       };
-      if (failure === 'copy-verification') store.get = async () => ({ bytes: png, contentType: 'video/mp4' });
-      await storeCustomerTurnMedia(t.db, seeded.first, turn.turnId, { store, provider });
+      if (failure === 'put')
+        store.put = async () => {
+          throw new Error('secret provider URL and credentials');
+        };
+      if (failure === 'verification') store.get = async () => ({ bytes: png, contentType: 'video/mp4' });
+      await storeCustomerTurnMedia(t.db, seeded.first, turn.turnId, { store, provider, onFailure });
       const docs = await t.admin<{ durability: string; storage_key: string; content_hash: string | null }>(
         `select d.durability, d.storage_key, d.content_hash from documents d join turns t on t.business_id=d.business_id and t.media ? d.id::text where t.id=$1`,
         [turn.turnId],
@@ -97,6 +102,11 @@ describe('the customer media copy', () => {
       expect(docs).toHaveLength(1);
       expect(docs[0]).toMatchObject({ durability: 'local_only', content_hash: null });
       expect(docs[0]!.storage_key).toMatch(/^provider\//);
+      expect(onFailure).toHaveBeenCalledExactlyOnceWith({
+        turnId: turn.turnId,
+        documentId: expect.any(String),
+        stage: failure,
+      });
     },
   );
 });

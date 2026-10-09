@@ -20,7 +20,8 @@ under these names, the first four required together:
 | `FILE_STORE_REGION`            | Bucket region for Hetzner; `auto` for Cloudflare R2 (the default)          |
 
 Inbound customer WhatsApp photos and videos are copied by the worker before the desk reads or
-routes the turn. The signed webhook records the provider ids; the worker downloads from the
+routes the turn, inline rather than through a separate media queue job. The signed webhook records
+the provider ids; the worker downloads from the
 configured account's [Twilio Media API](https://www.twilio.com/docs/messaging/api/media-resource),
 never a URL from the message. Credentials are sent only to the Twilio API, and supported HTTPS
 CDN redirects are fetched without them. Downloads time out after 30 seconds and stop at 16 MiB;
@@ -45,6 +46,15 @@ thread so he can choose how to follow up himself. Readable text accompanying an 
 continues through the existing subject handling, including refund, complaint and regulated-work holds
 and notifications, before the attachment fallback is added. A customer who sends no photo follows
 the existing text journey.
+
+A `customer_media_review` exception alone does not establish a copy failure: stored media can
+still require Ben's review. Worker logs report `about: "customer media import"` with the turn and
+document ids and the failed stage (`storage`, `download`, `validation`, `put`, or `verification`).
+Download HTTP failures also include the status. Logs omit provider URLs, response bodies and
+credentials. For download failures check the worker's `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
+for put or verification failures check its `OBJECT_STORAGE_*` settings in
+[deploy.md](deploy.md#accounts-and-variables) and bucket read/write permissions.
+
 The scripted `customer-photo-video-readable` V1 journey proves storage and job binding, with API
 regressions proving authorized readable objects and existing media components rendering videos.
 Its video fixture is a synthetic MP4 header, not a playback sample.

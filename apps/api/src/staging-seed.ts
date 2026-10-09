@@ -8,6 +8,8 @@ import {
   type Role,
 } from '@handy-os/contracts';
 import { assignRole, linkLogin } from '@handy-os/identity';
+import { setContractorProfile } from '@handy-os/orchestration';
+import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 
 const demos: readonly [string, Role][] = [
@@ -58,6 +60,54 @@ export async function seedStaging(
       const subject = subjects[`STAGING_CLERK_${role.toUpperCase()}_SUBJECT`];
       if (subject && role !== 'customer')
         await linkLogin(scope, { partyId: id, provider: 'clerk', subject, by });
+      if (role === 'contractor') {
+        const [profile] = await scope.tx
+          .select({ id: schema.contractorProfiles.id })
+          .from(schema.contractorProfiles)
+          .where(
+            and(
+              eq(schema.contractorProfiles.businessId, scope.businessId),
+              eq(schema.contractorProfiles.partyId, id),
+            ),
+          );
+        if (!profile)
+          await setContractorProfile(scope, {
+            partyId: id,
+            // Matcher's quote fallback strips `_minor`; these are its exact skill names.
+            skills: [
+              'plumbing',
+              'carpentry',
+              'mounting',
+              'tv_mounting',
+              'general_repairs',
+              'general_fixing',
+              'flat_pack',
+            ],
+            base: { latitude: 52.9548, longitude: -1.1581 },
+            radiusMiles: 30,
+            by,
+          });
+        const days = await scope.tx
+          .select({ dayOfWeek: schema.availabilityPatterns.dayOfWeek })
+          .from(schema.availabilityPatterns)
+          .where(
+            and(
+              eq(schema.availabilityPatterns.businessId, scope.businessId),
+              eq(schema.availabilityPatterns.partyId, id),
+            ),
+          );
+        for (const dayOfWeek of [1, 2, 3, 4, 5]) {
+          if (days.some((day) => day.dayOfWeek === dayOfWeek)) continue;
+          await setStandingDay(scope, {
+            partyId: id,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '17:00',
+            isActive: true,
+            by,
+          });
+        }
+      }
     }
   });
 }
