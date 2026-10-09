@@ -1,0 +1,306 @@
+/** Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved acknowledgement. */
+import { randomUUID } from 'node:crypto';
+import { readCompletedCall, type ModelClient } from '@handy-os/agents';
+import {
+  callFile,
+  confirmedBenFacts,
+  conversationControl,
+  liveJobsOf,
+  sendMessage,
+  type Providers,
+} from '@handy-os/comms';
+import { APPROVED_TEMPLATES, systemActor, type BenCallFacts } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import {
+  factFor,
+  answered,
+  ask,
+  askedUnanswered,
+  regulatedMatch,
+  fullPostcodeIn,
+  landPersonMessage,
+  noteScopingBegun,
+  openCaseFileOf,
+  raiseException,
+  resolveException,
+  recordFact,
+  recordRun,
+  saveCaseFile,
+  setStage,
+  type ModelCallRecord,
+} from '@handy-os/desk';
+import { confirmPartyName } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
+import type { IntakeOutcome } from './desk-intake';
+
+const ACTOR = systemActor('call_bridge');
+const LEASE_MS = 5 * 60_000;
+const keyFor = (id: string) => `call_record:${id}:post_call_decided`;
+
+export async function handleCallTurn(
+  db: Database,
+  context: BusinessContext,
+  turnId: string,
+  deps: { client: ModelClient; providers: Providers; now: () => Date },
+): Promise<IntakeOutcome | null> {
+  const prepared = await withBusiness(db, context, async (scope) => {
+    const [turn] = await scope.tx
+      .select()
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    if (!turn || turn.channel !== 'call' || turn.direction !== 'inbound') return null;
+    const [bridge] = await scope.tx
+      .select()
+      .from(schema.bridgeCalls)
+      .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
+    if (!bridge || bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) return null;
+    // Call facts never take a customer's contact back from the handyman who accepted their job.
+    if ((await liveJobsOf(scope, bridge.customerPartyId)).length) return null;
+    const held = await callFile(scope, bridge);
+    if (!held) return null;
+    if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
+      return { outcome: 'skipped' as const, reason: 'already_handled' as const };
+    if (bridge.status !== 'completed' || !turn.body.trim()) {
+      await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+      return { outcome: 'skipped' as const, reason: 'call' as const };
+    }
+    const wait = held.file.waits?.find((w) => w.partyId === held.partyId);
+    if (wait?.handedAt && Date.parse(wait.handedAt) + LEASE_MS > deps.now().getTime())
+      return { outcome: 'waiting' as const, until: new Date(Date.parse(wait.handedAt) + LEASE_MS) };
+    if (wait && wait.channel !== 'call')
+      return { outcome: 'waiting' as const, until: new Date(deps.now().getTime() + 1000) };
+    const holder = randomUUID();
+    held.file.waits = (held.file.waits ?? []).filter((w) => w !== wait);
+    held.file.waits.push({
+      partyId: held.partyId,
+      channel: 'call',
+      turnIds: [turnId],
+      dueAt: deps.now().toISOString(),
+      holder,
+      handedAt: deps.now().toISOString(),
+    });
+    const saved = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+    return {
+      held: saved,
+      bridge,
+      holder,
+      transcript: turn.body,
+      manual: confirmedBenFacts(saved, bridge.id),
+    };
+  });
+  if (!prepared) return null;
+  if (prepared.outcome) return prepared;
+  let { held } = prepared;
+  const { bridge, holder } = prepared;
+  const runId = `post-call:${bridge.id}`;
+  try {
+    const cached = factFor(held.file, keyFor(bridge.id));
+    let facts: BenCallFacts | null =
+      prepared.manual ?? (cached ? (JSON.parse(cached.value) as BenCallFacts) : null);
+    let calls: ModelCallRecord[] = [];
+    if (!facts) ({ facts, calls } = await readCompletedCall(deps.client, prepared.transcript));
+    const clear =
+      facts?.fit === 'clear' &&
+      !!fullPostcodeIn(facts.postcode) &&
+      facts.name !== 'Unknown' &&
+      facts.job !== 'Unknown' &&
+      !regulatedMatch(facts.job);
+    // Save the reading before the send: a crash after acknowledgement reuses these facts and the same gate key.
+    if (!cached && facts) {
+      const recorded = recordFact(held.file, {
+        key: keyFor(bridge.id),
+        value: JSON.stringify(facts),
+        source: { kind: 'customer_record', customerId: held.partyId, field: `call:${bridge.id}` },
+        by: ACTOR,
+      });
+      if (!recorded.ok) throw new Error(recorded.reason);
+    }
+    if (clear && facts) {
+      for (const [key, value] of [
+        ['customer_name', facts.name],
+        ['location', fullPostcodeIn(facts.postcode)!],
+        ['job_type', facts.job],
+      ] as const) {
+        if (
+          held.file.facts.some(
+            (f) =>
+              f.key === key &&
+              f.source.kind === 'thread' &&
+              f.source.turnId === turnId &&
+              f.source.callConfirmed,
+          )
+        )
+          continue;
+        const recorded = recordFact(held.file, {
+          key,
+          value,
+          source: { kind: 'thread', turnId, callConfirmed: true },
+          by: ACTOR,
+        });
+        if (!recorded.ok) throw new Error(recorded.reason);
+      }
+      held.file.parties[0]!.name = facts.name;
+      answered(held.file, 'job', { now: deps.now });
+      answered(held.file, 'postcode', { now: deps.now });
+    }
+    if (calls.length)
+      recordRun(held.file, {
+        runId,
+        turnId,
+        kind: 'turn',
+        decision: clear ? 'send' : 'hold',
+        calls,
+        tools: [],
+        summary: 'Completed call fit check',
+        failures: [],
+      });
+    held = await withBusiness(db, context, async (scope) => {
+      if (clear && facts)
+        await confirmPartyName(scope, {
+          partyId: held.partyId,
+          name: facts.name,
+          by: ACTOR,
+          idempotencyKey: `call-name:${bridge.id}:${held.revision}`,
+        });
+      return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
+    });
+    if (!clear || !facts) {
+      await withBusiness(db, context, async (scope) => {
+        await raiseException(scope, {
+          kind: 'held',
+          reason: facts?.fit === 'not_fit' ? 'call_not_fit' : 'call_fit_uncertain',
+          context: {},
+          key: `call_fit:${bridge.id}`,
+          jobId: held.jobId,
+          conversationId: held.conversationId,
+          by: ACTOR,
+          at: deps.now(),
+        });
+        held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
+        await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+      });
+      return { outcome: 'skipped', reason: 'call' };
+    }
+    const control = await withBusiness(db, context, (scope) =>
+      conversationControl(scope, held.conversationId),
+    );
+    const superseded = held.file.turns.some(
+      (t) => t.direction === 'outbound' && Date.parse(t.at) > (bridge.endedAt ?? bridge.occurredAt).getTime(),
+    );
+    const body = APPROVED_TEMPLATES.post_call_followup_v1!.body.replace('{{1}}', facts.name).replace(
+      '{{2}}',
+      facts.job,
+    );
+    // A newer reply already followed this call (ruling 218); do not append a stale "just now" acknowledgement.
+    const sent =
+      control.control === 'human' || superseded
+        ? null
+        : await sendMessage(
+            db,
+            context,
+            {
+              sender: 'system.call_bridge',
+              approver: ACTOR,
+              toPartyId: held.partyId,
+              body,
+              template: { id: 'post_call_followup_v1', variables: { '1': facts.name, '2': facts.job } },
+              idempotencyKey: runId,
+              ...(held.jobId ? { jobId: held.jobId } : {}),
+            },
+            { providers: deps.providers, now: deps.now },
+          );
+    if (sent && (sent.outcome === 'pending' || sent.outcome === 'failed'))
+      throw new Error('post-call acknowledgement not delivered');
+    await withBusiness(db, context, async (scope) => {
+      if (
+        sent?.outcome === 'sent' &&
+        !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
+      ) {
+        const phone = held.file.parties[0]!.channels.find(
+          (channel) => channel.kind === 'sms' || channel.kind === 'call',
+        );
+        if (phone)
+          held.file.parties[0]!.channels.push({
+            kind: sent.channel,
+            address: phone.address,
+            lastInboundAt: null,
+          });
+      }
+      if (sent?.outcome === 'sent' && !held.file.turns.some((t) => t.id === sent.turnId)) {
+        const landed = landPersonMessage(
+          {
+            file: held.file,
+            partyId: held.partyId,
+            approver: ACTOR,
+            channel: sent.channel,
+            window: { state: 'open', reason: 'approved post-call template', opensUntil: null },
+            bubbles: [{ text: sent.duplicate ? sent.body : body, gapMs: 0 }],
+            turnId: sent.turnId,
+            sendId: runId,
+          },
+          { now: deps.now },
+        );
+        if (!landed.ok) throw new Error(landed.reason);
+        if (!askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
+        const send = held.file.sends.find((s) => s.turnId === sent.turnId);
+        if (send) send.templateId = APPROVED_TEMPLATES.post_call_followup_v1!.id;
+      }
+      if (sent?.outcome === 'refused' || control.control === 'human')
+        await raiseException(scope, {
+          kind: 'held',
+          reason: 'post_call_follow_up_waiting',
+          context: {},
+          key: `post_call_follow_up:${bridge.id}`,
+          jobId: held.jobId,
+          conversationId: held.conversationId,
+          by: ACTOR,
+          at: deps.now(),
+        });
+      else {
+        await resolveException(scope, {
+          key: `call_fit:${bridge.id}`,
+          resolution: 'cleared',
+          by: ACTOR,
+          at: deps.now(),
+        });
+        await resolveException(scope, {
+          key: `post_call_follow_up:${bridge.id}`,
+          resolution: 'cleared',
+          by: ACTOR,
+          at: deps.now(),
+        });
+        await resolveException(scope, {
+          key: `call_handoff:${bridge.id}`,
+          resolution: 'cleared',
+          by: ACTOR,
+          at: deps.now(),
+        });
+        setStage(held.file, 'scoping', 'confirmed call handed to scoping', { now: deps.now });
+        held.file.turns.find((t) => t.id === turnId)!.handledBy = runId;
+      }
+      held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
+      const saved = await saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
+      if (sent?.outcome === 'sent' || superseded) await noteScopingBegun(scope, saved, ACTOR);
+    });
+    return { outcome: 'skipped', reason: 'call' };
+  } catch (error) {
+    await withBusiness(db, context, async (scope) => {
+      await raiseException(scope, {
+        kind: 'held',
+        reason: 'call_handoff_failed',
+        context: {},
+        key: `call_handoff:${bridge.id}`,
+        jobId: held.jobId,
+        conversationId: held.conversationId,
+        by: ACTOR,
+        at: deps.now(),
+      });
+      const current = await openCaseFileOf(scope, held.partyId);
+      if (current?.file.waits?.some((w) => w.holder === holder)) {
+        current.file.waits = current.file.waits.filter((w) => w.holder !== holder);
+        await saveCaseFile(scope, current, { by: ACTOR, now: deps.now() });
+      }
+    });
+    throw error;
+  }
+}

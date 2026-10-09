@@ -15,6 +15,8 @@
  */
 import {
   closeHeldTurn,
+  readBenCalls,
+  confirmBenCallFacts,
   placeAssignedCall,
   readHandymanThread,
   routeHeldTurn,
@@ -27,6 +29,7 @@ import {
 } from '@handy-os/comms';
 import {
   API_ROUTES,
+  BenCallFacts,
   HandymanMessageRequest,
   JobReceiptRequest,
   OfferRespondRequest,
@@ -396,6 +399,7 @@ export function createApp({
       }
     });
   }
+  serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
@@ -518,7 +522,9 @@ export function createApp({
   });
 
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
-  const servePost = <K extends 'resolveException' | 'reassignException' | 'openingBalances'>(
+  const servePost = <
+    K extends 'resolveException' | 'reassignException' | 'openingBalances' | 'deskCallFacts',
+  >(
     key: K,
     act: (ask: {
       principal: Principal;
@@ -546,6 +552,20 @@ export function createApp({
     });
   };
 
+  servePost('deskCallFacts', async ({ principal, params, body, now }) => {
+    if (!isUuid(params.bridgeId)) throw new DeskActionError(404, 'not_found');
+    const answer = await withBusiness(auth.db, principal, (scope) =>
+      confirmBenCallFacts(
+        scope,
+        params.bridgeId!,
+        BenCallFacts.parse(body),
+        partyActor(principal.partyId),
+        now,
+      ),
+    );
+    if (!answer) throw new DeskActionError(400, 'bad_request');
+    return answer;
+  });
   servePost('openingBalances', async ({ principal, body, now }) => {
     const input = body as { dryRun: boolean; invoiceId?: string };
     if (!payments || !notices) throw new DeskActionError(503, 'payments_not_configured');

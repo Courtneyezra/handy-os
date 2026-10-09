@@ -154,6 +154,8 @@ describe('the V1 journeys', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
+        'ben-call-facts-to-scoping',
+        'ben-call-missing-transcript',
         'ben-manual-quote-to-deposit',
         'accepted-offer-contact-and-review',
         'cold-window-handyman-notice',

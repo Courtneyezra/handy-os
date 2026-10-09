@@ -144,3 +144,10 @@ or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and th
 change is covered by `date-change`, including the free move, the £15 invoice fee inside 24 hours (rulings 136, 230), and the assigned handyman notice (252).
 The offer-chain journey lets the first offer time out on the door's clock before the next handyman
 declines, so both the timed path and the refusal are played.
+
+The Ben-call journeys cover the V1 call-to-scoping handoff: the original empty call turn is settled,
+a ready transcript wakes the desk, confirmed name/postcode/job facts are consumed once, and the
+approved `post_call_followup_v1` acknowledgement follows a clear fit. Missing transcripts are visible
+in Ben's exceptions queue. Ben can confirm or correct live call facts and the fit in the desk;
+uncertain or unsuitable work sends no acknowledgement. Later customer messages reuse confirmed call
+facts rather than asking for the name, postcode or job again. These journeys use only synthetic calls.

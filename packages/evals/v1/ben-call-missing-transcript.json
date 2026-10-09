@@ -1,0 +1,30 @@
+{
+  "id": "ben-call-missing-transcript",
+  "title": "An answered call with a missing transcript is visible to Ben",
+  "kind": "regression",
+  "persona": {
+    "name": "Morgan Taylor",
+    "about": "An invented homeowner whose call recording supplies no words.",
+    "style": "Rings the business."
+  },
+  "stages": [
+    {
+      "id": "missing",
+      "title": "The missing call record waits for Ben",
+      "beats": [
+        {
+          "do": "inbound_call",
+          "transcript": null,
+          "checkpoints": [
+            {
+              "id": "visible",
+              "title": "Ben can see the call needing reconciliation and no follow-up was sent",
+              "replied": false,
+              "forBen": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1206,12 +1206,7 @@ async function rememberTranscript(
     ...(row.jobId ? { jobId: row.jobId } : {}),
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
-  if (
-    recording === 'untranscribed' &&
-    row.recording !== 'untranscribed' &&
-    (row.jobId || conversationId) &&
-    row.callId
-  )
+  if (!said && row.recording !== 'transcribed' && (row.jobId || conversationId) && row.callId)
     await raiseCallToReconcile(scope, {
       jobId: row.jobId,
       conversationId,

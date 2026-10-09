@@ -247,6 +247,7 @@ export const FACT_SOURCE: { [K in FactSource['kind']]: Census<Variant<FactSource
     kind: SOURCE_KIND,
     turnId: { kind: 'minted', why: 'a turn id' },
     carried: { kind: 'value', why: 'a flag' },
+    callConfirmed: { kind: 'value', why: 'live call facts confirmed for the handoff' },
   },
   quote_line: {
     kind: SOURCE_KIND,

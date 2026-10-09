@@ -29,6 +29,7 @@ import {
 } from '../lib/format';
 import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
@@ -626,6 +627,7 @@ export function DeskExceptions() {
     <div className="hs-stack hs-span">
       <DeskTabs />
       <OpeningInvoices />
+      <BenCalls />
       <p className="hs-ey">{longDateLabel(now)}</p>
       <PageTitle
         title="Needs you"

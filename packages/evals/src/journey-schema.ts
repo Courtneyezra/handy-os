@@ -159,7 +159,7 @@ export type Beat =
   /** The handyman rings the customer through the business number. */
   | (BeatBase & { do: 'handyman_call' })
   /** The customer rings the business number. */
-  | (BeatBase & { do: 'inbound_call' })
+  | (BeatBase & { do: 'inbound_call'; transcript?: string | null })
   | (BeatBase & { do: 'handyman_extra' })
   | (BeatBase & { do: 'pay_balance' })
   | (BeatBase & { do: 'ben_sign_off' });
@@ -464,6 +464,13 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         if (b.channel === 'sms' && Array.isArray(b.media) && b.media.length)
           problems.push(`${bat}: an SMS cannot carry media`);
       }
+      if (
+        b.do === 'inbound_call' &&
+        b.transcript !== undefined &&
+        b.transcript !== null &&
+        (typeof b.transcript !== 'string' || !b.transcript.trim())
+      )
+        problems.push(`${bat}: transcript must be words or null for a missing transcript`);
       if (b.do === 'ben_reply' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: ben_reply needs text`);
       if (

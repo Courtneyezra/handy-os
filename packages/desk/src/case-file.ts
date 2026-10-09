@@ -309,7 +309,12 @@ export type FactSource =
    * `carried` marks the location a customer's yes copied in from the carried postcode (answer 224): the
    * job's location, but never spoken back, since a yes is not the customer giving the address again (answer 220).
    */
-  | { kind: 'thread'; turnId: string; carried?: true }
+  | {
+      kind: 'thread';
+      turnId: string;
+      carried?: true;
+      /** Confirmed live call facts; supersedes asking the same question again. */ callConfirmed?: true;
+    }
   | { kind: 'quote_line'; quoteRef: string; line: string }
   | { kind: 'knowledge_base'; entryId: string }
   | { kind: 'customer_record'; customerId: string; field: string }
@@ -2020,7 +2025,11 @@ function factOnConversation(file: CaseFile, fact: Fact): boolean {
   if (fact.source.kind === 'thread') {
     const id = fact.source.turnId;
     const turn = file.turns.find((t) => t.id === id);
-    return !!turn && turn.direction === 'inbound' && turn.kind !== 'call_transcript';
+    return (
+      !!turn &&
+      turn.direction === 'inbound' &&
+      (turn.kind !== 'call_transcript' || fact.source.callConfirmed === true)
+    );
   }
   return fact.source.kind === 'media_description' || fact.source.kind === 'seed';
 }
@@ -2029,7 +2038,7 @@ function factOnConversation(file: CaseFile, fact: Fact): boolean {
  * The conversation has confirmed the job (`§nets` R11; answer 186, "the desk prepares the quote
  * once the conversation has confirmed the job ... never straight from a call alone"): the job type
  * standing on the file was recorded from a customer turn on the conversation. A job type read from a
- * call transcript waits until Scoping records a job_type fact from the customer's own message or a
+ * call transcript confirmed for the V1 handoff needs no repeated question. An unconfirmed transcript waits until Scoping records a job_type fact from the customer's own message or a
  * photo on the conversation, or their yes to the one confirmation question the desk asks them
  * (scoping-tools.ts `nextQuestion`; answer 201, "Ask the customer, once").
  */
