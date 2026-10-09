@@ -31,6 +31,11 @@ records `document.stored`. The turn's existing document ids and `document.job_at
 bind both files to the enquiry or accepted job. The desk and authorized handyman receive fresh read
 links from the existing job-sheet response, including customer videos on open offers.
 
+V1 media import is limited to WhatsApp. Email attachments remain in the email provider’s inbox;
+intake puts an “attachment received by email, open in the inbox” item on Ben’s desk, including
+unsupported attachments. Email media import is a follow-up. The readable email text continues
+through its existing handling, and the notice does not change customer contact after handover.
+
 V1 uses explicit Ben review of undescribed customer media rather than automated vision. The desk
 keeps a review item and carries no inferred dimensions or diagnosis. Download or validation failures
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a

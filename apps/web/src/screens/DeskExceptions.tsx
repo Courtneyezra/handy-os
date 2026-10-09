@@ -212,6 +212,12 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           stopped: 'The customer is waiting for a human call.',
           options: ['Call the customer', 'Mark it done after the call'],
         };
+      if (item.reason === 'email_attachment_inbox')
+        return {
+          happened: <p>attachment received by email, open in the inbox</p>,
+          stopped: 'Email attachments are not imported in V1. The customer’s message is still handled.',
+          options: ['Open the email in the inbox', 'Mark it done after reviewing the attachment'],
+        };
       if (item.reason === 'which_job' && item.turnId)
         return {
           happened: <HeldMessage turnId={item.turnId} now={now} />,

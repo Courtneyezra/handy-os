@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { listOpenExceptions, resolveException } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -377,6 +378,37 @@ describe('an inbound email', () => {
   };
   const take = (received: ReceivedEmail, business: SeededBusiness = seeded.first) =>
     receiveEmail(t.db, business, { emailId: received.id }, { email: providers.email, now });
+
+  it.each(['image/jpeg', 'video/mp4', 'application/pdf', 'audio/ogg'])(
+    'puts an email %s attachment on Ben’s desk for inbox review once',
+    async (contentType) => {
+      const received = email({
+        attachments: [{ id: randomUUID(), filename: 'fixture', contentType, size: 10000, inline: false }],
+      });
+      const result = await take(received);
+      if (result.outcome !== 'recorded') throw new Error('email was not recorded');
+      const key = `held:email_attachment_inbox:${result.turnId}`;
+      const items = await withBusiness(t.db, seeded.first, listOpenExceptions);
+      expect(items.filter((item) => item.key === key)).toEqual([
+        expect.objectContaining({
+          kind: 'held',
+          reason: 'email_attachment_inbox',
+          conversationId: result.conversationId,
+          assignee: 'desk',
+        }),
+      ]);
+      expect(
+        (await withBusiness(t.db, seeded.second, listOpenExceptions)).some((item) => item.key === key),
+      ).toBe(false);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        resolveException(scope, { key, resolution: 'checked', by: systemActor('test') }),
+      );
+      expect(await take(received)).toEqual({ outcome: 'duplicate' });
+      expect(
+        (await withBusiness(t.db, seeded.first, listOpenExceptions)).some((item) => item.key === key),
+      ).toBe(false);
+    },
+  );
 
   it('becomes a turn from a lower-cased address, with its thread kept so the reply stays on it', async () => {
     const received = email({

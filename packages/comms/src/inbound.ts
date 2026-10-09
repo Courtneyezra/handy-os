@@ -54,6 +54,7 @@ import {
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
+import { raiseException } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
@@ -444,6 +445,17 @@ export async function receiveEmail(
       media,
       at,
     });
+    if (media.length || skipped)
+      await raiseException(scope, {
+        kind: 'held',
+        key: `held:email_attachment_inbox:${turn.turnId}`,
+        reason: 'email_attachment_inbox',
+        jobId: null,
+        conversationId: turn.conversationId,
+        context: {},
+        by: INTAKE,
+        at,
+      });
     const references = (header(email, 'references') ?? '').split(/\s+/).filter(Boolean);
     await noteEmailThread(scope, {
       conversationId: turn.conversationId,
