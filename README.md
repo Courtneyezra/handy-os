@@ -910,6 +910,15 @@ lines and approved template copy, including its variables, retain their punctuat
 - A call is offered once the job is described, to someone who has not already spoken to a person (rulings 258 and 259). A quote of £300 or more can carry the offer to talk it through (ruling 250).
   Scheduled call options start on the hour and are phrased as “about 10am”; the reserved slot
   remains half an hour. Replies such as “about 10”, “10” and “10am” can select an offered time.
+  For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
+  during the call. After completion, the desk uses those confirmed facts or reads the transcript
+  and checks fit. A clear fit sends the approved `post_call_followup_v1` acknowledgement before
+  scoping continues, reusing the established facts. Only a human Ben follow-up after the call
+  suppresses that acknowledgement; automated replies do not. Missing or failed transcripts,
+  uncertain or unsuitable work, and blocked follow-up remain visible in Ben's exceptions queue.
+  Ben's confirmed facts can resume the handoff without a transcript. Human control pauses automated
+  follow-up, and handyman ownership prevents the acknowledgement and scoping handoff after takeover.
+  See [Ben's call controls](apps/web/README.md#bens-call-facts).
 - The handyman's presets stay: On my way, Running late, Arrived, Need access. He can also write, and the checks run first (ruling 262).
 - He sees the exact words she will get for a progress update before they send.
 - A blocked message tells him why, in plain words, and lets him repair it (S9).

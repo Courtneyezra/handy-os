@@ -28,7 +28,8 @@ the desk's queue, puts it on the person's conversation, and runs the desk with t
 it. The adapter from `OutboundGate` to `sendMessage` lives there too, because `sendMessage` takes
 the database and the business, which this package never opens. The gate keeps a send's words and
 fixed lines and hands them back on a retry, so a turn handed over again records the reply that went.
-`gate.ts` says the same. Nothing hosts the worker yet, so nothing runs outside a test.
+`gate.ts` says the same. The production worker hosts this loop; see the
+[deployment guide](../../docs/deploy.md).
 
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
 for the lane). The one exception is a date change on a booked job: when a `dateChange` reader is

@@ -451,10 +451,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ documentId: id.optional() }),
   },
-  /** A ready transcript wakes the desk after the original ringing turn was recorded. */
+  /** Completion wakes the desk even when live-confirmed facts have no transcript. */
   'turn.call_completed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   'turn.transcript_recorded': {
+    /** A ready transcript wakes the desk after the original ringing turn was recorded. */
     outbox: [DESK_INBOUND_TOPIC],
     subject: 'turns',
     version: 1,
