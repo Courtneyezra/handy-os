@@ -87,6 +87,7 @@ async function newJob(business: SeededBusiness = seeded.first): Promise<string> 
       id: objectiveId,
       businessId: scope.businessId,
       title: 'Tap and shelves',
+      propertyId: business.propertyId,
       requestedByPartyId: business.parties.customer,
     });
     await appendEvent(scope, {
@@ -101,6 +102,7 @@ async function newJob(business: SeededBusiness = seeded.first): Promise<string> 
       id: jobId,
       businessId: scope.businessId,
       objectiveId,
+      propertyId: business.propertyId,
       customerPartyId: business.parties.customer,
       stage: 'scoping',
     });
@@ -840,4 +842,33 @@ describe('from booked to done', () => {
       [],
     );
   });
+});
+
+it('requires a full service address before the handyman sets off', async () => {
+  const { jobId, versionId } = await quotedJob();
+  await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+  await book(jobId, '2027-01-18', 'am', 90);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId: null })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:remove-address:${jobId}`,
+      jobId,
+    });
+  });
+  await expect(progress(jobId, 'on_my_way')).rejects.toMatchObject({
+    code: 'not_ready',
+    failures: ['A full service address is needed before the visit.'],
+  });
+  const [job] = await t.admin<{ progress_step: string | null }>(
+    `select progress_step from jobs where business_id=$1 and id=$2`,
+    [seeded.first.businessId, jobId],
+  );
+  expect(job!.progress_step).toBeNull();
 });

@@ -163,7 +163,11 @@ export async function jobSheet(
   const sheet: JobSheet = {
     job: record.card,
     viewer,
-    scope: { summary: record.scopeSummary, version: record.scopeVersion },
+    scope: {
+      summary: record.scopeSummary,
+      version: record.scopeVersion,
+      ...(record.scopeLines.length ? { lines: record.scopeLines } : {}),
+    },
     tasks: work,
     materials: record.materials,
     photos: await Promise.all(

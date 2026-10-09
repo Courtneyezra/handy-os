@@ -35,3 +35,5 @@ export * from './trace';
 export * from './trace-notes';
 export * from './turn-window';
 export * from './uk-clock';
+
+export * from './enquiry-projection';

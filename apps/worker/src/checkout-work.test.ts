@@ -3,6 +3,7 @@
  * closed on the queue's clock, and a closed checkout's payment is withdrawn at the provider, so the
  * customer cannot pay a price that no longer stands.
  */
+import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor, type PricedLine } from '@handy-os/contracts';
@@ -91,6 +92,21 @@ async function checkoutWaiting() {
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
     skills: [],
+  });
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    // This fixture starts ready to pay, with the service address already supplied.
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId: seeded.first.propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:checkout-address:${jobId}`,
+      jobId,
+    });
   });
   const { checkout } = await withBusiness(t.db, seeded.first, async (scope) =>
     openCheckout(

@@ -1,11 +1,12 @@
 /**
  * What the views share: a job as a card, read from the core tables.
  *
- * These are reads and nothing else. They decide nothing about a price, a match or a hold: where a
- * lane will own a fact (the scope's shape, a quote, a hold), the read here is tolerant of it being
- * absent, and the lane replaces the read when it lands.
+ * These reads decide nothing about a price, a match or a hold. Projected enquiry work follows
+ * the current quote; stable intake line identities preserve detail through renames and removals.
+ * Before task estimates exist, duration comes from that quote.
  */
 import { JOB_STAGES, type JobCard, type JobStage } from '@handy-os/contracts';
+import { loadCurrentQuoteVersions, onSiteMinutes } from '@handy-os/quoting';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
@@ -23,6 +24,7 @@ export interface Material {
   name: string;
   quantity: number | null;
   unit: string | null;
+  unitCostPence?: number;
 }
 
 export interface Address {
@@ -40,6 +42,13 @@ export interface JobRecord {
   customerName: string;
   scopeSummary: string | null;
   scopeVersion: number;
+  scopeLines: Array<{
+    description: string;
+    minutes: number;
+    aiMinutes: number | null;
+    assumptions: string[];
+    notIncluded: string[];
+  }>;
   materials: Material[];
   address: Address;
   accessNotes: string | null;
@@ -113,6 +122,7 @@ export async function loadJobs(
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, ids)));
 
+  const drafts = await loadCurrentQuoteVersions(scope, ids);
   const estimates = await scope.tx
     .select({ jobId: tasks.jobId, minutes: sql<number | null>`sum(${tasks.estimatedMinutes})::int` })
     .from(tasks)
@@ -134,7 +144,47 @@ export async function loadJobs(
   const photos = new Map(pictures.map((row) => [row.jobId, row.count]));
 
   for (const row of rows) {
-    const { summary, materials } = readScope(row.scope);
+    const draft = drafts.get(row.id);
+    const saved = readScope(row.scope);
+    const projectedLines = field(row.scope, 'lines');
+    const projected = draft && Array.isArray(projectedLines);
+    const summary = projected
+      ? draft.lines
+          .map((line) => {
+            const original = projectedLines.find(
+              (item: unknown) => text(field(item, 'lineId')) === line.lineKey,
+            );
+            return [line.description, text(field(original, 'detail'))].filter(Boolean).join(': ');
+          })
+          .join('\n')
+      : (saved.summary ?? draft?.lines.map((line) => line.description).join('\n') ?? null);
+    const materials =
+      !projected && saved.materials.length
+        ? saved.materials
+        : draft
+          ? draft.lines.flatMap((line) =>
+              line.materials.map((material) => ({
+                name: material.name,
+                quantity: material.quantity,
+                unit: null,
+                unitCostPence: material.unitCostPence,
+              })),
+            )
+          : [];
+    const scopeLines =
+      (!minutes.has(row.id) || Array.isArray(field(row.scope, 'lines')) ? draft : undefined)?.lines.map(
+        (line) => ({
+          description: line.description,
+          minutes: line.minutes,
+          aiMinutes: line.aiMinutes,
+          assumptions: Array.isArray(line.assumptions)
+            ? line.assumptions.filter((v): v is string => typeof v === 'string')
+            : [],
+          notIncluded: Array.isArray(line.notIncluded)
+            ? line.notIncluded.filter((v): v is string => typeof v === 'string')
+            : [],
+        }),
+      ) ?? [];
     const address: Address = {
       line1: text(field(row.address, 'line1')),
       line2: text(field(row.address, 'line2')),
@@ -145,10 +195,10 @@ export async function loadJobs(
       card: {
         jobId: row.id,
         ...(row.customerTimeframe ? { customerTimeframe: row.customerTimeframe } : {}),
-        title: row.title,
+        title: projected ? draft.lines.map((line) => line.description).join('; ') : row.title,
         stage: row.stage,
         area: areaOf(address),
-        estimatedMinutes: minutes.get(row.id) ?? null,
+        estimatedMinutes: minutes.get(row.id) ?? (draft ? onSiteMinutes(draft.lines) : null),
         photoCount: photos.get(row.id) ?? 0,
         materialCount: materials.length,
         createdAt: row.createdAt.toISOString(),
@@ -157,6 +207,7 @@ export async function loadJobs(
       customerName: row.customerName,
       scopeSummary: summary,
       scopeVersion: row.scopeVersion,
+      scopeLines,
       materials,
       address,
       accessNotes: text(row.accessNotes),

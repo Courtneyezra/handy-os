@@ -29,6 +29,7 @@ import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
+import { postcodeLocations } from './postcode-locations';
 import { workDeskQueue } from './desk-worker';
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
@@ -94,6 +95,7 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
 
 export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const config = loadProductionConfig(env);
+  const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const { providers, bridge, handlers } = workerComposition(handle.db, config);
   let started = false;
@@ -127,6 +129,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       { businessId: config.businessId },
       {
         providers,
+        locatePostcode,
         publicBaseUrl: config.webBaseUrl,
         bridge,
         draining,

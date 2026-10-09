@@ -1,3 +1,4 @@
+import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
@@ -17,6 +18,7 @@ import {
   InvoiceNotOpenError,
   MoneyRuleError,
   NotFoundError,
+  ServiceAddressRequiredError,
   OverpaymentError,
   PaymentMismatchError,
   TotalBelowPaidError,
@@ -74,6 +76,7 @@ export async function issueInvoice(scope: BusinessScope, input: IssueInvoice): P
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
   if (!job) throw new NotFoundError('job', input.jobId);
+  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
   const [live] = await scope.tx
     .select({ id: invoices.id })
     .from(invoices)

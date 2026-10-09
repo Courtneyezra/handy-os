@@ -6,6 +6,7 @@
  */
 import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
 import { detectOptOut, type Providers, type BridgeDeps } from '@handy-os/comms';
+import type { EnquiryLocation } from '@handy-os/desk';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
@@ -16,6 +17,8 @@ import { quotingLane } from './quote-draft';
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
   providers: Providers;
+  /** Trusted local postcode coordinates. Unplaced locations go to Ben. */
+  locatePostcode?: (postcode: string) => EnquiryLocation | null;
   /** The same voice and recording adapters used by the API bridge. */
   bridge?: BridgeDeps;
   /**
@@ -49,7 +52,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         deps.now ?? (() => new Date()),
       ),
     dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
-    quoting: deps.desk?.quoting ?? quotingLane(db, context, client),
+    quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode),
     gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
     detectOptOut: (body) => {
       const match = detectOptOut(body);

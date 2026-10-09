@@ -52,6 +52,10 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history.
 
+Fresh enquiries project their confirmed postcode into a service property before pricing queues an offer. Set the worker's optional `HANDY_POSTCODE_LOCATIONS` to a JSON object keyed by full postcode, with numeric `latitude` and `longitude` values from an operator-maintained local postcode directory. This is postcode placement for matching, not an address lookup: no customer address goes to an external geocoder. Unset, or without that postcode, the priced work goes to Ben's unassigned queue instead of guessing an area fit. Invalid entries refuse worker startup.
+
+The property and full-address rules are owned by the desk's [fresh-enquiry projection](../packages/desk/README.md#fresh-enquiry-projection).
+
 A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
 
 Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.

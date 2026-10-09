@@ -147,6 +147,8 @@ describe('the V1 journeys', () => {
         'handyman-calls-through-bridge',
         'inbound-call-routed-to-assignee-then-missed-call-text',
         'date-change',
+        'fresh-enquiry-job-pack',
+        'fresh-enquiry-unplaced-location',
         'handyman-declines-next-then-ben',
         'handyman-edits-outside-guardrails-ben-exception',
         'handyman-messages-through-business-number',

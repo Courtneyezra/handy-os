@@ -14,6 +14,8 @@ import { loadV1Journeys, playJourney } from '@handy-os/evals';
 import { createV1Door } from './v1-door';
 
 const PLAYED = [
+  'fresh-enquiry-job-pack',
+  'fresh-enquiry-unplaced-location',
   'web-form-lead',
   'lead-to-handyman-approved-quote',
   'date-change',

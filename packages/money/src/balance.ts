@@ -17,6 +17,7 @@
  *   - the PDF is kept in the document store under a token, and the invoice links to it;
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
+import { serviceAddressOf } from '@handy-os/desk';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
@@ -57,6 +58,7 @@ import {
   MoneyRuleError,
   NoCompletionPhotoError,
   NotFoundError,
+  ServiceAddressRequiredError,
 } from './errors';
 import { invoiceDeliveryPlan, plannedChannels, strongestOptOut } from './invoice-delivery';
 import {
@@ -382,6 +384,7 @@ async function completableInvoice(scope: BusinessScope, jobId: string) {
     throw new JobNotCompletableError(job.id, job.stage);
   }
   if (!job.propertyId) throw new JobHasNoPropertyError(job.id);
+  if (!(await serviceAddressOf(scope, job.id))) throw new ServiceAddressRequiredError(job.id);
 
   const [photos] = await scope.tx
     .select({ id: documents.id })

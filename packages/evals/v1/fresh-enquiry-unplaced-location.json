@@ -1,0 +1,37 @@
+{
+  "id": "fresh-enquiry-unplaced-location",
+  "title": "An unplaced service postcode reaches Ben without a guessed offer",
+  "kind": "regression",
+  "persona": {
+    "name": "Rowan Example",
+    "about": "An invented homeowner asks for a tap repair at a postcode missing from the local location directory."
+  },
+  "stages": [
+    {
+      "id": "enquiry",
+      "title": "The customer describes the work and its postcode",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it?"
+        },
+        {
+          "do": "customer",
+          "text": "The job is at NG2 2AA."
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-location",
+              "title": "Ben gets the scoped work when the service area cannot be confirmed",
+              "quote": "draft",
+              "forBen": true,
+              "offerPackReady": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

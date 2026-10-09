@@ -155,11 +155,11 @@ export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCand
 
 /**
  * The handymen a job could go to, best first. Empty when nobody fits or `jobNeeds` yields no skill:
- * a job nobody has scoped cannot be matched to anybody.
+ * a job nobody has scoped or placed cannot be matched to anybody. An unknown service location goes to the operator.
  */
 export const matchJob: JobMatcher = async (scope, query, now) => {
   const needs = await jobNeeds(scope, query.jobId);
-  if (needs.skills.length === 0) return [];
+  if (needs.skills.length === 0 || !needs.location) return [];
   const exclude = new Set(query.exclude ?? []);
   const today = ukDay(now);
 

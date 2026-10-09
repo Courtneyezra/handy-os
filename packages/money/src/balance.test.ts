@@ -384,6 +384,7 @@ describe('presenting the balance', () => {
         id: jobId,
         businessId: scope.businessId,
         objectiveId: seeded.first.objectiveId,
+        propertyId: seeded.first.propertyId,
         customerPartyId: seeded.first.parties.customer,
         stage: 'accepted',
       });
@@ -400,6 +401,18 @@ describe('presenting the balance', () => {
         lines: REPAIR_LINES,
         paymentOption: 'deposit_then_balance',
         by: TEST,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: null })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:lost-property:${jobId}`,
+        jobId,
       });
       await addCompletionPhoto(scope, jobId);
       return jobId;

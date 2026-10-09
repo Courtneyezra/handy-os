@@ -85,6 +85,7 @@ import {
   paymentPlan,
   pricedLinesOfQuote,
   readMoneySetting,
+  ServiceAddressRequiredError,
   recordPaymentRequested,
   settleCheckout,
   settleBalancePayment,
@@ -785,6 +786,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       );
     } catch (error) {
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
+      if (error instanceof ServiceAddressRequiredError)
+        return json(409, { error: 'service_address_required' }, cors);
       throw error;
     }
     if (!started) return json(404, NOT_FOUND, cors);

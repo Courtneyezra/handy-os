@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusinesses,
+} from '@handy-os/db/testing';
+import { recordFact } from './case-file';
+import { openEnquiryJob } from './database-store';
+import { projectEnquiry, serviceAddressOf } from './enquiry-projection';
+import { openConversation } from './testing';
+
+const BY = systemActor('test');
+let t: TestDatabase;
+let businesses: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  businesses = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+async function enquiry() {
+  const { file, turn } = openConversation(
+    { personId: businesses.first.parties.customer, text: 'Please repair the kitchen tap.' },
+    { newId: () => randomUUID() },
+  );
+  const fact = (key: string, value: string) =>
+    recordFact(file, { key, value, source: { kind: 'thread', turnId: turn.id }, by: 'scoping' });
+  fact('job_type', 'Repair the kitchen tap');
+  fact('location', 'NG1 1AA');
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+  const project = (
+    lines = [
+      {
+        lineId: 'tap',
+        title: 'Repair the kitchen tap',
+        detail: 'Customer supplies the tap',
+        assumptions: ['isolation works'],
+        notIncluded: ['pipe replacement'],
+      },
+    ],
+  ) =>
+    withBusiness(t.db, businesses.first, (scope) =>
+      projectEnquiry(scope, { jobId, file, by: BY, lines, location: { latitude: 52.95, longitude: -1.15 } }),
+    );
+  return { file, jobId, fact, project };
+}
+
+it('projects a provisional postcode property, then a volunteered full address, once per change', async () => {
+  const { jobId, fact, project } = await enquiry();
+  await project();
+  expect(await withBusiness(t.db, businesses.first, (scope) => serviceAddressOf(scope, jobId))).toBeNull();
+  fact(
+    'service_address',
+    JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG1 1AA' }),
+  );
+  await project();
+  const read = () =>
+    t.admin<{ property_id: string; scope: unknown; title: string }>(
+      `select j.property_id,j.scope,o.title from jobs j join objectives o on o.business_id=j.business_id and o.id=j.objective_id where j.business_id=$1 and j.id=$2`,
+      [businesses.first.businessId, jobId],
+    );
+  const [first] = await read();
+  expect(first).toMatchObject({
+    title: 'Repair the kitchen tap',
+    scope: {
+      summary: 'Repair the kitchen tap: Customer supplies the tap',
+      lines: [{ assumptions: ['isolation works'], notIncluded: ['pipe replacement'] }],
+    },
+  });
+  const events = () =>
+    t.admin(`select type,payload from events where business_id=$1 and job_id=$2 order by seq`, [
+      businesses.first.businessId,
+      jobId,
+    ]);
+  const before = await events();
+  await project();
+  expect(await read()).toEqual([first]);
+  expect(await events()).toEqual(before);
+  expect(JSON.stringify(before)).not.toContain('Fiction');
+  expect(await withBusiness(t.db, businesses.first, (scope) => serviceAddressOf(scope, jobId))).toEqual({
+    line1: '24 Fiction Lane',
+    town: 'Nottingham',
+    postcode: 'NG1 1AA',
+  });
+});
+
+it('refuses an address at a different postcode and never projects another business job', async () => {
+  const { jobId, file, fact, project } = await enquiry();
+  fact(
+    'service_address',
+    JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG2 2AA' }),
+  );
+  await project();
+  expect(await withBusiness(t.db, businesses.first, (scope) => serviceAddressOf(scope, jobId))).toBeNull();
+  await withBusiness(t.db, businesses.second, (scope) =>
+    projectEnquiry(scope, {
+      jobId,
+      file,
+      by: BY,
+      lines: [{ lineId: 'wrong', title: 'Wrong business title' }],
+    }),
+  );
+  expect(await withBusiness(t.db, businesses.second, (scope) => serviceAddressOf(scope, jobId))).toBeNull();
+  const [objective] = await t.admin<{ title: string }>(
+    `select o.title from objectives o join jobs j on j.business_id=o.business_id and j.objective_id=o.id where j.business_id=$1 and j.id=$2`,
+    [businesses.first.businessId, jobId],
+  );
+  expect(objective!.title).toBe('Repair the kitchen tap');
+});
+
+it('changing the door inside one postcode creates a different property and preserves the earlier address', async () => {
+  const { jobId, fact, project } = await enquiry();
+  const address = (line1: string) => JSON.stringify({ line1, town: 'Nottingham', postcode: 'NG1 1AA' });
+  fact('service_address', address('24 Fiction Lane'));
+  await project();
+  const [old] = await t.admin<{ property_id: string }>(
+    `select property_id from jobs where business_id=$1 and id=$2`,
+    [businesses.first.businessId, jobId],
+  );
+  fact('service_address', address('26 Fiction Lane'));
+  await project();
+  const [current] = await t.admin<{ property_id: string }>(
+    `select property_id from jobs where business_id=$1 and id=$2`,
+    [businesses.first.businessId, jobId],
+  );
+  expect(current!.property_id).not.toBe(old!.property_id);
+  const [property] = await t.admin<{ address: { line1: string } }>(
+    `select address from properties where business_id=$1 and id=$2`,
+    [businesses.first.businessId, old!.property_id],
+  );
+  expect(property!.address.line1).toBe('24 Fiction Lane');
+});
+
+it('reuses the confirmed property across two fresh enquiries at the same full address', async () => {
+  const first = await enquiry();
+  const second = await enquiry();
+  for (const item of [first, second]) {
+    item.fact(
+      'service_address',
+      JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG1 1AA' }),
+    );
+    await item.project();
+  }
+  const rows = await t.admin<{ property_id: string }>(
+    `select property_id from jobs where business_id=$1 and id in ($2,$3)`,
+    [businesses.first.businessId, first.jobId, second.jobId],
+  );
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.property_id).toBe(rows[1]!.property_id);
+});

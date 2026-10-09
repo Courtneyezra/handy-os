@@ -49,6 +49,9 @@ const MEDIA_DIR_NAME = 'packages/evals/journeys/media';
 
 /** What one beat must have shown the customer, or Ben. Every field optional; a checkpoint passes when each one it names held. */
 export interface Checkpoint {
+  /** A fresh offer has its service property and useful work pack. */
+  offerPackReady?: boolean;
+  invoiceIssued?: boolean;
   /** Unique within the journey; the score's name on the row. */
   id: string;
   /** The expectation in a person's words, for the report. */
@@ -283,6 +286,8 @@ export interface Journey {
 const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'id',
   'title',
+  'offerPackReady',
+  'invoiceIssued',
   'replied',
   'template',
   'channel',

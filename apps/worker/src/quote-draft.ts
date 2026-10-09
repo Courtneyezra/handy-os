@@ -6,7 +6,14 @@
  * adapters in @handy-os/agents, or a fake a test hands in.
  */
 import { and, eq } from 'drizzle-orm';
-import { recordJobCustomerTimeframe, type CaseFile, type Fact } from '@handy-os/desk';
+import {
+  projectEnquiry,
+  fullPostcodeIn,
+  recordJobCustomerTimeframe,
+  type EnquiryLocation,
+  type CaseFile,
+  type Fact,
+} from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
@@ -45,9 +52,25 @@ export async function jobIdOf(
 export async function draftScopedQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; lines: IntakeLine[]; customerTimeframeFact?: Fact },
+  input: {
+    jobId: string;
+    lines: IntakeLine[];
+    customerTimeframeFact?: Fact;
+    caseFile?: CaseFile;
+    location?: EnquiryLocation | null;
+  },
   deps: DraftFromIntakeDeps,
 ): Promise<DraftedLines> {
+  if (input.caseFile)
+    await withBusiness(db, context, (scope) =>
+      projectEnquiry(scope, {
+        jobId: input.jobId,
+        file: input.caseFile!,
+        lines: input.lines,
+        location: input.location,
+        by: systemActor('desk-intake'),
+      }),
+    );
   const customerTimeframeFact = input.customerTimeframeFact;
   if (customerTimeframeFact)
     await withBusiness(db, context, (scope) =>
@@ -81,7 +104,12 @@ export async function draftScopedQuote(
 }
 
 /** The lane the worker's desk runs: look the job up, then draft through the one price writer. */
-export function quotingLane(db: Database, context: BusinessContext, client: DeskModel): QuotingLane {
+export function quotingLane(
+  db: Database,
+  context: BusinessContext,
+  client: DeskModel,
+  locatePostcode: (postcode: string) => EnquiryLocation | null = () => null,
+): QuotingLane {
   return {
     jobIdOf: (file: CaseFile) => jobIdOf(db, context, file.id),
     draft: {
@@ -92,6 +120,10 @@ export function quotingLane(db: Database, context: BusinessContext, client: Desk
           {
             jobId: input.jobId,
             lines: input.lines,
+            caseFile: input.caseFile,
+            location: input.caseFile
+              ? locatePostcode(fullPostcodeIn(input.caseFile.job.location) ?? '')
+              : null,
             ...(input.customerTimeframeFact ? { customerTimeframeFact: input.customerTimeframeFact } : {}),
           },
           { llm: asQuotingModel(client), runner: asEstimatorRunner(client) },

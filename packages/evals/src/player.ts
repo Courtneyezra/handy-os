@@ -18,6 +18,8 @@ export interface ObservedQuoteLine {
  * `quoteAmounts` are the figures that belong on their quote, in pence: a line, the total, the deposit.
  */
 export interface BeatObservation {
+  offerPackReady?: boolean;
+  invoiceIssued?: boolean;
   received: string[];
   channel: 'whatsapp' | 'sms' | 'email' | null;
   /** false: free-form. true: some approved template. A string: that template. null: nothing was sent. */
@@ -257,6 +259,10 @@ export function scoreCheckpoint(
       checkpoint.recordedOnJob ? 'the message was not kept on the job' : 'the message was kept on the job',
     );
 
+  if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
+    fail('the accepted job has no invoice');
+  if (checkpoint.offerPackReady !== undefined && observed.offerPackReady !== checkpoint.offerPackReady)
+    fail('the offer has no complete service property and work pack');
   return failures;
 }
 
