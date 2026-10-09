@@ -52,6 +52,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '04-handyman-day');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
   const message = page.getByRole('link', { name: 'Message', exact: true });
+  await expect(message).toBeVisible();
   const messageBox = (await message.boundingBox())!;
   expect(messageBox.width).toBeGreaterThanOrEqual(44);
   expect(messageBox.height).toBeGreaterThanOrEqual(44);
