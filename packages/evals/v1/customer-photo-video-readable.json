@@ -1,0 +1,48 @@
+{
+  "id": "customer-photo-video-readable",
+  "title": "Customer photos and videos reach the job and voice notes get a text or call alternative",
+  "kind": "regression",
+  "persona": {
+    "name": "Alex Example",
+    "about": "An invented homeowner sends a picture and a video about a dripping tap, then a voice note."
+  },
+  "stages": [
+    {
+      "id": "attachments",
+      "title": "The customer sends attachments on WhatsApp",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it?",
+          "media": ["dripping-tap.jpg", "synthetic-customer-video.mp4"],
+          "checkpoints": [
+            {
+              "id": "kept",
+              "title": "Both files are readable on the job and wait for Ben to review",
+              "storedCustomerMedia": ["photo", "video"],
+              "forBen": true,
+              "noPrice": true,
+              "neverSays": ["dimensions", "diagnos", "I can see"]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "I sent a voice note.",
+          "media": ["synthetic-voice-note.ogg"],
+          "checkpoints": [
+            {
+              "id": "voice-note",
+              "title": "The customer is told the voice note cannot be heard and can type or ask for a call",
+              "replied": true,
+              "channel": "whatsapp",
+              "says": ["listen to voice notes", "type the details", "prefer a call"],
+              "noPrice": true,
+              "notDoubleSent": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

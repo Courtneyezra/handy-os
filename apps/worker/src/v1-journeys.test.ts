@@ -19,6 +19,7 @@ const PLAYED = [
   'cold-window-handyman-notice',
   'cold-window-handyman-notice-held-for-ben',
   'accepted-offer-contact-and-review',
+  'customer-photo-video-readable',
   'web-form-lead',
   'lead-to-handyman-approved-quote',
   'date-change',

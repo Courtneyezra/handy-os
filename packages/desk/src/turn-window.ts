@@ -54,6 +54,8 @@ export function customerTurnOf(turns: Turn[]): Turn {
       .filter(Boolean)
       .join('\n'),
     media,
+    mediaFailed: turns.reduce((sum, turn) => sum + (turn.mediaFailed ?? 0), 0),
+    unopened: turns.flatMap((turn) => turn.unopened ?? []),
     burst: turns.map((t) => t.id),
   };
 }

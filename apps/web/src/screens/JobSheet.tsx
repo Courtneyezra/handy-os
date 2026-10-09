@@ -22,6 +22,7 @@ import {
   timeLabel,
   wordsOf,
 } from '../lib/format';
+import { MediaStrip } from '../ui/MediaStrip';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
@@ -277,14 +278,32 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
 
       <Section title="Photos" count={photos.length}>
         {photos.length ? (
-          <Photos
-            items={photos.map((photo, index) => {
-              const label = `Photo ${index + 1}: ${PHOTO_LABELS[photo.kind] ?? wordsOf(photo.kind)}`;
-              return photo.url
-                ? { src: photo.url, alt: label }
-                : { label: `${label}, not available to view yet` };
-            })}
-          />
+          <>
+            <Photos
+              items={photos
+                .filter((photo) => photo.kind !== 'customer_video')
+                .map((photo, index) => {
+                  const label = `Photo ${index + 1}: ${PHOTO_LABELS[photo.kind] ?? wordsOf(photo.kind)}`;
+                  return photo.url
+                    ? { src: photo.url, alt: label }
+                    : { label: `${label}, not available to view yet` };
+                })}
+            />
+            <MediaStrip
+              items={photos
+                .filter((photo) => photo.kind === 'customer_video' && photo.url)
+                .map((photo, index) => ({
+                  url: photo.url!,
+                  kind: 'video',
+                  label: `Video ${index + 1} from the customer`,
+                }))}
+            />
+            {photos
+              .filter((photo) => photo.kind === 'customer_video' && !photo.url)
+              .map((photo) => (
+                <Muted key={photo.documentId}>Customer video, not available to view yet</Muted>
+              ))}
+          </>
         ) : (
           <Muted>No photos on this job.</Muted>
         )}

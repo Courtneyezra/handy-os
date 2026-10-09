@@ -5,7 +5,7 @@
  * ever send for the business whose queue it was built to work.
  */
 import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
-import { detectOptOut, type Providers, type BridgeDeps } from '@handy-os/comms';
+import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps } from '@handy-os/comms';
 import type { EnquiryLocation } from '@handy-os/desk';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { callFirst } from './call-first';
@@ -32,6 +32,7 @@ export interface DeskWorkerDeps {
   /** Origin where the existing customer quote link is served. */
   publicBaseUrl?: string;
   quietMs?: number;
+  media?: CustomerMediaDeps;
   onError?: QueueDeps['onError'];
   draining?: QueueDeps['draining'];
 }
@@ -43,6 +44,11 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,
+    reviewCustomerMedia: true,
+    scoping: {
+      describe: async () => ({ ok: false, reason: 'Customer photos and videos need Ben’s review in V1.' }),
+      ...deps.desk?.scoping,
+    },
     callOffer:
       deps.desk?.callOffer ??
       callFirst(
@@ -71,6 +77,7 @@ export function workDeskQueue(
     desk: deskFor(db, context, deps),
     now: deps.now,
     quietMs: deps.quietMs,
+    media: deps.media,
     onError: deps.onError,
     draining: deps.draining,
   });

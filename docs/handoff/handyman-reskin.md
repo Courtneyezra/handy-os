@@ -20,6 +20,5 @@ No API, database, money or comms implementation changes are part of this re-skin
 
 ## Hidden actions and deferred data for the PR
 
-| Item                             | Reason                                                                                                                              | Roadmap                               |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Customer videos on the job sheet | The existing API returns photos only; customer videos require an API addition and are deliberately deferred from this UI-only lane. | V1 step 4: customer photos and videos |
+Customer videos are no longer deferred. See [the object-storage guide](../object-storage.md)
+for V1 media import and access, and [the web app README](../../apps/web/README.md) for job-sheet display.

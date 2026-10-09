@@ -100,6 +100,12 @@ export function JobMessages({ jobId }: { jobId: string }) {
         view.messages.map((message) => (
           <Message key={message.id} from={fromOf[message.from]} meta={message.status}>
             {message.body}
+            {message.unopened?.map((kind, index) => (
+              <p key={`${kind}:${index}`}>
+                {kind === 'voice note' ? 'Voice note' : 'Attachment'} unavailable here. Text or a call may
+                help.
+              </p>
+            ))}
           </Message>
         ))
       )}

@@ -176,3 +176,15 @@ export {
   type TwilioSigned,
 } from './webhook-signatures';
 export * from './recording-copy';
+
+export {
+  createTwilioCustomerMediaProvider,
+  storeCustomerTurnMedia,
+  inboundDocumentIds,
+  inboundUnopened,
+  validCustomerMedia,
+  MAX_CUSTOMER_PHOTO_BYTES,
+  MAX_CUSTOMER_VIDEO_BYTES,
+  type CustomerMediaDeps,
+  type CustomerMediaProvider,
+} from './inbound-media';

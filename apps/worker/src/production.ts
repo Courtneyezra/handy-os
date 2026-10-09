@@ -7,6 +7,7 @@ import {
   createResendProvider,
   createTwilioProvider,
   createTwilioRecordingProvider,
+  createTwilioCustomerMediaProvider,
   createTwilioVoiceProvider,
   createDeepgramCallTranscriber,
   readCallRecording,
@@ -58,7 +59,9 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
     providers,
     ...(allow ? { dialAllowed: stagingPhoneAllowed(allow) } : {}),
   };
-  const documents = documentStoreFromObjectStore(s3ObjectStore({ ...config.objectStorage, ...fetched }));
+  const objects = s3ObjectStore({ ...config.objectStorage, ...fetched });
+  const documents = documentStoreFromObjectStore(objects);
+  const media = { store: objects, provider: createTwilioCustomerMediaProvider(twilio) };
   const transcriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...fetched,
@@ -77,6 +80,7 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
   return {
     providers,
     bridge,
+    media,
     handlers: queueHandlers({
       db,
       recordings: {
@@ -97,7 +101,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const config = loadProductionConfig(env);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
-  const { providers, bridge, handlers } = workerComposition(handle.db, config);
+  const { providers, bridge, media, handlers } = workerComposition(handle.db, config);
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,
@@ -130,6 +134,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       {
         providers,
         locatePostcode,
+        media,
         publicBaseUrl: config.webBaseUrl,
         bridge,
         draining,

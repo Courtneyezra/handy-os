@@ -23,16 +23,15 @@ tracker and the web form:
   pay is shown as unavailable and not final. Quote navigation records no per-line verdict.
   Call uses the existing assigned-handyman route; conversation is linked only with a live visit.
   Offer photos swipe full width and open into a larger viewer. Customer videos on the job
-  sheet remain deferred; see the
-  [data requirements](../../docs/handoff/handyman-reskin.md#hidden-actions-and-deferred-data-for-the-pr).
-  The sheet carries scope, tasks, materials and photos, and, while the job is his and open,
+  sheet open from thumbnails into a larger viewer.
+  The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,
   his pay, the customer and the address, with directions, a call through the Handy number and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
   check and changes neither the quote nor his pay.
 - **The handyman's messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
-  with quick messages. See [S9 in the product guide](../../README.md#s9--messages-and-calls) for
-  messaging behavior when the WhatsApp window closes.
+  with quick messages and visible labels for unsupported customer attachments. See
+  [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
 - **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
   pay against the aim. It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
@@ -114,7 +113,7 @@ them.
 - **Scoping**: `jobs.scope` is read for `summary` and `materials` (`readScope` in `apps/api`). Replace
   that read when the scope has its own shape.
 - **Files**: see [the object-storage guide](../../docs/object-storage.md) for file-store wiring;
-  the sheet shows a placeholder when a photo has no URL.
+  the sheet shows a placeholder when a photo or customer video has no URL.
 
 ## The design system
 

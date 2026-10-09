@@ -74,6 +74,33 @@ describe('the job sheet', () => {
     expect(photos[0]).toHaveAttribute('alt', 'Photo 1: From the customer');
   });
 
+  it('opens a stored customer video with the existing media strip and keeps an unavailable video explicit', async () => {
+    open(
+      'contractor',
+      sheet({
+        photos: [
+          {
+            documentId: RECEIPT_DOC,
+            kind: 'customer_video',
+            url: 'https://files.example.invalid/customer.mp4',
+          },
+          { documentId: '00000000-0000-4000-8000-000000000892', kind: 'customer_video', url: null },
+        ],
+      }),
+    );
+    const thumb = await screen.findByRole('button', { name: 'Enlarge video 1 from the customer' });
+    expect(screen.getByText('Customer video, not available to view yet')).toBeInTheDocument();
+    await userEvent.click(thumb);
+    const viewer = screen.getByRole('dialog', { name: 'Video 1 from the customer' });
+    const video = within(viewer).getByLabelText('Video 1 from the customer');
+    expect(video.tagName).toBe('VIDEO');
+    expect(video).toHaveAttribute('src', 'https://files.example.invalid/customer.mp4');
+    expect(video).toHaveAttribute('controls');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(thumb).toHaveFocus();
+  });
+
   it('gives a handyman who has only been offered the job the work, and says when he will see the rest', async () => {
     open(
       'contractor',

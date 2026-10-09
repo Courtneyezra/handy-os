@@ -54,6 +54,7 @@ import {
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
+import { raiseException } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
@@ -134,17 +135,20 @@ const mediaKind = (contentType: string): DocumentKind | null =>
 
 /**
  * Keep each photo and video as a document that points at the provider's copy. `local_only` says the
- * durable file store does not hold it yet; fetching it there is the media store's job, not built.
+ * durable file store does not hold it yet. WhatsApp import and the email inbox fallback are documented
+ * in docs/object-storage.md.
  */
 async function recordMedia(
   scope: BusinessScope,
   about: { partyId: string; jobId: string | null; media: readonly InboundMedia[] },
-): Promise<{ documentIds: string[]; skipped: number }> {
+): Promise<{ documentIds: string[]; unopened: { unopened: string }[]; skipped: number }> {
   const documentIds: string[] = [];
   let skipped = 0;
+  const unopened: { unopened: string }[] = [];
   for (const item of about.media) {
     const kind = mediaKind(item.contentType);
     if (!kind) {
+      unopened.push({ unopened: /^audio\//i.test(item.contentType) ? 'voice note' : 'document' });
       skipped += 1;
       continue;
     }
@@ -170,7 +174,7 @@ async function recordMedia(
     });
     documentIds.push(id);
   }
-  return { documentIds, skipped };
+  return { documentIds, unopened, skipped };
 }
 
 interface NewInboundTurn {
@@ -192,7 +196,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
   // A completed-job repeat button starts new work at the desk, even if another visit is live.
   const repeatRequest = repeatJobIdOf(turn) !== null;
   const jobId = !repeatRequest && live.length === 1 ? live[0]!.jobId : null;
-  const { documentIds, skipped } = await recordMedia(scope, {
+  const { documentIds, unopened, skipped } = await recordMedia(scope, {
     partyId: turn.from.partyId,
     jobId: repeatRequest || live.length > 1 ? null : (jobId ?? (await unendedJob(scope, conversation.jobId))),
     media: turn.media ?? [],
@@ -208,7 +212,7 @@ async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTurn) {
     status: 'received',
     subject: turn.subject ?? null,
     body: turn.body,
-    media: documentIds,
+    media: [...documentIds, ...unopened],
     deliveryId: turn.deliveryId,
     retentionClass: 'conversation',
     jobId,
@@ -442,6 +446,17 @@ export async function receiveEmail(
       media,
       at,
     });
+    if (media.length || skipped)
+      await raiseException(scope, {
+        kind: 'held',
+        key: `held:email_attachment_inbox:${turn.turnId}`,
+        reason: 'email_attachment_inbox',
+        jobId: null,
+        conversationId: turn.conversationId,
+        context: {},
+        by: INTAKE,
+        at,
+      });
     const references = (header(email, 'references') ?? '').split(/\s+/).filter(Boolean);
     await noteEmailThread(scope, {
       conversationId: turn.conversationId,

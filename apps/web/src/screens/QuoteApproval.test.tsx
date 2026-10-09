@@ -193,7 +193,7 @@ describe('checking a quote', () => {
       await screen.findByText('Sent to Ben to check. The customer does not have it yet.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Ben will check this time.')).toBeInTheDocument();
-    const posted = calls.find((call) => call.method === 'POST');
+    const posted = calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`);
     expect(posted?.body).toEqual({
       versionId: quote.versionId,
       lines: [{ lineKey: 'line_1', minutes: 75 }],

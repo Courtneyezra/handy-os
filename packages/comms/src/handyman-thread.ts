@@ -44,6 +44,7 @@ import {
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
+import { inboundUnopened } from './inbound-media';
 import type { Providers } from './providers/types';
 
 const { assignments, jobs, parties, quoteLines, quotes, quoteVersions, turns } = schema;
@@ -678,6 +679,7 @@ export async function readHandymanThread(
       at: turns.occurredAt,
       direction: turns.direction,
       body: turns.body,
+      media: turns.media,
       status: turns.status,
       approver: turns.approver,
       channel: turns.channel,
@@ -709,6 +711,7 @@ export async function readHandymanThread(
       direction: row.direction === 'inbound' ? 'in' : 'out',
       from: speaker(row.direction, row.approver, assignee),
       body: row.body,
+      ...(inboundUnopened(row.media).length ? { unopened: inboundUnopened(row.media) } : {}),
       status:
         row.status === 'received' || row.status === 'pending' || row.status === 'delivered'
           ? row.status

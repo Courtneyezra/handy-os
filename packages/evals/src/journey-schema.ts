@@ -45,6 +45,7 @@ export const JOURNEYS_DIR = fileURLToPath(new URL('../journeys', import.meta.url
 export const JOURNEY_MEDIA_DIR = path.join(JOURNEYS_DIR, 'media');
 /** The V1 journeys. Outside the signed catalogue, so a change here does not move its hashes. */
 export const V1_DIR = fileURLToPath(new URL('../v1', import.meta.url));
+export const V1_MEDIA_DIR = path.join(V1_DIR, 'media');
 /** The same places as a reader of a message sees them. */
 const MEDIA_DIR_NAME = 'packages/evals/journeys/media';
 
@@ -102,6 +103,8 @@ export interface Checkpoint {
   booked?: boolean;
   invoiceFeePence?: number;
   handymanNotified?: boolean;
+  /** Customer attachments readable from the store and bound to this job. */
+  storedCustomerMedia?: ('photo' | 'video')[];
   /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
   benNotified?: string;
   benNotifiedCount?: number;
@@ -316,6 +319,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'booked',
   'invoiceFeePence',
   'handymanNotified',
+  'storedCustomerMedia',
   'benNotified',
   'benNotifiedCount',
   'forBen',
@@ -340,7 +344,7 @@ const slug = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9][a-
  * what is wrong in words rather than narrowing a type.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export function validateJourney(j: unknown, mediaDir?: string): string[] {
+export function validateJourney(j: unknown, mediaDir?: string | readonly string[]): string[] {
   const problems: string[] = [];
   if (!j || typeof j !== 'object') return ['a journey must be an object'];
   const k = j as Record<string, any>;
@@ -446,7 +450,11 @@ export function validateJourney(j: unknown, mediaDir?: string): string[] {
             problems.push(`${bat}: media must be file names under ${MEDIA_DIR_NAME}`);
           else if (mediaDir)
             for (const m of b.media as string[])
-              if (!fs.existsSync(path.join(mediaDir, m)))
+              if (
+                !(typeof mediaDir === 'string' ? [mediaDir] : mediaDir).some((dir) =>
+                  fs.existsSync(path.join(dir, m)),
+                )
+              )
                 problems.push(`${bat}: media file ${m} is not in ${MEDIA_DIR_NAME}`);
         }
         if (b.channel !== undefined && !(CUSTOMER_CHANNELS as readonly string[]).includes(b.channel))
@@ -523,6 +531,12 @@ export function validateJourney(j: unknown, mediaDir?: string): string[] {
           for (const f of Object.keys(c))
             if (!FIELDS_OF_CHECKPOINT.has(f as keyof Checkpoint))
               problems.push(`${cat}: ${f} is not a field a checkpoint scores`);
+          if (
+            c.storedCustomerMedia !== undefined &&
+            (!Array.isArray(c.storedCustomerMedia) ||
+              c.storedCustomerMedia.some((kind: unknown) => kind !== 'photo' && kind !== 'video'))
+          )
+            problems.push(`${cat}: storedCustomerMedia must name photos or videos`);
           if (c.saysLinePrice !== undefined) {
             try {
               if (typeof c.saysLinePrice !== 'string') throw new Error();
@@ -573,12 +587,14 @@ export interface LoadedJourneys {
 
 /** The V1 journeys, checked the same way as the signed catalogue. */
 export function loadV1Journeys(): LoadedJourneys {
-  return loadJourneys(V1_DIR);
+  return loadJourneys(V1_DIR, [V1_MEDIA_DIR, JOURNEY_MEDIA_DIR]);
 }
 
 /** Load every journey under the directory. Duplicated ids and invalid journeys are problems, never silently dropped. */
-export function loadJourneys(dir: string = JOURNEYS_DIR): LoadedJourneys {
-  const mediaDir = path.join(dir, 'media');
+export function loadJourneys(
+  dir: string = JOURNEYS_DIR,
+  mediaDir: string | readonly string[] = path.join(dir, 'media'),
+): LoadedJourneys {
   const files = fs.existsSync(dir)
     ? fs
         .readdirSync(dir)
