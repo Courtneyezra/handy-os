@@ -224,7 +224,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
             </div>
           ))}
           {photoError && <p role="alert">{photoError}</p>}
-          <label>
+          <label className="hs-confirmation">
             <input
               type="checkbox"
               checked={confirmed}

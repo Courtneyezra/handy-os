@@ -33,6 +33,19 @@
 .hs-handyman .hs-btn {
   min-height: 44px;
 }
+.hs-handyman .hs-visit-actions > a,
+.hs-handyman .hs-confirmation {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  gap: 8px;
+}
+.hs-handyman .hs-confirmation {
+  justify-content: flex-start;
+  cursor: pointer;
+}
 .hs-handyman .hs-btn-lg {
   min-height: 64px;
   font-size: 20px;

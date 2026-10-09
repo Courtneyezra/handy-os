@@ -286,7 +286,7 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
         <Section title="The visit">
           <Address visit={visit} />
           {viewer === 'assigned' && (
-            <div className="hs-row">
+            <div className="hs-row hs-visit-actions">
               {directionsHref(visit) && (
                 <a href={directionsHref(visit)!} target="_blank" rel="noopener">
                   Directions
