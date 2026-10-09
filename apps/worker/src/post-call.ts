@@ -30,7 +30,7 @@ import {
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { IntakeOutcome } from './desk-intake';
 
 const ACTOR = systemActor('call_bridge');
@@ -121,14 +121,12 @@ export async function handleCallTurn(
         ['location', fullPostcodeIn(facts.postcode)!],
         ['job_type', facts.job],
       ] as const) {
+        const latest = factFor(held.file, key);
         if (
-          held.file.facts.some(
-            (f) =>
-              f.key === key &&
-              f.source.kind === 'thread' &&
-              f.source.turnId === turnId &&
-              f.source.callConfirmed,
-          )
+          latest?.value === value &&
+          latest.source.kind === 'thread' &&
+          latest.source.turnId === turnId &&
+          latest.source.callConfirmed
         )
           continue;
         const recorded = recordFact(held.file, {
@@ -184,16 +182,36 @@ export async function handleCallTurn(
     const control = await withBusiness(db, context, (scope) =>
       conversationControl(scope, held.conversationId),
     );
-    const superseded = held.file.turns.some(
-      (t) => t.direction === 'outbound' && Date.parse(t.at) > (bridge.endedAt ?? bridge.occurredAt).getTime(),
-    );
+    const humanFollowedUp = await withBusiness(db, context, async (scope) => {
+      const rows = await scope.tx
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .innerJoin(
+          schema.events,
+          and(
+            eq(schema.events.businessId, schema.turns.businessId),
+            eq(schema.events.subjectId, schema.turns.id),
+          ),
+        )
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            eq(schema.turns.conversationId, held.conversationId),
+            eq(schema.turns.direction, 'outbound'),
+            inArray(schema.turns.status, ['sent', 'delivered']),
+            gt(schema.turns.occurredAt, bridge.endedAt ?? bridge.occurredAt),
+            eq(schema.events.type, 'turn.recorded'),
+            sql`${schema.events.payload}->>'sender' = 'desk.human_reply'`,
+          ),
+        );
+      return rows.length > 0;
+    });
     const body = APPROVED_TEMPLATES.post_call_followup_v1!.body.replace('{{1}}', facts.name).replace(
       '{{2}}',
       facts.job,
     );
-    // A newer reply already followed this call (ruling 218); do not append a stale "just now" acknowledgement.
     const sent =
-      control.control === 'human' || superseded
+      control.control === 'human' || humanFollowedUp
         ? null
         : await sendMessage(
             db,
@@ -245,7 +263,7 @@ export async function handleCallTurn(
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
         if (send) send.templateId = APPROVED_TEMPLATES.post_call_followup_v1!.id;
       }
-      if (sent?.outcome === 'refused' || control.control === 'human')
+      if (sent?.outcome === 'refused' || (control.control === 'human' && !humanFollowedUp))
         await raiseException(scope, {
           kind: 'held',
           reason: 'post_call_follow_up_waiting',
@@ -280,7 +298,7 @@ export async function handleCallTurn(
       }
       held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
       const saved = await saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
-      if (sent?.outcome === 'sent' || superseded) await noteScopingBegun(scope, saved, ACTOR);
+      if (sent?.outcome === 'sent' || humanFollowedUp) await noteScopingBegun(scope, saved, ACTOR);
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {

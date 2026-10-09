@@ -149,7 +149,7 @@ const fresh = (): Play => ({
 });
 
 const scriptRouter = (text: string) => {
-  if (/It drips when closed/.test(text)) return 'Thanks, that detail helps. A photo would help if easy.';
+  if (/It drips when closed/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/It is the kitchen mixer|Now please/.test(text)) return routerReading({ turnKind: 'answer' });
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return routerReading({ turnKind: 'answer' });
   if (/move the booking|reschedule/i.test(text))

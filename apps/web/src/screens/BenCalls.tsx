@@ -13,7 +13,17 @@ function CallFacts({
   initial: BenCallFacts;
   status: string;
 }) {
+  const [previous, setPrevious] = useState(initial);
   const [facts, setFacts] = useState(initial);
+  if (previous !== initial) {
+    setPrevious(initial);
+    setFacts((current) => ({
+      name: current.name === previous.name ? initial.name : current.name,
+      postcode: current.postcode === previous.postcode ? initial.postcode : current.postcode,
+      job: current.job === previous.job ? initial.job : current.job,
+      fit: current.fit === previous.fit ? initial.fit : current.fit,
+    }));
+  }
   const save = usePost('deskCallFacts', { bridgeId }, ['deskCalls', 'deskExceptions']);
   return (
     <form

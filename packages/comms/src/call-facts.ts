@@ -16,7 +16,7 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, can, loadPrincipal } from '@handy-os/identity';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { attributeTurnToJob, liveJobsOf } from './live-jobs';
+import { attributeTurnToJob, liveJobsOf, openFileOfUnendedJob, unendedJob } from './live-jobs';
 import { linkConversationJob } from './conversations';
 
 const ACTOR = systemActor('call_bridge');
@@ -33,7 +33,8 @@ export async function callFile(
   const customerPartyId = bridge.customerPartyId;
   const conversationId = bridge.conversationId;
   if ((await liveJobsOf(scope, customerPartyId)).length) return null;
-  let held = await openCaseFileOf(scope, customerPartyId);
+  let held = await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
+  const bridgeJobId = await unendedJob(scope, bridge.jobId);
   if (held && held.conversationId !== conversationId) return null;
   if (!bridge.turnId) {
     const addresses = await addressesOfParty(scope, customerPartyId);
@@ -50,7 +51,7 @@ export async function callFile(
       body: '',
       status: 'received',
       deliveryId: `bridge:${bridge.id}`,
-      jobId: bridge.jobId,
+      jobId: bridgeJobId,
       retentionClass: 'conversation',
       occurredAt: bridge.occurredAt,
     });
@@ -115,7 +116,7 @@ export async function callFile(
     );
     if (!opened.ok) throw new Error(opened.reason);
     const jobId =
-      bridge.jobId ?? (await openEnquiryJob(scope, { customerPartyId: customerPartyId, by: ACTOR })).jobId;
+      bridgeJobId ?? (await openEnquiryJob(scope, { customerPartyId: customerPartyId, by: ACTOR })).jobId;
     await linkConversationJob(scope, { conversationId: conversationId, jobId, by: ACTOR });
     await attributeTurnToJob(scope, { turnId: turn.id, jobId, by: ACTOR });
     held = await createCaseFile(scope, {
@@ -156,7 +157,7 @@ export async function callFile(
     if (kind && !held.file.parties[0]!.channels.some((c) => c.kind === kind))
       held.file.parties[0]!.channels.push({ kind, address: address.value, lastInboundAt: null });
   }
-  if (held.jobId && !bridge.jobId) {
+  if (held.jobId && held.jobId !== bridge.jobId) {
     await scope.tx
       .update(schema.bridgeCalls)
       .set({ jobId: held.jobId })
