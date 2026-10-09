@@ -16,9 +16,10 @@ Work keeps the four existing groups, in the prototype order, and derives its gla
 open offers plus quotes to check. Offer cards use actual pay, time, miles and clock fields.
 There are no invented thumbnails, drive minutes, dates or verdict counts.
 
-Offer uses the returned photos and video, a swipe strip, the actual countdown, actual pay
-and the plain time scale. Video plays muted when visible, pauses when out of view, and
-respects reduced motion. The response succeeds before the acceptance animation and quote
+Offer uses the returned photos, a swipe strip, the actual countdown, actual pay
+and the plain time scale. The media component supports video playing muted when visible,
+pausing when out of view, and respecting reduced motion, but the existing job-sheet API
+does not return customer videos. The response succeeds before the acceptance animation and quote
 transition. No proposed date is placed before booking.
 
 Quote lines are paged with dots and navigation; navigation does not record a per-line
@@ -39,3 +40,9 @@ per-line verdicts and asks, arrival checks and fallbacks, ETA templates, held-wi
 material catalogue costs, rate comparisons and payout dates. Receipt prices already returned
 by the API remain receipt data; no catalogue cost or reimbursement total is invented.
 No API, database, money or comms implementation changes are part of this re-skin.
+
+## Hidden actions and deferred data for the PR
+
+| Item | Reason | Roadmap |
+| --- | --- | --- |
+| Customer videos on the job sheet | The existing API returns photos only; customer videos require an API addition and are deliberately deferred from this UI-only lane. | V1 step 4: customer photos and videos |
