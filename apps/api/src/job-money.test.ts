@@ -51,15 +51,13 @@ it('batches accumulated work without read locks and retains mutation locks and p
         idempotencyKey: `test:done:${fixture.jobId}`,
       });
       const setting = randomUUID();
-      await scope.tx
-        .insert(schema.settings)
-        .values({
-          id: setting,
-          businessId: first.businessId,
-          key: 'pricing.handyman_labour_share_percent',
-          value: 99,
-          changedBy: by,
-        });
+      await scope.tx.insert(schema.settings).values({
+        id: setting,
+        businessId: first.businessId,
+        key: 'pricing.handyman_labour_share_percent',
+        value: 99,
+        changedBy: by,
+      });
       await appendEvent(scope, {
         type: 'setting.changed',
         actor: by,
@@ -68,15 +66,13 @@ it('batches accumulated work without read locks and retains mutation locks and p
         idempotencyKey: `test:setting:${setting}`,
       });
       const assignment = randomUUID();
-      await scope.tx
-        .insert(schema.assignments)
-        .values({
-          id: assignment,
-          businessId: first.businessId,
-          jobId: fixture.jobId,
-          contractorPartyId: first.parties.vatContractor,
-          role: 'specialist',
-        });
+      await scope.tx.insert(schema.assignments).values({
+        id: assignment,
+        businessId: first.businessId,
+        jobId: fixture.jobId,
+        contractorPartyId: first.parties.vatContractor,
+        role: 'specialist',
+      });
       await appendEvent(scope, {
         type: 'assignment.made',
         actor: by,
@@ -96,16 +92,14 @@ it('batches accumulated work without read locks and retains mutation locks and p
       for (let n = 0; n < 20; n++) {
         const id = randomUUID();
         history.push(id);
-        await scope.tx
-          .insert(schema.jobs)
-          .values({
-            id,
-            businessId: first.businessId,
-            objectiveId: first.objectiveId,
-            customerPartyId: first.parties.customer,
-            propertyId: first.propertyId,
-            stage: 'closed',
-          });
+        await scope.tx.insert(schema.jobs).values({
+          id,
+          businessId: first.businessId,
+          objectiveId: first.objectiveId,
+          customerPartyId: first.parties.customer,
+          propertyId: first.propertyId,
+          stage: 'closed',
+        });
         await appendEvent(scope, {
           type: 'job.created',
           actor: by,
@@ -114,15 +108,13 @@ it('batches accumulated work without read locks and retains mutation locks and p
           idempotencyKey: `test:history:${id}`,
         });
         const assignment = randomUUID();
-        await scope.tx
-          .insert(schema.assignments)
-          .values({
-            id: assignment,
-            businessId: first.businessId,
-            jobId: id,
-            contractorPartyId: first.parties.contractor,
-            role: 'lead',
-          });
+        await scope.tx.insert(schema.assignments).values({
+          id: assignment,
+          businessId: first.businessId,
+          jobId: id,
+          contractorPartyId: first.parties.contractor,
+          role: 'lead',
+        });
         await appendEvent(scope, {
           type: 'assignment.made',
           actor: by,
