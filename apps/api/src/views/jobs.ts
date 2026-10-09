@@ -146,19 +146,31 @@ export async function loadJobs(
   for (const row of rows) {
     const draft = drafts.get(row.id);
     const saved = readScope(row.scope);
-    const summary = saved.summary ?? draft?.lines.map((line) => line.description).join('\n') ?? null;
-    const materials = saved.materials.length
-      ? saved.materials
-      : draft
-        ? draft.lines.flatMap((line) =>
-            line.materials.map((material) => ({
-              name: material.name,
-              quantity: material.quantity,
-              unit: null,
-              unitCostPence: material.unitCostPence,
-            })),
-          )
-        : [];
+    const projectedLines = field(row.scope, 'lines');
+    const projected = draft && Array.isArray(projectedLines);
+    const summary = projected
+      ? draft.lines
+          .map((line) => {
+            const original = projectedLines.find(
+              (item: unknown) => text(field(item, 'title')) === line.description,
+            );
+            return [line.description, text(field(original, 'detail'))].filter(Boolean).join(': ');
+          })
+          .join('\n')
+      : (saved.summary ?? draft?.lines.map((line) => line.description).join('\n') ?? null);
+    const materials =
+      !projected && saved.materials.length
+        ? saved.materials
+        : draft
+          ? draft.lines.flatMap((line) =>
+              line.materials.map((material) => ({
+                name: material.name,
+                quantity: material.quantity,
+                unit: null,
+                unitCostPence: material.unitCostPence,
+              })),
+            )
+          : [];
     const scopeLines =
       (!minutes.has(row.id) || Array.isArray(field(row.scope, 'lines')) ? draft : undefined)?.lines.map(
         (line) => ({
@@ -183,7 +195,7 @@ export async function loadJobs(
       card: {
         jobId: row.id,
         ...(row.customerTimeframe ? { customerTimeframe: row.customerTimeframe } : {}),
-        title: row.title,
+        title: projected ? draft.lines.map((line) => line.description).join('; ') : row.title,
         stage: row.stage,
         area: areaOf(address),
         estimatedMinutes: minutes.get(row.id) ?? (draft ? onSiteMinutes(draft.lines) : null),

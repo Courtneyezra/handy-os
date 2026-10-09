@@ -11,7 +11,7 @@ import {
 import { openEnquiryJob, projectEnquiry, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { loadPrincipal } from '@handy-os/identity';
-import { draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
+import { approveOrEditQuote, draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { loadJobs } from './jobs';
 import { jobSheet } from './sheet';
@@ -55,6 +55,14 @@ it('shows a fresh scoped draft as a private offer pack before booking has made a
       notIncluded: ['pipe replacement'],
     },
   ];
+  lines.push({
+    lineId: 'shelf',
+    title: 'Put up a shelf',
+    detail: 'Above the desk',
+    category: 'plumbing_minor',
+    assumptions: [],
+    notIncluded: [],
+  });
   const { jobId } = await withBusiness(t.db, b, async (scope) => {
     const opened = await openEnquiryJob(scope, { customerPartyId: b.parties.customer, by: BY });
     await projectEnquiry(scope, {
@@ -80,6 +88,7 @@ it('shows a fresh scoped draft as a private offer pack before booking has made a
               time: { minutes: 60, confidence: 'high' },
               materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
             },
+            { lineIndex: 1, time: { minutes: 30, confidence: 'high' }, materials: [] },
           ],
         });
       }),
@@ -108,7 +117,7 @@ it('shows a fresh scoped draft as a private offer pack before booking has made a
     const version = await loadQuoteVersion(scope, drafted.versionId);
     const card = (await loadJobs(scope, [jobId])).get(jobId)!.card;
     expect(card).toMatchObject({
-      title: 'Repair the kitchen tap',
+      title: 'Repair the kitchen tap; Put up a shelf',
       area: 'Nottingham NG1',
       estimatedMinutes: onSiteMinutes(version!.lines),
       materialCount: 1,
@@ -119,7 +128,7 @@ it('shows a fresh scoped draft as a private offer pack before booking has made a
     expect(sheet.tasks).toEqual([]);
     expect(sheet.visit).toBeNull();
     expect(sheet.scope).toMatchObject({
-      summary: 'Repair the kitchen tap: Replace the cartridge',
+      summary: 'Repair the kitchen tap: Replace the cartridge\nPut up a shelf: Above the desk',
       lines: [
         {
           description: 'Repair the kitchen tap',
@@ -128,6 +137,7 @@ it('shows a fresh scoped draft as a private offer pack before booking has made a
           assumptions: ['isolation works'],
           notIncluded: ['pipe replacement'],
         },
+        { description: 'Put up a shelf', minutes: 30, aiMinutes: 30, assumptions: [], notIncluded: [] },
       ],
     });
     expect(sheet.materials).toMatchObject([
@@ -154,6 +164,24 @@ it('shows a fresh scoped draft as a private offer pack before booking has made a
     expect(bookedPack.card.estimatedMinutes).toBe(120);
     expect(bookedPack.materials).toEqual(sheet.materials);
     expect(bookedPack.scopeLines).toEqual(sheet.scope.lines);
+  });
+  const version = await withBusiness(t.db, b, (scope) => loadQuoteVersion(scope, drafted.versionId));
+  await approveOrEditQuote(t.db, b, {
+    versionId: drafted.versionId,
+    byPartyId: b.parties.operator,
+    edit: { lines: [{ lineKey: version!.lines[0]!.lineKey, remove: true }] },
+  });
+  await withBusiness(t.db, b, async (scope) => {
+    const pack = (await loadJobs(scope, [jobId])).get(jobId)!;
+    expect(pack.card.title).toBe('Put up a shelf');
+    expect(pack.scopeSummary).toBe('Put up a shelf: Above the desk');
+    expect(pack.scopeLines.map((line) => line.description)).toEqual(['Put up a shelf']);
+    expect(pack.materials).toEqual([]);
+    expect(pack.card.materialCount).toBe(0);
+    const principal = await loadPrincipal(scope, b.parties.contractor);
+    const sheet = JobSheet.parse(await jobSheet(scope, principal!, jobId, new Date('2026-10-10T10:00:00Z')));
+    expect(sheet.scope.summary).toBe(pack.scopeSummary);
+    expect(sheet.materials).toEqual([]);
   });
   expect(await withBusiness(t.db, businesses.second, (scope) => loadJobs(scope, [jobId]))).toEqual(new Map());
 });

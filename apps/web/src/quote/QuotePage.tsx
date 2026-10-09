@@ -53,6 +53,7 @@ const PAYMENT_POLL_MS = 3_000;
 const PAYMENT_POLL_FOR_MS = 2 * 60_000;
 
 const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
+  service_address_required: 'Please message us with the full service address before booking and paying.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
 };

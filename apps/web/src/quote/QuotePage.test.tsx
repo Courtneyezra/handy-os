@@ -274,6 +274,18 @@ describe('the customer’s quote', () => {
     expect(payButton()).toBeDisabled();
   });
 
+  it('explains that a full service address is needed when checkout refuses it', async () => {
+    const user = userEvent.setup();
+    const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'service_address_required') });
+    await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
+    await user.click(payButton());
+    expect(
+      await screen.findByText('Please message us with the full service address before booking and paying.'),
+    ).toBeInTheDocument();
+    expect(harness.paid).toEqual([]);
+    expect(screen.getByRole('link', { name: 'Message us' })).toBeInTheDocument();
+  });
+
   it('books the date and pays the deposit in one step', async () => {
     const user = userEvent.setup();
     const harness = renderQuote([OPEN]);
