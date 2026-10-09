@@ -865,7 +865,7 @@ describe('a handyman calling the customer', () => {
       );
       expect((await row(call.bridgeId)).status).toBe('customer_missed');
       expect(await parentSid(call.bridgeId)).toBe(parent);
-      expect((await callOf(call.bridgeId)).ended).toBe(true);
+      expect(await callOf(call.bridgeId)).toEqual(expect.objectContaining({ ended: true }));
     } finally {
       early.mockRestore();
     }
@@ -915,7 +915,7 @@ describe('a handyman calling the customer', () => {
       expect((await row(call.bridgeId)).status).toBe(
         ending === 'connected' ? 'completed' : 'customer_missed',
       );
-      expect((await callOf(call.bridgeId)).ended).toBe(true);
+      expect(await callOf(call.bridgeId)).toEqual(expect.objectContaining({ ended: true }));
     },
   );
 });
