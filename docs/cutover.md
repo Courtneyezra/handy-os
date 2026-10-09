@@ -67,6 +67,12 @@ books before switching channel webhooks or reopening payments.
 
 ## Mapping and limitations requiring cutover review
 
+Source timestamps without a time zone are interpreted as UTC wall-clock values, matching the old
+app's writes. The source reader converts them to UTC instants before driver parsing, so the import
+does not depend on the machine's time zone. Booking, availability and invoice calendar days are
+then derived in `Europe/London`. The synthetic regression in `tools/cutover/import.test.ts` runs
+in `Asia/Ho_Chi_Minh` to check this boundary.
+
 - Properties retain the service property address, postcode, access notes and owner link. A job with
   an unimportable linked property is skipped; an unlinked quote/invoice can retain its own address.
 - Parties come from active service clients, active contractor users, open jobs and active
