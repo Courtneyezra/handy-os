@@ -796,6 +796,15 @@ closes with a round cross icon. Prototype: open the conversation and use the sta
 On the line page the cover line is now short, with a shield icon: "Wrong? Covered by the Handy
 guarantee" (founder, 9 Oct 2026).
 
+## His way out to his account (founder, 9 Oct 2026)
+
+From the job pages he can always reach his own account: his avatar sits at the top left of the top
+bar, before "Alex · NG5" (top: rare, out of the thumb's way). A tap opens a sheet with his name and
+three rows: **My work** (offers, quotes to check, booked jobs; the quote he is checking is saved and
+waits in "Quotes to check"), **My profile and picks**, **Sign out**. The real build: My work is the
+Work tab, the quote's verdicts and changes persist so leaving loses nothing, and Sign out goes
+through the existing auth seam. Prototype: tap "SS" on `&lean=1`.
+
 ## Wrong fix: one tap to the right job (founder, 8 Oct 2026)
 
 When the drafted repair is not right for the issue. The **AI drafting the quote prepares one or two

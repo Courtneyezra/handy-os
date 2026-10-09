@@ -309,7 +309,7 @@ const css = `
 .q-sbars i.on{background:var(--white)}
 .q-strip.q-taps .q-expand{top:14px}
 .q-strip.q-taps .q-scount{top:14px}
-.q-dotbtn{width:28px;height:44px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:none;cursor:pointer}
+.q-dotbtn{width:22px;height:44px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:none;cursor:pointer}
 .q-dotbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:-4px;border-radius:8px}
 .q-topbar-lean .q-dots{gap:0}
 .q-roundbar{flex-direction:row;align-items:center;justify-content:center;gap:28px;padding-top:8px;padding-bottom:10px}
@@ -455,6 +455,14 @@ const css = `
 .q-rassume ul{margin:4px 0 0;padding-left:18px;list-style:disc;font-size:14px;color:var(--amber-800);display:flex;flex-direction:column;gap:2px}
 .q-topbar-lean{grid-template-columns:1fr auto 1fr;gap:6px}
 .q-who{font-size:13px;font-weight:700;color:var(--slate-300);white-space:nowrap}
+.q-whorow{display:flex;align-items:center;gap:6px;min-width:0}
+.q-me-btn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;margin-left:-6px;border:0;padding:0;background:none;border-radius:50%;cursor:pointer}
+.q-me-btn:focus-visible{outline:3px solid var(--amber-400);outline-offset:-2px}
+.q-menu{display:flex;flex-direction:column;gap:6px}
+.q-menu a{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;border-radius:var(--radius-inset);background:var(--slate-900);color:var(--white);font-weight:700;font-size:16px;text-decoration:none}
+.q-menu a small{display:block;font-size:12px;font-weight:500;color:var(--slate-400)}
+.q-menu svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--amber-400);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.q-menu a:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-topicons{display:flex;justify-content:flex-end;gap:2px}
 .q-topicon{position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:none;color:var(--white);cursor:pointer}
 .q-topicon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
@@ -1983,6 +1991,7 @@ function B({ full }: { full?: boolean }) {
   const drag = useRef<{ x: number; y: number; on: boolean; moved: boolean } | null>(null);
   const SWIPE = 90;
   const [visitOpen, setVisitOpen] = useState(false);
+  const [meOpen, setMeOpen] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const last = lines.length;
   const go = (n: number) => {
@@ -2061,7 +2070,20 @@ function B({ full }: { full?: boolean }) {
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
       <div className={`q-topbar${lean ? ' q-topbar-lean' : ''}`}>
-        {lean ? <span className="q-who">Alex · NG5</span> : <span />}
+        {lean ? (
+          <span className="q-whorow">
+            <button
+              className="q-me-btn"
+              aria-label="Your account: work, profile and sign out"
+              onClick={() => setMeOpen(true)}
+            >
+              <Avatar initials="SS" size={32} />
+            </button>
+            <span className="q-who">Alex · NG5</span>
+          </span>
+        ) : (
+          <span />
+        )}
         <div className="q-dots" aria-hidden={!lean}>
           {[...lines, null].map((l, i) =>
             lean ? (
@@ -2381,6 +2403,52 @@ function B({ full }: { full?: boolean }) {
           visit={visitTemplate(unsure.length ? unsure : lines)}
           onReadySent={() => setDone('message')}
         />
+      )}
+      {meOpen && (
+        <div
+          className="q-sheet q-mesheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Your account"
+          onKeyDown={(e) => e.key === 'Escape' && setMeOpen(false)}
+        >
+          <div className="q-row">
+            <span className="q-whorow">
+              <Avatar initials="SS" size={40} />
+              <b style={{ fontSize: 17 }}>Sam Sample</b>
+            </span>
+            <button className="q-xbtn" autoFocus onClick={() => setMeOpen(false)} aria-label="Close">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
+          <nav className="q-menu" aria-label="Your account">
+            <a href="/">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="7" width="18" height="13" rx="2" />
+                <path d="M9 7V4h6v3" />
+              </svg>
+              <span>
+                My work
+                <small>Offers, quotes to check, booked jobs. This quote is saved.</small>
+              </span>
+            </a>
+            <a href="/__variants?s=picks">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="8" r="3.5" />
+                <path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5" />
+              </svg>
+              <span>My profile and picks</span>
+            </a>
+            <a href="/">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10" />
+              </svg>
+              <span>Sign out</span>
+            </a>
+          </nav>
+        </div>
       )}
       {visitOpen && (
         <div
