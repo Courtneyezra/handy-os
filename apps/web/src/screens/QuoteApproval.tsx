@@ -386,7 +386,7 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
 
   const outside = drafts.some(needsBen) || previewed?.needsBen === true;
   const capped = drafts.find((line) => !needsBen(line) && atMost(line));
-  const pay = decide.data?.payPence ?? previewed?.payPence ?? view.payPence;
+  const pay = decide.data?.payPence ?? (changed ? previewed?.payPence : view.payPence);
   let outcome: ReactNode = null;
   if (decide.data?.status === 'approved') {
     outcome = (
@@ -421,10 +421,15 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
       <header className="hs-pay-card hs-stack">
         <p className="hs-ey">Check the quote</p>
         <h1 className="hs-pay">
-          <span className="hs-pay-lab">Your pay</span> <span className="hs-pay-amt">{formatPence(pay)}</span>
+          <span className="hs-pay-lab">Your pay</span>{' '}
+          <span className="hs-pay-amt">{pay == null ? 'Unavailable' : formatPence(pay)}</span>
         </h1>
         <p className="hs-note" role="status">
-          {updating ? 'Updating' : 'Materials you buy are paid back against a receipt. Paid after sign-off.'}
+          {updating
+            ? 'Updating'
+            : pay == null
+              ? 'Current pay is unavailable. Pay is not final.'
+              : 'Materials you buy are paid back against a receipt. Paid after sign-off.'}
         </p>
       </header>
       <div className="hs-qc-tools">

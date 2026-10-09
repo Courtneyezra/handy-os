@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The handyman checks a quote: the steps, the materials, his pay, and nothing the customer pays. */
 import { webcrypto } from 'node:crypto';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handymanQuote, meAs } from '../test/fixtures';
@@ -161,7 +161,7 @@ describe('checking a quote', () => {
     expect(screen.getByText(/Nothing on the list matches/)).toBeInTheDocument();
   });
 
-  it('updates his pay as he changes the quote, and keeps the last figure when the preview fails', async () => {
+  it('updates his pay as he changes the quote, and restores the original pay when reverted', async () => {
     const quote = handymanQuote(JOB);
     const { calls } = renderApp({
       at: `/jobs/${JOB}/quote`,
@@ -188,7 +188,7 @@ describe('checking a quote', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
-  it('falls back to the pay it was sent when the preview does not answer', async () => {
+  it('shows current pay as unavailable and not final when an edited preview fails', async () => {
     renderApp({
       at: `/jobs/${JOB}/quote`,
       answers: {
@@ -198,7 +198,11 @@ describe('checking a quote', () => {
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
-    await waitFor(() => expect(screen.queryByText('Updating')).not.toBeInTheDocument());
+    expect(await screen.findByText('Current pay is unavailable. Pay is not final.')).toBeInTheDocument();
+    expect(screen.queryByText('Updating')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your pay Unavailable' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your pay £75.00' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Less time' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
