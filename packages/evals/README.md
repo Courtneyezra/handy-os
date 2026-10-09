@@ -102,7 +102,8 @@ reported and never the exit code. All fifteen are `capability` today.
 
 ## The spend cap and the run lock
 
-No live run exists yet; when one does it starts through `beginGuard` and is held to three rules:
+The on-demand V1 quality runner (`pnpm evals:quality`, documented in `tools/v1/README.md`) starts
+through `beginGuard` and is held to three rules:
 
 - **£5 a run** unless raised with `--max-run-gbp`. A run projected over it does not start; a run that
   passes it stops, keeping what it has.

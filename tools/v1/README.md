@@ -1,0 +1,105 @@
+# Narrow V1 checks
+
+`VITEST_MAX_WORKERS=2 pnpm check` plays the scripted V1 catalogue with invented people, scripted
+models and fake external providers. `fresh-to-paid.test.ts` adds the integrated closure proof:
+a signed WhatsApp enquiry (including a provider retry) enters the production webhook and is scoped
+by the actual worker, with no seeded job, property or quote, then the
+production API accepts the offer, approves and sends the quote, takes a deposit via its signed
+payment webhook, records progress and task photos, presents the balance at completion, settles it,
+accepts Ben's sign-off, records a verified manual transfer once and reads the paid handyman statement
+and new property's history. It uses the same service paths as production; fake bank recording
+proves the recording path, not delivery of money to a bank account.
+
+Existing catalogue doors retain job-pack projection, manual quote, photo/video ingress, call
+handoff, accepted contact/review, approved/held alerts, reasoning-led scoping, STOP, rescheduling,
+extra work, completion and rebooking coverage. No signed journey is changed by this package.
+
+## Real PostgreSQL overlap
+
+`pnpm test:contention` also runs as part of `pnpm test`. It starts a disposable PostgreSQL 17.6
+process on loopback, with data under ignored `eval-results/postgres/`, applies the production
+migrations and uses the actual `handy_app` role and RLS. It stops and removes its own cluster only.
+No shared database, Docker daemon, service credentials or existing PostgreSQL installation is used.
+The pinned development dependency supplies the binaries; pnpm permits its Linux x64 hydration
+script, which creates the packaged library symlinks. CI runs on Linux x64. Other platforms need
+the corresponding binary package's hydration script allowed before running these tests.
+
+Every overlap test observes `pg_blocking_pids` before releasing its barrier; a green outcome
+therefore requires real competing sessions waiting on database locks. Cases cover inbound creation
+versus acceptance, worker intake versus reassignment, provider delivery holding contact while
+reassignment waits, stale AI versus acceptance, and duplicate delivery callbacks during transfer.
+The assertions read the committed holder, routed turn, wire count and delivered-event count.
+
+## On-demand model quality
+
+```sh
+pnpm evals:quality             # all 25 scenarios, sequential
+pnpm evals:quality --limit 3   # explicit smaller sample; never evidence of all 25
+pnpm evals:quality --only 9,20,25  # replay selected outliers within the same machine caps
+```
+
+This is outside CI. Supply the same model credentials/routes used by the production model layer:
+`ANTHROPIC_API_KEY`, or `COMMS_MODEL_GATEWAY=1` with `OPENROUTER_API_KEY`. Never commit a credential.
+Every scenario enters through real WhatsApp intake and the worker's production router, scoping,
+composer, estimator and engine. External messaging and object storage stay local. Scenario 1 imports
+the licensed tap image through the real inbound-media storage seam; media description uses the
+production default, including its honest refusal when no description route is configured. The
+other scenarios carry only the textual evidence the source supplied: no fabricated photograph
+or description is treated as known. This is not evidence of live provider delivery or vision
+accuracy across all 25 cases.
+
+The existing `beginGuard` owns the machine-wide run lock and £5/run, £20/rolling-24-hour ledger.
+The runner offers no cap override or parallel bypass. `EVAL_SPEND_DIR` has its existing meaning;
+leave it at the machine's shared location outside isolated guard tests. Every actual provider
+call is booked from the existing spend meter immediately after it, even when its schema fails.
+The next call cannot start after a cap, a model failure or an unpriced call. The estimate before
+starting is 15p/scenario; actual metered costs determine when to stop. An in-flight call can
+reach the cap before its usage is known, as in the existing guard contract. No raised cap is assumed.
+Six customer turns bound each scenario; fixed follow-up replies disclose no new knowledge and
+allow circular questions to exercise the production handover. This is a fixed stress set, not a
+customer simulator or imported job history.
+
+`eval-results/<run>/report.json` is persisted before starting and after every scenario. Model
+outputs, raw unusable answers and route/cost records are retained in `calls.json` after each call.
+Signals record interruption and close the guard; an uncatchable kill leaves `status: running`,
+which is incomplete, and the machine ledger retains already booked calls. Incomplete, refused,
+unpriced and spend-stopped runs never pass. Exit 3 means a guard refusal/spend stop; exit 1 means
+incomplete or requiring human review. Even a fully completed run is `complete_needs_review`,
+`passed: false`: automated task/category matching cannot certify human judgement.
+
+For each scenario, the report includes requested-task coverage, category match, total scoping
+questions (the greater of emitted questions and the durable ask ledger), media requests,
+premature access/postcode re-asks, required handover versus actual handover, supported time
+ranges, engine line minutes/time sources/price envelopes and settings snapshot, customer total,
+labour earnings, materials charged and receipt
+reimbursement separately. Pricing is written by the existing writer with the synthetic seeded
+business's settings and catalogue. No history callback is supplied. Estimator fallback is flagged
+and is not treated as model-quality evidence. Safe handoff is the target for staged, crew, hazard,
+account, callback and genuinely unknown work; this does not add those products to V1.
+
+### Source classification and review limits
+
+The reference is `docs/handoff/handyman-quote-scenarios.md` at
+`origin/feat/handyman-offer-glance`, frozen commit
+`43feb8190d14e3ce9803e3917daac74e79396c06`; source sha256
+`5614ada24066ff4ad2e06c5fdda0d25738b33b4465b11907ba02bc2303b540fd`.
+It is an invented design stress set, not 25 historic customer quotes. Classification checked names,
+contacts, addresses, references, photos and credentials. The adaptation keeps generic requested work,
+removes example contact names, substitutes Jamie Example and uses the invented drama phone range.
+No old-repository or staging data, real person's words, customer media or credentials were copied.
+Licensed tap image provenance remains in `packages/evals/journeys/media/README.md`.
+
+Only cases 1 (about an hour) and 7 (seven tasks at 15–45 minutes each) supply numerical working-time
+references. Other time references and **all** numerical customer-price/pay references are absent;
+those comparisons are recorded as unavailable, never fabricated as accuracy scores. Category lists
+are a reviewable mapping to the current vocabulary (at least one supported category must match);
+task patterns check that all requested work is represented. These are diagnostic proxies, not
+founder-approved labels. Handover expectations apply today's safe V1 boundary, rather than asserting
+that every prototype feature must be built.
+
+Review each retained row against its task, scope, assumptions, ranges, rates/VAT and material treatment.
+Record the reviewer, date, observed outliers and accepted/corrected conclusion in the results document.
+A time deviation is a review item; no invented numerical error tolerance is a release gate. Additional
+price/pay accuracy needs founder/Ben reference figures for the same scope and settings. Do not
+report all-25 quality as passed until all 25 completed, outliers were reviewed and these missing
+references are supplied or their exclusion is explicitly accepted.

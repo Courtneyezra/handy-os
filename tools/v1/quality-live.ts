@@ -1,0 +1,267 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  modelLayer,
+  enableSpendMeter,
+  spendSince,
+  type ModelClient,
+  type StructuredCall,
+  type StructuredResult,
+} from '@handy-os/agents';
+import { receiveMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusiness,
+} from '@handy-os/db/testing';
+import { openCaseFileOf, recordedScope, listOpenExceptions } from '@handy-os/desk';
+import { type SpendGuard, JOURNEY_MEDIA_DIR } from '@handy-os/evals';
+import { memoryObjectStore } from '@handy-os/money';
+import {
+  loadCurrentQuoteVersions,
+  loadPricingSettings,
+  payOf,
+  type QuoteVersionView,
+} from '@handy-os/quoting';
+import { workDeskQueue } from '@handy-os/worker';
+import { runQuality, type QualityReport, type QualityObservation } from './quality-run';
+import { QUALITY_SCENARIOS } from './quality-scenarios';
+
+/** Book every provider call, including unusable responses and retries, before another can start. */
+export function guardedClient(
+  inner: ModelClient,
+  guard: SpendGuard,
+  keep: (value: unknown) => void,
+): ModelClient {
+  let failed: string | null = null;
+  return {
+    async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
+      if (failed || guard.add(0).stop) throw new Error(failed ?? 'Quality spend cap reached');
+      const cursor = spendSince()?.cursor ?? 0;
+      let result: StructuredResult<T> | null = null;
+      try {
+        result = await inner.structured(call);
+        keep({
+          role: call.role,
+          model: call.model,
+          output: result.output,
+          raw: result.raw,
+          record: result.record,
+          error: result.error,
+        });
+        if (result.output === null) failed = 'Production model call failed; quality run is incomplete';
+      } catch (error) {
+        failed = error instanceof Error ? error.message : String(error);
+        keep({ role: call.role, model: call.model, output: null, error: failed });
+      } finally {
+        const measured = spendSince(cursor);
+        if (measured) {
+          guard.add(measured.total.pence);
+          if (!measured.total.calls || measured.total.unpricedCalls)
+            failed = 'Unpriced model call; cannot certify spend';
+        }
+      }
+      if (failed || guard.add(0).stop || !result) {
+        const message = failed ?? 'Quality spend cap reached';
+        if (result?.output != null)
+          keep({ role: call.role, model: call.model, output: null, error: message });
+        throw new Error(message);
+      }
+      return result;
+    },
+  };
+}
+
+/** Dependencies allow a scripted worker smoke check; the CLI never supplies them. */
+export interface QualityRuntime {
+  client?: ModelClient;
+  guardDir?: string;
+  outputRoot?: string;
+  onReport?: (report: QualityReport) => void;
+}
+export async function qualityMain(
+  args = process.argv.slice(2),
+  runtime: QualityRuntime = {},
+): Promise<number> {
+  let limit = 25;
+  let only: number[] | null = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--limit') {
+      limit = Number(args[++i]);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new Error('--limit must be 1–25');
+    } else if (args[i] === '--only') {
+      only = (args[++i] ?? '').split(',').map(Number);
+      if (
+        !only.length ||
+        only.some((id) => !Number.isInteger(id) || id < 1 || id > 25) ||
+        new Set(only).size !== only.length
+      )
+        throw new Error('--only needs unique scenario ids 1–25, comma separated');
+    } else throw new Error(`Unknown argument ${args[i]}; caps and parallel bypass are not supported`);
+  }
+  const runId = `v1-quality-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
+  const out = join(runtime.outputRoot ?? join(process.cwd(), 'eval-results'), runId);
+  mkdirSync(out, { recursive: true });
+  const calls: unknown[] = [];
+  const save = (report: QualityReport) => {
+    writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+    runtime.onReport?.(structuredClone(report));
+  };
+  enableSpendMeter();
+  const resources: { database?: TestDatabase; business?: SeededBusiness } = {};
+  try {
+    const outcome = await runQuality({
+      runId,
+      dir: runtime.guardDir,
+      scenarios: QUALITY_SCENARIOS.filter((s) => only === null || only.includes(s.id)).slice(0, limit),
+      save,
+      log: console.log,
+      drive: async (scenario, guard) => {
+        if (
+          !runtime.client &&
+          !process.env.ANTHROPIC_API_KEY &&
+          !(process.env.COMMS_MODEL_GATEWAY === '1' && process.env.OPENROUTER_API_KEY)
+        )
+          throw new Error(
+            'No model credential configured (ANTHROPIC_API_KEY, or the production gateway switch and OPENROUTER_API_KEY). No model called.',
+          );
+        resources.database ??= await createTestDatabase();
+        const t = resources.database;
+        if (!resources.business) {
+          resources.business = (await seedTestBusinesses(t.db)).first;
+          await t.admin(
+            "update event_outbox set status='delivered', delivered_at=now() where business_id=$1",
+            [resources.business.businessId],
+          );
+        }
+        const business = resources.business;
+        const providers = createFakeProviders(randomUUID());
+        const store = memoryObjectStore({ durability: 'stored' });
+        const bytes = new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg')));
+        const layer = runtime.client ?? modelLayer();
+        let modelFailed = false;
+        const client = guardedClient(layer, guard, (value) => {
+          if ((value as { output?: unknown }).output === null) modelFailed = true;
+          calls.push({ scenarioId: scenario.id, ...(value as object) });
+          writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2) + '\n');
+        });
+        let partyId: string | null = null;
+        let at = new Date();
+        const questions: string[] = [];
+        const errors: string[] = [];
+        let last: QualityObservation | null = null;
+        for (let turn = 0; turn < 6; turn++) {
+          const arrived = await receiveMessage(
+            t.db,
+            business,
+            {
+              channel: 'whatsapp',
+              from: `whatsapp:+447700900${String(950 + scenario.id).padStart(3, '0')}`,
+              to: `whatsapp:${business.businessPhone}`,
+              body: turn === 0 ? `${scenario.enquiry} Job location NG1 1AA.` : scenario.reply,
+              providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+              ...(scenario.id === 1 && turn === 0
+                ? { media: [{ contentType: 'image/jpeg', ref: 'fixture/tap' }] }
+                : {}),
+            },
+            { now: () => at },
+          );
+          if (arrived.outcome !== 'recorded') throw new Error(`Quality inbound ${arrived.outcome}`);
+          partyId = arrived.partyId;
+          const before = providers.messaging.sent.length;
+          const queue = await workDeskQueue(t.db, business, {
+            providers,
+            quietMs: 0,
+            now: () => at,
+            locatePostcode: (postcode) =>
+              postcode === 'NG1 1AA' ? { latitude: 52.9536, longitude: -1.1505 } : null,
+            desk: { client },
+            media: { store, provider: { read: async () => ({ bytes, contentType: 'image/jpeg' }) } },
+            publicBaseUrl: 'https://quotes.example.invalid',
+          });
+          if (modelFailed)
+            throw new Error('Production model failed during worker turn; outputs retained in calls.json');
+          for (const message of providers.messaging.sent.slice(before))
+            for (const question of message.body.match(/[^.!?]*\?/g) ?? []) questions.push(question.trim());
+          if (queue.turns.some((t) => t.outcome.outcome === 'failed'))
+            errors.push('Worker failed a scoping turn');
+          last = await withBusiness(t.db, business, async (scope) => {
+            const stored = await openCaseFileOf(scope, partyId!);
+            const assessment = stored ? recordedScope(stored.file)?.assessment : null;
+            const exceptions = await listOpenExceptions(scope);
+            const handedToBen = exceptions.some(
+              (e) =>
+                e.conversationId === stored?.conversationId || (stored?.jobId && e.jobId === stored.jobId),
+            );
+            const versions = stored?.jobId
+              ? await loadCurrentQuoteVersions(scope, [stored.jobId])
+              : new Map<string, QuoteVersionView>();
+            const version = versions.get(stored?.jobId ?? '');
+            const settings = await loadPricingSettings(scope);
+            return {
+              complete: handedToBen || !!version,
+              handedToBen,
+              questions: [...questions],
+              recordedAskCount: stored?.file.ledger.reduce((n, entry) => n + entry.askCount, 0) ?? 0,
+              mediaRequested:
+                stored?.file.ledger.some((entry) => entry.subject === 'media' && entry.askCount > 0) ?? false,
+              tasks: assessment?.lines ?? [],
+              quote: version
+                ? {
+                    pricing: version.pricing,
+                    lines: version.lines.map((line) => ({
+                      task: line.description,
+                      category: line.category,
+                      minutes: line.minutes,
+                      aiMinutes: line.aiMinutes,
+                      timeSource: line.timeSource,
+                      labourPence: line.labourPence,
+                      materialsPence: line.materialsPence,
+                      floorPence: line.floorPence,
+                      ceilingPence: line.ceilingPence,
+                    })),
+                    minutes: version.lines.reduce((n, l) => n + l.minutes, 0),
+                    totalPence: version.totalPence,
+                    labourPayPence: payOf(version, settings.settings.handymanLabourSharePercent),
+                    materialChargePence: version.materialsPence,
+                    reimbursementPence: 0,
+                    estimatorFailed: version.lines.some((l) => l.timeSource === 'fallback')
+                      ? 'Reference fallback used'
+                      : null,
+                  }
+                : null,
+              errors: [...errors],
+            };
+          });
+          if (last.complete || errors.length || guard.add(0).stop) break;
+          at = new Date(at.getTime() + 60000);
+        }
+        if (!last) throw new Error('No quality observation');
+        if (!last.complete)
+          last.errors.push('Six bounded customer turns ended without a draft or Ben handover');
+        return last;
+      },
+    });
+    console.log(
+      `${outcome.report.status}: ${outcome.report.completed}/${outcome.report.requested}; ${outcome.report.spentPence}p. Report ${join(out, 'report.json')}`,
+    );
+    return outcome.exitCode;
+  } finally {
+    await resources.database?.close();
+  }
+}
+// Importing the guarded adapter in deterministic tests never starts a paid run.
+if (process.argv[1]?.endsWith('/quality-live.ts'))
+  qualityMain().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    },
+  );
