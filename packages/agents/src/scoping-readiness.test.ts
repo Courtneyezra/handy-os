@@ -152,6 +152,53 @@ describe('reasoning-led scoping readiness', () => {
     expect(recordedScope(file)?.assessment.decision).toBe('needs_ben');
   });
 
+  it.each([false, true])(
+    'replayed details only permit a follow-up with new evidence: %s',
+    async (newEvidence) => {
+      const file = fixture();
+      const details = ['Kitchen mixer tap', 'Drips with the handle partly closed'];
+      const model = (values: string[]) =>
+        new FakeModelClient({
+          specialist: () =>
+            scopingReading({
+              facts: values.map((value) => ({ key: 'job_detail', value })),
+              assessment: unclear,
+              answeredSubjects: ['job'],
+            }),
+        });
+      await scope(file, file.turns[0]!, file.parties[0]!, model(details));
+      const before = scopeFactIds(file);
+      ask(file, 'job');
+      ask(file, 'scope:tap-symptom');
+      const reply = later(
+        file,
+        newEvidence ? 'The isolation valve is seized' : 'I already told you about the tap',
+      );
+      const result = await scope(
+        file,
+        reply,
+        file.parties[0]!,
+        model([...details, ...(newEvidence ? ['Isolation valve is seized'] : [])]),
+      );
+      const facts = file.facts.filter((fact) => fact.key === 'job_detail');
+      expect(facts.map((fact) => fact.value)).toEqual([
+        ...details,
+        ...(newEvidence ? ['Isolation valve is seized'] : []),
+      ]);
+      if (newEvidence) {
+        expect(scopeFactIds(file)).toHaveLength(before.length + 1);
+        expect(result.proposal.nextQuestion?.key).toBe('tap-symptom');
+        expect(result.proposal.holds).toEqual([]);
+        expect(recordedScope(file)?.assessment.decision).toBe('ask_one_question');
+      } else {
+        expect(scopeFactIds(file)).toEqual(before);
+        expect(result.proposal.nextQuestion).toBeNull();
+        expect(result.proposal.holds).toEqual([expect.objectContaining({ reason: 'no_source' })]);
+        expect(recordedScope(file)?.assessment.decision).toBe('needs_ben');
+      }
+    },
+  );
+
   it('continues past three useful clarifications when each concerns new material evidence', async () => {
     const file = fixture();
     for (const key of ['quantity', 'dimensions', 'material', 'condition', 'finish']) {

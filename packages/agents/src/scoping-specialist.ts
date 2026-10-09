@@ -512,7 +512,11 @@ async function scopeThrough(
           // it is recorded again from their own turn. Restated on any later turn, it is not.
           if (jobConfirmedOnConversation(file) || turn.kind === 'call_transcript') continue;
         }
-        if (file.facts.findLast((known) => known.key === f.key)?.value === value) continue;
+        const known =
+          f.key === 'job_detail'
+            ? file.facts.some((fact) => fact.key === f.key && fact.value === value)
+            : file.facts.findLast((fact) => fact.key === f.key)?.value === value;
+        if (known) continue;
         const rec = recordFact(
           file,
           { key: f.key, value, source: { kind: 'thread', turnId: turn.id }, by },

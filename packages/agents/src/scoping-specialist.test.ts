@@ -107,7 +107,6 @@ describe('fact corrections', () => {
   it.each([
     ['location', 'NG9 2AB', 'NG7 2RD'],
     ['job_type', 'repair kitchen tap', 'repair bathroom tap'],
-    ['job_detail', 'kitchen tap', 'bathroom tap'],
     ['service_address', 'One Example Street', 'Two Example Street'],
   ])('records restored %s values with the latest evidence', async (key, first, second) => {
     const file = fixture('repair kitchen tap');
