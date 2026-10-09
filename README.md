@@ -435,6 +435,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
   waiting and a way into My day (S7).
 - **Loading.** The card is not ready. The clock does not start until the offer is on screen.
 - **Error.** Accept or decline did not go through. The offer is still his, the clock is unchanged, and he can try again.
+  Notice delivery and Ben's queue when a notice cannot send are described in
+  [deployment guidance](docs/deploy.md#what-is-ready-and-what-is-not).
 - **Expired.** The 30 working minutes have passed. The screen says it has gone to the next handyman.
   Accept is gone.
 - **Waiting.** Outside working hours the clock is paused and the screen says it starts at 8am. The offer is still his.

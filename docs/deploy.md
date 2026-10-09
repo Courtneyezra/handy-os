@@ -43,7 +43,9 @@ The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public ke
 ## What is ready, and what is not
 
 Handyman notices use session text while WhatsApp is open. The proposed `handy_handyman_notice`
-utility copy has no default ContentSid and remains unsent outside that window until Meta approves
+utility copy is defined by `HANDYMAN_NOTICE_COPY` in
+[`packages/contracts/src/approved-templates.ts`](../packages/contracts/src/approved-templates.ts).
+It has no default ContentSid and remains unsent outside that window until Meta approves
 that exact copy. After approval, configure the business setting `comms.approved_templates` with
 `{ "handy_handyman_notice": { "id": "<approved HX ContentSid>", "approved": true } }` and set
 `app.public_origin` to the HTTPS app origin. Merely entering a SID does not attest approval.
