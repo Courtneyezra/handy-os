@@ -53,14 +53,22 @@ function toolsPrompt(tools: AgentRunRequest['tools']): string {
 export function asEstimatorRunner(client: ModelClient): AgentRunner {
   return {
     async run(request: AgentRunRequest) {
-      // The provider closes object schemas. A free-form record becomes {}, so use each
-      // tool's real schema to allow its arguments through the structured-output protocol.
-      const [first, ...rest] = request.tools.map((tool) =>
-        z.object({ tool: z.literal(tool.name), input: tool.inputSchema }),
-      );
-      if (!first) throw new Error('the estimator needs at least one tool');
-      const stepSchema = z.union([first, ...rest]);
-      const system = `${request.system}\n\n${toolsPrompt(request.tools)}`;
+      if (!request.tools.length) throw new Error('the estimator needs at least one tool');
+      // One object declares all arguments. The selected tool retains its own validation;
+      // fields belonging to another tool can be omitted or explicitly null.
+      const fields: Record<string, z.ZodType> = {};
+      for (const tool of request.tools) {
+        if (!(tool.inputSchema instanceof z.ZodObject)) throw new Error('Estimator tools need object inputs');
+        for (const [name, field] of Object.entries(tool.inputSchema.shape)) {
+          if (fields[name]) throw new Error(`Estimator tools share an argument name: ${name}`);
+          fields[name] = (field as z.ZodType).nullable().optional();
+        }
+      }
+      const stepSchema = z.object({
+        tool: z.enum(request.tools.map((tool) => tool.name)),
+        input: z.object(fields),
+      });
+      const system = `${request.system}\n\n${toolsPrompt(request.tools)}\n\nUse only the selected tool's input fields. Omit other tools' fields or set them to null.`;
       const transcript: string[] = [request.goal];
       for (let turns = 1; turns <= request.maxTurns; turns++) {
         const res = await client.structured({
@@ -83,7 +91,9 @@ export function asEstimatorRunner(client: ModelClient): AgentRunner {
           continue;
         }
         try {
-          const result = await tool.run(step.input);
+          const input = Object.fromEntries(Object.entries(step.input).filter(([, value]) => value !== null));
+          tool.inputSchema.parse(input);
+          const result = await tool.run(input);
           if (step.tool === 'submit_build') return { finalText: 'submitted', turns, model: SPECIALIST_MODEL };
           transcript.push(`Tool ${step.tool} returned: ${JSON.stringify(result)}`);
         } catch (error) {

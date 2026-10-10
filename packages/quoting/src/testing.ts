@@ -10,6 +10,9 @@ import { FIXTURE_SKUS, type SkuFixture } from '@handy-os/db/testing';
 import type { AgentRunner, AgentRunRequest, AgentTool, ModelClient, StructuredRequest } from './model';
 import { createSkuLookupFrom, type SkuLookup } from './sku';
 
+/** The pricing calls' actual output contracts, for provider-boundary regression checks. */
+export { PriceLinesAnswer, PolishAnswer, ProposalSummaryAnswer } from './pricing-model';
+
 /** The lines a `price_lines` request asked about, read back out of its system prompt. */
 export function linesInPrompt(request: StructuredRequest): Array<{ lineId: string; referencePence: number }> {
   return [...request.system.matchAll(/Line "([^"]+)" \([a-z_]+\): Reference £[\d.]+ \((\d+)p\)/g)].map(
