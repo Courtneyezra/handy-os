@@ -59,7 +59,9 @@ references fail before a provider request. The original Zod schema still parses 
 so existing validation and raw-output/accounting behaviour remain in place.
 
 The estimator step is one object with a tool name and declared argument fields. Inactive fields
-can be omitted or null; the selected tool validates its own input before execution. Named query,
+can be omitted or null; null fields are removed before the selected tool validates its own input
+and executes. Tools must have object input schemas with no shared argument names; otherwise the
+runner rejects them before a model call. Named query,
 time, material and procedure arguments survive the strict provider format. The provider-boundary
 regression checks every current output/tool schema and executes both real estimator tools without
 credentials. These deterministic checks do not claim live model-quality validation.

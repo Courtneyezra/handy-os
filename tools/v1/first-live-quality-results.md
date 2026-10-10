@@ -59,10 +59,10 @@ messages. This records triage and reproduction; it is not founder or Ben approva
 - **Product estimator protocol defect:** the structured-output step declared tool arguments as
   a free-form record. The Anthropic SDK closes objects in its wire schema, leaving that record
   with no allowed named arguments. Live tool requests supplied empty objects, exhausted 12
-  turns and used reference fallback in all five quotes. The fix declares each tool's actual
-  argument schema. An executable regression validates a tool submission against the SDK's
-  emitted JSON schema and executes it; it failed before the fix and passes afterwards. This is
-  a product fix exposed by the new eval, not a new estimation policy. AI time/price/pay quality
+  turns and used reference fallback in all five quotes. The current repair and deterministic
+  regression contract are documented in the
+  [agents package's provider boundary](../../packages/agents/README.md#no-model-is-called-by-a-check).
+  This is a product fix exposed by the new eval, not a new estimation policy. AI time/price/pay quality
   still needs a separately authorized post-fix run.
 - **Category and routing review:** case 10's unknown ceiling leak was scoped as `general_fixing`
   investigation rather than the fixture's minor-plumbing category; this may be reasonable
