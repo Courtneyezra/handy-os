@@ -1056,6 +1056,14 @@ export const HandymanThreadView = z.object({
   window: ThreadWindow,
   presets: z.array(HandymanPreset),
   messages: z.array(ThreadMessage),
+  events: z.array(
+    z.object({
+      id,
+      at,
+      label: z.string(),
+      tone: z.enum(['neutral', 'success', 'warning']),
+    }),
+  ),
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 

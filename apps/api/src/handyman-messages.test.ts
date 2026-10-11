@@ -132,6 +132,9 @@ describe('GET /v1/jobs/:jobId/thread', () => {
         }),
       ]),
     );
+    expect(view.events).toEqual(
+      expect.arrayContaining([expect.objectContaining({ label: 'Photo received' })]),
+    );
     const json = JSON.stringify(view);
     for (const hidden of [
       seeded.first.customerPhone,

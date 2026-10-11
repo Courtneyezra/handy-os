@@ -27,13 +27,14 @@ export function SuggestedDay() {
   const now = useNow();
   const accepted = day.data?.stops.filter((stop) => stop.state !== 'offer') ?? [];
   const sheets = useJobSheets(accepted.map((stop) => stop.jobId));
-  const current = accepted.find((_, index) => {
-    const progress = sheets[index]?.data?.progress;
+  const sheetsByJob = new Map(accepted.map((stop, index) => [stop.jobId, sheets[index]?.data]));
+  const current = accepted.find((stop) => {
+    const progress = sheetsByJob.get(stop.jobId)?.progress;
     return progress?.step === 'on_my_way' || progress?.step === 'arrived';
   });
   const next = accepted.find(
-    (stop, index) =>
-      sheets[index]?.data?.progress?.step !== 'complete' &&
+    (stop) =>
+      sheetsByJob.get(stop.jobId)?.progress?.step !== 'complete' &&
       new Date(stop.startAt).getTime() + stop.durationMinutes * 60_000 > now.getTime(),
   );
   const expandedJobId = (current ?? next)?.jobId;

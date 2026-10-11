@@ -47,7 +47,7 @@ import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
 import { inboundUnopened } from './inbound-media';
 import type { Providers } from './providers/types';
 
-const { assignments, jobs, parties, quoteLines, quotes, quoteVersions, turns } = schema;
+const { assignments, events, jobs, parties, quoteLines, quotes, quoteVersions, turns } = schema;
 
 const TEXT_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 const VISIBLE_STATUSES = ['received', 'pending', 'sent', 'delivered'] as const;
@@ -694,6 +694,42 @@ export async function readHandymanThread(
       ),
     )
     .orderBy(asc(turns.occurredAt), asc(turns.id));
+  const eventRows = await scope.tx
+    .select({ id: events.id, at: events.occurredAt, type: events.type, payload: events.payload })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.jobId, job.id)))
+    .orderBy(asc(events.seq));
+  const visibleEvents = eventRows.flatMap((row) => {
+    const payload = row.payload as Record<string, unknown>;
+    let label: string | null = null;
+    let tone: 'neutral' | 'success' | 'warning' = 'neutral';
+    if (
+      row.type === 'document.recorded' &&
+      (payload.kind === 'customer_photo' || payload.kind === 'customer_video')
+    ) {
+      label = payload.kind === 'customer_video' ? 'Video received' : 'Photo received';
+    } else if (row.type === 'quote.version_offered') label = 'Quote sent';
+    else if (row.type === 'quote.version_approved') {
+      label = 'Quote approved';
+      tone = 'success';
+    } else if (row.type === 'booking.confirmed') {
+      label = 'Booked';
+      tone = 'success';
+    } else if (row.type === 'payment.received') {
+      label = 'Payment received';
+      tone = 'success';
+    } else if (row.type === 'job.progress_reported' && payload.step === 'on_my_way') label = 'On the way';
+    else if (row.type === 'job.progress_reported' && payload.step === 'arrived') label = 'Arrived';
+    else if (row.type === 'job.completed') {
+      label = 'Work completed';
+      tone = 'success';
+    } else if (row.type === 'call.recorded') {
+      const status = payload.status;
+      label = status === 'no_answer' || status === 'busy' || status === 'failed' ? 'Missed call' : 'Call';
+      tone = label === 'Missed call' ? 'warning' : 'neutral';
+    }
+    return label ? [{ id: row.id, at: row.at.toISOString(), label, tone }] : [];
+  });
   return {
     jobId: job.id,
     customerName: job.customerName,
@@ -705,6 +741,7 @@ export async function readHandymanThread(
       notice: reach.notice,
     },
     presets: [...HANDYMAN_MESSAGE_TEMPLATES],
+    events: visibleEvents,
     messages: rows.map((row) => ({
       id: row.id,
       at: row.at.toISOString(),

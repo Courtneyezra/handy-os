@@ -31,6 +31,7 @@ const thread = (over: Partial<HandymanThreadView> = {}): HandymanThreadView => (
       status: 'received',
     },
   ],
+  events: [],
   ...over,
 });
 
@@ -63,6 +64,38 @@ describe('messages on the job', () => {
     expect(posted?.body).toMatchObject({ preset: 'on_my_way' });
     expect(posted?.body).toHaveProperty('idempotencyKey');
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', `/jobs/${JOB}`);
+  });
+
+  it('places job event rows in the conversation timeline', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanThread',
+          thread({
+            messages: [],
+            events: [
+              {
+                id: '00000000-0000-4000-8000-000000000702',
+                at: minutesAgo(2),
+                label: 'Quote sent',
+                tone: 'neutral',
+              },
+              {
+                id: '00000000-0000-4000-8000-000000000703',
+                at: minutesAgo(1),
+                label: 'Booked',
+                tone: 'success',
+              },
+            ],
+          }),
+          { jobId: JOB },
+        ),
+      },
+      at: `/jobs/${JOB}/messages`,
+    });
+    expect(await screen.findByText('Quote sent')).toBeInTheDocument();
+    expect(screen.getByText('Booked').closest('.hs-thread-event')).toHaveClass('hs-thread-event-success');
   });
 
   it('makes an unsupported customer voice note visible after he takes over contact', async () => {
