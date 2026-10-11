@@ -779,6 +779,7 @@ export function createV1Door(
           jobId,
         });
         const by = await loadPrincipal(scope, business.parties.contractor);
+        if (!by) throw new Error('the handyman has no principal');
         await respondToOffer(scope, { offerId, response: 'accepted', by }, at);
         return { partyId, jobId };
       }
