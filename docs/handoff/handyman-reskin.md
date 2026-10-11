@@ -11,12 +11,13 @@ Current screen behavior is owned by [the web app README](../../apps/web/README.m
 Shared primitives and the handyman's visual override of the original design-system reference
 are owned by [the UI package README](../../packages/ui/README.md).
 
-Omitted pending the gap document's Data, Backend or Ruling work: Messages inbox, Picks/profile,
+Omitted pending the gap document's Data, Backend or Ruling work: Picks/profile,
 photo marks, line-photo mapping, evidence, steps, alternative fixes,
 per-line verdicts and asks, arrival checks and fallbacks, ETA templates, held-window messages,
 rate comparisons and payout dates. For material cost availability by screen, see
 [the web app README](../../apps/web/README.md).
-No API, database, money or comms implementation changes are part of this re-skin.
+The subsequent Messages inbox delivery is described in [the web app README](../../apps/web/README.md).
+The original re-skin made no API, database, money or comms implementation changes.
 
 ## Hidden actions and deferred data for the PR
 

@@ -32,7 +32,11 @@ describe('signed out', () => {
 });
 
 describe('a handyman', () => {
-  const answers = { ...answer('me', meAs('contractor', 'Test Handyman')), ...EMPTY_WORK };
+  const answers = {
+    ...answer('me', meAs('contractor', 'Test Handyman')),
+    ...EMPTY_WORK,
+    ...answer('handymanInbox', { conversations: [] }),
+  };
 
   it('lands on his work, and is offered nothing of the desk', async () => {
     const { path } = renderApp({ answers });
@@ -44,9 +48,9 @@ describe('a handyman', () => {
       within(bar)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Work', 'Today']);
+    ).toEqual(['Work', 'Today', 'Messages']);
     expect(within(bar).getByRole('link', { name: 'Work' })).toHaveAttribute('aria-current', 'page');
-    expect(within(bar).queryByRole('link', { name: 'Messages' })).not.toBeInTheDocument();
+    expect(within(bar).getByRole('link', { name: 'Messages' })).toHaveAttribute('href', '/messages');
     expect(screen.queryByRole('link', { name: /Picks|Profile/ })).not.toBeInTheDocument();
   });
 
@@ -70,7 +74,7 @@ describe('a handyman', () => {
   it('sends his credential and names his business with every request', async () => {
     const { calls } = renderApp({ answers });
     await screen.findByRole('heading', { name: 'My work' });
-    expect(calls.map((call) => call.path)).toEqual(['/v1/me', '/v1/handyman/work']);
+    expect(calls.map((call) => call.path)).toEqual(['/v1/me', '/v1/handyman/work', '/v1/handyman/messages']);
     for (const call of calls)
       expect(call.headers).toMatchObject({
         authorization: 'Bearer fake-token',

@@ -21,6 +21,7 @@ import { FounderView } from './screens/FounderView';
 import { Gallery } from './screens/Gallery';
 import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskJobs } from './screens/DeskJobs';
+import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanWork } from './screens/HandymanWork';
 import { JobMessages } from './screens/JobMessages';
 import { QuoteApproval } from './screens/QuoteApproval';
@@ -118,6 +119,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/work">
         <Gate me={me} route="handymanWork">
           <HandymanWork />
+        </Gate>
+      </Route>
+      <Route path="/messages">
+        <Gate me={me} route="handymanInbox">
+          <HandymanMessages />
         </Gate>
       </Route>
       <Route path="/day">

@@ -16,6 +16,8 @@ import {
 } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
+import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import { useNow } from '../lib/clock';
 import { navFor, type NavItem } from './nav';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
@@ -32,6 +34,78 @@ function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
         </Link>
       ))}
     </div>
+  );
+}
+
+function HandymanNavigation({ items, location }: { items: NavItem[]; location: string }) {
+  const enabled =
+    location === '/' ||
+    items.some((item) => item.href === location) ||
+    /^\/jobs\/[^/]+(?:\/(?:quote|messages))?$/.test(location);
+  const work = useRoute('handymanWork', undefined, {
+    enabled: enabled && items.some((item) => item.route === 'handymanWork'),
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+  const inbox = useRoute('handymanInbox', undefined, {
+    enabled: enabled && items.some((item) => item.route === 'handymanInbox'),
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+  const now = useNow(1_000);
+  const workCount =
+    work.data && !work.isError
+      ? work.data.offers.filter((offer) => Date.parse(offer.expiresAt) > now.getTime()).length +
+        work.data.toApprove.length
+      : undefined;
+  const replyCount =
+    inbox.data && !inbox.isError
+      ? inbox.data.conversations.filter((row) => row.needsReply).length
+      : undefined;
+  const inThread = /^\/jobs\/[^/]+\/messages$/.test(location);
+  return (
+    <HandymanTabs>
+      {items.map((item) => {
+        const count = item.href === '/work' ? workCount : item.href === '/messages' ? replyCount : undefined;
+        const current =
+          location === item.href ||
+          (item.href === '/work' && location.startsWith('/jobs') && !inThread) ||
+          (item.href === '/messages' && inThread);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="hs-handyman-tab"
+            aria-current={current ? 'page' : undefined}
+          >
+            <span className="hs-handyman-tab-icon">
+              <OutlineIcon>
+                {item.href === '/day' ? (
+                  <>
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />
+                  </>
+                ) : item.href === '/messages' ? (
+                  <path d="M4 5h16v11H9l-5 4z" />
+                ) : (
+                  <>
+                    <rect x="3" y="7" width="18" height="13" rx="2" />
+                    <path d="M9 7V4h6v3M3 12h18" />
+                  </>
+                )}
+              </OutlineIcon>
+              {!!count && (
+                <span
+                  className="hs-handyman-tab-badge"
+                  aria-label={`${count} ${item.href === '/work' ? 'need you' : 'need a reply'}`}
+                >
+                  {count}
+                </span>
+              )}
+            </span>
+            {item.label}
+          </Link>
+        );
+      })}
+    </HandymanTabs>
   );
 }
 
@@ -67,35 +141,7 @@ export function AppShell({
           <b>{me.displayName}</b>
         </header>
         <Body>{children}</Body>
-        <HandymanTabs>
-          {items.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="hs-handyman-tab"
-              aria-current={
-                location === item.href || (item.href === '/work' && location.startsWith('/jobs'))
-                  ? 'page'
-                  : undefined
-              }
-            >
-              <OutlineIcon>
-                {item.href === '/day' ? (
-                  <>
-                    <circle cx="12" cy="12" r="4" />
-                    <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />
-                  </>
-                ) : (
-                  <>
-                    <rect x="3" y="7" width="18" height="13" rx="2" />
-                    <path d="M9 7V4h6v3M3 12h18" />
-                  </>
-                )}
-              </OutlineIcon>
-              {item.href === '/work' ? 'Work' : item.href === '/day' ? 'Today' : item.label}
-            </Link>
-          ))}
-        </HandymanTabs>
+        <HandymanNavigation items={items} location={location} />
         {account && (
           <Sheet title={me.displayName} onClose={() => setAccount(false)}>
             <Link href="/work" className="hs-btn hs-btn-ghost" onClick={() => setAccount(false)}>
