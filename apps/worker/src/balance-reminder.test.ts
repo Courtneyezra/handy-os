@@ -65,6 +65,18 @@ describe('the balance reminder on the queue', () => {
       await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
       await addCompletionPhoto(scope, jobId);
       await addValidatedCompletion(scope, jobId);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done', progressStep: 'complete' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { step: 'complete' },
+        idempotencyKey: `test:job.progress_reported:${jobId}:complete`,
+        jobId,
+      });
       return jobId;
     });
     const payments = createFakePaymentProvider();
