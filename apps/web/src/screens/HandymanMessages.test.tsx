@@ -72,6 +72,7 @@ describe('Messages inbox', () => {
             window: { state: 'open', channel: 'sms', opensUntil: null, notice: null },
             presets: [],
             messages: [first.lastMessage],
+            events: [],
           },
           { jobId: JOB },
         ),
