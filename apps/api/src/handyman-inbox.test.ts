@@ -23,11 +23,7 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   fixtures = await seedDashboardFixtures(t.db, seeded.first, now);
   await withBusiness(t.db, seeded.first, async (scope) => {
-<<<<<<< HEAD
     // Seed messages use the database clock; keep that history before this conversation.
-=======
-    // Seed conversation history must precede the fixed-clock messages below.
->>>>>>> 5777fd3 (no-mistakes(test): Fix inbox fixture timing and thread events mock)
     const history = await scope.tx
       .select()
       .from(schema.turns)
