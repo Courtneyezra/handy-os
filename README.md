@@ -151,12 +151,7 @@ later rebook or recommend us.
 Along the way, other journeys shape the same thread:
 
 - `web-form-lead`: the form is answered on WhatsApp, otherwise SMS, and the postcode on the form is not asked again.
-- `call-first` and rulings 250, 258 and 259: after basic what and where (including in the first reply), and only if she has not
-  already spoken to a person, she is offered a call or photos. "Now" is only in Monday to Friday 8am
-  to 6pm. Otherwise she picks one of the next three free slots. A yes to photos is not offered the call again.
-- `emergency-any-hour` and ruling 256: a real emergency (water leak or flooding, cannot secure the home,
-  electrical danger, no water or the only toilet out of use) gets safety advice and a call with Ben at
-  any hour. No arrival time and no price. An ordinary job wanted "as soon as possible" is an ordinary enquiry.
+- `call-first` and `emergency-any-hour`: see the [call and emergency behavior](#notification-and-message-tone).
 - `goes-quiet-then-returns`: if she says she will come back later, one acknowledgement and no chase.
   When she returns, nothing is asked twice.
 - `stop-and-opt-out`: if she says stop, nothing more is sent, Ben is told, and a later message still gets nothing.
@@ -272,9 +267,10 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
   mention of a photo. A holding line while the quote is prepared. Then one quote link whose preview
   image is a mini quote: the price, the jobs, the handyman, and a line that she can pick a date.
 - **Actions.** She replies with text and photos. She can accept a call, pick a slot, or send photos
-  instead, once the job is described (rulings 250, 258, 259). She can say stop.
+  instead, under the [call-first rules](#notification-and-message-tone). She can say stop.
 - **Empty.** A new thread. If the enquiry does not identify the work, the first reply asks what
-  it is, names no price and no date, and does not offer a call yet. Known work is not asked again.
+  it is and names no price and no date. An explicit call request or emergency follows the
+  [call-first rules](#notification-and-message-tone). Known work is not asked again.
 - **Scoping.** The desk uses the whole thread, confirmed call facts and available photo or video
   descriptions to identify each task, its category and a bounded AI working-time estimate. It asks
   one highest-value question about an unknown that affects price, duration, skills or safety.
@@ -917,19 +913,39 @@ lines and approved template copy, including its variables, retain their punctuat
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- An emergency gets safety advice and the offer of a call now. No arrival time, no "within the hour", no price (ruling 256).
-- A call is offered once the job is described, to someone who has not already spoken to a person (rulings 258 and 259). A quote of £300 or more can carry the offer to talk it through (ruling 250).
+- A new WhatsApp or SMS job enquiry gets Ben's call offer after basic what and where,
+  including in the first reply; detailed scope and photos can follow the call. A customer asking
+  for a call gets the offer before completing text intake. Text preference, a prior human call,
+  an existing quote or booking, and the call-first switch suppress the offer.
+  Ordinary calls bridge only after she chooses now or a slot. "Now" is offered Monday to Friday,
+  8am to 6pm, when Ben is available; otherwise she picks one of the next three free slots.
+  A yes to photos is not offered the call again. A quote of £300 or more can carry an offer to
+  talk it through (ruling 250).
   Scheduled call options start on the hour and are phrased as “about 10am”; the reserved slot
   remains half an hour. Replies such as “about 10”, “10” and “10am” can select an offered time.
-  For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
+- An emergency in eligible new-enquiry intake gets safety advice and attempts the recorded Ben
+  bridge immediately, at any hour, even with an existing call offer. Water leaks or flooding,
+  electrical danger, inability to secure the home, no water or the only toilet out of use are
+  emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
+  No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
+  A missed Ben bridge retries once after five minutes, then offers free slots. An emergency
+  follow-up carries the advice for that missed bridge, including its original attempt on a retry,
+  even when no slots are available.
+- For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
   during the call. After completion, the desk uses those confirmed facts or reads the transcript
-  and checks fit. A clear fit sends the approved `post_call_followup_v1` acknowledgement before
-  scoping continues, reusing the established facts. Only a human Ben follow-up after the call
-  suppresses that acknowledgement; automated replies do not. Missing or failed transcripts,
-  uncertain or unsuitable work, and blocked follow-up remain visible in Ben's exceptions queue.
-  Ben's confirmed facts can resume the handoff without a transcript. Human control pauses automated
-  follow-up, and handyman ownership prevents the acknowledgement and scoping handoff after takeover.
-  See [Ben's call controls](apps/web/README.md#bens-call-facts).
+  and checks fit. A clear fit sends one approved WhatsApp acknowledgement per bridge before
+  scoping continues, reusing the established facts. An affirmative request for customer photos
+  in Ben's transcript selects `post_call_followup_v1`; a video request selects `1_contact_generic`
+  and takes precedence if both are requested. Without evidence of either request, including
+  Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
+  it was discussed. These acknowledgements have no SMS fallback, including delivery failures.
+  Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
+  do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
+  remain visible in Ben's exceptions queue. Ben's confirmed facts can resume the handoff without
+  a transcript. Human control pauses automated follow-up, and handyman ownership prevents the
+  acknowledgement and scoping handoff after takeover.
+  See [Ben's call controls](apps/web/README.md#bens-call-facts) and
+  [template configuration](docs/deploy.md#what-is-ready-and-what-is-not).
 - The handyman's presets stay: On my way, Running late, Arrived, Need access. He can also write, and the checks run first (ruling 262).
 - He sees the exact words she will get for a progress update before they send.
 - A blocked message tells him why, in plain words, and lets him repair it (S9).
@@ -1025,7 +1041,7 @@ whole catalogue is expected to pass.
 | ----------------------------- | -------------------------------------------------------------------------- |
 | `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
 | `web-form-lead`               | The form continues on WhatsApp, else SMS                                   |
-| `call-first`                  | The call offer, after basic what and where                                 |
+| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                       |
 | `complaint`                   | Ben's line, then the conversation carries on                               |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
 | `emergency-any-hour`          | Safety advice and a call now; an ordinary rush is not an emergency         |

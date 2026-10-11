@@ -1813,7 +1813,7 @@ export class Desk implements DeskLike {
             lateAck = (apologised) => lateMediaAckLine(owed.media, owed.at, at, apologised);
           }
         }
-        // The call offer: its answer acted on, or the offer made once the job is described (ruling 258).
+        // Act on a standing offer, or offer after basic what/where before detailed scope delays it.
         if (offerDeps) {
           // An unbounded pricing assessment is a reason to speak to Ben, not to delay his
           // early call offer. Other held subjects and fixed safety lines retain their priority.

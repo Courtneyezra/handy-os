@@ -53,23 +53,13 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
-New job enquiries receive Ben's call offer once basic what and where are known, including
-in the first reply; detailed scope and photos can follow the call. A customer asking for a
-call receives the offer immediately, and an explicit emergency attempts the existing recorded
-Ben bridge immediately. Text preference, a prior call, existing jobs and the call-first switch
-still suppress offers. A missed Ben bridge retries once after five minutes, then offers slots.
-
-Completed Ben calls send one WhatsApp acknowledgement through the outbound gate, keyed by
-the bridge id. The verified `post_call_followup_v1` (`HX46de2b9c0399f5bd227b0c3b9cd1f7bf`)
-follows a photo discussion; `1_contact_generic` (`HXdf807df29874e3249521eb735e21e1cc`)
-follows a video discussion. Without evidence of either discussion (including a missing
-transcript with Ben-confirmed facts), `video_request` (`HX0bb3c97f020a3128299604285563c03b`)
-asks for evidence without claiming it was discussed. The business setting
-`comms.approved_templates` can override each purpose with its approved ContentSid, for example
+Call-first timing, emergency bridges, missed-call follow-up and post-call acknowledgements are
+owned by the [product guide](../README.md#notification-and-message-tone).
+The approved template copy, default ContentSids and variables are defined in
+[`APPROVED_TEMPLATES`](../packages/contracts/src/approved-templates.ts).
+The business setting `comms.approved_templates` can override each post-call purpose with its
+approved ContentSid, for example
 `{ "post_call_followup_v1": "<approved HX ContentSid>", "1_contact_generic": "<approved HX ContentSid>", "video_request": "<approved HX ContentSid>" }`.
-These acknowledgements have no SMS fallback, including asynchronous delivery failures;
-an unsent acknowledgement waits on Ben's queue. Human follow-up or human control suppresses
-the automated acknowledgement, and accepted handyman contact cannot be taken back by it.
 
 Customer contact and accepted-offer review behavior are described in the product guide's
 [S9](../README.md#s9--messages-and-calls) and
