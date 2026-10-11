@@ -287,6 +287,7 @@ export function createApp({
   if (quotePage) {
     // Apart from the routes too: the link's token is the credential, and the provider's webhook its signature.
     const quotes = createQuotePageRoutes({
+      photos,
       ...quotePage,
       db: auth.db,
       now: auth.now,

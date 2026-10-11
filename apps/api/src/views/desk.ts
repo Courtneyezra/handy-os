@@ -33,7 +33,7 @@ import { speedToLead } from './speed-to-lead';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, conversations, documents, jobs, parties, roleAssignments } = schema;
+const { assignments, conversations, documents, jobs, parties, roleAssignments, jobCompletions } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -96,6 +96,21 @@ export const storedExceptions: ExceptionSource = async (scope) => {
   const open = await listOpenExceptions(scope);
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
+  const completionJobIds = open.flatMap((row) =>
+    row.reason === 'completion_validation_failed' && row.jobId ? [row.jobId] : [],
+  );
+  const completions = completionJobIds.length
+    ? await scope.tx
+        .select()
+        .from(jobCompletions)
+        .where(
+          and(
+            eq(jobCompletions.businessId, scope.businessId),
+            inArray(jobCompletions.jobId, completionJobIds),
+          ),
+        )
+    : [];
+  const completionByJob = new Map(completions.map((row) => [row.jobId, row]));
   const customers = await conversationCustomers(
     scope,
     open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
@@ -125,6 +140,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
     for (const row of rows) names.set(row.id, row.name);
   }
   return open.flatMap((row) => {
+    const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
     if (!row.jobId) {
       const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
       return customerName === undefined
@@ -142,6 +158,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             names,
             handymen,
             refunded,
+            completion,
           ),
         ]
       : [];
@@ -156,6 +173,7 @@ function toItem(
   names: ReadonlyMap<string, string>,
   handymen: Handyman[],
   refunded: ReadonlyMap<string, number>,
+  completion?: typeof jobCompletions.$inferSelect,
 ): ExceptionItem {
   const shared = {
     id: row.key,
@@ -226,6 +244,12 @@ function toItem(
         reason: row.reason,
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
+        ...(row.reason === 'completion_validation_failed'
+          ? {
+              completionFailures: completion?.validationFailures ?? [],
+              completionReason: completion?.reason ?? null,
+            }
+          : {}),
       };
   }
 }

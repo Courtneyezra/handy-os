@@ -5,7 +5,8 @@ models and fake external providers. `fresh-to-paid.test.ts` adds the integrated 
 a signed WhatsApp enquiry (including a provider retry) enters the production webhook and is scoped
 by the actual worker, with no seeded job, property or quote, then the
 production API accepts the offer, approves and sends the quote, takes a deposit via its signed
-payment webhook, records progress and task photos, presents the balance at completion, settles it,
+payment webhook, records progress and task photos, confirms completion through the customer's quote
+link, presents and settles the balance under [the money guide's completion gate](../../packages/money/README.md#the-balance-invoice),
 accepts Ben's sign-off, records a verified manual transfer once and reads the paid handyman statement
 and new property's history. It uses the same service paths as production; fake bank recording
 proves the recording path, not delivery of money to a bank account.

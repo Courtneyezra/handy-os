@@ -27,7 +27,6 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
-  enqueueJob,
   DuplicateEventError,
   schema,
   withBusiness,
@@ -285,7 +284,7 @@ export interface CompleteInput {
   accessNotes: string | null;
 }
 
-/** Finish the job. The gate runs on the uploaded signature and photos before the customer is told. */
+/** Record handyman sign-off after the evidence gate; independent customer validation is still required. */
 export async function completeJob(
   db: Database,
   context: BusinessContext,
@@ -362,7 +361,7 @@ export async function completeJob(
         taskId: picture.taskId,
         phase: picture.kind === 'before' ? 'before' : 'after',
       })),
-      signOff: { signature: signed, verdict: input.verdict, reason },
+      signOff: { signature: signed, verdict: input.verdict ?? 'happy', reason },
       leftover: {
         nothingToReport: input.nothingToReport,
         snags: blankToNull(input.snags),
@@ -379,7 +378,7 @@ export async function completeJob(
       id: completionId,
       businessId: scope.businessId,
       jobId: input.jobId,
-      verdict: input.verdict,
+      verdict: input.verdict ?? 'happy',
       reason,
       signatureDocumentId,
       nothingToReport: input.nothingToReport,
@@ -390,16 +389,16 @@ export async function completeJob(
       completedAt: now,
     });
     await appendEvent(scope, {
-      type: 'job.completed',
+      type: 'job.handyman_signed_off',
       actor,
       subjectId: completionId,
-      payload: { jobId: input.jobId, signOff: input.verdict ?? 'signature' },
-      idempotencyKey: `job.completed:${input.jobId}`,
+      payload: { jobId: input.jobId },
+      idempotencyKey: `job.handyman_signed_off:${input.jobId}`,
       jobId: input.jobId,
     });
     await scope.tx
       .update(jobs)
-      .set({ stage: 'done', progressStep: 'complete', closedAt: now })
+      .set({ stage: 'verifying', progressStep: 'complete' })
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     await appendEvent(scope, {
       type: 'job.progress_reported',
@@ -413,19 +412,10 @@ export async function completeJob(
       type: 'job.stage_changed',
       actor,
       subjectId: input.jobId,
-      payload: { from: job.stage, to: 'done' },
-      idempotencyKey: `job.stage_changed:${input.jobId}:done`,
+      payload: { from: job.stage, to: 'verifying' },
+      idempotencyKey: `job.stage_changed:${input.jobId}:verifying`,
       jobId: input.jobId,
     });
-    await enqueueJob(
-      scope,
-      {
-        type: 'invoice.present',
-        payload: { jobId: input.jobId },
-        dedupeKey: `invoice.present:${input.jobId}`,
-      },
-      now,
-    );
     return { words, toPartyId: job.customerPartyId, send: true as const };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');

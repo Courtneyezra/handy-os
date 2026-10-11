@@ -829,3 +829,16 @@ it('shows overdue human contact and the first-contact time on Ben’s desk', asy
   expect(within(section).getByText('Waiting 6 working minutes for human contact')).toBeInTheDocument();
   expect(within(section).getByText('First human contact after 3 minutes')).toBeInTheDocument();
 });
+
+it('shows the current customer explanation and completion failures', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    reason: 'completion_validation_failed',
+    completionReason: 'The invented shelf is loose.',
+    completionFailures: ['customer_not_happy'],
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
+  expect(screen.getByText('The customer reported an issue with the completed work.')).toBeVisible();
+  expect(screen.queryByText('Completion photo evidence is missing or unverified.')).not.toBeInTheDocument();
+});

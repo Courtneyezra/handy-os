@@ -109,6 +109,7 @@ interface Harness {
   cancels: number;
   answers: string[];
   concerns: string[];
+  confirmations: { verdict: 'happy' | 'not_happy'; reason?: string }[];
 }
 
 function renderQuote(
@@ -129,10 +130,15 @@ function renderQuote(
     cancels: 0,
     answers: [],
     concerns: [],
+    confirmations: [],
   };
   let read = 0;
   const next = () => sequence[Math.min(read++, sequence.length - 1)]!;
   const client: QuoteClient = {
+    confirmCompletion: async (request) => {
+      harness.confirmations.push(request);
+      return next();
+    },
     open: async () => {
       harness.opens += 1;
       return next();
@@ -702,6 +708,33 @@ describe('the customer’s quote', () => {
       },
       ...over,
     });
+
+  it('records the customer sign-off before showing the invoice and balance link', async () => {
+    const pending = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      completion: { customerSigned: false, status: 'awaiting_customer' },
+    });
+    const passed = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      completion: { customerSigned: true, status: 'passed' },
+      booking: {
+        ...pending.booking!,
+        balancePayUrl: 'https://pay.example.invalid/balance',
+        invoiceUrl: 'https://api.example.invalid/invoice.pdf',
+      },
+    });
+    const harness = renderQuote([pending, passed]);
+    const confirm = await screen.findByRole('button', { name: 'I confirm the work is complete' });
+    expect(screen.queryByRole('link', { name: 'Pay the £135 balance' })).not.toBeInTheDocument();
+    await userEvent.click(confirm);
+    expect(await screen.findByRole('link', { name: 'Pay the £135 balance' })).toHaveAttribute(
+      'href',
+      'https://pay.example.invalid/balance',
+    );
+    expect(harness.confirmations).toEqual([{ verdict: 'happy' }]);
+  });
 
   it('shows configured insurance proof and omits it when the business has not set it', async () => {
     const insurance = {

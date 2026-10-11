@@ -142,9 +142,9 @@ later rebook or recommend us.
    what was added and why. She accepts or declines before any extra work starts. Who prices it is open
    (section 6). Journey `quote-revision` is the earlier shape of this, when the customer herself adds work.
 9. **H9 Done** ([S14](docs/design/v1-screens.html#S14), [S8-C](docs/design/v1-screens.html#S8C)). Photos of the
-   finished work, the balance to pay by card, then the invoice. She can say it was great, ok, or not
-   happy. "Not happy" opens a complaint, which waits for Ben while the rest of the conversation carries
-   on (journey `complaint`, ruling 247).
+   finished work and independent customer confirmation on the same link. For the invoice and payment
+   gate, see [the money guide](packages/money/README.md#the-balance-invoice). She can ask Ben to help
+   before invoicing; paid-job complaints remain available (journey `complaint`, ruling 247).
 10. **H10 Afterwards.** The guarantee is on the job, and she can book again. Next time she can ask for
     the same handyman. This step is not drawn.
 
@@ -390,14 +390,15 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 - **Who.** The homeowner.
 - **Shown.** Photos first. What was done, as a checklist. The balance, with the fixed price and the
   deposit already paid. The guarantee: if something is not right, she says so and he comes back.
-- **Actions.** Pay the balance. The invoice then arrives on this page and by email. Rate the visit:
-  great, ok, not happy. Something's not right. Book another job, which starts a new enquiry already
+- **Actions.** Confirm the work is complete, or give a reason and ask Ben to help. After validation,
+  read the invoice and pay the balance. Report a problem after payment. Book another job, which starts a new enquiry already
   knowing her address and that she asked for him (H10, not drawn as its own screen).
 - **Empty.** Photos have not arrived yet. The page says the work is being closed and does not ask her to pay against a blank gallery.
-- **Loading.** The balance is being prepared after he taps finish.
-- **Error.** The card payment failed. She can try again. The invoice is not sent for a payment that did not succeed.
+- **Loading.** Customer confirmation is being recorded; the invoice is prepared after validation.
+- **Error.** Confirmation or card payment failed. She can retry. A failed payment leaves the invoice outstanding.
 - **Expired.** Not a quote expiry. An unpaid balance stays payable. The wording can say it is still to pay.
-- **Waiting.** He has finished and she has not paid. The photos and the balance stay put. No nagging copy beyond the balance itself.
+- **Waiting.** He has signed off and she has not confirmed, or Ben is checking a failed validation.
+  The photos stay visible. Collection follows [the money guide](packages/money/README.md#the-balance-invoice).
 - **Further state.** "Not happy" or "Something's not right" opens a complaint on Ben's queue with these photos attached (S10, journey `complaint`).
 - **Rules.** 246 (the desk may send a balance link a person has already raised; the page is that link), 247.
 - **Chosen variant.** Photos, then the work, then the balance, on the same link. Drawn at the captain's request (H9).
@@ -581,22 +582,22 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 [Prototype](docs/design/v1-screens.html#S8C).
 
-- **Purpose.** Close the job with evidence, and start her balance.
+- **Purpose.** Sign off his work with evidence for her independent confirmation.
 - **Who.** The handyman.
 - **Shown.** A photo for each task, and a way to add more. The scope ticked. Time on site. Whether the
   materials matched the list, and a way to add something else with the receipt. An optional note for
-  the next person. What happens next, in one short card: she gets the photos and the balance, Ben
-  checks the photos, and his pay and the materials are paid after sign-off.
+  the next person. After Finish job, he sees that he has signed off and is waiting for the customer
+  to confirm the work.
 - **Actions.** Add photos. Add a receipt. Finish job.
 - **Empty.** No photos yet. Finish stays unavailable until each task has at least one.
 - **Loading.** A photo is uploading. Finish waits until the uploads that are required have succeeded.
 - **Error.** A photo failed. He can retry that photo. Finish does not pretend it arrived.
 - **Expired.** No expiry. An unfinished close stays on the phone until the photos are on.
-- **Waiting.** He has tapped finish and Ben has not checked the photos. His card can say the check is
-  happening. The receipt check does not block her balance. Sign-off waits for checked receipts; see
+- **Waiting.** He has tapped finish and the customer has not confirmed. Contractor-pay approval
+  remains separate from customer collection; see
   [the money guide](packages/money/README.md#the-balance-invoice).
-- **Rules.** Photos are required. They are what she sees on S14 and what Ben checks. Materials off the list need the receipt photo.
-- **Chosen variant.** Photos, the scope, then one finish button. Payout copy stays "paid after sign-off".
+- **Rules.** Photos are required. They are what she sees on S14. Materials off the list need the receipt photo.
+- **Chosen variant.** Photos, the scope, then one finish button.
 
 #### S9 — Messages and calls
 
@@ -997,7 +998,8 @@ _handyman-edits-outside-guardrails-ben-exception_, _handyman-declines-next-then-
 ### Phase 1, milestone 2 — Booking, the day, the balance
 
 She is booked from his diary. He works the day from the sheet and the three taps. Extra work is a
-revised quote. The balance is paid, the invoice follows, and the job is stored on the property.
+revised quote. Completion and collection follow
+[the money guide](packages/money/README.md#the-balance-invoice); the job is stored on the property.
 
 **Done when** the date on the quote is a real slot, progress messages go at each tap with photos
 required to finish, a change of scope is accepted or declined by her before the extra starts, and the

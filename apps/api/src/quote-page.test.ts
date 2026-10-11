@@ -38,7 +38,7 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
-import { addCompletionPhoto, TEST } from '@handy-os/money/testing';
+import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { approveOrEditQuote, newQuoteLinkToken, reissueQuote } from '@handy-os/quoting';
 import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
@@ -848,7 +848,10 @@ describe('the payment provider’s webhook', () => {
     expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
     expect(await page(token)).toMatchObject({ booking: { invoiceUrl: null } });
 
-    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+    });
     const presented = await completeJob(
       t.db,
       seeded.first,
@@ -919,7 +922,10 @@ describe('the payment provider’s webhook', () => {
     expect(finishing.visit).toBe('done');
     expect(finishing.bookAgainPath).toBeUndefined();
 
-    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+    });
     await completeJob(
       t.db,
       seeded.first,
@@ -1560,7 +1566,10 @@ describe('extra work found on site, answered on the quote page', () => {
 
     // A later edit is not on the invoice. The balance shown is that edited quote, which is more than
     // the invoice charges, so the pay link stays hidden.
-    await withBusiness(t.db, seeded.first, (scope) => addCompletionPhoto(scope, jobId));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+    });
     const presented = await completeJob(
       t.db,
       seeded.first,

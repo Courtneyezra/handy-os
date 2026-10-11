@@ -23,6 +23,30 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   fixtures = await seedDashboardFixtures(t.db, seeded.first, now);
   await withBusiness(t.db, seeded.first, async (scope) => {
+    // Seed messages use the database clock; keep that history before this conversation.
+    const history = await scope.tx
+      .select()
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.jobId, seeded.first.jobId)));
+    for (const turn of history) {
+      await scope.tx
+        .update(schema.turns)
+        .set({ occurredAt: new Date('2026-10-11T09:00:00Z') })
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turn.id)));
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: turn.id,
+        jobId: seeded.first.jobId,
+        payload: {
+          conversationId: turn.conversationId,
+          direction: turn.direction,
+          channel: turn.channel,
+          jobId: seeded.first.jobId,
+        },
+        idempotencyKey: `inbox-history:${turn.id}`,
+      });
+    }
     // Pin the seed's default-now assignment to the same clock as these messages.
     const [assignment] = await scope.tx
       .select()

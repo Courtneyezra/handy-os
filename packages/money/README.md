@@ -156,11 +156,22 @@ but not yet done are the accountant's.
 
 ## The balance invoice
 
-The customer has one invoice. When the work is finished, the balance is what that invoice still has
+The customer has one invoice. After the handyman signs off, the customer confirms independently and
+the thin completion check passes, the balance is what that invoice still has
 outstanding: presented, not issued again. The rules below describe job-completion invoices; opening
 invoice collection and its stricter opt-out rules are owned by
 [docs/cutover.md](../../docs/cutover.md#opening-invoice-payment-links).
 
+- Customer invoice collection requires both sign-offs, no open job exceptions, and verified before/after
+  photos for each task (or a finished-work photo when there are no tasks). The deterministic thin check
+  also holds an unhappy customer verdict for Ben. A failed check raises
+  `completion_validation_failed` on his exceptions queue and presents no invoice. Resolving the
+  exception durably queues a recheck using the current persisted confirmation under the job lock,
+  without rewriting the customer signature. Ben's queue shows the current failure codes and issue
+  reason from the completion record, rather than the original exception snapshot. The customer can also
+  confirm corrected work through the same link. A pass queues durable invoice
+  presentation; the customer quote-link route also presents immediately through the same money seam.
+  `signOffJob`, contractor paperwork and contractor payouts are not gates for customer invoicing or pay.
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry. Stripe uses a Payment Link limited to one
   completed payment, opening a fresh Checkout session when the customer returns.
@@ -221,7 +232,7 @@ invoice collection and its stricter opt-out rules are owned by
   reimbursable materials, with tax still to be calculated. After sign-off it is the net payable;
   recording the transfer moves that amount from owed to paid and shows the payment date.
   Pay tiers are not built.
-- Production completion queues `invoice.present` in the completion transaction and immediately
+- A dual sign-off validation pass queues `invoice.present` in its transaction; the customer quote route immediately
   calls the existing balance presenter. The worker retries that same presentation after a provider
   failure or interrupted request; its provider key, invoice and outbound notice keys stay the same.
   Customer payment settles through the existing verified balance webhook.

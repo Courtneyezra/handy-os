@@ -83,7 +83,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   for (let index = 0; index < (await before.count()); index++) await before.nth(index).setInputFiles(photo);
   const after = page.getByLabel(/^After photo for/);
   for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
-  const confirmation = page.getByLabel('She confirmed the work');
+  const confirmation = page.getByLabel('I confirm the work is complete');
   const confirmationLabel = confirmation.locator('..');
   const confirmationBox = (await confirmationLabel.boundingBox())!;
   expect(confirmationBox.width).toBeGreaterThanOrEqual(44);
@@ -94,9 +94,21 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await expect(confirmation).toBeChecked();
   await page.getByRole('button', { name: 'Finish job' }).tap();
   await expect(
-    page.getByText('The customer and the address are not shown once the job is finished.'),
+    page.getByText('You have signed off. Waiting for the customer to confirm the work.'),
   ).toBeVisible();
   await shot(page, info, '11-handyman-finished');
+  await person(page, 'operator');
+  await page.goto('/desk');
+  const receipt = page.locator('.hs-ex').filter({ hasText: 'Synthetic fixings' });
+  await receipt.getByRole('button', { name: 'Done', exact: true }).tap();
+  await expect(receipt).toHaveCount(0);
+  await shot(page, info, 'receipt-checked');
+  await page.goto(`/quote/${fixture.quote.token}`);
+  await expect(page.getByRole('link', { name: /Pay.*balance/ })).toHaveCount(0);
+  await shot(page, info, 'customer-awaiting-signoff');
+  await page.getByRole('button', { name: 'I confirm the work is complete' }).tap();
+  await expect(page.getByRole('link', { name: /Pay.*balance/ })).toBeVisible();
+  await shot(page, info, 'customer-signed-invoice-ready');
   const bill = await request.post('/__e2e/present-balance');
   expect(bill.ok()).toBe(true);
   await page.goto(`/quote/${fixture.quote.token}`);

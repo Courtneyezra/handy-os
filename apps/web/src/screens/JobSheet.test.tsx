@@ -344,11 +344,11 @@ describe('the job sheet', () => {
     expect(day).toHaveTextContent('Paid after sign-off.');
     const finish = within(day).getByRole('button', { name: 'Finish job' });
     expect(finish).toBeDisabled();
-    await userEvent.click(within(day).getByRole('checkbox', { name: 'She confirmed the work' }));
+    await userEvent.click(within(day).getByRole('checkbox', { name: 'I confirm the work is complete' }));
     expect(finish).toBeEnabled();
     await userEvent.click(finish);
     const completed = calls.find((call) => call.path.endsWith('/complete'));
-    expect(completed?.body).toEqual({ verdict: 'happy', nothingToReport: true });
+    expect(completed?.body).toEqual({ nothingToReport: true });
     expect(screen.getByRole('status')).toHaveTextContent('Test Handyman has finished the work.');
 
     await userEvent.click(screen.getByRole('button', { name: 'Running late' }));

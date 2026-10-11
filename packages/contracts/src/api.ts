@@ -399,6 +399,8 @@ export const HeldException = z.object({
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
   handymen: UnassignedException.shape.handymen.optional(),
+  completionFailures: z.array(z.string()).optional(),
+  completionReason: z.string().nullable().optional(),
   callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
@@ -783,6 +785,12 @@ export const QuotePageView = z.object({
    * in place of the picture. Absent before acceptance; empty when none have arrived.
    */
   photos: z.array(z.object({ label: z.string().min(1).max(40) })).optional(),
+  completion: z
+    .object({
+      customerSigned: z.boolean(),
+      status: z.enum(['awaiting_customer', 'passed', 'failed']),
+    })
+    .optional(),
   /**
    * Claims the business has set for the customer to read. Each is absent until that setting is set.
    * The page never invents one, and never prints a rating or "insured" that was not set.
@@ -877,7 +885,16 @@ export const QUOTE_CHECKOUT_REFUSALS = [
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 
 /** The quote page's routes. `:token` is the quote link's token. */
+export const CustomerCompletionRequest = z
+  .strictObject({
+    verdict: z.enum(['happy', 'not_happy']),
+    reason: z.string().trim().min(1).max(2000).optional(),
+  })
+  .refine((value) => value.verdict !== 'not_happy' || !!value.reason, { message: 'A reason is required.' });
+export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest>;
+
 export const QUOTE_PAGE_ROUTES = {
+  completion: '/public/v1/quotes/:token/completion',
   /** GET: the quote as it stands. Reads only. */
   view: '/public/v1/quotes/:token',
   /** POST: the customer has the page open. The first one starts the price lock. Answers the view. */

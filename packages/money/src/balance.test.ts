@@ -48,7 +48,15 @@ import {
 import { addLateDateChangeFee, extendInvoice, issueInvoice } from './invoices';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { setMoneySetting } from './settings';
-import { addCompletionPhoto, BLINDS_LINES, newJob, pay, REPAIR_LINES, TEST } from './test-support';
+import {
+  addValidatedCompletion,
+  addCompletionPhoto,
+  BLINDS_LINES,
+  newJob,
+  pay,
+  REPAIR_LINES,
+  TEST,
+} from './test-support';
 import { appendEvent } from '@handy-os/db';
 import { randomUUID } from 'node:crypto';
 
@@ -117,6 +125,7 @@ async function readyJob(
   const invoice = await issueInvoice(scope, { jobId, lines, paymentOption, by: TEST });
   await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
   await addCompletionPhoto(scope, jobId);
+  await addValidatedCompletion(scope, jobId);
   return { jobId, invoice };
 }
 
@@ -362,6 +371,7 @@ describe('presenting the balance', () => {
     const bare = await first(async (scope) => {
       const jobId = await newJob(scope, seeded.first);
       await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
       return jobId;
     });
     await expect(finish(bare)).rejects.toBeInstanceOf(NotFoundError);

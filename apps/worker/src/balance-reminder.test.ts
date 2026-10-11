@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -24,7 +25,14 @@ import {
   issueInvoice,
   setMoneySetting,
 } from '@handy-os/money';
-import { addCompletionPhoto, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import {
+  addValidatedCompletion,
+  addCompletionPhoto,
+  newJob,
+  pay,
+  REPAIR_LINES,
+  TEST,
+} from '@handy-os/money/testing';
 import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import { sendBalanceNotices } from './balance-notice';
 import { queueHandlers } from './handlers';
@@ -56,6 +64,19 @@ describe('the balance reminder on the queue', () => {
       });
       await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
       await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done', progressStep: 'complete' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { step: 'complete' },
+        idempotencyKey: `test:job.progress_reported:${jobId}:complete`,
+        jobId,
+      });
       return jobId;
     });
     const payments = createFakePaymentProvider();
@@ -123,6 +144,7 @@ describe('the balance reminder on the queue', () => {
       });
       await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
       await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
       return { jobId, invoiceId: invoice.invoiceId };
     });
 
@@ -242,6 +264,7 @@ describe('the balance reminder on the queue', () => {
       });
       await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
       await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
       return { jobId };
     });
     const providers = createFakeProviders('-template');
@@ -332,6 +355,7 @@ describe('the balance reminder on the queue', () => {
       });
       await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
       await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
       return { jobId, invoiceId: invoice.invoiceId };
     });
     const providers = createFakeProviders('-email');
@@ -377,6 +401,7 @@ describe('the balance reminder on the queue', () => {
         });
         await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
         await addCompletionPhoto(scope, jobId);
+        await addValidatedCompletion(scope, jobId);
         return { jobId, invoiceId: invoice.invoiceId };
       });
       providers.messaging.failNext('whatsapp', seeded.first.customerPhone, null);
@@ -408,4 +433,108 @@ describe('the balance reminder on the queue', () => {
     expect(await present(nothingWent)).toEqual(expect.objectContaining({ reason: 'undelivered' }));
     expect(nothingWent.email.sent).toHaveLength(0);
   });
+});
+
+it('rechecks a resolved completion failure from stored signatures and sends the balance without approving a payout', async () => {
+  const business = seeded.first;
+  const at = new Date('2026-10-12T10:02:00Z');
+  const jobId = await withBusiness(t.db, business, async (scope) => {
+    const jobId = await newJob(scope, business);
+    const invoice = await issueInvoice(scope, {
+      jobId,
+      lines: REPAIR_LINES,
+      paymentOption: 'deposit_then_balance',
+      by: TEST,
+    });
+    await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+    await addCompletionPhoto(scope, jobId);
+    await addValidatedCompletion(scope, jobId);
+    const [completion] = await scope.tx
+      .select()
+      .from(schema.jobCompletions)
+      .where(
+        and(eq(schema.jobCompletions.businessId, scope.businessId), eq(schema.jobCompletions.jobId, jobId)),
+      );
+    await scope.tx
+      .update(schema.jobCompletions)
+      .set({ validationStatus: 'failed', validationFailures: ['open_exceptions'] })
+      .where(
+        and(
+          eq(schema.jobCompletions.businessId, scope.businessId),
+          eq(schema.jobCompletions.id, completion!.id),
+        ),
+      );
+    await appendEvent(scope, {
+      type: 'job.completion_validated',
+      actor: TEST,
+      subjectId: completion!.id,
+      payload: { jobId, passed: false, failures: ['open_exceptions'] },
+      idempotencyKey: `test:failed:${jobId}`,
+      jobId,
+    });
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'verifying', progressStep: 'complete' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: 'accepted', to: 'verifying' },
+      idempotencyKey: `test:verifying:${jobId}`,
+      jobId,
+    });
+    const pictures = await scope.tx
+      .select()
+      .from(schema.documents)
+      .where(and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.jobId, jobId)));
+    for (const picture of pictures) {
+      await scope.tx
+        .update(schema.documents)
+        .set({ durability: 'stored' })
+        .where(and(eq(schema.documents.businessId, scope.businessId), eq(schema.documents.id, picture.id)));
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: TEST,
+        subjectId: picture.id,
+        payload: { kind: 'after' },
+        idempotencyKey: `test:stored:${picture.id}`,
+        jobId,
+      });
+    }
+    return jobId;
+  });
+  const payments = createFakePaymentProvider();
+  const providers = createFakeProviders('-completion-recheck');
+  const pdf = {
+    documents: { ...createFakeDocumentStore(), durability: 'stored' as const },
+    publicBaseUrl: 'https://api.example.invalid',
+  };
+  const handler = queueHandlers({
+    db: t.db,
+    notifier: createFakeNotifier(),
+    payments,
+    comms: { providers },
+    invoicePdf: pdf,
+  })['invoice.present'];
+  const work = {
+    id: randomUUID(),
+    businessId: business.businessId,
+    type: 'invoice.present' as const,
+    payload: { jobId },
+    attempt: 1,
+  };
+  await handler(work, at);
+  const sent = providers.email.sent.length;
+  await handler(work, at);
+  expect(providers.email.sent.length).toBe(sent);
+  expect(await t.admin('select validation_status from job_completions where job_id = $1', [jobId])).toEqual([
+    { validation_status: 'passed' },
+  ]);
+  const [invoice] = await t.admin<{ balance_pay_url: string }>(
+    'select balance_pay_url from invoices where job_id = $1',
+    [jobId],
+  );
+  expect(invoice?.balance_pay_url).toBeTruthy();
+  expect(await t.admin('select id from payouts where job_id = $1', [jobId])).toHaveLength(0);
 });

@@ -10,7 +10,14 @@
 import { randomUUID } from 'node:crypto';
 import type { ExceptionActionResult, ExceptionAssignee, ExceptionResolution } from '@handy-os/contracts';
 import { EXCEPTION_REASON, isUuid, partyActor, refundAssignee } from '@handy-os/contracts';
-import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  enqueueJob,
+  DuplicateEventError,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   noteRefundFailed,
   openException,
@@ -183,15 +190,20 @@ export async function resolveDeskException(
       throw error;
     }
   }
-  const closed = await withBusiness(db, principal, (scope) =>
-    resolveException(scope, {
-      key: exceptionId,
-      resolution,
-      by,
-      at: now,
-      note,
-    }),
-  );
+  const closed = await withBusiness(db, principal, async (scope) => {
+    const resolved = await resolveException(scope, { key: exceptionId, resolution, by, at: now, note });
+    if (resolved && open.reason === 'completion_validation_failed' && open.jobId)
+      await enqueueJob(
+        scope,
+        {
+          type: 'invoice.present',
+          payload: { jobId: open.jobId },
+          dedupeKey: `invoice.present:completion_recheck:${open.id}`,
+        },
+        now,
+      );
+    return resolved;
+  });
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };
 }

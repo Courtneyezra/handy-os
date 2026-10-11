@@ -59,8 +59,6 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const [confirmed, setConfirmed] = useState(false);
   const [note, setNote] = useState('');
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [signature, setSignature] = useState<File | null>(null);
-  const [signatureError, setSignatureError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [lateError, setLateError] = useState(false);
   const [title, setTitle] = useState('');
@@ -108,30 +106,14 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const finish = () => {
     if (!canFinish || complete.isPending || finishing) return;
     const leftover = note.trim();
-    setSignatureError(null);
     setFinishing(true);
-    void (async () => {
-      let signatureDocumentId: string | undefined;
-      if (signature) {
-        try {
-          const stored = await upload(signature, 'signature');
-          signatureDocumentId = stored.documentId;
-        } catch {
-          setSignatureError('That signature could not be filed. Take another.');
-          setFinishing(false);
-          return;
-        }
-      }
-      complete.mutate(
-        {
-          verdict: 'happy',
-          nothingToReport: leftover.length === 0,
-          ...(leftover ? { extras: leftover } : {}),
-          ...(signatureDocumentId ? { signatureDocumentId } : {}),
-        },
-        { onSettled: () => setFinishing(false) },
-      );
-    })();
+    complete.mutate(
+      {
+        nothingToReport: leftover.length === 0,
+        ...(leftover ? { extras: leftover } : {}),
+      },
+      { onSettled: () => setFinishing(false) },
+    );
   };
 
   return (
@@ -164,7 +146,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
       {progress.data && <p role="status">{progress.data.words}</p>}
       {progress.isError && <p role="alert">That did not go through. She has not been told. Try again.</p>}
       {step === 'complete' ? (
-        <p role="status">The job is finished. Paid after sign-off.</p>
+        <p role="status">You have signed off. Waiting for the customer to confirm the work.</p>
       ) : step === 'arrived' ? (
         <div className="hs-stack">
           {sheet.tasks.map((task) => (
@@ -230,21 +212,8 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
               checked={confirmed}
               onChange={(event) => setConfirmed(event.target.checked)}
             />{' '}
-            She confirmed the work
+            I confirm the work is complete
           </label>
-          <label className="hs-stack">
-            Customer signature
-            <input
-              type="file"
-              accept="image/*"
-              className="hs-field"
-              onChange={(event) => {
-                setSignature(event.target.files?.[0] ?? null);
-                setSignatureError(null);
-              }}
-            />
-          </label>
-          {signatureError && <p role="alert">{signatureError}</p>}
           <label className="hs-stack">
             Anything left over
             <textarea value={note} onChange={(event) => setNote(event.target.value)} className="hs-field" />

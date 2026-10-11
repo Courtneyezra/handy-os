@@ -18,6 +18,7 @@
  * Nobody signs in to read a quote. The link's token is the whole credential: it names its business,
  * so the request runs in that business's scope and no other, and carries a part nobody can guess.
  * A token that opens nothing is a 404 that says nothing more.
+ * It also authorizes customer completion; QUOTE_PAGE_ROUTES in contracts owns that route contract.
  *
  * Nothing here decides a price, a date or a posting. The price is the approved version's (the one
  * price writer), the dates are the one resolver's, the deposit is the money package's rule, and the
@@ -41,6 +42,7 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  CustomerCompletionRequest,
   bookAgainMessage,
   DateChangeChoice,
   DateChangeConfirmation,
@@ -66,8 +68,17 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseComplaint, raisePaidWithoutDate, resolveException } from '@handy-os/desk';
-import { hasAcceptedExtraWork, declineExtraWork, pendingExtraWork } from '@handy-os/orchestration';
 import {
+  confirmCustomerCompletion,
+  objectStoreFromEnv,
+  type ObjectStore,
+  hasAcceptedExtraWork,
+  declineExtraWork,
+  pendingExtraWork,
+} from '@handy-os/orchestration';
+import {
+  completeJob as presentBalance,
+  sendBalanceNotices,
   cancelCheckout,
   failCheckout,
   InvoiceExistsError,
@@ -142,6 +153,7 @@ const { assignments, businesses, documents, invoices, jobs, objectives, parties,
 
 export interface QuotePageDeps {
   db: Database;
+  photos?: ObjectStore;
   /**
    * The payment provider, or null while none is configured: the page then offers no date to book and
    * pay, a checkout is refused before any date is held, and the provider's webhook is answered that
@@ -170,6 +182,7 @@ export interface QuotePageDeps {
 export const QUOTE_DATES_AHEAD = 28;
 /** A book-and-pay request is three short fields. */
 export const MAX_CHECKOUT_BYTES = 1024;
+const MAX_COMPLETION_BYTES = 12_000;
 /** The header the payment provider signs its webhook in. */
 export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
 
@@ -379,6 +392,7 @@ async function visitOnPage(
   visit: CustomerVisit;
   photos: NonNullable<QuotePageView['photos']>;
   balancePayUrl: string | null;
+  completion?: QuotePageView['completion'];
 }> {
   const [job] = await scope.tx
     .select({ step: jobs.progressStep })
@@ -399,6 +413,15 @@ async function visitOnPage(
     .select({ status: invoices.status, payUrl: invoices.balancePayUrl })
     .from(invoices)
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId)));
+  const [completion] = await scope.tx
+    .select({
+      status: schema.jobCompletions.validationStatus,
+      customerSignedAt: schema.jobCompletions.customerSignedAt,
+    })
+    .from(schema.jobCompletions)
+    .where(
+      and(eq(schema.jobCompletions.businessId, scope.businessId), eq(schema.jobCompletions.jobId, jobId)),
+    );
   const invoice = billed.find((row) => row.status !== 'void');
   return {
     visit: customerVisit(stage, job?.step ?? null),
@@ -406,6 +429,9 @@ async function visitOnPage(
       label: pictures.length === 1 ? 'Finished work' : `Finished work ${index + 1}`,
     })),
     balancePayUrl: invoice?.payUrl ?? null,
+    ...(completion
+      ? { completion: { status: completion.status, customerSigned: !!completion.customerSignedAt } }
+      : {}),
   };
 }
 
@@ -474,6 +500,7 @@ async function pageOf(
       extraWork: await extraWorkOnPage(scope, standing.jobId),
       visit: visit.visit,
       photos: visit.photos,
+      completion: visit.completion,
       // Only a job that is done or closed can be booked again with its property and its handyman.
       ...(standing.stage === 'done' || standing.stage === 'closed'
         ? {
@@ -668,6 +695,7 @@ const NOT_FOUND = { error: 'not_found' };
 
 const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-z0-9_-]+)')}$`);
 const ROUTES = {
+  completion: pattern(QUOTE_PAGE_ROUTES.completion),
   view: pattern(QUOTE_PAGE_ROUTES.view),
   open: pattern(QUOTE_PAGE_ROUTES.open),
   checkout: pattern(QUOTE_PAGE_ROUTES.checkout),
@@ -1099,10 +1127,57 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
-  /**
-   * The customer says a paid job is not right. One complaint for the job, raised again as the same
-   * open row. Before she has paid there is nothing to complain about on this page.
-   */
+  /** Record independent customer sign-off through the quote token before invoice presentation. */
+  async function customerCompletion(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_COMPLETION_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(body);
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    const parsed = CustomerCompletionRequest.safeParse(raw);
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+    const businessId = businessOfQuoteLinkToken(token);
+    const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
+    if (!standing || !businessId) return json(404, NOT_FOUND, cors);
+    if (!deps.payments || !deps.notices) return json(503, { error: 'notices_not_configured' }, cors);
+    try {
+      const confirmed = await confirmCustomerCompletion(
+        deps.db,
+        { businessId },
+        {
+          ...parsed.data,
+          jobId: standing.jobId,
+          byPartyId: standing.customerPartyId,
+        },
+        deps.photos ?? objectStoreFromEnv(),
+      );
+      if (confirmed.status === 'passed') {
+        await presentBalance(
+          deps.db,
+          { businessId },
+          { jobId: standing.jobId, by: systemActor('completion_balance') },
+          {
+            provider: deps.payments,
+            pdf: { documents: deps.documents, publicBaseUrl: apiBase },
+            at: clock(),
+            deliver: (notices) => sendBalanceNotices(deps.db, { businessId }, notices, deps.notices!),
+          },
+        );
+      }
+    } catch (error) {
+      const refused = commandFailure(error);
+      if (refused) return json(refused.status, await refused.json(), cors);
+      throw error;
+    }
+    return view(token, false);
+  }
+
+  /** A paid-job complaint reuses the job's open complaint row. */
   async function concern(token: string, request: Request): Promise<Response> {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
       return json(415, { error: 'unsupported_media_type' }, cors);
@@ -1216,6 +1291,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     try {
       let token: string | undefined;
       if (
+        (token = tokenOf(ROUTES.completion)) ||
         (token = tokenOf(ROUTES.view)) ||
         (token = tokenOf(ROUTES.open)) ||
         (token = tokenOf(ROUTES.checkout)) ||
@@ -1252,6 +1328,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           name = `quotes/extra-work/${decision}`;
           return await answerExtraWork(token, decision, request);
         }
+        if (ROUTES.completion.test(pathname)) return await customerCompletion(token, request);
         if (ROUTES.concern.test(pathname)) {
           name = 'quotes/concern';
           return await concern(token, request);

@@ -842,6 +842,15 @@ function JobDone({
     onSuccess: () => setThanks('We have told the office, and someone will be in touch.'),
     onError: onChanged,
   });
+  const [completionReason, setCompletionReason] = useState('');
+  const signOff = useMutation({
+    mutationFn: (verdict: 'happy' | 'not_happy') =>
+      client.confirmCompletion!({
+        verdict,
+        ...(verdict === 'not_happy' ? { reason: completionReason } : {}),
+      }),
+    onSuccess: onChanged,
+  });
   const canPay = photos.length > 0 && booking.balancePence > 0 && Boolean(booking.balancePayUrl);
   return (
     <section aria-label="The finished work" className="hs-stack">
@@ -866,6 +875,35 @@ function JobDone({
           ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
         ]}
       />
+      {view.completion && view.completion.status !== 'passed' && client.confirmCompletion && (
+        <div className="hs-stack" aria-label="Confirm the completed work">
+          <p>Your handyman has signed off. Please confirm the completed work before we send your invoice.</p>
+          <Button variant="hy" busy={signOff.isPending} onClick={() => signOff.mutate('happy')}>
+            I confirm the work is complete
+          </Button>
+          <label>
+            Something needs attention
+            <textarea
+              className="hs-field"
+              value={completionReason}
+              onChange={(event) => setCompletionReason(event.target.value)}
+            />
+          </label>
+          <Button
+            variant="line"
+            disabled={!completionReason.trim() || signOff.isPending}
+            onClick={() => signOff.mutate('not_happy')}
+          >
+            Ask Ben to help
+          </Button>
+          {signOff.isError && <p role="alert">Your confirmation could not be recorded. Try again.</p>}
+        </div>
+      )}
+      {view.completion?.status === 'failed' && (
+        <p role="status">
+          Ben is checking an issue with the completed work. Your invoice will follow once it is resolved.
+        </p>
+      )}
       {canPay && (
         <a href={booking.balancePayUrl!} className="hs-btn hs-btn-hy hs-grow">
           Pay the {pounds(booking.balancePence)} balance

@@ -18,9 +18,11 @@ import {
   loadCheckout,
   runInvoiceReminder,
   type InvoicePdfDelivery,
+  type DocumentStore,
   type PaymentProvider,
 } from '@handy-os/money';
 import {
+  revalidateCustomerCompletion,
   startDraftOfferChain,
   reviewAcceptedAssignment,
   offerChainWork,
@@ -46,6 +48,7 @@ export interface HandlerDependencies {
   /** Channel providers for the balance invoice and its reminders. Absent, a reminder is tried again. */
   comms?: GateDeps;
   invoicePdf?: InvoicePdfDelivery;
+  completionEvidence?: DocumentStore;
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
   offerChain?: OfferChainOptions;
   /** The call bridge Ben is rung through. Absent, a due callback goes on his desk, and Ben's missed call waits for it. */
@@ -62,6 +65,7 @@ export function queueHandlers({
   bridge,
   recordings,
   invoicePdf,
+  completionEvidence,
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
@@ -115,6 +119,13 @@ export function queueHandlers({
     'invoice.present': async (work, now) => {
       if (!comms || !invoicePdf) throw new Error('invoice.present is not configured');
       const context = { businessId: work.businessId };
+      const validated = await revalidateCustomerCompletion(
+        db,
+        context,
+        work.payload.jobId,
+        completionEvidence ?? invoicePdf.documents,
+      );
+      if (validated?.status !== 'passed') return { outcome: 'completion_held' };
       return presentBalance(
         db,
         context,

@@ -118,6 +118,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
       db: t.db,
       payments,
       documents,
+      photos: store,
       notices,
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
@@ -462,6 +463,25 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 200,
                 expect.objectContaining({ step: 'complete' }),
               ]);
+              // Both parties now confirm independently before the balance is presented.
+              if (receiptDocumentId) {
+                const checked = await app.request(
+                  `${API}${API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(`receipt_to_check:${receiptDocumentId}`))}`,
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({ resolution: 'checked' }),
+                    headers: {
+                      authorization: 'Bearer operator',
+                      [BUSINESS_HEADER]: business.businessId,
+                      'content-type': 'application/json',
+                    },
+                  },
+                );
+                expect(checked.status).toBe(200);
+              }
+              const confirmed = await post(path('completion'), { verdict: 'happy' });
+              expect(confirmed.status).toBe(200);
+              expect(QuotePageView.parse(await confirmed.json()).completion?.status).toBe('passed');
               const balance = await readDesk();
               expect(balance.customerPaid).toBe(false);
               const row = await t.admin<{ id: string; balance_provider_reference: string }>(
@@ -607,22 +627,6 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               await paperwork();
               expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
               await paperwork(true);
-              expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
-              expect((await readDesk()).blockers).toContain('receipt_not_checked');
-              const checked = await app.request(
-                `${API}${API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(`receipt_to_check:${receiptDocumentId}`))}`,
-                {
-                  method: 'POST',
-                  body: JSON.stringify({ resolution: 'checked' }),
-                  headers: {
-                    authorization: 'Bearer operator',
-                    [BUSINESS_HEADER]: business.businessId,
-                    'content-type': 'application/json',
-                  },
-                },
-              );
-              expect(checked.status).toBe(200);
-              expect((await readPay()).approvedPayPence).toBe(approvedPay! + 600);
               expect((await readPay()).materialsPence).toBe(600);
               approvedPay = (await readPay()).approvedPayPence;
               await share(10);
