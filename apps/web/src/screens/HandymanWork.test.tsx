@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { assigned, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
+import { ukDayOf } from '../quote/format';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
 const section = (name: string) => screen.getByRole('region', { name });
@@ -12,6 +13,70 @@ const work = (over: Partial<Parameters<typeof answer<'handymanWork'>>[1]> = {}) 
   answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [], ...over });
 
 describe('the handyman’s work', () => {
+  it.each([
+    ['nothing waiting', [], [], 'No offers waiting.'],
+    ['expired offer', [offerCard(1, { expiresAt: minutesAgo(1) })], [], 'That offer has moved on.'],
+    ['open offer', [offerCard(1)], [], '1 need you'],
+    ['quote to check', [], [assigned(2)], '1 need you'],
+  ] as const)('keeps today’s booking in the glance line with %s', async (_label, offers, toApprove, lead) => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          offers: [...offers],
+          toApprove: [...toApprove],
+          booked: [
+            assigned(4, {
+              title: 'Fit a worktop',
+              bookingDay: ukDayOf(new Date()),
+              bookingDays: [ukDayOf(new Date())],
+            }),
+          ],
+        }),
+      },
+    });
+    expect(await screen.findByText(`${lead} · today, fit a worktop`)).toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    'uses booked-day membership for the glance and date badge (working today: %s)',
+    async (workingToday) => {
+      const today = ukDayOf(new Date());
+      const date = new Date(`${today}T12:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - 1);
+      const firstDay = ukDayOf(date);
+      date.setUTCDate(date.getUTCDate() + 2);
+      const lastDay = ukDayOf(date);
+      renderApp({
+        answers: {
+          ...ME,
+          ...work({
+            booked: [
+              assigned(4, {
+                title: 'Fit a worktop',
+                bookingDay: firstDay,
+                bookingDays: workingToday ? [firstDay, today, lastDay] : [firstDay, lastDay],
+              }),
+            ],
+          }),
+        },
+      });
+      await screen.findByRole('region', { name: 'Booked' });
+      const card = within(section('Booked')).getByRole('link');
+      const badge = within(card).getByLabelText(workingToday ? today : firstDay);
+      if (workingToday) {
+        expect(screen.getByText('No offers waiting. · today, fit a worktop')).toBeInTheDocument();
+        expect(badge).toHaveTextContent('Today');
+        expect(badge).toHaveTextContent(String(new Date(`${today}T12:00:00Z`).getUTCDate()));
+        expect(badge).toHaveClass('today');
+      } else {
+        expect(screen.getByText('No offers waiting.')).toBeInTheDocument();
+        expect(badge).not.toHaveTextContent('Today');
+        expect(badge).not.toHaveClass('today');
+      }
+    },
+  );
+
   it('groups offers, quotes to check and booked jobs, and each card opens the job page', async () => {
     const offer = offerCard(1, {
       job: job(1, {
@@ -55,6 +120,7 @@ describe('the handyman’s work', () => {
       'href',
       `/jobs/${quoted.jobId}`,
     );
+    expect(section('With the customer')).toHaveTextContent('Quote sent');
   });
 
   it('keeps completed work visible with owed and paid amounts', async () => {
@@ -73,7 +139,92 @@ describe('the handyman’s work', () => {
     renderApp({ answers: { ...ME, ...work({ completed: [finished] }) } });
     const region = await screen.findByRole('region', { name: 'Finished work' });
     expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
+    expect(region).toHaveTextContent('Materials £2.00');
     expect(within(region).getByRole('link')).toHaveAttribute('href', `/jobs/${finished.jobId}`);
+  });
+
+  it.each([
+    ['toApprove', 'Quotes to check'],
+    ['quoted', 'With the customer'],
+    ['booked', 'Booked'],
+    ['verifying', 'Done · being paid'],
+    ['completed', 'Finished work'],
+  ] as const)('identifies materials separately on %s cards when pay data exists', async (group, name) => {
+    const pay = {
+      approvedPayPence: 9200,
+      materialsPence: 200,
+      owedPence: 9200,
+      paidPence: 0,
+      status: 'awaiting_sign_off' as const,
+      paidOn: null,
+    };
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          [group]: [
+            assigned(1, { title: 'With materials', pay }),
+            assigned(2, { title: 'No materials', pay: { ...pay, materialsPence: 0 } }),
+            assigned(3, { title: 'Pay unavailable', pay: undefined }),
+            assigned(4, { title: 'Pay not approved', pay: { ...pay, approvedPayPence: null } }),
+          ],
+        }),
+      },
+    });
+    const cards = within(await screen.findByRole('region', { name }));
+    expect(screen.getByRole('region', { name })).not.toHaveTextContent('deposit paid');
+    const withMaterials = cards.getByRole('link', { name: /With materials/ });
+    expect(withMaterials).toHaveTextContent('Materials £2.00');
+    expect(cards.getByRole('link', { name: /No materials/ })).toHaveTextContent('Materials £0.00');
+    expect(cards.getByRole('link', { name: /Pay unavailable/ })).not.toHaveTextContent('Materials');
+    expect(cards.getByRole('link', { name: /Pay not approved/ })).toHaveTextContent('Materials £2.00');
+    if (group === 'quoted') expect(withMaterials).toHaveTextContent('Quote sent · about £92.00 for you');
+    if (group === 'booked') {
+      expect(withMaterials).toHaveTextContent('Owed £92.00 · Paid £0.00');
+      expect(withMaterials).toHaveTextContent('About £92.00');
+    }
+  });
+
+  it('shows card thumbnails, sorts booked work by day, and separates work being checked for payment', async () => {
+    const earlier = assigned(4, {
+      title: 'Earlier booking',
+      bookingDay: '2026-10-13',
+      bookingSlot: 'am',
+      thumbnailUrl: '/earlier.jpg',
+      stage: 'scheduled',
+    });
+    const later = assigned(5, {
+      title: 'Later booking',
+      bookingDay: '2026-10-18',
+      bookingSlot: 'pm',
+      stage: 'scheduled',
+    });
+    const verifying = assigned(6, { title: 'Payment check', stage: 'verifying' });
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          offers: [offerCard(1, { job: job(1, { thumbnailUrl: '/offer.jpg' }) })],
+          toApprove: [assigned(2, { title: 'Quote check', thumbnailUrl: '/quote.jpg' })],
+          booked: [later, earlier],
+          verifying: [verifying],
+        }),
+      },
+    });
+
+    const offers = within(await screen.findByRole('region', { name: 'New offers' }));
+    expect(offers.getByRole('link').querySelector('img')).toHaveAttribute('src', '/offer.jpg');
+    const quotes = within(section('Quotes to check'));
+    expect(quotes.getByRole('link').querySelector('img')).toHaveAttribute('src', '/quote.jpg');
+    const booked = within(section('Booked'));
+    expect(booked.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      expect.stringContaining('Earlier booking'),
+      expect.stringContaining('Later booking'),
+    ]);
+    expect(booked.getByRole('link', { name: /Earlier booking/ })).toHaveTextContent(
+      'Morning · Nottingham NG2',
+    );
+    expect(within(section('Done · being paid')).getByRole('link')).toHaveTextContent('Payment check');
   });
 
   it('shows a paused priced offer while its clock waits for the morning', async () => {
@@ -149,7 +300,7 @@ describe('the handyman’s work', () => {
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     const toCheck = within(section('Quotes to check')).getByRole('listitem');
     expect(toCheck).toHaveTextContent('Fix the dripping kitchen tap');
-    expect(toCheck).toHaveTextContent('For Test Customer');
+    expect(toCheck).toHaveTextContent('Ready for your check');
     expect(within(section('Booked')).getByRole('listitem')).toHaveTextContent('Fit a new kitchen worktop');
     expect(screen.queryByRole('region', { name: 'With the customer' })).not.toBeInTheDocument();
   });

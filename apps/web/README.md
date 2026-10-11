@@ -5,9 +5,17 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
-  check, jobs with the customer, booked jobs and finished work. The needs-you count combines open offers and
-  quotes to check. Offer cards show his pay, estimated time, the customer's timeframe when known,
-  and a countdown ring (or words when paused). Every card opens the **job page**
+  check, jobs with the customer, booked jobs, done work being checked before payment, and finished work.
+  The glance line combines the open-offer and quote-check count with a job booked today, when present,
+  even when nothing needs his response. Today uses actual booked days in UK time, including later days
+  of a multi-day booking without treating gaps as booked days. Booked cards are ordered by first booked
+  day and show a date badge, arrival slot and area; missing booking times say they are to be confirmed.
+  Other cards show a customer-photo thumbnail when readable.
+  Offer cards show his pay, estimated time, the customer's timeframe when known,
+  and the time left in words (or when the paused clock resumes). Assigned cards identify returned
+  material costs separately; customer-waiting and booked cards show approved pay when available,
+  and booked, verifying and finished cards show owed and paid amounts. No customer price or drive-time
+  estimate is shown on Work cards. Every card opens the **job page**
   (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
   available. Acceptance succeeds before the success animation and transition to quote check.

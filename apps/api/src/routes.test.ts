@@ -81,7 +81,7 @@ const PEOPLE = {
 } as const;
 type Person = keyof typeof PEOPLE;
 
-beforeAll(async () => {
+async function initializeRouteFixtures() {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   fixtures = {
@@ -110,8 +110,21 @@ beforeAll(async () => {
     clerkWebhookSigningSecret: null,
     now: () => NOW,
   };
-}, 180_000);
+}
+beforeAll(initializeRouteFixtures, 180_000);
 afterAll(() => t.close());
+
+/** Regression fixtures must not change the shared jobs used by the rest of this file. */
+async function isolatedRouteFixtures(run: () => Promise<void>) {
+  const shared = { t, seeded, fixtures, auth };
+  try {
+    await initializeRouteFixtures();
+    await run();
+  } finally {
+    if (t !== shared.t) await t.close();
+    ({ t, seeded, fixtures, auth } = shared);
+  }
+}
 
 const identity = (subject: string): AuthIdentity => ({
   provider: 'clerk',
@@ -370,6 +383,60 @@ describe('GET /v1/handyman/work', () => {
     expect(ids(second)).toHaveLength(4);
     expect(ids(second).filter((id) => ids(first).includes(id))).toEqual([]);
     expect(second.offers[0]?.offerId).toBe(fixtures.second.openOfferId);
+  });
+  it('uses the first readable customer photo after unreadable photos on offered and assigned jobs', async () => {
+    await isolatedRouteFixtures(async () => {
+      const jobIds = [fixtures.first.jobs.doors, fixtures.first.jobs.grout];
+      for (const jobId of jobIds) {
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          for (let n = 0; n < 2; n++) {
+            const id = randomUUID();
+            const storageKey = `tests/${jobId}/${id}`;
+            await files.put(storageKey, new Uint8Array([n + 1]), 'image/jpeg');
+            await scope.tx.insert(schema.documents).values({
+              id,
+              businessId: scope.businessId,
+              jobId,
+              kind: 'customer_photo',
+              storageKey,
+              durability: 'stored',
+              retentionClass: 'job_record',
+              createdAt: new Date(Date.now() + 60_000 + n * 1000),
+            });
+            await appendEvent(scope, {
+              type: 'document.recorded',
+              subjectId: id,
+              actor: systemActor('test'),
+              payload: { kind: 'customer_photo' },
+              idempotencyKey: `photo:${id}`,
+            });
+          }
+        });
+      }
+      const work = await read('handymanWork', { as: 'handyman' });
+      for (const jobId of jobIds) {
+        const card = [...work.offers.map((offer) => offer.job), ...work.quoted].find(
+          (job) => job.jobId === jobId,
+        );
+        expect(card?.thumbnailUrl).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
+        const response = await createApp({ auth, photos: files }).request(card!.thumbnailUrl!);
+        expect(response.status).toBe(200);
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1]));
+      }
+    });
+  });
+  it('preserves the actual nonconsecutive booking days on assigned cards', async () => {
+    await isolatedRouteFixtures(async () => {
+      const { jobId } = await freshDraft();
+      const days = ['2026-10-13', '2026-10-15'];
+      await bookDraft(jobId, days);
+      const work = await read('handymanWork', { as: 'handyman' });
+      expect(work.toApprove.find((job) => job.jobId === jobId)).toMatchObject({
+        bookingDay: days[0],
+        bookingDays: days,
+        bookingSlot: 'am',
+      });
+    });
   });
 });
 
@@ -1557,10 +1624,10 @@ async function storeJobFile(
 }
 
 /** A confirmed place, so a before or after photo is allowed on a draft that is not booked yet. */
-async function bookDraft(jobId: string) {
+async function bookDraft(jobId: string, days = ['2026-10-08']) {
   await withBusiness(t.db, seeded.first, async (scope) => {
     const id = randomUUID();
-    const day = '2026-10-08';
+    const day = days[0]!;
     const holdExpiresAt = new Date(NOW.getTime() + 20 * 60_000);
     await scope.tx.insert(schema.bookings).values({
       id,
@@ -1569,9 +1636,9 @@ async function bookDraft(jobId: string) {
       contractorPartyId: seeded.first.parties.contractor,
       status: 'confirmed',
       slot: 'am',
-      days: [day],
+      days,
       firstDay: day,
-      lastDay: day,
+      lastDay: days.at(-1)!,
       minutes: 60,
       heldBy: systemActor('test'),
       heldAt: NOW,
@@ -1586,7 +1653,7 @@ async function bookDraft(jobId: string) {
         contractorPartyId: seeded.first.parties.contractor,
         day,
         slot: 'am',
-        days: 1,
+        days: days.length,
       },
       idempotencyKey: `test:booking.confirmed:${id}`,
       jobId,

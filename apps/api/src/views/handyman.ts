@@ -6,14 +6,15 @@
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { offerClockAt } from '@handy-os/orchestration';
+import { offerClockAt, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions, loadPricingSettings } from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { jobPays } from '../job-money';
 import { payOf } from './quotes';
 
-const { assignments, jobs, offers } = schema;
+const { assignments, bookings, documents, jobs, offers } = schema;
 
 /**
  * Which of the jobs he holds have a draft quote waiting for him to check, read for one business.
@@ -60,6 +61,8 @@ export async function handymanWork(
   partyId: string,
   now: Date,
   draftQuotes: DraftQuoteSource,
+  photos: ObjectStore | null = null,
+  requestUrl: string | null = null,
 ): Promise<HandymanWorkView> {
   const open = await scope.tx
     .select({
@@ -98,6 +101,35 @@ export async function handymanWork(
     .orderBy(asc(assignments.assignedAt));
 
   const records = await loadJobs(scope, [...open.map((o) => o.jobId), ...held.map((a) => a.jobId)]);
+  const jobIds = [...records.keys()];
+  const pictureRows = jobIds.length
+    ? await scope.tx
+        .select({
+          id: documents.id,
+          jobId: documents.jobId,
+          kind: documents.kind,
+          storageKey: documents.storageKey,
+          durability: documents.durability,
+        })
+        .from(documents)
+        .where(
+          and(
+            eq(documents.businessId, scope.businessId),
+            inArray(documents.jobId, jobIds),
+            eq(documents.kind, 'customer_photo'),
+          ),
+        )
+        .orderBy(asc(documents.createdAt))
+    : [];
+  const thumbnails = new Map<string, string>();
+  for (const picture of pictureRows) {
+    if (!picture.jobId || thumbnails.has(picture.jobId)) continue;
+    const signed = photos ? await signDocumentRead(photos, picture) : null;
+    if (signed) thumbnails.set(picture.jobId, requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed);
+  }
+  for (const [jobId, record] of records) {
+    record.card.thumbnailUrl = thumbnails.get(jobId) ?? null;
+  }
   const unquoted = held
     .map((a) => a.jobId)
     .filter((jobId) => {
@@ -111,7 +143,14 @@ export async function handymanWork(
     scope,
     open.map((offer) => offer.jobId),
   );
-  const view: HandymanWorkView = { offers: [], toApprove: [], quoted: [], booked: [], completed: [] };
+  const view: HandymanWorkView = {
+    offers: [],
+    toApprove: [],
+    quoted: [],
+    booked: [],
+    verifying: [],
+    completed: [],
+  };
   for (const offer of open) {
     const record = records.get(offer.jobId);
     if (!record) continue;
@@ -135,6 +174,23 @@ export async function handymanWork(
     partyId,
     held.map((assignment) => assignment.jobId),
   );
+  const confirmed = held.length
+    ? await scope.tx
+        .select({ jobId: bookings.jobId, day: bookings.firstDay, days: bookings.days, slot: bookings.slot })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.businessId, scope.businessId),
+            eq(bookings.contractorPartyId, partyId),
+            eq(bookings.status, 'confirmed'),
+            inArray(
+              bookings.jobId,
+              held.map((assignment) => assignment.jobId),
+            ),
+          ),
+        )
+    : [];
+  const bookingByJob = new Map(confirmed.map((booking) => [booking.jobId, booking]));
   for (const assignment of held) {
     const record = records.get(assignment.jobId);
     const list = record && LIST_OF[record.card.stage];
@@ -144,8 +200,16 @@ export async function handymanWork(
       customerName: record.customerName,
       assignedAt: assignment.assignedAt.toISOString(),
       pay: pay.get(assignment.jobId),
+      ...(bookingByJob.has(assignment.jobId)
+        ? {
+            bookingDay: bookingByJob.get(assignment.jobId)!.day,
+            bookingDays: bookingByJob.get(assignment.jobId)!.days,
+            bookingSlot: bookingByJob.get(assignment.jobId)!.slot,
+          }
+        : {}),
     };
-    view[list]!.push(card);
+    if (record.card.stage === 'verifying') view.verifying!.push(card);
+    else view[list]!.push(card);
   }
   return view;
 }

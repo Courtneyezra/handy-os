@@ -149,6 +149,48 @@
 .hs-work-offer {
   border-color: var(--amber-400);
 }
+.hs-work-thumb {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--slate-700);
+}
+.hs-work-date {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid var(--slate-700);
+  border-radius: 12px;
+  background: var(--slate-900);
+  line-height: 1.1;
+}
+.hs-work-date b {
+  color: var(--slate-400);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.hs-work-date span {
+  font-size: 17px;
+  font-weight: 800;
+}
+.hs-work-date.today {
+  border-color: var(--amber-400);
+}
+.hs-work-date.today b {
+  color: var(--amber-400);
+}
+.hs-work-status.good {
+  color: var(--good-bg);
+  font-size: 12px;
+  font-weight: 700;
+}
 .hs-work-link {
   color: inherit;
   text-decoration: none;

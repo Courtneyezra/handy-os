@@ -30,7 +30,10 @@ match their content type and file signature. SVG and other unsupported formats a
 The worker writes a business-scoped object, verifies its type and SHA-256 by reading it back, then
 records `document.stored`. The turn's existing document ids and `document.job_attributed` events
 bind the files to the enquiry or accepted job. The desk and authorized handyman receive fresh read
-links from the existing job-sheet response, including customer videos on open offers.
+links from the existing job-sheet response, including customer videos on open offers. The Work
+response also grants a thumbnail link to the first readable customer photo, by creation time, for
+each offered or assigned job; unreadable photos are skipped. Work card display is documented in
+[the web app README](../apps/web/README.md).
 
 V1 media import is limited to WhatsApp. Email attachments remain in the email provider’s inbox;
 intake puts an “attachment received by email, open in the inbox” item on Ben’s desk, including

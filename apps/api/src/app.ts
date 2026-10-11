@@ -326,8 +326,8 @@ export function createApp({
   };
 
   serve('me', ({ scope, principal }) => me(scope, principal));
-  serve('handymanWork', ({ scope, principal, now }) =>
-    handymanWork(scope, principal.partyId, now, draftQuotes),
+  serve('handymanWork', ({ scope, principal, now, requestUrl }) =>
+    handymanWork(scope, principal.partyId, now, draftQuotes, photos, requestUrl),
   );
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),

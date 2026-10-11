@@ -23,28 +23,27 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   fixtures = await seedDashboardFixtures(t.db, seeded.first, now);
   await withBusiness(t.db, seeded.first, async (scope) => {
-    // Seed messages use the database clock; keep that history before this conversation.
-    const history = await scope.tx
-      .select()
-      .from(schema.turns)
-      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.jobId, seeded.first.jobId)));
-    for (const turn of history) {
+    // Seed history must precede the fixed-clock assignment and subsequent turns.
+    for (const [id, minutesAgo] of [
+      [seeded.first.inboundTurnId, 40],
+      [seeded.first.outboundTurnId, 39],
+    ] as const) {
       await scope.tx
         .update(schema.turns)
-        .set({ occurredAt: new Date('2026-10-11T09:00:00Z') })
-        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turn.id)));
+        .set({ occurredAt: new Date(now.getTime() - minutesAgo * 60_000) })
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, id)));
       await appendEvent(scope, {
         type: 'turn.recorded',
         actor: by,
-        subjectId: turn.id,
+        subjectId: id,
         jobId: seeded.first.jobId,
         payload: {
-          conversationId: turn.conversationId,
-          direction: turn.direction,
-          channel: turn.channel,
+          conversationId: seeded.first.conversationId,
+          direction: id === seeded.first.inboundTurnId ? 'inbound' : 'outbound',
+          channel: 'whatsapp',
           jobId: seeded.first.jobId,
         },
-        idempotencyKey: `inbox-history:${turn.id}`,
+        idempotencyKey: `inbox-seed-clock:${id}`,
       });
     }
     // Pin the seed's default-now assignment to the same clock as these messages.
