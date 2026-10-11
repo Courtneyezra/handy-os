@@ -67,7 +67,7 @@ async function validateCustomerCompletion(
     const customerActor = input ? partyActor(input.byPartyId) : null;
     const validatorActor = systemActor('completion_validation');
     const verdict = input?.verdict ?? completion.verdict;
-    const reason = input ? input.reason?.trim() ?? null : completion.reason;
+    const reason = input ? (input.reason?.trim() ?? null) : completion.reason;
     if (
       input &&
       customerActor &&

@@ -43,8 +43,13 @@ export async function realPostgres(): Promise<TestDatabase> {
     await runMigrations(url);
     const applicationPool = new Pool({ connectionString: url, max: 10 });
     const pool = new Pool({ connectionString: url, max: 3 });
+    let stopping = false;
     const disconnected: Promise<void>[] = [];
     for (const ownedPool of [applicationPool, pool]) {
+      ownedPool.on('error', (error: Error & { code?: string }) => {
+        if (stopping && error.code === '57P01') return;
+        throw error;
+      });
       ownedPool.on('connect', (client) => {
         disconnected.push(new Promise<void>((resolve) => client.once('end', resolve)));
       });
@@ -58,6 +63,7 @@ export async function realPostgres(): Promise<TestDatabase> {
         await Promise.all([applicationPool.end(), pool.end()]);
         // Pool.end() can resolve after removing clients but before their sockets close.
         await Promise.all(disconnected);
+        stopping = true;
         await pg.stop();
         await rm(dir, { recursive: true, force: true });
       },

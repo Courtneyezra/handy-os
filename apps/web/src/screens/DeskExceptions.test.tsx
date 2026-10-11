@@ -840,7 +840,5 @@ it('shows the current customer explanation and completion failures', async () =>
   renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
   expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
   expect(screen.getByText('The customer reported an issue with the completed work.')).toBeVisible();
-  expect(
-    screen.queryByText('Completion photo evidence is missing or unverified.'),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByText('Completion photo evidence is missing or unverified.')).not.toBeInTheDocument();
 });

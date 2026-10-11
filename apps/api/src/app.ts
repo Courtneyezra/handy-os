@@ -762,12 +762,7 @@ export function createApp({
       : null,
   };
   const command = (
-    key:
-      | 'jobProgress'
-      | 'jobComplete'
-      | 'jobExtraWork'
-      | 'jobExtraWorkAccept'
-      | 'jobExtraWorkDecline',
+    key: 'jobProgress' | 'jobComplete' | 'jobExtraWork' | 'jobExtraWorkAccept' | 'jobExtraWorkDecline',
     run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,
   ) => {
     const route: ApiRoute = API_ROUTES[key];
