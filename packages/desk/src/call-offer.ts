@@ -1,6 +1,6 @@
 /**
- * The call offer (rulings 250, 258, 259): a new job enquiry, once the customer has described the
- * job, is offered a call, now or one of the next free slots, or photos instead. The captain's
+ * The call offer (rulings 250, 258, 259). Customer timing and emergency behavior are owned by
+ * README.md, "Notification and message tone". The captain's
  * words, 28 Sep 2026: "Any new icoming traffic from sms, webform, whatsapp we need to offer them a
  * call first ... We recogise that the call is really what pushed conversions".
  *
@@ -12,16 +12,10 @@
  *                  rang first do not need the call as its simply for the human touch point and not
  *                  necessarily to ask scoping questions". The offer is for a lead who has not
  *                  spoken to a person yet; it is not a scoping tool.
- *   When           once the customer has described the job, judged carefully (ruling 258): "When
- *                  to offer a call needs to be when the user has described the job(s) - but we
- *                  need to be careful when we gauge this is." The job is on the conversation in
- *                  the customer's own words and the basic location is known (founder lock 11 Oct
- *                  2026), including in the first reply. They are not still listing: not on a turn that adds a further job,
- *                  promises more, asks for a moment or says they are not ready. It does NOT wait
- *                  for Scoping to have nothing left to ask: that never happens live, so the offer
- *                  never fired. Remaining details are for the call, or later scoping, and are not a
- *                  reason to withhold it. While an offer is still to come or unanswered, Scoping
- *                  mentions no photo and asks for none.
+ *   When           `notTheMoment` gates the ordinary offer. The desk handles explicit call
+ *                  requests and emergencies before that gate; an existing offer must not block
+ *                  emergency escalation. While an offer is still to come or unanswered, Scoping
+ *                  mentions no photo and asks for none, so evidence intake cannot delay the call.
  *   What           the one question that turn: "now" only where a call can ring, the next free
  *                  slots, or photos instead. The words are fixed lines, not the composer's, so the
  *                  commitment guard never refuses the offer itself; the days and times in them come
