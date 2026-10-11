@@ -172,6 +172,7 @@ describe('the handyman’s work', () => {
       },
     });
     const cards = within(await screen.findByRole('region', { name }));
+    expect(screen.getByRole('region', { name })).not.toHaveTextContent('deposit paid');
     const withMaterials = cards.getByRole('link', { name: /With materials/ });
     expect(withMaterials).toHaveTextContent('Materials £2.00');
     expect(cards.getByRole('link', { name: /No materials/ })).toHaveTextContent('Materials £0.00');
@@ -180,7 +181,7 @@ describe('the handyman’s work', () => {
     if (group === 'quoted') expect(withMaterials).toHaveTextContent('Quote sent · about £92.00 for you');
     if (group === 'booked') {
       expect(withMaterials).toHaveTextContent('Owed £92.00 · Paid £0.00');
-      expect(withMaterials).toHaveTextContent('About £92.00 · deposit paid');
+      expect(withMaterials).toHaveTextContent('About £92.00');
     }
   });
 

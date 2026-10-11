@@ -128,7 +128,7 @@ export function AssignedRow({
               job.pay?.approvedPayPence !== null &&
               job.pay?.approvedPayPence !== undefined && (
                 <p className="hs-work-status good">
-                  About {formatPence(job.pay.approvedPayPence)} · deposit paid
+                  About {formatPence(job.pay.approvedPayPence)}
                 </p>
               )}
             {state === 'verifying' && <p className="hs-work-status good">Done · payment being checked</p>}
