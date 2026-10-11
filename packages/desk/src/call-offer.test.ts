@@ -12,6 +12,8 @@ import {
   CALL_OFFER_NUDGE_AFTER_MS,
   CALL_OFFER_NUDGE_WITHIN_MS,
   bookedLineText,
+  emergencyCallNeeded,
+  emergencySafetyAdvice,
   hasRung,
   notTheMoment,
   nudgeNeverDue,
@@ -130,6 +132,7 @@ const fileWith = (over: Partial<CaseFile> = {}): CaseFile => ({
 });
 const moment: OfferMoment = {
   jobDescribed: true,
+  locationKnown: true,
   scoped: true,
   stillListing: false,
   turnKind: 'answer',
@@ -161,6 +164,24 @@ describe('the words', () => {
 });
 
 describe('who is offered, and when', () => {
+  it.each([
+    ['Water is pouring from the sink and the floor is flooding', 'stopcock'],
+    ["I can't secure my home because the front door is broken", 'secure'],
+    ['The socket is sparking with exposed wires', 'electrician'],
+    ['We have no running water', 'phone'],
+    ['The only toilet is blocked', 'phone'],
+  ])('bridges an emergency early with safety advice: %s', (body, advice) => {
+    expect(emergencyCallNeeded(body)).toBe(true);
+    expect(emergencySafetyAdvice(body)).toContain(advice);
+  });
+
+  it.each(['A gate repair asap', 'My kitchen tap is dripping', 'This is not an emergency'])(
+    'keeps an ordinary or negated emergency in normal intake: %s',
+    (body) => {
+      expect(emergencyCallNeeded(body)).toBe(false);
+    },
+  );
+
   it('a new job enquiry on WhatsApp or SMS, never a question about an existing job, a web form or someone who prefers text', () => {
     expect(offerableConversation(fileWith(), party, turn())).toBe(true);
     expect(offerableConversation(fileWith(), party, turn({ channel: 'sms' }))).toBe(true);
@@ -186,11 +207,9 @@ describe('who is offered, and when', () => {
     expect(offerableConversation(fileWith(), { ...party, alreadyRung: true }, turn())).toBe(false);
   });
 
-  it('once the job is described, never in the first reply, and not while they are still listing (ruling 258)', () => {
+  it('after basic what and where, including the first reply, but not while they are still listing', () => {
     expect(notTheMoment(fileWith(), party, turn(), moment)).toBeNull();
-    expect(notTheMoment(fileWith({ turns: [fileWith().turns[0]!] }), party, turn(), moment)).toMatch(
-      /first reply/,
-    );
+    expect(notTheMoment(fileWith({ turns: [fileWith().turns[0]!] }), party, turn(), moment)).toBeNull();
     expect(notTheMoment(fileWith(), party, turn(), { ...moment, jobDescribed: false })).toMatch(
       /not yet described/,
     );
@@ -205,12 +224,17 @@ describe('who is offered, and when', () => {
     expect(notTheMoment(fileWith(), party, turn(), { ...moment, busy: true })).toMatch(/something else/);
   });
 
-  it('does not wait for Scoping to run out of questions: the postcode or a job detail still to ask is no reason to withhold it (ruling 258)', () => {
+  it('does not wait for Scoping to run out of questions: job details may remain, but basic where must be known', () => {
     // The job is described and the postcode is not on the file yet: the old rule waited here, and the offer never fired live.
     const noPostcode = fileWith({
       job: { type: 'leaking tap', location: null, quoteRef: null, bookingRef: null },
     });
-    expect(notTheMoment(noPostcode, party, turn({ body: 'it drips all night' }), moment)).toBeNull();
+    expect(
+      notTheMoment(noPostcode, party, turn({ body: 'it drips all night' }), {
+        ...moment,
+        locationKnown: false,
+      }),
+    ).toMatch(/location/);
     // A detail of the job still unknown is for the call, or later scoping.
     expect(notTheMoment(fileWith(), party, turn({ body: 'the kitchen one' }), moment)).toBeNull();
     expect(notTheMoment(fileWith({ stage: 'ready' }), party, turn(), moment)).toBeNull();

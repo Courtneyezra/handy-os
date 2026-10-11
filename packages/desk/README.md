@@ -59,7 +59,7 @@ ruling N of `docs/rulings.md`). The four this package was built to honour:
 | Ruling | Where                                                                                                                                                             |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 257    | No day-of-job question while scoping: `@handy-os/agents` `scoping-tools.ts`, `assessScope` / `nextQuestion`; the belt on the reply, `guards.ts`, `checkAskLedger` |
-| 258    | The call offer once the job is described: `call-offer.ts`, `notTheMoment`                                                                                         |
+| 258    | The call offer after basic what/where (founder lock 11 Oct 2026): `call-offer.ts`, `notTheMoment`                                                                 |
 | 259    | Never to a customer who has already rung: `call-offer.ts`, `hasRung`                                                                                              |
 | 262    | A handyman's message gets the desk's full checks: `person-reply.ts`, `checkPersonMessage`                                                                         |
 

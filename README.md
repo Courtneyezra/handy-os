@@ -151,7 +151,7 @@ later rebook or recommend us.
 Along the way, other journeys shape the same thread:
 
 - `web-form-lead`: the form is answered on WhatsApp, otherwise SMS, and the postcode on the form is not asked again.
-- `call-first` and rulings 250, 258 and 259: once she has described the job, and only if she has not
+- `call-first` and rulings 250, 258 and 259: after basic what and where (including in the first reply), and only if she has not
   already spoken to a person, she is offered a call or photos. "Now" is only in Monday to Friday 8am
   to 6pm. Otherwise she picks one of the next three free slots. A yes to photos is not offered the call again.
 - `emergency-any-hour` and ruling 256: a real emergency (water leak or flooding, cannot secure the home,
@@ -1025,7 +1025,7 @@ whole catalogue is expected to pass.
 | ----------------------------- | -------------------------------------------------------------------------- |
 | `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
 | `web-form-lead`               | The form continues on WhatsApp, else SMS                                   |
-| `call-first`                  | The call offer, once the job is described                                  |
+| `call-first`                  | The call offer, after basic what and where                                 |
 | `complaint`                   | Ben's line, then the conversation carries on                               |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
 | `emergency-any-hour`          | Safety advice and a call now; an ordinary rush is not an emergency         |

@@ -76,9 +76,12 @@ async function write(phone: string, text: string, business = seeded.first) {
 const models = () =>
   new FakeModelClient({
     router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
-    specialist: () =>
+    specialist: ({ n }) =>
       scopingReading({
-        facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+        facts: [
+          { key: 'job_type', value: 'leaking kitchen tap' },
+          ...(n > 1 ? [{ key: 'location', value: 'NG9 2AB' }] : []),
+        ],
         answeredSubjects: ['job'],
       }),
     composer: ({ n }) =>
@@ -91,6 +94,91 @@ async function work(client: FakeModelClient, business = seeded.first) {
 }
 
 describe('production call-first', () => {
+  it.each(['ask_one_question', 'needs_ben'])(
+    'offers in the first reply after basic what/where while scope is %s',
+    async (decision) => {
+      const phone = `+447700900${n++}`;
+      const client = new FakeModelClient({
+        router: () => routerReading(),
+        specialist: () =>
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: 'leaking kitchen tap' },
+              { key: 'location', value: 'NG9 2AB' },
+            ],
+            answeredSubjects: ['job', 'postcode'],
+            assessment: {
+              decision,
+              lines: [],
+              reasons: ['The tap type still needs clarification before a price can be drafted'],
+              unknowns: [{ key: 'tap-type', detail: 'mixer or separate taps', affects: ['duration'] }],
+            },
+          }),
+        composer: () => composerWrites('Thanks for getting in touch.'),
+      });
+      const arrived = await write(phone, 'My kitchen tap is leaking, NG9 2AB.');
+      await work(client);
+      expect(
+        providers.messaging.sent
+          .filter((s) => s.to === phone)
+          .map((s) => s.body)
+          .join(' '),
+      ).toContain('Want me to give you a call?');
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
+          .callOffer,
+      ).toMatchObject({ state: 'offered' });
+      expect(client.calls.filter((call) => call.role === 'specialist')).toHaveLength(1);
+    },
+  );
+
+  it('offers immediately when a new enquiry asks for a call, before text scope', async () => {
+    const phone = `+447700900${n++}`;
+    const client = new FakeModelClient({ router: () => routerReading({ exception: 'callback' }) });
+    await write(phone, 'Can you call me about a new repair job?');
+    await work(client);
+    expect(
+      providers.messaging.sent
+        .filter((s) => s.to === phone)
+        .map((s) => s.body)
+        .join(' '),
+    ).toContain('Want me to give you a call?');
+    expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
+  });
+
+  it('bridges an emergency to Ben immediately outside normal call-offer hours', async () => {
+    const previous = at;
+    at = new Date('2026-10-06T21:00:00Z');
+    try {
+      const phone = `+447700900${n++}`;
+      const client = new FakeModelClient({ router: () => routerReading() });
+      const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
+      const before = voice.placed.length;
+      await work(client);
+      expect(voice.placed.slice(before)).toMatchObject([
+        { to: '+441632960811', from: seeded.first.businessPhone },
+      ]);
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
+          .callOffer,
+      ).toMatchObject({ state: 'taken', takenAs: 'now' });
+      expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
+      // Finish this bridge so subsequent leads can claim Ben.
+      const stored = await withBusiness(t.db, seeded.first, (scope) =>
+        openCaseFileOf(scope, arrived.partyId),
+      );
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        stored!.file.callOffer!.bridgeId!,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        bridge,
+      );
+    } finally {
+      at = previous;
+    }
+  });
+
   it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then the customer picks a time', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
@@ -102,7 +190,7 @@ describe('production call-first', () => {
         .map((message) => message.body)
         .join(' '),
     ).not.toContain('Want me to give you a call?');
-    await write(phone, 'It drips when closed, the mixer tap.');
+    await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
     await work(client);
     expect(
       providers.messaging.sent

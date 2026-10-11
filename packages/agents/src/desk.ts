@@ -67,6 +67,9 @@ import {
   callOfferLine,
   asksIfRealPerson,
   callOfferableParty,
+  offerableConversation,
+  emergencyCallNeeded,
+  emergencySafetyAdvice,
   realPersonLineText,
   carriedAddressGuardOn,
   chooseChannel,
@@ -505,6 +508,7 @@ export class Desk implements DeskLike {
     if (offer) return { line: null, pending: null, note: null };
     const why = notTheMoment(file, party, turn, {
       jobDescribed: !!file.job.type && jobConfirmedOnConversation(file),
+      locationKnown: !!file.job.location?.trim(),
       scoped: !!opts.scoping,
       stillListing: opts.stillListing,
       turnKind: opts.turnKind,
@@ -1247,6 +1251,64 @@ export class Desk implements DeskLike {
     // any lane runs, so Scoping scopes from photos on this very turn.
     const offerDeps = (await this.callOfferSwitch()).deps;
     const offerChannel = turn.channel === 'whatsapp' || turn.channel === 'sms';
+    // A new lead requesting a call need not finish text intake first. Emergencies ring Ben
+    // immediately, including outside normal offer hours; the bridge still checks its switch,
+    // contact consent and Ben's availability. Other requests are offered times, never rung
+    // unexpectedly before the customer chooses now or a slot.
+    if (
+      offerDeps &&
+      offerableConversation(file, party, turn) &&
+      !route.exceptions.some((exception) => FIXED_LINE_ONLY.has(exception)) &&
+      (asksForCall(turn.body) || emergencyCallNeeded(turn.body))
+    ) {
+      if (emergencyCallNeeded(turn.body)) {
+        const rung = offerDeps.acts
+          ? await offerDeps.acts
+              .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
+              .catch((error: unknown) => ({ ok: false as const, detail: messageOf(error) }))
+          : { ok: false as const, detail: 'No call bridge' };
+        if (rung.ok) {
+          recordOffer(file, { at: this.now(), turnId: null, nowOffered: true, slots: [] });
+          recordRungNow(file.callOffer!, this.now(), rung.bridgeId, turn.id);
+          return this.offerLineAlone(
+            file,
+            party,
+            turn,
+            ctx,
+            callOfferLine('call_offer_now', `${emergencySafetyAdvice(turn.body)} ${CALL_NOW_LINE}`),
+            this.nothing(file, party.personId, runId, calls, 'emergency bridged to Ben'),
+          );
+        }
+        this.holdFor(file, 'callback', 'emergency: Ben could not be bridged immediately', { turn });
+        return this.offerLineAlone(
+          file,
+          party,
+          turn,
+          ctx,
+          callOfferLine('call_offer_now', `${emergencySafetyAdvice(turn.body)} Ben needs to pick this up.`),
+          this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
+        );
+      }
+      const times = await offerTimes(this.now(), offerDeps);
+      if (times.nowOk || times.slots.length) {
+        const result = await this.offerLineAlone(
+          file,
+          party,
+          turn,
+          ctx,
+          callOfferLine('call_offer', offerLineText(times.nowOk, times.slots)),
+          this.nothing(file, party.personId, runId, calls, 'call requested before detailed scope'),
+        );
+        if (result.delivered)
+          recordOffer(file, {
+            at: this.now(),
+            turnId: result.landedTurnId ?? null,
+            nowOffered: times.nowOk,
+            slots: times.slots,
+          });
+        return result;
+      }
+    }
     const standingOffer =
       offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
     const offerAnswer: OfferAnswer | null = standingOffer
@@ -1687,18 +1749,30 @@ export class Desk implements DeskLike {
           await callbackAsked(turn.body.trim().slice(0, 200), false);
         }
         // Quoting, once a drafter is handed in: a scoped job is drafted here, before the stage moves to ready.
-        quotingQuestion = await this.gatherQuoting(
-          file,
-          turn,
-          party,
-          route,
-          client,
-          ctx,
-          calls,
-          specialists,
-          scoping,
-          holdFor,
-        );
+        const earlyCall =
+          offerDeps &&
+          !notTheMoment(file, party, turn, {
+            jobDescribed: !!file.job.type && jobConfirmedOnConversation(file),
+            locationKnown: !!file.job.location?.trim(),
+            scoped: !!scoping,
+            stillListing: route.continuity === 'further_job',
+            turnKind: route.turnKind,
+            busy: fixedLines.length > 0 || !!afterLine || exceptions.length > 0,
+          });
+        quotingQuestion = earlyCall
+          ? false
+          : await this.gatherQuoting(
+              file,
+              turn,
+              party,
+              route,
+              client,
+              ctx,
+              calls,
+              specialists,
+              scoping,
+              holdFor,
+            );
         // A subject routed to a lane that is not built is held for a person, unless an item this turn already stands for the same words.
         // A quote request waiting on the Quoting lane is held the same, and is no reason to withhold the call offer (ruling 258).
         const waitsForQuoting = (a: Route['asks'][number]) =>
@@ -1740,6 +1814,15 @@ export class Desk implements DeskLike {
         }
         // The call offer: its answer acted on, or the offer made once the job is described (ruling 258).
         if (offerDeps) {
+          // An unbounded pricing assessment is a reason to speak to Ben, not to delay his
+          // early call offer. Other held subjects and fixed safety lines retain their priority.
+          const scopeOnlyHold =
+            scoping?.proposal.holds.length &&
+            scoping.proposal.holds.every(
+              (hold) => hold.reason === 'no_source' && hold.match.startsWith('Scoping needs Ben:'),
+            ) &&
+            !route.held.length &&
+            !exceptions.length;
           const offered = await this.callOfferTurn(file, turn, party, offerDeps, {
             answer: offerTakesCall ? offerAnswer : null,
             scoping,
@@ -1748,14 +1831,18 @@ export class Desk implements DeskLike {
             // The same-address question waits for the offer; everything else the reply already carries leaves the offer to a later turn.
             busy:
               quotingQuestion ||
-              heldBesideQuoting ||
-              fixedLines.length > 0 ||
+              (heldBesideQuoting && !scopeOnlyHold) ||
+              fixedLines.some((line) => line.kind !== 'move_to_whatsapp') ||
               !!afterLine ||
               !!lateAck ||
               (!!askLine && askLine.kind !== 'same_address') ||
               exceptions.length > 0,
           });
           if (offered.line) {
+            // The early call is this turn's invitation. WhatsApp can open through the approved
+            // post-call template, so its separate SMS invitation waits rather than deferring Ben.
+            for (let index = fixedLines.length - 1; index >= 0; index--)
+              if (fixedLines[index]!.kind === 'move_to_whatsapp') fixedLines.splice(index, 1);
             // The offer's line is this turn's one question or news: the same-address question is asked on a later turn, and the reply around the offer only acknowledges.
             askLine = offered.line;
             pendingOffer = offered.pending;

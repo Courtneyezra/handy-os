@@ -15,8 +15,8 @@
  *   When           once the customer has described the job, judged carefully (ruling 258): "When
  *                  to offer a call needs to be when the user has described the job(s) - but we
  *                  need to be careful when we gauge this is." The job is on the conversation in
- *                  the customer's own words, the desk has already replied once (never in the first
- *                  reply), and they are not still listing: not on a turn that adds a further job,
+ *                  the customer's own words and the basic location is known (founder lock 11 Oct
+ *                  2026), including in the first reply. They are not still listing: not on a turn that adds a further job,
  *                  promises more, asks for a moment or says they are not ready. It does NOT wait
  *                  for Scoping to have nothing left to ask: that never happens live, so the offer
  *                  never fired. Remaining details are for the call, or later scoping, and are not a
@@ -255,6 +255,8 @@ export function photosWaitForOffer(file: CaseFile, party: Party, turn: Turn): bo
 export interface OfferMoment {
   /** The job is described and confirmed on the conversation. */
   jobDescribed: boolean;
+  /** Basic where is known; detailed address, photos and price scope may still be outstanding. */
+  locationKnown: boolean;
   /** Scoping read this turn, so the job on the conversation is as this turn left it. Not asked at `ready`, where the job is already described and Scoping reads only an answer, a photo or a further job. */
   scoped: boolean;
   /** The customer is still listing what they want done: this turn added a further job (ruling 258, "not while they are mid-description"). */
@@ -269,13 +271,41 @@ export interface OfferMoment {
 export function notTheMoment(file: CaseFile, party: Party, turn: Turn, m: OfferMoment): string | null {
   if (!offerableConversation(file, party, turn)) return 'not a new job enquiry the call is offered on';
   if (!m.jobDescribed) return 'the job is not yet described';
+  if (!m.locationKnown) return 'the basic location is not yet known';
   if (!m.scoped && file.stage !== 'ready') return 'Scoping did not read this turn';
-  if (!file.turns.some((t) => t.direction === 'outbound' && t.partyId === party.personId))
-    return 'never in the first reply (ruling 250)';
   if (m.stillListing) return 'the customer is still listing what they want done (ruling 258)';
   if (QUIET_KINDS.has(m.turnKind)) return 'the customer asked us to wait';
   if (m.busy) return 'the reply already carries something else';
   return null;
+}
+
+/** Explicit emergencies get Ben immediately, rather than another scope question. Urgent timing alone is not an emergency. */
+export function emergencyCallNeeded(text: string): boolean {
+  return emergencySafetyAdvice(text) !== null;
+}
+
+/** Ruling 256's emergency categories and short safety advice, never an arrival or price promise. */
+export function emergencySafetyAdvice(text: string): string | null {
+  const current = text
+    .split(/[.!?\n]/)
+    .filter(
+      (sentence) =>
+        !/\b(?:not (?:an? )?emergency|no emergency|isn't an emergency|isn’t an emergency)\b/i.test(sentence),
+    )
+    .join(' ');
+  if (/\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater is (?:pouring|gushing)\b/i.test(current))
+    return 'If it is safe, turn off the water at the stopcock.';
+  if (/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i.test(current))
+    return 'Keep clear of the electrical danger and call an electrician.';
+  if (/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i.test(current))
+    return 'Stay somewhere secure while Ben talks through the next steps.';
+  if (
+    /\bno (?:running )?water\b|\bonly toilet\b.*\b(?:broken|blocked|out of (?:use|order)|not working)\b/i.test(
+      current,
+    )
+  )
+    return 'Ben can talk through the next steps on the phone.';
+  return /\bemergency\b/i.test(current) ? 'Ben can talk through the next steps on the phone.' : null;
 }
 
 export interface OfferTimes {

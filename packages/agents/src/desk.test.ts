@@ -555,7 +555,10 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
         specialist: ({ n }) =>
           scopingReading({
-            facts: [{ key: 'job_type', value: TAP }],
+            facts: [
+              { key: 'job_type', value: TAP },
+              ...(n > 1 ? [{ key: 'location', value: 'NG9 2AB' }] : []),
+            ],
             assessment: {
               ...boundedScope,
               decision: 'ask_one_question',
@@ -575,7 +578,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       },
     });
 
-  it('is never in the first reply', async () => {
+  it('asks for basic where before offering the call', async () => {
     const door = offerDoor();
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     expect(file.callOffer ?? null).toBeNull();
@@ -663,11 +666,11 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
     const first = await door.message({ from: DRAMA_PHONE, text: 'Dripping kitchen mixer tap, NG7 2RD' });
     expect(first.file.stage).toBe('ready');
-    expect(first.file.callOffer ?? null).toBeNull();
+    expect(first.file.callOffer).toMatchObject({ state: 'offered' });
     const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
 
     expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
-    expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
+    expect(first.received.join('\n')).toMatch(/Want me to give you a call\?/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered' });
   });
 
