@@ -143,6 +143,9 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await page.getByRole('button', { name: 'More time', exact: true }).tap();
   await page.getByRole('button', { name: 'Less time', exact: true }).tap();
   const material = page.getByRole('button', { name: /^Edit materials for/ });
+  await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toContainText(
+    'The isolation valve works.',
+  );
   const firstMaterialY = (await material.boundingBox())!.y;
   await material.tap();
   const materialsSheet = page.getByRole('dialog', { name: 'Materials' });
@@ -155,6 +158,7 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   while (await page.getByRole('button', { name: 'Next line', exact: true }).isVisible()) {
     await page.getByRole('button', { name: 'Next line', exact: true }).tap();
     await expect(material).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toHaveCount(0);
     expect(Math.abs((await material.boundingBox())!.y - firstMaterialY)).toBeLessThan(2);
   }
   await page.getByRole('button', { name: 'Review quote', exact: true }).tap();

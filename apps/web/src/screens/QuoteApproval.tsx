@@ -225,6 +225,16 @@ function LineEditor({
         )}
       </div>
       <h2 title={line.description}>{line.description}</h2>
+      {line.assumptions.length > 0 && (
+        <section className="hs-quote-notes" aria-label="Assumptions">
+          <h3 className="hs-ey hs-mut">Assumes</h3>
+          <ul>
+            {line.assumptions.map((assumption) => (
+              <li key={assumption}>{assumption}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="hs-quote-time">
         {!locked && step != null && ai != null ? (
           <TimeStepper
@@ -380,16 +390,6 @@ function LineEditor({
             </Sheet>
           )}
         </>
-      )}
-      {line.assumptions.length > 0 && (
-        <section className="hs-quote-notes" aria-label="Assumptions">
-          <h3 className="hs-ey hs-mut">Assumes</h3>
-          <ul>
-            {line.assumptions.map((assumption) => (
-              <li key={assumption}>{assumption}</li>
-            ))}
-          </ul>
-        </section>
       )}
     </section>
   );
