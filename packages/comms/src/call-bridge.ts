@@ -3,12 +3,14 @@
  *
  * The customer and the assigned handyman call each other from the business number, and both legs
  * show that number. A call is recorded, with a notice, and the transcript lands on the job. An
- * inbound call rings the assignee, then the office handset, then sends one missed-call text.
+ * inbound call rings Ben until a scoped offer is accepted, then the live assignee with Ben as
+ * fallback, then sends one missed-call text.
  *
  * The rules that are settings, read from `call.*` (`loadCallSettings`): recording is on unless
  * `call.recording` is false, and the notice wording is `call.recording_notice`. The office handset
- * is `call.business_fallback_e164`, unset until configured, and the number the customer already
- * called is never used as that leg. The one text is `call.missed_call_text` for an inbound call and
+ * is `call.business_fallback_e164`, unset until configured. Ben is `call.ben_e164`, falling back
+ * to that handset. The number the customer already called is never used as that leg. The one text
+ * is `call.missed_call_text` for an inbound call and
  * `call.customer_missed_text` for a call the handyman placed. `call.bridge_enabled`
  * defaults on. The voice is `call.voice`.
  *
@@ -21,9 +23,9 @@
  * he is not held busy by it. The missed-call text is one SMS through `sendMessage`, and a
  * do-not-contact stops the call and the text. A customer who does not answer a call the handyman
  * placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
- * answer, nothing is sent. The inbound assignee is the live lead of the customer's latest job that
- * is not done, closed, or cancelled. A withheld caller cannot be texted. The whisper never includes
- * a phone number.
+ * answer, nothing is sent. The inbound assignee must be the live lead from an accepted offer on
+ * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
+ * cannot be texted. The whisper never includes a phone number.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -87,6 +89,7 @@ const {
   documents,
   jobs,
   objectives,
+  offers,
   parties,
   properties,
   turns,
@@ -238,8 +241,8 @@ async function bridgeContactAllowed(scope: BusinessScope, row: Bridge): Promise<
   )
     return false;
   return (
-    (await liveLead(scope, row.jobId)) === row.contractorPartyId &&
-    (await conversationOf(scope, row.customerPartyId))?.control !== 'human'
+    (await (row.direction === 'inbound' ? acceptedLead(scope, row.jobId) : liveLead(scope, row.jobId))) ===
+      row.contractorPartyId && (await conversationOf(scope, row.customerPartyId))?.control !== 'human'
   );
 }
 
@@ -296,6 +299,34 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
     )
     .limit(1);
   return row?.contractorPartyId ?? null;
+}
+
+/** A live lead only qualifies for inbound calls through the offer they accepted for this job. */
+async function acceptedLead(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ contractorPartyId: offers.contractorPartyId })
+    .from(assignments)
+    .innerJoin(offers, acceptedOfferJoin())
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .limit(1);
+  return row?.contractorPartyId ?? null;
+}
+
+function acceptedOfferJoin() {
+  return and(
+    eq(offers.businessId, assignments.businessId),
+    eq(offers.id, assignments.offerId),
+    eq(offers.jobId, assignments.jobId),
+    eq(offers.contractorPartyId, assignments.contractorPartyId),
+    eq(offers.response, 'accepted'),
+  );
 }
 
 /** Close this handyman's open bridges whose callback never came, so the next call can start. */
@@ -1425,8 +1456,9 @@ async function inboundNow(scope: BusinessScope, row: Bridge, deps: BridgeDeps): 
 }
 
 /**
- * An inbound call to the business number. The assignee is rung, then the office handset, then the
- * caller is told and texted once. A call we have already started returns the same instruction.
+ * An inbound call to the business number. Ben is first until the live lead has accepted the offer.
+ * That assignee is then first, with Ben as fallback; the caller is told and texted once on a miss.
+ * A call we have already started returns the same instruction.
  */
 export async function beginInboundCall(
   db: Database,
@@ -1473,13 +1505,14 @@ export async function beginInboundCall(
 
     const knownCustomer = from ? await findPartyByAddress(scope, { kind: 'phone_e164', value: from }) : null;
     let customerPartyId: string | null = knownCustomer?.partyId ?? null;
-    const [job] = customerPartyId
+    const customerJobs = customerPartyId
       ? await scope.tx
           .select({
             id: jobs.id,
             title: objectives.title,
             address: properties.address,
             postcode: properties.postcode,
+            acceptedContractorPartyId: offers.contractorPartyId,
           })
           .from(jobs)
           .innerJoin(
@@ -1490,17 +1523,31 @@ export async function beginInboundCall(
             properties,
             and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
           )
+          .leftJoin(
+            assignments,
+            and(
+              eq(assignments.businessId, jobs.businessId),
+              eq(assignments.jobId, jobs.id),
+              eq(assignments.role, 'lead'),
+              isNull(assignments.releasedAt),
+            ),
+          )
+          .leftJoin(offers, acceptedOfferJoin())
           .where(
             and(
               eq(jobs.businessId, scope.businessId),
+              isNull(jobs.closedAt),
               eq(jobs.customerPartyId, customerPartyId),
               notInArray(jobs.stage, [...FINISHED_STAGES]),
             ),
           )
           .orderBy(desc(jobs.createdAt), desc(jobs.id))
-          .limit(1)
       : [];
-    const priorLead = job ? await liveLead(scope, job.id) : null;
+    const acceptedJobs = customerJobs.filter((candidate) => candidate.acceptedContractorPartyId);
+    const unambiguous =
+      new Set(acceptedJobs.map((candidate) => candidate.acceptedContractorPartyId)).size === 1;
+    const job = unambiguous ? acceptedJobs[0] : customerJobs[0];
+    const priorLead = unambiguous && job ? job.acceptedContractorPartyId : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
     const priorConversation = customerPartyId ? await conversationOf(scope, customerPartyId) : null;
     await lockBridgeContact(scope, {
@@ -1538,7 +1585,7 @@ export async function beginInboundCall(
       }
     }
 
-    let contractorPartyId = job ? await liveLead(scope, job.id) : null;
+    let contractorPartyId = unambiguous && job ? await acceptedLead(scope, job.id) : null;
     if (customerPartyId && (await conversationOf(scope, customerPartyId))?.control === 'human')
       contractorPartyId = null;
     let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;

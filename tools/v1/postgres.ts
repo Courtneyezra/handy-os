@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import EmbeddedPostgres from 'embedded-postgres';
 import { Pool } from 'pg';
-import { openDatabase, runMigrations } from '@handy-os/db/production';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { schema, type Database } from '@handy-os/db';
+import { runMigrations } from '@handy-os/db/production';
 import type { TestDatabase } from '@handy-os/db/testing';
 
 export async function realPostgres(): Promise<TestDatabase> {
@@ -39,16 +41,23 @@ export async function realPostgres(): Promise<TestDatabase> {
     await pg.createDatabase('handy_contention');
     const url = `postgres://postgres:fixture-only@127.0.0.1:${port}/handy_contention`;
     await runMigrations(url);
-    const handle = openDatabase(url);
+    const applicationPool = new Pool({ connectionString: url, max: 10 });
     const pool = new Pool({ connectionString: url, max: 3 });
+    const disconnected: Promise<void>[] = [];
+    for (const ownedPool of [applicationPool, pool]) {
+      ownedPool.on('connect', (client) => {
+        disconnected.push(new Promise<void>((resolve) => client.once('end', resolve)));
+      });
+    }
     return {
-      db: handle.db,
+      db: drizzle(applicationPool, { schema }) as unknown as Database,
       admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
         (await pool.query<T>(query, params)).rows,
       migrate: () => runMigrations(url),
       close: async () => {
-        await handle.close();
-        await pool.end();
+        await Promise.all([applicationPool.end(), pool.end()]);
+        // Pool.end() can resolve after removing clients but before their sockets close.
+        await Promise.all(disconnected);
         await pg.stop();
         await rm(dir, { recursive: true, force: true });
       },

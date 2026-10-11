@@ -77,7 +77,7 @@ import {
   loadCurrentQuoteVersions,
   onSiteMinutes,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import {
   addDays,
@@ -757,6 +757,32 @@ export function createV1Door(
         by: FIXTURE,
       });
       const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: FIXTURE });
+      if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
+        await priceTestJob(scope, jobId);
+        const offerId = randomUUID();
+        const at = now();
+        await scope.tx.insert(schema.offers).values({
+          id: offerId,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: business.parties.contractor,
+          rank: 1,
+          offeredAt: at,
+          expiresAt: new Date(at.getTime() + 30 * 60_000),
+        });
+        await appendEvent(scope, {
+          type: 'offer.made',
+          actor: FIXTURE,
+          subjectId: offerId,
+          payload: { jobId, contractorPartyId: business.parties.contractor, rank: 1 },
+          idempotencyKey: `v1:offer:${offerId}`,
+          jobId,
+        });
+        const by = await loadPrincipal(scope, business.parties.contractor);
+        if (!by) throw new Error('the handyman has no principal');
+        await respondToOffer(scope, { offerId, response: 'accepted', by }, at);
+        return { partyId, jobId };
+      }
       const assignmentId = randomUUID();
       await scope.tx.insert(schema.assignments).values({
         id: assignmentId,

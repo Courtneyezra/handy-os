@@ -6,7 +6,7 @@
  *   call.recording                switch. Default on, because a call is recorded. Read when the
  *                                 call starts, and that call keeps the decision.
  *   call.recording_notice         the sentence both legs hear before a recorded call is connected.
- *   call.business_fallback_e164   the office handset an inbound call rings after the assignee.
+ *   call.business_fallback_e164   the office handset used when call.ben_e164 is unset.
  *                                 Unset, that leg is skipped. The number the customer already
  *                                 dialled is never used here.
  *   call.missed_call_text         the one text when an inbound call does not connect.
