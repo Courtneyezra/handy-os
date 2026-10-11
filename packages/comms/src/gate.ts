@@ -336,6 +336,10 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     return refuse('not_registered', `${JSON.stringify(message.sender)} is not in the sender registry`);
   const approved = message.template ? await resolveApprovedTemplate(scope, message.template) : null;
   let template = approved?.template ?? null;
+  const postCallFollowup =
+    message.template?.id === 'post_call_followup_v1' ||
+    (message.sender === 'system.call_bridge' &&
+      ['1_contact_generic', 'video_request'].includes(message.template?.id ?? ''));
   const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId, message.jobId)))
     return refuse('not_permitted', `${who} may not send as ${message.sender}`, { purpose });
@@ -377,7 +381,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     });
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
-  if (message.template?.id === 'post_call_followup_v1' && conversation?.control === 'handyman')
+  if (postCallFollowup && conversation?.control === 'handyman')
     return refuse('person_in_control', 'the assigned handyman holds customer contact', { purpose });
   if (entry.kind === 'agent' && conversation?.control === 'handyman') {
     const [addressed] = message.jobId
@@ -414,6 +418,10 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.find((a) => a.kind === 'email');
   const requested: MessageChannel | null = message.channel ?? (phone ? 'whatsapp' : email ? 'email' : null);
+  if (postCallFollowup && (requested !== 'whatsapp' || (phone && isUkNonMobile(phone.value))))
+    return refuse('window_shut', 'post-call acknowledgement requires an approved WhatsApp template', {
+      purpose,
+    });
   const target = requested === 'email' ? email : phone;
   if (!requested || !target)
     return refuse(
@@ -538,7 +546,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       channel,
       sender: message.sender,
       ...(message.datePicker ? { datePicker: true } : {}),
-      ...(message.template?.id === 'post_call_followup_v1' ? { postCallFollowup: true } : {}),
+      ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),
@@ -557,7 +565,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       body,
       subject,
       template,
-      postCallFollowup: message.template?.id === 'post_call_followup_v1',
+      postCallFollowup,
       entry,
       sender: message.sender,
       from,
@@ -849,7 +857,7 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   );
   if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
-  if (!fallsBackToSms(whatsappFailure, plan.entry) || !plan.from.sms)
+  if (plan.postCallFollowup || !fallsBackToSms(whatsappFailure, plan.entry) || !plan.from.sms)
     return { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
   return { attempts: [whatsapp, fallback], sent: sentBy(fallback), whatsappFailure };
@@ -1134,7 +1142,7 @@ async function fallbackPlan(
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
-  if (!entry || !fallsBackToSms(whatsappFailure, entry)) return null;
+  if (recorded.postCallFollowup || !entry || !fallsBackToSms(whatsappFailure, entry)) return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
@@ -1156,7 +1164,7 @@ async function fallbackPlan(
     body: turn.body,
     subject: null,
     template: null,
-    postCallFollowup: recorded.postCallFollowup === true,
+    postCallFollowup: false,
     entry,
     sender: sender ?? '',
     from: { sms: sms.address },

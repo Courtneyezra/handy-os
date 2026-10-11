@@ -1,6 +1,6 @@
 /**
- * The call offer (rulings 250, 258, 259): a new job enquiry, once the customer has described the
- * job, is offered a call, now or one of the next free slots, or photos instead. The captain's
+ * The call offer (rulings 250, 258, 259). Customer timing and emergency behavior are owned by
+ * README.md, "Notification and message tone". The captain's
  * words, 28 Sep 2026: "Any new icoming traffic from sms, webform, whatsapp we need to offer them a
  * call first ... We recogise that the call is really what pushed conversions".
  *
@@ -12,16 +12,10 @@
  *                  rang first do not need the call as its simply for the human touch point and not
  *                  necessarily to ask scoping questions". The offer is for a lead who has not
  *                  spoken to a person yet; it is not a scoping tool.
- *   When           once the customer has described the job, judged carefully (ruling 258): "When
- *                  to offer a call needs to be when the user has described the job(s) - but we
- *                  need to be careful when we gauge this is." The job is on the conversation in
- *                  the customer's own words, the desk has already replied once (never in the first
- *                  reply), and they are not still listing: not on a turn that adds a further job,
- *                  promises more, asks for a moment or says they are not ready. It does NOT wait
- *                  for Scoping to have nothing left to ask: that never happens live, so the offer
- *                  never fired. Remaining details are for the call, or later scoping, and are not a
- *                  reason to withhold it. While an offer is still to come or unanswered, Scoping
- *                  mentions no photo and asks for none.
+ *   When           `notTheMoment` gates the ordinary offer. The desk handles explicit call
+ *                  requests and emergencies before that gate; an existing offer must not block
+ *                  emergency escalation. While an offer is still to come or unanswered, Scoping
+ *                  mentions no photo and asks for none, so evidence intake cannot delay the call.
  *   What           the one question that turn: "now" only where a call can ring, the next free
  *                  slots, or photos instead. The words are fixed lines, not the composer's, so the
  *                  commitment guard never refuses the offer itself; the days and times in them come
@@ -216,16 +210,23 @@ const QUIET_KINDS = new Set(['short_pause', 'promise_of_more', 'not_ready']);
  * mention is decided, so no photo is asked for ahead of an offer still to come (CF13).
  */
 export function offerableConversation(file: CaseFile, party: Party, turn: Turn): boolean {
+  return !file.callOffer && callFirstConversation(file, party, turn);
+}
+
+export function callFirstConversation(file: CaseFile, party: Party, turn: Turn): boolean {
   if (file.intent !== 'quote_request') return false;
   // Nothing sent, accepted or booked on it: a quote Quoting has drafted for Ben to price is not one the customer has.
   if (file.stage !== 'first_contact' && file.stage !== 'scoping' && file.stage !== 'ready') return false;
   if (file.job.bookingRef) return false;
-  return callOfferableParty(file, party, turn);
+  return callFirstParty(file, party, turn);
 }
 
 /** Whether this customer may be offered a call on this turn at all: no offer yet, WhatsApp or SMS, and none of 259's or the text preference's bars. */
 export function callOfferableParty(file: CaseFile, party: Party, turn: Turn): boolean {
-  if (file.callOffer) return false;
+  return !file.callOffer && callFirstParty(file, party, turn);
+}
+
+function callFirstParty(file: CaseFile, party: Party, turn: Turn): boolean {
   if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return false;
   return !party.prefersText && !hasRung(file, party) && party.role !== 'internal';
 }
@@ -255,6 +256,8 @@ export function photosWaitForOffer(file: CaseFile, party: Party, turn: Turn): bo
 export interface OfferMoment {
   /** The job is described and confirmed on the conversation. */
   jobDescribed: boolean;
+  /** Basic where is known; detailed address, photos and price scope may still be outstanding. */
+  locationKnown: boolean;
   /** Scoping read this turn, so the job on the conversation is as this turn left it. Not asked at `ready`, where the job is already described and Scoping reads only an answer, a photo or a further job. */
   scoped: boolean;
   /** The customer is still listing what they want done: this turn added a further job (ruling 258, "not while they are mid-description"). */
@@ -269,13 +272,57 @@ export interface OfferMoment {
 export function notTheMoment(file: CaseFile, party: Party, turn: Turn, m: OfferMoment): string | null {
   if (!offerableConversation(file, party, turn)) return 'not a new job enquiry the call is offered on';
   if (!m.jobDescribed) return 'the job is not yet described';
+  if (!m.locationKnown) return 'the basic location is not yet known';
   if (!m.scoped && file.stage !== 'ready') return 'Scoping did not read this turn';
-  if (!file.turns.some((t) => t.direction === 'outbound' && t.partyId === party.personId))
-    return 'never in the first reply (ruling 250)';
   if (m.stillListing) return 'the customer is still listing what they want done (ruling 258)';
   if (QUIET_KINDS.has(m.turnKind)) return 'the customer asked us to wait';
   if (m.busy) return 'the reply already carries something else';
   return null;
+}
+
+/** Explicit emergencies get Ben immediately, rather than another scope question. Urgent timing alone is not an emergency. */
+export function emergencyCallNeeded(text: string): boolean {
+  return emergencySafetyAdvice(text) !== null;
+}
+
+/** Ruling 256's emergency categories and short safety advice, never an arrival or price promise. */
+export function emergencySafetyAdvice(text: string): string | null {
+  const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
+  const affirmative = (pattern: RegExp): boolean =>
+    clauses.some((clause) =>
+      [...clause.matchAll(new RegExp(pattern.source, 'gi'))].some((match) => {
+        const hazard = match[1] ?? match[0];
+        const start = match.index + (match[1] ? match[0].lastIndexOf(hazard) : 0);
+        const before = clause.slice(0, start);
+        const after = clause.slice(start + hazard.length);
+        return (
+          !/\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*$/i.test(
+            before,
+          ) &&
+          !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)|(?:isn|aren|wasn|weren)['’]t)\s+(?:happening|occurring|present|real|true|there)\b/i.test(
+            after,
+          )
+        );
+      }),
+    );
+  if (
+    affirmative(
+      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater (?:is )?(?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b/i,
+    )
+  )
+    return 'If it is safe, turn off the water at the stopcock.';
+  if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
+    return 'Keep clear of the electrical danger and call an electrician.';
+  if (affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i))
+    return 'Stay somewhere secure while Ben talks through the next steps.';
+  if (
+    affirmative(
+      /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
+    ) ||
+    affirmative(/\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working)\b/i)
+  )
+    return 'Ben can talk through the next steps on the phone.';
+  return affirmative(/\bemergency\b/i) ? 'Ben can talk through the next steps on the phone.' : null;
 }
 
 export interface OfferTimes {

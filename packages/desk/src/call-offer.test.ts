@@ -12,6 +12,8 @@ import {
   CALL_OFFER_NUDGE_AFTER_MS,
   CALL_OFFER_NUDGE_WITHIN_MS,
   bookedLineText,
+  emergencyCallNeeded,
+  emergencySafetyAdvice,
   hasRung,
   notTheMoment,
   nudgeNeverDue,
@@ -130,6 +132,7 @@ const fileWith = (over: Partial<CaseFile> = {}): CaseFile => ({
 });
 const moment: OfferMoment = {
   jobDescribed: true,
+  locationKnown: true,
   scoped: true,
   stillListing: false,
   turnKind: 'answer',
@@ -161,6 +164,82 @@ describe('the words', () => {
 });
 
 describe('who is offered, and when', () => {
+  it.each([
+    ['Water is pouring from the sink and the floor is flooding', 'stopcock'],
+    ['Water is leaking through my ceiling and I cannot stop it', 'stopcock'],
+    ['There is a water leak through my ceiling', 'stopcock'],
+    ['Leaking water is coming through my ceiling', 'stopcock'],
+    ['Water is gushing through my ceiling', 'stopcock'],
+    ["I can't secure my home because the front door is broken", 'secure'],
+    ['The socket is sparking with exposed wires', 'electrician'],
+    ['We have no running water', 'phone'],
+    ['The only toilet is blocked', 'phone'],
+    ['The only toilet is not working', 'phone'],
+    ['There is no sparking, but water is pouring from the sink', 'stopcock'],
+    ['This is not an emergency, but the socket is sparking', 'electrician'],
+    ['My home is flooding which I cannot stop', 'stopcock'],
+    ['The flooding is not stopping', 'stopcock'],
+    ["The flooding isn't stopping", 'stopcock'],
+    ['The water leak is not going away', 'stopcock'],
+    ['The burning smell is not going away', 'electrician'],
+    ['The sparking is not stopping', 'electrician'],
+    ['The exposed wires are not getting repaired', 'electrician'],
+    ['I cannot lock my home which is not getting fixed', 'secure'],
+    ['We have no water which is not getting restored', 'phone'],
+    ['The only toilet is blocked which is not getting cleared', 'phone'],
+    ['This emergency is not going away', 'phone'],
+    ['A burst pipe is leaking which I cannot stop', 'stopcock'],
+    ['Water is pouring out which I cannot stop', 'stopcock'],
+    ['The socket is sparking which I cannot stop', 'electrician'],
+    ['There are exposed wires which I cannot make safe', 'electrician'],
+    ['There is a burning smell which I cannot locate', 'electrician'],
+    ['I cannot lock my front door because I do not have a working key', 'secure'],
+    ['We have no running water which I cannot restore', 'phone'],
+    ['The only toilet is blocked which I cannot clear', 'phone'],
+    ['The only toilet is not working which I cannot fix', 'phone'],
+    ['This is an emergency which I cannot handle', 'phone'],
+    ['I cannot stop it: my home is flooding', 'stopcock'],
+    ['There is no flooding but the socket is sparking which I cannot stop', 'electrician'],
+  ])('bridges an emergency early with safety advice: %s', (body, advice) => {
+    expect(emergencyCallNeeded(body)).toBe(true);
+    expect(emergencySafetyAdvice(body)).toContain(advice);
+  });
+
+  it.each([
+    'A gate repair asap',
+    'My kitchen tap is dripping',
+    'This is not an emergency',
+    'The tap needs replacing; there is no water leaking',
+    'No water is leaking from the tap',
+    'There is no water dripping from the tap',
+    'The socket is not sparking',
+    'There is no flooding',
+    'It is not a burst pipe',
+    'There are no exposed wires',
+    'There is no burning smell',
+    'It is not true that I cannot lock my front door',
+    'It is not true that we have no running water',
+    'The only toilet is not blocked',
+    "The only toilet isn't broken",
+    'There is no emergency',
+    'The water leak is not happening',
+    'The burning smell is not present',
+    'I cannot lock my home is not true',
+    'We have no water is not true',
+    'The only toilet is blocked is not true',
+    'The emergency is not real',
+    'My home is not currently flooding',
+    'The only toilet is not actually blocked',
+    'The only toilet is not out of order',
+    'The flooding is not happening',
+    "The sparking isn't happening",
+    "The only toilet being blocked isn't true",
+    'There is no flooding but there is not any sparking',
+  ])('keeps an ordinary or negated emergency in normal intake: %s', (body) => {
+    expect(emergencyCallNeeded(body)).toBe(false);
+    expect(emergencySafetyAdvice(body)).toBeNull();
+  });
+
   it('a new job enquiry on WhatsApp or SMS, never a question about an existing job, a web form or someone who prefers text', () => {
     expect(offerableConversation(fileWith(), party, turn())).toBe(true);
     expect(offerableConversation(fileWith(), party, turn({ channel: 'sms' }))).toBe(true);
@@ -186,11 +265,9 @@ describe('who is offered, and when', () => {
     expect(offerableConversation(fileWith(), { ...party, alreadyRung: true }, turn())).toBe(false);
   });
 
-  it('once the job is described, never in the first reply, and not while they are still listing (ruling 258)', () => {
+  it('after basic what and where, including the first reply, but not while they are still listing', () => {
     expect(notTheMoment(fileWith(), party, turn(), moment)).toBeNull();
-    expect(notTheMoment(fileWith({ turns: [fileWith().turns[0]!] }), party, turn(), moment)).toMatch(
-      /first reply/,
-    );
+    expect(notTheMoment(fileWith({ turns: [fileWith().turns[0]!] }), party, turn(), moment)).toBeNull();
     expect(notTheMoment(fileWith(), party, turn(), { ...moment, jobDescribed: false })).toMatch(
       /not yet described/,
     );
@@ -205,12 +282,17 @@ describe('who is offered, and when', () => {
     expect(notTheMoment(fileWith(), party, turn(), { ...moment, busy: true })).toMatch(/something else/);
   });
 
-  it('does not wait for Scoping to run out of questions: the postcode or a job detail still to ask is no reason to withhold it (ruling 258)', () => {
+  it('does not wait for Scoping to run out of questions: job details may remain, but basic where must be known', () => {
     // The job is described and the postcode is not on the file yet: the old rule waited here, and the offer never fired live.
     const noPostcode = fileWith({
       job: { type: 'leaking tap', location: null, quoteRef: null, bookingRef: null },
     });
-    expect(notTheMoment(noPostcode, party, turn({ body: 'it drips all night' }), moment)).toBeNull();
+    expect(
+      notTheMoment(noPostcode, party, turn({ body: 'it drips all night' }), {
+        ...moment,
+        locationKnown: false,
+      }),
+    ).toMatch(/location/);
     // A detail of the job still unknown is for the call, or later scoping.
     expect(notTheMoment(fileWith(), party, turn({ body: 'the kitchen one' }), moment)).toBeNull();
     expect(notTheMoment(fileWith({ stage: 'ready' }), party, turn(), moment)).toBeNull();

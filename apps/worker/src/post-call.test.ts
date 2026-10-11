@@ -267,7 +267,8 @@ describe('Ben call handoff', () => {
     );
     await work(model);
     expect(sent(call)).toHaveLength(1);
-    expect(sent(call)[0]?.body).toContain('Hi Alex, good to speak just now about leaking kitchen tap');
+    expect(sent(call)[0]).toMatchObject({ template: { id: APPROVED_TEMPLATES.video_request!.id } });
+    expect(sent(call)[0]?.body).not.toMatch(/as discussed|talked about/i);
     const held = (await file(call))!;
     expect(held.file.stage).toBe('scoping');
     expect(held.file.job).toMatchObject({ type: facts.job, location: facts.postcode });
@@ -365,9 +366,10 @@ describe('Ben call handoff', () => {
           { providers, now },
         );
         if (first.outcome !== 'sent') throw new Error('expected acknowledgement');
+        await accept();
         expect(
           await deliveryReported(
-            db,
+            t.db,
             seeded.first,
             { deliveryId: first.deliveryId!, status: 'failed', code: 63024 },
             { providers, now },
@@ -557,4 +559,85 @@ describe('Ben call handoff', () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe('post-call template selection and delivery', () => {
+  it.each([
+    ['Send over photos here.', 'post_call_followup_v1'],
+    ['Please send a video of the tap.', '1_contact_generic'],
+    ['We will continue on WhatsApp.', 'video_request'],
+    ['No photos or video needed.', 'video_request'],
+    ["I'll send you a video explaining the repair.", 'video_request'],
+    ["I'll send you photos of the replacement.", 'video_request'],
+    ['We talked about the video.', 'video_request'],
+    ['We discussed photos of the tap.', 'video_request'],
+    ['Could you send me a video of the tap?', '1_contact_generic'],
+    ['Please share photos with us.', 'post_call_followup_v1'],
+    ['Please do not send photos.', 'video_request'],
+    ['Send a video to the customer.', 'video_request'],
+  ])('uses one approved template for %s, including duplicate callbacks', async (discussion, purpose) => {
+    const call = await inbound();
+    await finish(call, transcript.replace('Send over photos here.', discussion));
+    await work();
+    await work();
+    const messages = sent(call);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      channel: 'whatsapp',
+      template: { id: APPROVED_TEMPLATES[purpose!]!.id },
+    });
+    if (purpose === 'video_request') expect(messages[0]?.body).not.toMatch(/as discussed|talked about/i);
+    expect((await file(call))?.file.stage).toBe('scoping');
+  });
+
+  it.each(['post_call_followup_v1', '1_contact_generic', 'video_request'])(
+    'never falls back to free-text SMS for a failed %s acknowledgement',
+    async (purpose) => {
+      const call = await inbound();
+      const broken = createFakeProviders(randomUUID());
+      broken.messaging.failNext('whatsapp', call.phone, 63024);
+      const input = {
+        sender: 'system.call_bridge' as const,
+        approver: systemActor('call_bridge'),
+        toPartyId: call.customer_party_id,
+        body: 'Unapproved copy must not leave.',
+        template: { id: purpose, variables: { '1': 'Unknown', '2': 'Unknown' } },
+        idempotencyKey: randomUUID(),
+      };
+      expect(await sendMessage(t.db, seeded.first, input, { providers: broken, now })).toMatchObject({
+        outcome: 'failed',
+        attempts: [{ channel: 'whatsapp' }],
+      });
+      expect(broken.messaging.sent).toEqual([]);
+      const healthy = createFakeProviders(randomUUID());
+      const result = await sendMessage(
+        t.db,
+        seeded.first,
+        { ...input, idempotencyKey: randomUUID() },
+        { providers: healthy, now },
+      );
+      if (result.outcome !== 'sent') throw new Error('expected template acknowledgement');
+      expect(healthy.messaging.sent).toHaveLength(1);
+      expect(healthy.messaging.sent[0]?.body).toMatch(/^Hi there,/);
+      expect(healthy.messaging.sent[0]?.body).not.toMatch(/Unknown/);
+      expect(
+        await deliveryReported(
+          t.db,
+          seeded.first,
+          { deliveryId: result.deliveryId!, status: 'failed', code: 63024 },
+          { providers: healthy, now },
+        ),
+      ).toMatchObject({ outcome: 'failed' });
+      expect(healthy.messaging.sent).toHaveLength(1);
+      expect(
+        await sendMessage(
+          t.db,
+          seeded.first,
+          { ...input, channel: 'sms', idempotencyKey: randomUUID() },
+          { providers: healthy, now },
+        ),
+      ).toMatchObject({ outcome: 'refused' });
+      expect(healthy.messaging.sent).toHaveLength(1);
+    },
+  );
 });

@@ -555,7 +555,10 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
         specialist: ({ n }) =>
           scopingReading({
-            facts: [{ key: 'job_type', value: TAP }],
+            facts: [
+              { key: 'job_type', value: TAP },
+              ...(n > 1 ? [{ key: 'location', value: 'NG9 2AB' }] : []),
+            ],
             assessment: {
               ...boundedScope,
               decision: 'ask_one_question',
@@ -575,7 +578,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       },
     });
 
-  it('is never in the first reply', async () => {
+  it('asks for basic where before offering the call', async () => {
     const door = offerDoor();
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     expect(file.callOffer ?? null).toBeNull();
@@ -594,6 +597,86 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
     // The offer is this turn's one question: the postcode is not asked beside it.
     expect(second.file.ledger.find((l) => l.subject === 'postcode')?.askedAt ?? null).toBeNull();
+  });
+
+  it.each(['offered', 'declined', 'taken'] as const)(
+    'bridges an emergency after a %s call offer without losing its history',
+    async (state) => {
+      const rings: string[] = [];
+      const door = offerDoor({
+        callOffer: callFirst({
+          ringNow: async (_file, key) => {
+            rings.push(key);
+            return { ok: true, bridgeId: 'emergency-bridge' };
+          },
+        }),
+      });
+      await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+      const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+      const offer = second.file.callOffer!;
+      offer.state = state;
+      const history = [...offer.history];
+      const third = await door.message({
+        from: DRAMA_PHONE,
+        text: 'The flooding is not stopping',
+      });
+
+      expect(rings).toHaveLength(1);
+      expect(third.file.callOffer).toBe(offer);
+      expect(third.file.callOffer).toMatchObject({
+        state: 'taken',
+        takenAs: 'now',
+        bridgeId: 'emergency-bridge',
+      });
+      expect(offer.history.slice(0, history.length)).toEqual(history);
+      expect(third.result.delivered).toBe(true);
+      expect(third.received.join(' ')).toMatch(/stopcock/);
+      expect(third.result.note).toBe('emergency bridged to Ben');
+    },
+  );
+
+  it('bridges a ceiling water leak immediately with stopcock advice', async () => {
+    const rings: string[] = [];
+    const door = offerDoor({
+      callOffer: callFirst({
+        ringNow: async (_file, key) => {
+          rings.push(key);
+          return { ok: true, bridgeId: 'ceiling-leak-bridge' };
+        },
+      }),
+    });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is leaking through my ceiling and I cannot stop it',
+    });
+
+    expect(rings).toHaveLength(1);
+    expect(file.callOffer).toMatchObject({
+      state: 'taken',
+      takenAs: 'now',
+      bridgeId: 'ceiling-leak-bridge',
+    });
+    expect(result.delivered).toBe(true);
+    expect(result.note).toBe('emergency bridged to Ben');
+    expect(received.join(' ')).toMatch(/stopcock/);
+  });
+
+  it('holds an emergency after a standing offer when Ben cannot be bridged', async () => {
+    const door = offerDoor();
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const offer = second.file.callOffer!;
+    const third = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring out and I cannot stop it.',
+    });
+
+    expect(third.file.callOffer).toBe(offer);
+    expect(offer.state).toBe('offered');
+    expect(
+      third.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
+    ).toBe(true);
+    expect(third.received.join(' ')).toMatch(/stopcock.*Ben needs to pick this up/);
   });
 
   it('waits while the customer is still listing what they want done', async () => {
@@ -663,11 +746,11 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
     const first = await door.message({ from: DRAMA_PHONE, text: 'Dripping kitchen mixer tap, NG7 2RD' });
     expect(first.file.stage).toBe('ready');
-    expect(first.file.callOffer ?? null).toBeNull();
+    expect(first.file.callOffer).toMatchObject({ state: 'offered' });
     const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
 
     expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
-    expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
+    expect(first.received.join('\n')).toMatch(/Want me to give you a call\?/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered' });
   });
 

@@ -12,6 +12,7 @@ import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import {
   benOnAJobLineText,
+  emergencySafetyAdvice,
   CaseFileConflictError,
   landPersonMessage,
   loadCaseFile,
@@ -134,10 +135,36 @@ export async function benMissed(
   const conversationId = row.conversationId;
   const partyId = row.customerPartyId;
   const at = now();
+  const emergencyAdvice = await withBusiness(db, context, async (scope) => {
+    const held = await openCaseFileOf(scope, partyId);
+    if (held?.conversationId !== conversationId) return null;
+    const attempts = retry
+      ? []
+      : await scope.tx
+          .select({ id: schema.bridgeCalls.id, runId: schema.bridgeCalls.runId })
+          .from(schema.bridgeCalls)
+          .where(
+            and(
+              eq(schema.bridgeCalls.businessId, scope.businessId),
+              eq(schema.bridgeCalls.conversationId, conversationId),
+              eq(schema.bridgeCalls.customerPartyId, partyId),
+            ),
+          );
+    const originalId = retry
+      ? row.id
+      : attempts.find((attempt) => attempt.runId && benRetryRun(attempt.runId) === row.runId!.slice(4))?.id;
+    const rung = held.file.callOffer?.history.find(
+      (event) => event.event === 'rung_now' && event.detail === `bridge ${originalId}`,
+    );
+    const turn = held.file.turns.find((turn) => turn.id === rung?.turnId);
+    return turn ? emergencySafetyAdvice(turn.body) : null;
+  });
   const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at));
-  if (slots.length) {
+  if (emergencyAdvice || slots.length) {
     if (!bridge?.providers) throw new Error('no providers to tell the customer Ben is on a job');
-    const body = benOnAJobLineText(slots);
+    const body = slots.length
+      ? [emergencyAdvice, benOnAJobLineText(slots)].filter(Boolean).join(' ')
+      : `Sorry, Ben could not answer the call. ${emergencyAdvice}`;
     const sent = await sendMessage(
       db,
       context,

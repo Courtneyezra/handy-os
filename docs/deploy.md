@@ -53,6 +53,14 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
+Call-first timing, emergency bridges, missed-call follow-up and post-call acknowledgements are
+owned by the [product guide](../README.md#notification-and-message-tone).
+The approved template copy, default ContentSids and variables are defined in
+[`APPROVED_TEMPLATES`](../packages/contracts/src/approved-templates.ts).
+The business setting `comms.approved_templates` can override each post-call purpose with its
+approved ContentSid, for example
+`{ "post_call_followup_v1": "<approved HX ContentSid>", "1_contact_generic": "<approved HX ContentSid>", "video_request": "<approved HX ContentSid>" }`.
+
 Customer contact and accepted-offer review behavior are described in the product guide's
 [S9](../README.md#s9--messages-and-calls) and
 [assignment guidance](../README.md#assign-by-hand--not-drawn).

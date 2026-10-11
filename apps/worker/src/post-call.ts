@@ -37,6 +37,29 @@ const ACTOR = systemActor('call_bridge');
 const LEASE_MS = 5 * 60_000;
 const keyFor = (id: string) => `call_record:${id}:post_call_decided`;
 
+/** Only Ben's affirmative media request can justify copy saying it was discussed. */
+function followupPurpose(transcript: string): string {
+  const requests = transcript
+    .split('\n')
+    .filter((line) => /^\s*\[?(?:Ben|Handyman)\]?:/i.test(line))
+    .flatMap((line) => line.replace(/^[^:]+:\s*/, '').split(/[.!?]/))
+    .filter(
+      (sentence) =>
+        /^\s*(?:please\s+|(?:can|could|would|will) you\s+(?:please\s+)?|(?:I|we) (?:need|ask|would like) you to\s+)?(?:send|share|show|take)\b/i.test(
+          sentence,
+        ) &&
+        !/\b(?:send|share|show)\s+(?:you|him|her|them)\b|\b(?:to|with|for) (?:you|him|her|them|the customer)\b/i.test(
+          sentence,
+        ) &&
+        !/\b(?:no|not|never|without|\w+n['’]t)\b/i.test(sentence),
+    );
+  if (requests.some((sentence) => /\bvideos?\b/i.test(sentence))) return '1_contact_generic';
+  if (requests.some((sentence) => /\b(?:photos?|pictures?|pics?)\b/i.test(sentence)))
+    return 'post_call_followup_v1';
+  // This verified template requests evidence without claiming a discussion that is absent.
+  return 'video_request';
+}
+
 export async function handleCallTurn(
   db: Database,
   context: BusinessContext,
@@ -207,7 +230,8 @@ export async function handleCallTurn(
         );
       return rows.length > 0;
     });
-    const body = APPROVED_TEMPLATES.post_call_followup_v1!.body.replace('{{1}}', facts.name).replace(
+    const templatePurpose = followupPurpose(prepared.transcript);
+    const body = APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', facts.name).replace(
       '{{2}}',
       facts.job,
     );
@@ -222,7 +246,7 @@ export async function handleCallTurn(
               approver: ACTOR,
               toPartyId: held.partyId,
               body,
-              template: { id: 'post_call_followup_v1', variables: { '1': facts.name, '2': facts.job } },
+              template: { id: templatePurpose, variables: { '1': facts.name, '2': facts.job } },
               idempotencyKey: runId,
               ...(held.jobId ? { jobId: held.jobId } : {}),
             },
@@ -280,7 +304,7 @@ export async function handleCallTurn(
         if (!landed.ok) throw new Error(landed.reason);
         if (!askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
-        if (send) send.templateId = APPROVED_TEMPLATES.post_call_followup_v1!.id;
+        if (send) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
       }
       if (!canScope)
         await raiseException(scope, {

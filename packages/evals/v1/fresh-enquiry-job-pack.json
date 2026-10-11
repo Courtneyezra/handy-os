@@ -13,7 +13,7 @@
       "beats": [
         {
           "do": "customer",
-          "text": "My kitchen tap is dripping. Can you quote to fix it?"
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please."
         },
         {
           "do": "customer",
