@@ -35,14 +35,15 @@ tracker and the web form:
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead
   assignments, with a signed job photo when available, customer name, job, last message and time.
-  Threads without visible messages are omitted; Handy's replies appear within the job conversation.
+  Threads without visible messages, including those containing only events, are omitted;
+  Handy's replies appear within the job conversation.
   Needs a reply comes first: the latest received/sent turn is from the customer, arrived since
   assignment, and the job is still open. Pending sends and opening the conversation do not clear
   that hint. Everything else
   follows by newest message. There are no per-handyman read receipts, so no unread badge.
   The Messages tab counts conversations needing a reply; the Work tab uses the needs-you count above.
-  Missing or failed data and zero counts have no badges. Team conversations, held-message previews
-  and event-only rows stay hidden until their backend exists.
+  Missing or failed data and zero counts have no badges. Team conversations and held-message previews
+  stay hidden until their backend exists.
 - **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
   with quick messages and visible labels for unsupported customer attachments. Messages and
   job event rows appear together in time order. Existing event records show customer photos and
