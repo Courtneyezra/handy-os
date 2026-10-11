@@ -28,6 +28,7 @@ const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
   assumptions: ['The isolation valve works.'],
+  notIncluded: ['Making good the tiles.'],
 });
 const people = {
   handyman: business.parties.contractor,
