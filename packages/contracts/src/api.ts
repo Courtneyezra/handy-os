@@ -159,8 +159,9 @@ export const AssignedJobCard = JobCard.extend({
   customerName: z.string(),
   assignedAt: at,
   pay: JobPayView.optional(),
-  /** The confirmed booking shown on the Work card. */
+  /** First day of the confirmed booking, used to order Work cards. */
   bookingDay: z.iso.date().optional(),
+  /** Actual booked days; gaps are not booked. Use membership for today's work. */
   bookingDays: z.array(z.iso.date()).optional(),
   bookingSlot: z.enum(DIARY_SLOTS).optional(),
 });
@@ -174,7 +175,7 @@ export const HandymanWorkView = z.object({
   toApprove: z.array(AssignedJobCard),
   /** His jobs whose quote is with the customer. */
   quoted: z.array(AssignedJobCard),
-  /** His jobs the customer has accepted, up to the work being signed off. */
+  /** His jobs the customer has accepted, before completed work enters verification. */
   booked: z.array(AssignedJobCard),
   /** Jobs whose work is done and is being checked before payment. */
   verifying: z.array(AssignedJobCard).optional(),
