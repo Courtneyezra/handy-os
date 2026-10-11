@@ -44,13 +44,20 @@ tracker and the web form:
   Missing or failed data and zero counts have no badges. Team conversations, held-message previews
   and event-only rows stay hidden until their backend exists.
 - **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
-  with quick messages and visible labels for unsupported customer attachments. See
+  with quick messages and visible labels for unsupported customer attachments. Messages and
+  job event rows appear together in time order. Existing event records show customer photos and
+  videos received, extra work proposed, quote approval, booking, payment received, on the way,
+  arrival, completion and calls. Extra work proposed does not mean a quote was sent to the customer.
+  Calls use their latest recorded status: no answer, busy or failed appears as Missed call.
+  See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
 - **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
   pay against the aim. It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
-  Each accepted stop opens its job sheet with a progress bar and next-step action; receipts and
-  extra work open through disclosures. It books nothing itself and the customer price is not
+  Each accepted stop opens its job sheet with a progress bar and next-step action: I'm on my way,
+  then I'm here. Progress updates show the returned customer wording after the action; there is
+  no preview before sending. Receipts and extra work open through disclosures.
+  It books nothing itself and the customer price is not
   on it; he can accept the open offers on it from there.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
