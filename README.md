@@ -608,7 +608,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 - **Purpose.** Let him talk to her as the assigned handyman, on the business number, with the safety checks in the way.
 - **Who.** The lead handyman from offer acceptance, before the customer books. She sees the business
-  name and the business number, never his number. Customer messages and calls route to him;
+  name and the business number, never his number. Customer messages route to him;
   Ben's own desk reply takes over contact. Acceptance preserves any existing Ben takeover.
   Declining accepted work before customer acceptance, or Ben reassigning it, releases the old lead.
   Contact returns to the desk unless another live job or Ben still holds it.
@@ -633,7 +633,11 @@ and is counted ("1 of 2"). It does not appear beside the first.
   prototype's example is a personal number). He edits it, or sends it without the blocked part. It is
   not silently dropped and it is not sent onward for someone else to repair.
 - **Rules.** 262 (free messages, full safety checks, presets stay), 101 superseded for free text and
-  kept for the presets, 34. An inbound call from her comes to him first, then the business, then a text.
+  kept for the presets, 34. Inbound calls go to Ben for new or pre-accept work, including manual-only
+  assignments. After scoped offer acceptance, calls from that customer party ring the live lead
+  linked to the accepted offer on an open job, then Ben, then send one missed-call text. Multiple
+  eligible jobs may share that lead; different eligible contractors route to Ben. Ben takeover
+  keeps calls with Ben. Both legs use the Handy business number; personal numbers stay private.
 - **Chosen variant.** Stop, explain, and he fixes it himself.
 
 #### S13-A — Flag extra work
@@ -995,7 +999,7 @@ He messages and calls her as the assigned handyman. The business number is the o
 
 **Done when** a message goes through the checks and is stored on the job, a blocked message is stopped
 and repaired by him, a call has both legs on the business number and a transcript on the job, an
-inbound call reaches him and then the business, and a missed call gets one text.
+inbound call follows the [S9 routing rules](#s9--messages-and-calls), and a missed call gets one text.
 
 **Screens.** S9, call from S6 and S8, the running-late message.
 

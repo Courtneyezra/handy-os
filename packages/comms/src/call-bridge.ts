@@ -9,7 +9,8 @@
  * The rules that are settings, read from `call.*` (`loadCallSettings`): recording is on unless
  * `call.recording` is false, and the notice wording is `call.recording_notice`. The office handset
  * is `call.business_fallback_e164`, unset until configured. Ben is `call.ben_e164`, falling back
- * to that handset. The number the customer already called is never used as that leg. The one text is `call.missed_call_text` for an inbound call and
+ * to that handset. The number the customer already called is never used as that leg. The one text
+ * is `call.missed_call_text` for an inbound call and
  * `call.customer_missed_text` for a call the handyman placed. `call.bridge_enabled`
  * defaults on. The voice is `call.voice`.
  *
