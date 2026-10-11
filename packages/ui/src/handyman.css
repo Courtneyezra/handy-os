@@ -665,6 +665,9 @@
 .hs-quote-paper .hs-note {
   color: var(--slate-600);
 }
+.hs-quote-paper .hs-quote-notes {
+  color: var(--slate-600);
+}
 .hs.hs-handyman .hs-body .hs-ey {
   color: var(--slate-400);
 }

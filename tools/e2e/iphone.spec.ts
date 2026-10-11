@@ -146,6 +146,10 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toContainText(
     'The isolation valve works.',
   );
+  await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toHaveCSS(
+    'color',
+    'rgb(203, 213, 225)',
+  );
   const firstMaterialY = (await material.boundingBox())!.y;
   await material.tap();
   const materialsSheet = page.getByRole('dialog', { name: 'Materials' });
@@ -165,6 +169,10 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Not included', exact: true })).toContainText(
     'Making good the tiles.',
+  );
+  await expect(page.getByRole('region', { name: 'Not included', exact: true })).toHaveCSS(
+    'color',
+    'rgb(71, 85, 105)',
   );
   await shot(page, info, 'handyman-check-quote');
   await page.getByRole('button', { name: 'Send quote', exact: true }).tap();
