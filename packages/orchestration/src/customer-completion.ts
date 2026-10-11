@@ -23,31 +23,56 @@ export async function confirmCustomerCompletion(
   input: CustomerCompletionRequest & { jobId: string; byPartyId: string },
   store: DocumentStore,
 ): Promise<{ status: 'passed' | 'failed' }> {
+  const result = await validateCustomerCompletion(db, context, input.jobId, store, input);
+  if (!result) throw new JobCommandError('not_ready');
+  return result;
+}
+
+async function validateCustomerCompletion(
+  db: Database,
+  context: BusinessContext,
+  jobId: string,
+  store: DocumentStore,
+  input?: CustomerCompletionRequest & { byPartyId: string },
+): Promise<{ status: 'passed' | 'failed' } | null> {
   return withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select()
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
       .for('update');
     // A role alone never lets someone confirm another customer's work.
-    if (!job || job.customerPartyId !== input.byPartyId) throw new JobCommandError('not_found');
+    if (!job) {
+      if (!input) return null;
+      throw new JobCommandError('not_found');
+    }
+    if (input && job.customerPartyId !== input.byPartyId) throw new JobCommandError('not_found');
     const [completion] = await scope.tx
       .select()
       .from(jobCompletions)
       .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, job.id)));
+    if (
+      !input &&
+      (!completion?.customerSignedAt || !['happy', 'not_happy'].includes(completion.verdict ?? ''))
+    )
+      return null;
     if (!completion || job.progressStep !== 'complete') throw new JobCommandError('not_ready');
     if (!['verifying', 'done', 'closed'].includes(job.stage)) throw new JobCommandError('out_of_order');
     if (completion.validationStatus === 'passed') {
-      if (completion.verdict !== input.verdict) throw new JobCommandError('out_of_order');
+      if (input && completion.verdict !== input.verdict) throw new JobCommandError('out_of_order');
       return { status: 'passed' };
     }
-    if (input.verdict === 'not_happy' && !input.reason?.trim()) throw new JobCommandError('invalid');
+    if (input?.verdict === 'not_happy' && !input.reason?.trim()) throw new JobCommandError('invalid');
     const now = new Date();
-    const customerActor = partyActor(input.byPartyId);
+    const customerActor = input ? partyActor(input.byPartyId) : null;
     const validatorActor = systemActor('completion_validation');
-    const verdict = input.verdict;
-    const reason = input.reason?.trim() ?? null;
-    if (!completion.customerSignedAt || completion.verdict !== verdict || completion.reason !== reason) {
+    const verdict = input?.verdict ?? completion.verdict;
+    const reason = input ? input.reason?.trim() ?? null : completion.reason;
+    if (
+      input &&
+      customerActor &&
+      (!completion.customerSignedAt || completion.verdict !== verdict || completion.reason !== reason)
+    ) {
       const priorSigns = await scope.tx
         .select({ id: schema.events.id })
         .from(schema.events)
@@ -186,29 +211,5 @@ export async function revalidateCustomerCompletion(
   jobId: string,
   store: DocumentStore,
 ) {
-  const signed = await withBusiness(db, context, async (scope) => {
-    const [completion] = await scope.tx
-      .select()
-      .from(jobCompletions)
-      .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
-    const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-    return job && completion?.customerSignedAt ? { completion, customer: job.customerPartyId } : null;
-  });
-  if (!signed) return null;
-  if (signed.completion.validationStatus === 'passed') return { status: 'passed' as const };
-  if (signed.completion.verdict !== 'happy' && signed.completion.verdict !== 'not_happy') return null;
-  return confirmCustomerCompletion(
-    db,
-    context,
-    {
-      jobId,
-      byPartyId: signed.customer,
-      verdict: signed.completion.verdict,
-      ...(signed.completion.reason ? { reason: signed.completion.reason } : {}),
-    },
-    store,
-  );
+  return validateCustomerCompletion(db, context, jobId, store);
 }

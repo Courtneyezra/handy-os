@@ -206,6 +206,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           happened: (
             <div>
               <p>The completion check needs Ben.</p>
+              {item.completionReason && <p>{item.completionReason}</p>}
               <ul>
                 {(item.completionFailures ?? []).map((failure) => (
                   <li key={failure}>

@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq, sql } from 'drizzle-orm';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses } from '@handy-os/db/testing';
@@ -12,21 +12,22 @@ import { deskJobMoney, jobPay, jobPays, recordManualFromDesk, signOffFromDesk } 
 import { seedQuoteFixture } from './quote-fixtures';
 import { handymanWork, NO_DRAFT_QUOTES } from './views/handyman';
 
-it('batches accumulated work without read locks and retains mutation locks and pay access', async () => {
-  const client = new PGlite();
-  let queries = 0;
-  const db = drizzle(client, {
-    schema,
-    logger: {
-      logQuery() {
-        queries++;
-      },
+const client = new PGlite();
+let queries = 0;
+const db = drizzle(client, {
+  schema,
+  logger: {
+    logQuery() {
+      queries++;
     },
-  });
+  },
+});
+beforeAll(() => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }));
+
+it('batches accumulated work without read locks and retains mutation locks and pay access', async () => {
   const by = systemActor('test');
   const now = new Date('2026-10-09T12:00:00Z');
   try {
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     const { first, second } = await seedTestBusinesses(db);
     const fixture = await seedQuoteFixture(db, first, { handyman: first.parties.contractor });
     const locks = async (scope: BusinessScope) => {

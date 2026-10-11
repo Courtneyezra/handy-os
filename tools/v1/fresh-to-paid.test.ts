@@ -250,6 +250,15 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
   const sent = providers.messaging.sent.length;
   await api('jobComplete', 'handyman', complete);
   expect(providers.messaging.sent).toHaveLength(sent);
+  expect((await page()).booking?.balancePayUrl).toBeNull();
+  const customerSigned = await app.request(QUOTE_PAGE_ROUTES.completion.replace(':token', token!), {
+    method: 'POST',
+    body: JSON.stringify({ verdict: 'happy' }),
+    headers: { 'content-type': 'application/json' },
+  });
+  expect(customerSigned.status).toBe(200);
+  expect(QuotePageView.parse(await customerSigned.json()).completion?.status).toBe('passed');
+  expect(await t.admin('select id from payouts where job_id=$1', [jobId])).toHaveLength(0);
   const [invoice] = await t.admin<{ balance_provider_reference: string }>(
     'select balance_provider_reference from invoices where business_id=$1 and job_id=$2',
     [business.businessId, jobId],

@@ -23,7 +23,12 @@ import {
   createFakePaymentProvider,
   createFakeDocumentStore,
 } from '@handy-os/money';
-import { prepareJobFile, confirmJobFile, memoryObjectStore } from '@handy-os/orchestration';
+import {
+  prepareJobFile,
+  confirmJobFile,
+  memoryObjectStore,
+  revalidateCustomerCompletion,
+} from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -160,6 +165,10 @@ async function fixture() {
     providers,
     command,
     post,
+    get: (path: string, as: string, businessId = business.businessId) =>
+      app.request(path, {
+        headers: { authorization: `Bearer ${as}`, [BUSINESS_HEADER]: businessId },
+      }),
     publicPost,
     webhook,
   };
@@ -350,3 +359,80 @@ it.each(['done', 'closed'] as const)(
     ).toHaveLength(1);
   },
 );
+
+it('rechecks the current rejection without signing again and shows Ben current failures and reason', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  await withBusiness(t.db, f.business, (scope) =>
+    raiseException(scope, {
+      kind: 'held',
+      reason: 'test_issue',
+      key: `test_issue:${f.jobId}`,
+      context: {},
+      jobId: f.jobId,
+      by: TEST,
+    }),
+  );
+  await f.publicPost('completion', { verdict: 'happy' });
+  const reason = 'The invented shelf is loose.';
+  await f.publicPost('completion', { verdict: 'not_happy', reason });
+  const signatures = () =>
+    t.admin(
+      'select customer_signed_at, customer_signed_by, verdict, reason from job_completions where job_id=$1',
+      [f.jobId],
+    );
+  const before = await signatures();
+  await revalidateCustomerCompletion(t.db, f.business, f.jobId, f.photos);
+  expect(await signatures()).toEqual(before);
+  const path = API_ROUTES.deskExceptions.path;
+  const response = await f.get(path, 'operator');
+  expect(response.status).toBe(200);
+  const view = API_ROUTES.deskExceptions.response.parse(await response.json());
+  expect(view.items.find((item) => item.id === `completion_validation:${f.jobId}`)).toMatchObject({
+    completionReason: reason,
+    completionFailures: expect.arrayContaining(['customer_not_happy']),
+  });
+  expect((await f.get(path, 'handyman')).status).toBe(403);
+  const otherBusiness = await f.get(path, 'operator', businesses.second.businessId);
+  expect(otherBusiness.status).toBe(200);
+  const otherView = API_ROUTES.deskExceptions.response.parse(await otherBusiness.json());
+  expect(otherView.items.some((item) => item.id === `completion_validation:${f.jobId}`)).toBe(false);
+});
+
+it('cannot replay a stale happy signature after a rejection between worker transactions', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  await withBusiness(t.db, f.business, (scope) =>
+    raiseException(scope, {
+      kind: 'held',
+      reason: 'test_issue',
+      key: `test_issue:${f.jobId}`,
+      context: {},
+      jobId: f.jobId,
+      by: TEST,
+    }),
+  );
+  await f.publicPost('completion', { verdict: 'happy' });
+  let transactions = 0;
+  const db = new Proxy(t.db, {
+    get(target, property, receiver) {
+      if (property !== 'transaction') return Reflect.get(target, property, receiver);
+      return async (...args: Parameters<typeof t.db.transaction>) => {
+        const result = await target.transaction(...args);
+        if (++transactions === 1)
+          await f.publicPost('completion', {
+            verdict: 'not_happy',
+            reason: 'The invented shelf is loose.',
+          });
+        return result;
+      };
+    },
+  });
+  await revalidateCustomerCompletion(db, f.business, f.jobId, f.photos);
+  expect(await t.admin('select verdict, reason from job_completions where job_id=$1', [f.jobId])).toEqual([
+    { verdict: 'not_happy', reason: 'The invented shelf is loose.' },
+  ]);
+  expect(
+    await t.admin("select id from events where job_id=$1 and type='job.customer_signed_off'", [f.jobId]),
+  ).toHaveLength(2);
+});
