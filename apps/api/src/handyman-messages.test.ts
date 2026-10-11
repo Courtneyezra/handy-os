@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES, BUSINESS_HEADER, HandymanMessageResult, systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -147,6 +147,65 @@ describe('GET /v1/jobs/:jobId/thread', () => {
     const desk = await thread(seeded.first.jobId, 'operator');
     expect(desk.status).toBe(200);
     expect(API_ROUTES.handymanThread.response.parse(await desk.json()).jobId).toBe(seeded.first.jobId);
+  });
+
+  it('projects proposals and the latest status of job-linked calls', async () => {
+    const by = systemActor('test');
+    const proposalId = crypto.randomUUID();
+    const expected: { id: string; label: string; tone: string }[] = [];
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const proposal = await appendEvent(scope, {
+        type: 'quote.version_offered',
+        actor: by,
+        subjectId: proposalId,
+        jobId: seeded.first.jobId,
+        payload: {
+          quoteId: crypto.randomUUID(),
+          versionNo: 2,
+          totalPence: 10000,
+          depositPence: 2500,
+        },
+        idempotencyKey: `test:proposal:${proposalId}`,
+      });
+      expected.push({ id: proposal.id, label: 'Extra work proposed', tone: 'neutral' });
+      for (const initial of ['ringing', 'in_progress'] as const) {
+        for (const final of ['no_answer', 'busy', 'failed', 'completed'] as const) {
+          const callId = crypto.randomUUID();
+          const recorded = await appendEvent(scope, {
+            type: 'call.recorded',
+            actor: by,
+            subjectId: callId,
+            jobId: seeded.first.jobId,
+            payload: { direction: initial === 'ringing' ? 'outbound' : 'inbound', status: initial },
+            idempotencyKey: `test:call:${callId}`,
+          });
+          await appendEvent(scope, {
+            type: 'call.status_changed',
+            actor: by,
+            subjectId: callId,
+            payload: { from: initial, to: 'queued' },
+            idempotencyKey: `test:call:${callId}:queued`,
+          });
+          await appendEvent(scope, {
+            type: 'call.status_changed',
+            actor: by,
+            subjectId: callId,
+            payload: { from: 'queued', to: final },
+            idempotencyKey: `test:call:${callId}:${final}`,
+          });
+          expected.push({
+            id: recorded.id,
+            label: final === 'completed' ? 'Call' : 'Missed call',
+            tone: final === 'completed' ? 'neutral' : 'warning',
+          });
+        }
+      }
+    });
+    const response = await thread(seeded.first.jobId, 'handyman');
+    expect(response.status).toBe(200);
+    const view = API_ROUTES.handymanThread.response.parse(await response.json());
+    for (const event of expected) expect(view.events).toContainEqual(expect.objectContaining(event));
+    expect(view.events).not.toContainEqual(expect.objectContaining({ label: 'Quote sent' }));
   });
 
   it('answers 404 for a job that is not his, including one only offered, and one in another business', async () => {

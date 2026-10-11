@@ -695,10 +695,33 @@ export async function readHandymanThread(
     )
     .orderBy(asc(turns.occurredAt), asc(turns.id));
   const eventRows = await scope.tx
-    .select({ id: events.id, at: events.occurredAt, type: events.type, payload: events.payload })
+    .select({
+      id: events.id,
+      subjectId: events.subjectId,
+      at: events.occurredAt,
+      type: events.type,
+      payload: events.payload,
+    })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.jobId, job.id)))
     .orderBy(asc(events.seq));
+  const callIds = eventRows.filter((row) => row.type === 'call.recorded').map((row) => row.subjectId);
+  const callStatuses = new Map<string, unknown>();
+  if (callIds.length) {
+    const statusRows = await scope.tx
+      .select({ subjectId: events.subjectId, payload: events.payload })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'call.status_changed'),
+          inArray(events.subjectId, callIds),
+        ),
+      )
+      .orderBy(asc(events.seq));
+    for (const row of statusRows)
+      callStatuses.set(row.subjectId, (row.payload as Record<string, unknown>).to);
+  }
   const visibleEvents = eventRows.flatMap((row) => {
     const payload = row.payload as Record<string, unknown>;
     let label: string | null = null;
@@ -708,7 +731,7 @@ export async function readHandymanThread(
       (payload.kind === 'customer_photo' || payload.kind === 'customer_video')
     ) {
       label = payload.kind === 'customer_video' ? 'Video received' : 'Photo received';
-    } else if (row.type === 'quote.version_offered') label = 'Quote sent';
+    } else if (row.type === 'quote.version_offered') label = 'Extra work proposed';
     else if (row.type === 'quote.version_approved') {
       label = 'Quote approved';
       tone = 'success';
@@ -724,7 +747,7 @@ export async function readHandymanThread(
       label = 'Work completed';
       tone = 'success';
     } else if (row.type === 'call.recorded') {
-      const status = payload.status;
+      const status = callStatuses.get(row.subjectId) ?? payload.status;
       label = status === 'no_answer' || status === 'busy' || status === 'failed' ? 'Missed call' : 'Call';
       tone = label === 'Missed call' ? 'warning' : 'neutral';
     }
