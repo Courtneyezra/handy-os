@@ -15,6 +15,7 @@ import { Muted } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
 import { materialRequest, ReceiptForm } from './ReceiptForm';
+import { ScopeChecks } from './ScopeChecks';
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
@@ -517,6 +518,7 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
       {!view.editable && <Muted>This quote has gone to the customer.</Muted>}
       {decide.isError && <p role="alert">That change was not saved. Reload and try again.</p>}
       {outcome}
+      <ScopeChecks lines={sheet.data?.scope.lines} />
       <div
         className="hs-quote-track"
         ref={track}
