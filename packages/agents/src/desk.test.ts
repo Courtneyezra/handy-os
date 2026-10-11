@@ -618,7 +618,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       const history = [...offer.history];
       const third = await door.message({
         from: DRAMA_PHONE,
-        text: 'My home is flooding which I cannot stop',
+        text: 'The flooding is not stopping',
       });
 
       expect(rings).toHaveLength(1);

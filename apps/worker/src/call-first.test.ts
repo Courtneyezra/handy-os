@@ -255,6 +255,57 @@ describe('production call-first', () => {
     expect(sentTo().at(-1)?.body).toContain("Great, I'll ring you on ");
   });
 
+  it.each([false, true])(
+    'uses the current emergency bridge for missed-call advice (retry: %s)',
+    async (useRetry) => {
+      const phone = `+447700900${n++}`;
+      const client = models();
+      const arrived = await write(phone, 'My kitchen tap is leaking.');
+      await work(client);
+      await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
+      await work(client);
+      await write(phone, 'Now please');
+      await work(client);
+      const readFile = () =>
+        withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+      const ordinaryId = (await readFile())!.file.callOffer!.bridgeId!;
+      const miss = { callStatus: 'no-answer', callSid: null, durationSeconds: null };
+      const noVoice = { providers, now, publicBaseUrl: bridge.publicBaseUrl };
+      await onAssigneeStatus(t.db, seeded.first, ordinaryId, miss, bridge);
+      await benMissed(t.db, seeded.first, ordinaryId, noVoice, now);
+
+      await write(phone, 'The flooding is not stopping');
+      await work(client);
+      const emergencyId = (await readFile())!.file.callOffer!.bridgeId!;
+      expect(emergencyId).not.toBe(ordinaryId);
+      await onAssigneeStatus(t.db, seeded.first, emergencyId, miss, bridge);
+      const before = providers.messaging.sent.filter((message) => message.to === phone).length;
+      let missedId = emergencyId;
+      if (useRetry) {
+        at = new Date(at.getTime() + 5 * 60_000);
+        await benMissed(t.db, seeded.first, emergencyId, bridge, now);
+        const [original] = await t.admin<{ run_id: string }>(
+          'select run_id from bridge_calls where business_id = $1 and id = $2',
+          [seeded.first.businessId, emergencyId],
+        );
+        const [retry] = await t.admin<{ id: string }>(
+          'select id from bridge_calls where business_id = $1 and run_id = $2',
+          [seeded.first.businessId, `${original!.run_id}:retry`],
+        );
+        missedId = retry!.id;
+        await onAssigneeStatus(t.db, seeded.first, missedId, miss, bridge);
+      }
+      await benMissed(t.db, seeded.first, missedId, useRetry ? bridge : noVoice, now);
+      await benMissed(t.db, seeded.first, missedId, useRetry ? bridge : noVoice, now);
+      const followups = providers.messaging.sent.filter((message) => message.to === phone).slice(before);
+      expect(followups).toHaveLength(1);
+      expect(followups[0]!.body).toContain('turn off the water at the stopcock');
+      expect(
+        (await readFile())!.file.callOffer!.history.filter((event) => event.event === 'rung_now'),
+      ).toHaveLength(2);
+    },
+  );
+
   it('uses the existing recording and customer dial when Ben answers, and the same retry rings once', async () => {
     const phone = `+447700900${n++}`;
     const arrived = await write(phone, 'My tap is leaking.');

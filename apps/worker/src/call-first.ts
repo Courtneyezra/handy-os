@@ -138,7 +138,24 @@ export async function benMissed(
   const emergencyAdvice = await withBusiness(db, context, async (scope) => {
     const held = await openCaseFileOf(scope, partyId);
     if (held?.conversationId !== conversationId) return null;
-    const rung = held.file.callOffer?.history.find((event) => event.event === 'rung_now');
+    const attempts = retry
+      ? []
+      : await scope.tx
+          .select({ id: schema.bridgeCalls.id, runId: schema.bridgeCalls.runId })
+          .from(schema.bridgeCalls)
+          .where(
+            and(
+              eq(schema.bridgeCalls.businessId, scope.businessId),
+              eq(schema.bridgeCalls.conversationId, conversationId),
+              eq(schema.bridgeCalls.customerPartyId, partyId),
+            ),
+          );
+    const originalId = retry
+      ? row.id
+      : attempts.find((attempt) => attempt.runId && benRetryRun(attempt.runId) === row.runId!.slice(4))?.id;
+    const rung = held.file.callOffer?.history.find(
+      (event) => event.event === 'rung_now' && event.detail === `bridge ${originalId}`,
+    );
     const turn = held.file.turns.find((turn) => turn.id === rung?.turnId);
     return turn ? emergencySafetyAdvice(turn.body) : null;
   });

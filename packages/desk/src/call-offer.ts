@@ -304,7 +304,10 @@ export function emergencySafetyAdvice(text: string): string | null {
         return (
           !/\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*$/i.test(
             before,
-          ) && !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)\b|(?:isn|aren|wasn|weren)['’]t\b)/i.test(after)
+          ) &&
+          !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)|(?:isn|aren|wasn|weren)['’]t)\s+(?:happening|occurring|present|real|true|there)\b/i.test(
+            after,
+          )
         );
       }),
     );
