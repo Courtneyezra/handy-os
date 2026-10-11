@@ -74,7 +74,49 @@ describe('the handyman’s work', () => {
     renderApp({ answers: { ...ME, ...work({ completed: [finished] }) } });
     const region = await screen.findByRole('region', { name: 'Finished work' });
     expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
+    expect(region).toHaveTextContent('Materials £2.00');
     expect(within(region).getByRole('link')).toHaveAttribute('href', `/jobs/${finished.jobId}`);
+  });
+
+  it.each([
+    ['toApprove', 'Quotes to check'],
+    ['quoted', 'With the customer'],
+    ['booked', 'Booked'],
+    ['verifying', 'Done · being paid'],
+    ['completed', 'Finished work'],
+  ] as const)('identifies materials separately on %s cards when pay data exists', async (group, name) => {
+    const pay = {
+      approvedPayPence: 9200,
+      materialsPence: 200,
+      owedPence: 9200,
+      paidPence: 0,
+      status: 'awaiting_sign_off' as const,
+      paidOn: null,
+    };
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          [group]: [
+            assigned(1, { title: 'With materials', pay }),
+            assigned(2, { title: 'No materials', pay: { ...pay, materialsPence: 0 } }),
+            assigned(3, { title: 'Pay unavailable', pay: undefined }),
+            assigned(4, { title: 'Pay not approved', pay: { ...pay, approvedPayPence: null } }),
+          ],
+        }),
+      },
+    });
+    const cards = within(await screen.findByRole('region', { name }));
+    const withMaterials = cards.getByRole('link', { name: /With materials/ });
+    expect(withMaterials).toHaveTextContent('Materials £2.00');
+    expect(cards.getByRole('link', { name: /No materials/ })).toHaveTextContent('Materials £0.00');
+    expect(cards.getByRole('link', { name: /Pay unavailable/ })).not.toHaveTextContent('Materials');
+    expect(cards.getByRole('link', { name: /Pay not approved/ })).toHaveTextContent('Materials £2.00');
+    if (group === 'quoted') expect(withMaterials).toHaveTextContent('Quote sent · about £92.00 for you');
+    if (group === 'booked') {
+      expect(withMaterials).toHaveTextContent('Owed £92.00 · Paid £0.00');
+      expect(withMaterials).toHaveTextContent('About £92.00 · deposit paid');
+    }
   });
 
   it('shows card thumbnails, sorts booked work by day, and separates work being checked for payment', async () => {
