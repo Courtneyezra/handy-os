@@ -21,6 +21,9 @@ tracker and the web form:
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
   pay is shown as unavailable and not final. Quote navigation records no per-line verdict.
+  The quote check and job sheet show returned intake assumptions and exclusions under
+  **Check before sending**, grouped by scope line. Lines without either are omitted; when no
+  notes are returned, the section is hidden. These are notes to verify, with no recorded acknowledgement.
   Call uses the existing assigned-handyman route; conversation is linked only with a live visit.
   Offer photos swipe full width and open into a larger viewer. Customer videos on the job
   sheet open from thumbnails into a larger viewer.

@@ -29,6 +29,7 @@ import { CallButton } from './CallButton';
 import { JobDay } from './JobDay';
 import { JobFacts } from './JobFacts';
 import { DeskJobMoney, JobPay } from './JobMoney';
+import { ScopeChecks } from './ScopeChecks';
 
 const ON_THE_DAY = new Set(['scheduled', 'in_progress', 'verifying']);
 
@@ -232,6 +233,7 @@ export function JobSheet({ jobId, backHref }: { jobId: string; backHref: string 
           </div>
         </Card>
       </Section>
+      <ScopeChecks lines={scope.lines} />
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (

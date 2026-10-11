@@ -12,7 +12,7 @@ Shared primitives and the handyman's visual override of the original design-syst
 are owned by [the UI package README](../../packages/ui/README.md).
 
 Omitted pending the gap document's Data, Backend or Ruling work: Messages inbox, Picks/profile,
-photo marks, line-photo mapping, evidence, steps and assumptions, alternative fixes,
+photo marks, line-photo mapping, evidence, steps, alternative fixes,
 per-line verdicts and asks, arrival checks and fallbacks, ETA templates, held-window messages,
 rate comparisons and payout dates. For material cost availability by screen, see
 [the web app README](../../apps/web/README.md).
