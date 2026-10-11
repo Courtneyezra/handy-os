@@ -227,8 +227,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
   },
   /**
-   * The completion gate passed. `signOff` says how the customer closed it. A reason they wrote stays
-   * on the completion row: this payload carries no words.
+   * Completion has passed. New completions require independent customer sign-off and validation;
+   * older records may contain a customer verdict reported by the handyman. No personal words.
    */
   'job.completed': {
     subject: 'job_completions',
@@ -236,6 +236,25 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       jobId: id,
       signOff: z.enum(['signature', 'happy', 'not_happy']),
+    }),
+  },
+  'job.handyman_signed_off': {
+    subject: 'job_completions',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  'job.customer_signed_off': {
+    subject: 'job_completions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, verdict: z.enum(['happy', 'not_happy']) }),
+  },
+  'job.completion_validated': {
+    subject: 'job_completions',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      passed: z.boolean(),
+      failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)),
     }),
   },
   'job.escalated_to_operator': {

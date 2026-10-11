@@ -98,6 +98,7 @@ import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
   postComplete,
+  postCustomerCompletion,
   postExtraAccept,
   postExtraDecline,
   postExtraWork,
@@ -287,6 +288,7 @@ export function createApp({
   if (quotePage) {
     // Apart from the routes too: the link's token is the credential, and the provider's webhook its signature.
     const quotes = createQuotePageRoutes({
+      photos,
       ...quotePage,
       db: auth.db,
       now: auth.now,
@@ -761,7 +763,13 @@ export function createApp({
       : null,
   };
   const command = (
-    key: 'jobProgress' | 'jobComplete' | 'jobExtraWork' | 'jobExtraWorkAccept' | 'jobExtraWorkDecline',
+    key:
+      | 'customerCompletion'
+      | 'jobProgress'
+      | 'jobComplete'
+      | 'jobExtraWork'
+      | 'jobExtraWorkAccept'
+      | 'jobExtraWorkDecline',
     run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,
   ) => {
     const route: ApiRoute = API_ROUTES[key];
@@ -833,6 +841,9 @@ export function createApp({
       throw error;
     }
   });
+  command('customerCompletion', (principal, jobId, request) =>
+    postCustomerCompletion(commands, principal, jobId, request),
+  );
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
   command('jobExtraWorkAccept', (principal, jobId, request) =>

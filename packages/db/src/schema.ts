@@ -1563,11 +1563,8 @@ export const bookings = pgTable(
 );
 
 /**
- * The customer's sign-off that the work is finished. One per job. The reason and the leftover notes
- * stay here: the event that records the row carries only which kind of sign-off it was.
- *
- * COMPLETION_SIGNOFF = signature_or_customer_confirmation. A signature or a verdict is enough, and
- * `not_happy` still completes. The leftover report is answered.
+ * The handyman's completion record, followed by an independent customer sign-off and thin validation.
+ * Personal reasons and leftover notes stay here; events carry only ids and verdicts.
  */
 export const jobCompletions = pgTable(
   'job_completions',
@@ -1585,6 +1582,13 @@ export const jobCompletions = pgTable(
     accessNotes: text('access_notes'),
     completedBy: text('completed_by').notNull(),
     completedAt: at('completed_at').notNull(),
+    /** Independently confirmed by the job's customer; a handyman's verdict is not this signature. */
+    customerSignedBy: text('customer_signed_by'),
+    customerSignedAt: at('customer_signed_at'),
+    validationStatus: text('validation_status', { enum: ['awaiting_customer', 'passed', 'failed'] })
+      .notNull()
+      .default('awaiting_customer'),
+    validationFailures: jsonb('validation_failures').$type<string[]>().notNull().default([]),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1598,6 +1602,20 @@ export const jobCompletions = pgTable(
     unique('job_completions_job_key').on(t.businessId, t.jobId),
     oneOf('job_completions_verdict_check', t.verdict, SIGN_OFF_VERDICTS),
     isActor('job_completions_completed_by_check', t.completedBy),
+    isActor('job_completions_customer_signed_by_check', t.customerSignedBy),
+    oneOf('job_completions_validation_status_check', t.validationStatus, [
+      'awaiting_customer',
+      'passed',
+      'failed',
+    ]),
+    check(
+      'job_completions_customer_signed_check',
+      sql`(${t.customerSignedBy} is null) = (${t.customerSignedAt} is null)`,
+    ),
+    check(
+      'job_completions_validation_signed_check',
+      sql`${t.validationStatus} <> 'passed' or ${t.customerSignedAt} is not null`,
+    ),
     check(
       'job_completions_sign_off_check',
       sql`${t.signatureDocumentId} is not null or ${t.verdict} is not null`,

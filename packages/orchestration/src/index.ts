@@ -105,3 +105,4 @@ export {
   type TravelPlace,
   type TravelTimeProvider,
 } from './travel';
+export { confirmCustomerCompletion, revalidateCustomerCompletion } from './customer-completion';

@@ -91,3 +91,4 @@ export {
 } from './price-lock';
 export { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
 export { VAT_STANDARD_RATE_BPS, vatWithin } from './vat';
+export { validateCompletion } from './completion-validation';

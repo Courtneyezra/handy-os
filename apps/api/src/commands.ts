@@ -4,10 +4,10 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
+  CustomerCompletionRequest,
   ExtraWorkAnswerRequest,
   ExtraWorkRequest,
   isUuid,
-  partyActor,
   JobCompleteRequest,
   JobFileStoredRequest,
   JobFileUploadRequest,
@@ -15,14 +15,9 @@ import {
 } from '@handy-os/contracts';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
+import { type InvoicePdfDelivery, type PaymentProvider, TotalBelowPaidError } from '@handy-os/money';
 import {
-  completeJob as presentBalance,
-  sendBalanceNotices,
-  type InvoicePdfDelivery,
-  type PaymentProvider,
-  TotalBelowPaidError,
-} from '@handy-os/money';
-import {
+  confirmCustomerCompletion,
   acceptExtraWork,
   completeJob,
   confirmJobFile,
@@ -152,7 +147,7 @@ export async function postJobFileStored(
 export async function postComplete(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
   const parsed = JobCompleteRequest.parse(await body(request));
   const signature = parsed.signatureDocumentId ? { documentId: parsed.signatureDocumentId } : null;
-  if (!deps.balance || !deps.notices) throw new JobCommandError('notices_not_configured');
+  if (!deps.notices) throw new JobCommandError('notices_not_configured');
   const completed = await completeJob(
     deps.db,
     principal,
@@ -169,17 +164,6 @@ export async function postComplete(deps: CommandDeps, principal: Principal, jobI
     },
     deps.photos,
     deps.notices,
-  );
-  await presentBalance(
-    deps.db,
-    principal,
-    { jobId: jobOf(jobId), by: partyActor(principal.partyId) },
-    {
-      provider: deps.balance.provider,
-      pdf: deps.balance.pdf,
-      at: deps.balance.now?.(),
-      deliver: (notices) => sendBalanceNotices(deps.db, principal, notices, deps.notices!),
-    },
   );
   return completed;
 }
@@ -266,5 +250,20 @@ export async function postExtraDecline(
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },
     deps.notices,
+  );
+}
+
+export async function postCustomerCompletion(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const parsed = CustomerCompletionRequest.parse(await body(request));
+  return confirmCustomerCompletion(
+    deps.db,
+    principal,
+    { ...parsed, jobId: jobOf(jobId), byPartyId: principal.partyId },
+    deps.photos,
   );
 }

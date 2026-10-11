@@ -814,7 +814,7 @@ describe('from booked to done', () => {
     });
     await photographAll(jobId);
     await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
-    expect(await t.admin(`select stage from jobs where id = $1`, [jobId])).toEqual([{ stage: 'done' }]);
+    expect(await t.admin(`select stage from jobs where id = $1`, [jobId])).toEqual([{ stage: 'verifying' }]);
   });
 
   it('lets the customer decline extra work and leaves the booking where it is', async () => {

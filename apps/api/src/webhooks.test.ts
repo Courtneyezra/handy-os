@@ -23,7 +23,14 @@ import {
   createFakePaymentProvider,
   issueInvoice,
 } from '@handy-os/money';
-import { addCompletionPhoto, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import {
+  addValidatedCompletion,
+  addCompletionPhoto,
+  newJob,
+  pay,
+  REPAIR_LINES,
+  TEST,
+} from '@handy-os/money/testing';
 import { createChannelRoutes, MAX_WEBHOOK_BYTES, type ChannelSecrets } from './webhooks';
 
 const BASE = 'https://api.handy.example.invalid';
@@ -287,6 +294,7 @@ describe('the Twilio status webhooks', () => {
       });
       await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
       await addCompletionPhoto(scope, job);
+      await addValidatedCompletion(scope, job);
       return { jobId: job, invoiceId: invoice.invoiceId };
     });
     await completeJob(

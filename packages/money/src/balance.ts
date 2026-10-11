@@ -398,6 +398,26 @@ async function completableInvoice(scope: BusinessScope, jobId: string) {
     )
     .limit(1);
   if (!photos) throw new NoCompletionPhotoError(job.id);
+  const [completion] = await scope.tx
+    .select()
+    .from(schema.jobCompletions)
+    .where(
+      and(eq(schema.jobCompletions.businessId, scope.businessId), eq(schema.jobCompletions.jobId, job.id)),
+    );
+  if (completion?.validationStatus !== 'passed' || !completion.customerSignedAt)
+    throw new MoneyRuleError('both completion sign-offs and validation are required before invoicing');
+  const [openException] = await scope.tx
+    .select({ id: schema.exceptions.id })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        eq(schema.exceptions.jobId, job.id),
+        isNull(schema.exceptions.resolvedAt),
+      ),
+    )
+    .limit(1);
+  if (openException) throw new MoneyRuleError('completion has open exceptions');
 
   const [invoice] = await scope.tx
     .select()

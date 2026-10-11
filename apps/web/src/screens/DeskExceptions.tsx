@@ -201,6 +201,33 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
+      if (item.reason === 'completion_validation_failed')
+        return {
+          happened: (
+            <div>
+              <p>The completion check needs Ben.</p>
+              <ul>
+                {(item.completionFailures ?? []).map((failure) => (
+                  <li key={failure}>
+                    {failure.startsWith('photo_')
+                      ? 'Completion photo evidence is missing or unverified.'
+                      : failure === 'open_exceptions'
+                        ? 'The job has an open exception.'
+                        : failure === 'customer_not_happy'
+                          ? 'The customer reported an issue with the completed work.'
+                          : wordsOf(failure)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ),
+          stopped:
+            'The customer invoice is held until the issue is resolved and the completion check passes.',
+          options: [
+            'Open the job and resolve the issue',
+            'Record what was done to retry the completion check',
+          ],
+        };
       if (item.reason === 'callback_booked' || item.reason === 'call_back_now')
         return {
           happened: (

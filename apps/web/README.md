@@ -66,7 +66,7 @@ tracker and the web form:
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
   (`/desk/jobs`), with **Build a quote** for Ben. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
-  the review-and-send flow. The job page also offers Ben sign-off and verified bank-transfer recording;
+  the review-and-send flow. The job page also offers separate contractor-pay approval and verified bank-transfer recording;
   see [the money guide](../../packages/money/README.md#not-built) for the manual payment rules. Receipts
   sit on Quality (`/desk/quality`) as well as the queue; their sign-off requirements are in
   [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
@@ -192,3 +192,9 @@ on the fresh quote before the customer chooses to book. Tracker and completion p
 problems and requests for a replacement to the same Handy desk. Capacity is checked normally.
 
 V1 evidence: `completed-job-rebooking`, the repeat offer-chain tests and the quote page tests.
+
+The handyman's Finish job tap signs off his work and leaves it awaiting independent customer confirmation
+on the existing quote link. The customer can confirm completion or give a reason for an issue. A thin
+deterministic check of both sign-offs, open exceptions and verified evidence sends the invoice and
+balance payment link on pass; failures appear on Ben's queue. Ben's contractor-pay sign-off is separate
+from customer invoice collection. `apps/api/src/customer-completion.test.ts` proves this lane.

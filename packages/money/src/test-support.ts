@@ -2,8 +2,9 @@
  * What the money tests share: a fresh job to charge for, the lines of a small quote, and the steps
  * that take a job to sign-off. Everyone and everything here is invented.
  */
+import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { systemActor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
+import { partyActor, systemActor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { issueInvoice, recordCustomerPayment, type IssuedInvoice } from './invoices';
@@ -137,4 +138,38 @@ export async function signedOffJob(
   if (invoice.balancePence > 0) await pay(scope, invoice.invoiceId, invoice.balancePence, paidAt);
   await addCompletionPhoto(scope, jobId);
   return { jobId, invoice };
+}
+
+/** Fixture at the customer-invoice boundary: both invented parties signed and validation passed. */
+export async function addValidatedCompletion(scope: BusinessScope, jobId: string): Promise<void> {
+  const [job] = await scope.tx
+    .select()
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const [lead] = await scope.tx
+    .select()
+    .from(schema.assignments)
+    .where(and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, jobId)));
+  if (!job || !lead) throw new Error('fixture requires job and handyman');
+  const id = randomUUID();
+  await scope.tx.insert(schema.jobCompletions).values({
+    id,
+    businessId: scope.businessId,
+    jobId,
+    verdict: 'happy',
+    nothingToReport: true,
+    completedBy: partyActor(lead.contractorPartyId),
+    completedAt: new Date('2026-10-12T10:00:00Z'),
+    customerSignedBy: partyActor(job.customerPartyId),
+    customerSignedAt: new Date('2026-10-12T10:01:00Z'),
+    validationStatus: 'passed',
+  });
+  await appendEvent(scope, {
+    type: 'job.completion_validated',
+    actor: TEST,
+    subjectId: id,
+    payload: { jobId, passed: true, failures: [] },
+    idempotencyKey: `test:completion:${id}`,
+    jobId,
+  });
 }

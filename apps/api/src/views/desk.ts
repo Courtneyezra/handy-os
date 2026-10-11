@@ -226,6 +226,7 @@ function toItem(
         reason: row.reason,
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
+        ...(row.context.failures ? { completionFailures: row.context.failures } : {}),
       };
   }
 }

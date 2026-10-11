@@ -98,6 +98,7 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
       payments,
       comms: { providers },
       invoicePdf: { documents, publicBaseUrl: config.publicBaseUrl },
+      completionEvidence: objects,
       bridge,
     }),
   };
