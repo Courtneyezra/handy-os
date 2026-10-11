@@ -33,6 +33,8 @@ interface DraftMaterial {
 interface DraftLine {
   lineKey: string;
   description: string;
+  assumptions: string[];
+  notIncluded: string[];
   minutes: number;
   aiMinutes: number | null;
   stepMinutes: number | null;
@@ -57,6 +59,8 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
   return {
     lineKey: line.lineKey,
     description: line.description,
+    assumptions: line.assumptions ?? [],
+    notIncluded: line.notIncluded ?? [],
     minutes: line.minutes,
     aiMinutes: line.aiMinutes,
     stepMinutes: line.stepMinutes,
@@ -221,6 +225,16 @@ function LineEditor({
         )}
       </div>
       <h2 title={line.description}>{line.description}</h2>
+      {line.assumptions.length > 0 && (
+        <section className="hs-quote-notes" aria-label="Assumptions">
+          <h3 className="hs-ey hs-mut">Assumes</h3>
+          <ul>
+            {line.assumptions.map((assumption) => (
+              <li key={assumption}>{assumption}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="hs-quote-time">
         {!locked && step != null && ai != null ? (
           <TimeStepper
@@ -483,7 +497,11 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
     <div className="hs-stack">
       <div className="hs-quote-head">
         {back}
-        <p className="hs-ey">Check the quote</p>
+        <p className="hs-ey">
+          {sheet.data?.visit
+            ? `${sheet.data.visit.customerName}${sheet.data.job.area ? ` · ${sheet.data.job.area}` : ''}`
+            : 'Check the quote'}
+        </p>
         {sheet.data?.visit && (
           <Link href={`/jobs/${jobId}/messages`} className="hs-round" aria-label="Message">
             <OutlineIcon>
@@ -491,7 +509,7 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
             </OutlineIcon>
           </Link>
         )}
-        <CallButton jobId={jobId} hint={false} round />
+        {sheet.data?.visit && <CallButton jobId={jobId} hint={false} round />}
       </div>
       <nav className="hs-page-dots" aria-label="Quote pages">
         {drafts.map((line, index) => (
@@ -601,6 +619,18 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
               ))
             ) : (
               <Empty title="Nothing on this quote" />
+            )}
+            {drafts.some((line) => line.notIncluded.length > 0) && (
+              <section className="hs-quote-notes" aria-label="Not included">
+                <h3>Not included</h3>
+                <ul>
+                  {drafts
+                    .flatMap((line) => line.notIncluded)
+                    .map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                </ul>
+              </section>
             )}
             {view.lines
               .filter((line) => !drafts.some((draft) => draft.lineKey === line.lineKey))

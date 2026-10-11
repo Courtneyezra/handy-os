@@ -384,6 +384,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.hs-quote-notes {
+  border-top: 1px solid var(--slate-700);
+  padding-top: 10px;
+  color: var(--slate-300);
+  font-size: 14px;
+}
+.hs-quote-notes h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hs-quote-notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.hs-quote-notes li + li {
+  margin-top: 4px;
+}
 .hs-material-row {
   width: 100%;
   min-height: 44px;
@@ -401,6 +421,13 @@
 }
 .hs-material-row > span {
   flex: 1;
+}
+.hs-material-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--slate-600);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .hs-material-row .hs-outline {
   width: 32px;
@@ -655,6 +682,9 @@
   font-size: 18px;
 }
 .hs-quote-paper .hs-note {
+  color: var(--slate-600);
+}
+.hs-quote-paper .hs-quote-notes {
   color: var(--slate-600);
 }
 .hs.hs-handyman .hs-body .hs-ey {

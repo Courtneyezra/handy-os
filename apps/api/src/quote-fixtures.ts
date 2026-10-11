@@ -69,7 +69,13 @@ export interface QuoteFixture {
 export async function seedQuoteFixture(
   db: Database,
   seeded: SeededBusiness,
-  options: { handyman: string; title?: string; approve?: boolean },
+  options: {
+    handyman: string;
+    title?: string;
+    approve?: boolean;
+    assumptions?: string[];
+    notIncluded?: string[];
+  },
 ): Promise<QuoteFixture> {
   const jobId = await withBusiness(db, seeded, async (scope) => {
     const objectiveId = randomUUID();
@@ -128,7 +134,13 @@ export async function seedQuoteFixture(
     {
       jobId,
       intakeLines: [
-        { lineId: 'line_1', title: 'Fix the dripping kitchen tap', category: 'plumbing_minor' },
+        {
+          lineId: 'line_1',
+          title: 'Fix the dripping kitchen tap',
+          category: 'plumbing_minor',
+          assumptions: options.assumptions,
+          notIncluded: options.notIncluded,
+        },
         { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
       ],
     },

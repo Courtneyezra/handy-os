@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { handymanQuote, meAs, sheet } from '../test/fixtures';
+import { handymanQuote, meAs } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
@@ -17,7 +17,7 @@ const review = async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Quote review page' }));
 };
 const linePage = async () => {
-  await userEvent.click(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
 };
 const materials = async () => {
   await userEvent.click(
@@ -26,54 +26,42 @@ const materials = async () => {
 };
 
 describe('checking a quote', () => {
-  it('shows the stored intake assumptions and exclusions before the handyman sends', async () => {
+  it('shows stored assumptions on the line and stored exclusions on the quote document', async () => {
+    const quote = handymanQuote(JOB);
     renderApp({
       at: `/jobs/${JOB}/quote`,
       answers: {
         ...ME,
-        ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
+        ...answer('handymanQuote', quote, { jobId: JOB }),
+      },
+    });
+    await linePage();
+    expect(screen.getByText('The isolation valve works')).toBeInTheDocument();
+    await review();
+    expect(screen.getByRole('region', { name: 'Not included' })).toHaveTextContent('A new tap');
+  });
+
+  it('does not show scope notes when none were returned', async () => {
+    const quote = handymanQuote(JOB);
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
         ...answer(
-          'jobSheet',
-          sheet({
-            scope: {
-              summary: 'Replace the tap cartridge.',
-              version: 1,
-              lines: [
-                {
-                  description: 'Replace the tap cartridge',
-                  minutes: 45,
-                  aiMinutes: 45,
-                  assumptions: ['Isolation valve works'],
-                  notIncluded: ['Replace the pipework'],
-                },
-              ],
-            },
-          }),
+          'handymanQuote',
+          {
+            ...quote,
+            lines: quote.lines.map((line) => ({ ...line, assumptions: [], notIncluded: [] })),
+          },
           { jobId: JOB },
         ),
       },
     });
 
-    expect(await screen.findByRole('heading', { name: 'Check before sending' })).toBeVisible();
-    expect(screen.getByText('Assumptions to check').parentElement).toHaveTextContent('Isolation valve works');
-    expect(screen.getByText('Not included').parentElement).toHaveTextContent('Replace the pipework');
+    await linePage();
+    expect(screen.queryByRole('region', { name: 'Assumptions' })).not.toBeInTheDocument();
     await review();
-    expect(screen.getByRole('button', { name: 'Send quote' })).toBeVisible();
-  });
-
-  it('does not claim there are intake checks when none were returned', async () => {
-    renderApp({
-      at: `/jobs/${JOB}/quote`,
-      answers: {
-        ...ME,
-        ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
-        ...answer('jobSheet', sheet(), { jobId: JOB }),
-      },
-    });
-
-    await screen.findByRole('button', { name: 'Quote review page' });
-    await review();
-    expect(screen.queryByRole('heading', { name: 'Check before sending' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Not included' })).not.toBeInTheDocument();
   });
 
   it('returns the visible track to the first line when sending refreshes the version', async () => {

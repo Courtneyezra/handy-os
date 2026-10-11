@@ -1697,6 +1697,8 @@ describe('the handyman’s quote', () => {
       maxSteps: 1,
     });
     expect(quote.lines.find((line) => line.lineKey === 'line_1')).toMatchObject({
+      assumptions: [],
+      notIncluded: [],
       minutes: 45,
       aiMinutes: 45,
       stepMinutes: 15,

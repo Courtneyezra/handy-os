@@ -17,14 +17,17 @@ tracker and the web form:
   On the quote check he pages through one line at a time using tappable dots, adjusts time,
   and changes materials in a modal sheet,
   and reviews his quote document with live pay before sending it; removal and undo preserve
-  the edited line and its position. On quote check, returned receipt costs appear wherever materials
+  the edited line and its position. Stored assumptions appear on each line; stored exclusions from
+  the remaining lines appear under **Not included** on the review document. Empty notes are hidden.
+  On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
   pay is shown as unavailable and not final. Quote navigation records no per-line verdict.
-  The quote check and job sheet show returned intake assumptions and exclusions under
+  The job sheet shows returned intake assumptions and exclusions under
   **Check before sending**, grouped by scope line. Lines without either are omitted; when no
   notes are returned, the section is hidden. These are notes to verify, with no recorded acknowledgement.
-  Call uses the existing assigned-handyman route; conversation is linked only with a live visit.
+  With a returned live visit, the quote-check header shows the customer and area when known,
+  with call and conversation controls. Call uses the existing assigned-handyman route.
   Offer photos swipe full width and open into a larger viewer. Customer videos on the job
   sheet open from thumbnails into a larger viewer.
   The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,

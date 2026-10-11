@@ -1198,6 +1198,9 @@ export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 export const HandymanQuoteLine = z.object({
   lineKey: z.string(),
   description: z.string(),
+  /** Scope notes already stored on the priced quote line. */
+  assumptions: z.array(z.string()).optional(),
+  notIncluded: z.array(z.string()).optional(),
   minutes: minutes,
   aiMinutes: minutes.nullable(),
   /** Null when the line has no estimate to step from. */

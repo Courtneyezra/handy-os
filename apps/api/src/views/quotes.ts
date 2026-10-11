@@ -87,6 +87,12 @@ export async function quoteForHandyman(
       return {
         lineKey: line.lineKey,
         description: line.description,
+        assumptions: Array.isArray(line.assumptions)
+          ? line.assumptions.filter((word): word is string => typeof word === 'string')
+          : [],
+        notIncluded: Array.isArray(line.notIncluded)
+          ? line.notIncluded.filter((word): word is string => typeof word === 'string')
+          : [],
         minutes: line.minutes,
         aiMinutes: line.aiMinutes,
         stepMinutes: step,
