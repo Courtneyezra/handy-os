@@ -54,7 +54,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const upload = useJobFileUpload(jobId);
   const complete = usePost('jobComplete', { jobId }, ['jobSheet', 'handymanWork']);
   const extra = usePost('jobExtraWork', { jobId }, ['jobSheet']);
-  const message = usePost('handymanMessage', { jobId }, ['handymanThread']);
+  const message = usePost('handymanMessage', { jobId }, ['handymanThread', 'handymanInbox']);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [note, setNote] = useState('');

@@ -207,6 +207,8 @@ describe('every route under /v1', () => {
       ['deskExceptions', 'customer'],
       ['deskJobs', 'handyman'],
       ['jobSheet', 'customer'],
+      ['handymanInbox', 'operator'],
+      ['handymanInbox', 'customer'],
       ['handymanDay', 'operator'],
       ['handymanDay', 'customer'],
       ['jobDates', 'handyman'],

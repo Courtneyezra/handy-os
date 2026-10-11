@@ -123,7 +123,10 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await shot(page, info, 'handyman-offer-accepted');
   await page.goto(`/jobs/${fixture.draft.jobId}`);
   await expect(page.getByRole('heading', { name: /Your pay/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Messages', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('navigation', { name: 'Your app' }).getByRole('link', { name: /Messages/ }),
+  ).toBeVisible();
+  await expect(page.locator(`a[href='/jobs/${fixture.draft.jobId}/messages']`)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Not sure|Visit/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'More time', exact: true }).tap();
   await page.getByRole('button', { name: 'Less time', exact: true }).tap();

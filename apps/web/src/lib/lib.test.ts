@@ -65,7 +65,7 @@ describe('the navigation', () => {
       owner: ['The week', 'Needs you', 'All jobs'],
       admin: ['Needs you', 'All jobs'],
       operator: ['Needs you', 'All jobs'],
-      contractor: ['My work', 'Suggested day'],
+      contractor: ['Work', 'Today', 'Messages'],
       customer: [],
       landlord: [],
       tenant: [],
@@ -76,7 +76,8 @@ describe('the navigation', () => {
   it('follows the capability, not the role: the list of every job needs only the right to see them', () => {
     expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual(['All jobs']);
     expect(navFor(['approvals.decide']).map((item) => item.label)).toEqual(['Needs you']);
-    expect(navFor(['offers.respond']).map((item) => item.label)).toEqual(['My work', 'Suggested day']);
+    expect(navFor(['offers.respond']).map((item) => item.label)).toEqual(['Work', 'Today']);
+    expect(navFor(['jobs.view_assigned']).map((item) => item.label)).toEqual(['Work', 'Today', 'Messages']);
     expect(navFor(['business.manage']).map((item) => item.label)).toEqual(['The week']);
   });
 });

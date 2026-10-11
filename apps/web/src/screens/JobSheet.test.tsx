@@ -352,7 +352,9 @@ describe('the job sheet', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Test Handyman has finished the work.');
 
     await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
-    expect(calls.find((call) => call.path.endsWith('/messages'))?.body).toMatchObject({
+    expect(
+      calls.find((call) => call.method === 'POST' && call.path.endsWith('/messages'))?.body,
+    ).toMatchObject({
       preset: 'running_late',
     });
 

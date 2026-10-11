@@ -5,7 +5,7 @@
 import type { HandymanPresetId, HandymanThreadView } from '@handy-os/contracts';
 import { Button, Card, Message } from '@handy-os/ui';
 import { useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearch } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
@@ -33,16 +33,17 @@ function withoutBlocked(body: string, explanations: readonly string[]): string {
 }
 
 export function JobMessages({ jobId }: { jobId: string }) {
+  const fromInbox = new URLSearchParams(useSearch()).get('from') === 'messages';
   const thread = useRoute('handymanThread', { jobId });
-  const send = usePost('handymanMessage', { jobId }, ['handymanThread']);
+  const send = usePost('handymanMessage', { jobId }, ['handymanThread', 'handymanInbox']);
   const [draft, setDraft] = useState('');
   const [lastSend, setLastSend] = useState<Send | null>(null);
   const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
   const [stripError, setStripError] = useState<string | null>(null);
 
   const back = (
-    <Link href={`/jobs/${jobId}`} className="hs-tiny">
-      Back
+    <Link href={fromInbox ? '/messages' : `/jobs/${jobId}`} className="hs-tiny">
+      {fromInbox ? 'Back to Messages' : 'Back'}
     </Link>
   );
 

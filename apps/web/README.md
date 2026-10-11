@@ -33,7 +33,17 @@ tracker and the web form:
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
   check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
-- **The handyman's messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
+- **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead
+  assignments, with a signed job photo when available, customer name, job, last message and time.
+  Threads without visible messages are omitted; Handy's replies appear within the job conversation.
+  Needs a reply comes first: the latest received/sent turn is from the customer, arrived since
+  assignment, and the job is still open. Pending sends and opening the conversation do not clear
+  that hint. Everything else
+  follows by newest message. There are no per-handyman read receipts, so no unread badge.
+  The Messages tab counts conversations needing a reply; the Work tab uses the needs-you count above.
+  Missing or failed data and zero counts have no badges. Team conversations, held-message previews
+  and event-only rows stay hidden until their backend exists.
+- **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
   with quick messages and visible labels for unsupported customer attachments. See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
 - **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
@@ -138,7 +148,7 @@ them.
 Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
-and the founder view use slate and amber. The handyman uses the dark shell with Work and Today
+and the founder view use slate and amber. The handyman uses the dark shell with Work, Today and Messages
 bottom tabs and an avatar account sheet containing My work and sign-out; the other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
 [the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component

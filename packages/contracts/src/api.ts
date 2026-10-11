@@ -1042,6 +1042,23 @@ export const HandymanThreadView = z.object({
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 
+/** One existing job thread. Read receipts are unavailable; needsReply is a latest-turn hint. */
+export const HandymanConversation = z.object({
+  jobId: id,
+  customerName: z.string(),
+  title: z.string(),
+  area: z.string().nullable(),
+  photoUrl: z.string().nullable(),
+  lastMessage: ThreadMessage,
+  needsReply: z.boolean(),
+});
+export type HandymanConversation = z.infer<typeof HandymanConversation>;
+
+export const HandymanInboxView = z.object({
+  conversations: z.array(HandymanConversation),
+});
+export type HandymanInboxView = z.infer<typeof HandymanInboxView>;
+
 /** His answer to one offer. Decline is free: the job moves on and nothing is held against him. */
 export const OfferRespondRequest = z.object({
   response: z.enum(['accepted', 'declined']),
@@ -1460,6 +1477,11 @@ export const API_ROUTES = {
     path: '/v1/handyman/work',
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: HandymanWorkView,
+  },
+  handymanInbox: {
+    path: '/v1/handyman/messages',
+    anyOf: ['jobs.view_assigned'],
+    response: HandymanInboxView,
   },
   handymanDay: {
     path: '/v1/handyman/day',

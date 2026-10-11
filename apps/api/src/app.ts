@@ -114,6 +114,7 @@ import { deskHandymen } from './views/handymen';
 import { mountObjectRoutes } from './object-routes';
 import { deskJobs, exceptionsQueue, heldTurn, withReceiptPhotos, type ExceptionSource } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
+import { handymanInbox } from './views/inbox';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
 import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from './views/quotes';
@@ -454,6 +455,9 @@ export function createApp({
     const { jobId } = params;
     return isUuid(jobId) ? jobSheet(scope, principal, jobId, now, photos, requestUrl) : null;
   });
+  serve('handymanInbox', ({ scope, principal, now, requestUrl }) =>
+    handymanInbox(scope, principal.partyId, now, photos, requestUrl),
+  );
   serve('handymanThread', async ({ scope, principal, params, now }) => {
     const { jobId } = params;
     if (!isUuid(jobId)) return null;
