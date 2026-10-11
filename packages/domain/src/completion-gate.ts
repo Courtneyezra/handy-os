@@ -1,9 +1,9 @@
 /**
- * The completion gate. A job is done only when this passes.
+ * The evidence and leftover-report gate. Final completion also requires validateCompletion.
  *
  * COMPLETION_SIGNOFF = 'signature_or_customer_confirmation'. The customer signs, or they confirm
- * (happy, or not happy with a reason). Either one closes the job. `not_happy` still completes; the
- * reason stays on the completion row.
+ * (happy, or not happy with a reason). Either satisfies this local evidence gate. Final validation
+ * holds `not_happy` for Ben; the reason stays on the completion row.
  *
  * Every task needs a before photo and an after photo. A job with no tasks needs one photo of the
  * finished work. The leftover report is answered: nothing to report, or a note of snags, extras or
@@ -12,7 +12,7 @@
  * Pure: no IO, no clock. The caller loads the rows and stores the signature only after this passes.
  */
 
-/** The named rule for how a customer closes a job. */
+/** The legacy evidence gate's accepted sign-off forms. */
 export const COMPLETION_SIGNOFF = 'signature_or_customer_confirmation' as const;
 
 export interface CompletionPhoto {
@@ -46,7 +46,7 @@ export interface CompletionInput {
 const filled = (value: string | null): boolean => typeof value === 'string' && value.trim().length > 0;
 
 /**
- * Whether the job may be marked done. `failures` names what is missing: `photo_before:<taskId>`,
+ * Whether the evidence and leftover report are ready. `failures` names what is missing: `photo_before:<taskId>`,
  * `photo_after:<taskId>`, `photo_finished`, `sign_off`, `sign_off_reason`, `leftover`.
  */
 export function completionGate(input: CompletionInput): { ready: boolean; failures: string[] } {

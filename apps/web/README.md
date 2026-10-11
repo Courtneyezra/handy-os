@@ -193,8 +193,6 @@ problems and requests for a replacement to the same Handy desk. Capacity is chec
 
 V1 evidence: `completed-job-rebooking`, the repeat offer-chain tests and the quote page tests.
 
-The handyman's Finish job tap signs off his work and leaves it awaiting independent customer confirmation
-on the existing quote link. The customer can confirm completion or give a reason for an issue. A thin
-deterministic check of both sign-offs, open exceptions and verified evidence sends the invoice and
-balance payment link on pass; failures appear on Ben's queue. Ben's contractor-pay sign-off is separate
-from customer invoice collection. `apps/api/src/customer-completion.test.ts` proves this lane.
+The handyman's Finish job tap signs off his work; independent customer confirmation uses the existing
+quote link. For validation, invoice collection and separate contractor-pay approval, see
+[the money guide](../../packages/money/README.md#the-balance-invoice).

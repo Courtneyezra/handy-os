@@ -1126,10 +1126,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
-  /**
-   * The customer says a paid job is not right. One complaint for the job, raised again as the same
-   * open row. Before she has paid there is nothing to complain about on this page.
-   */
+  /** Record independent customer sign-off through the quote token before invoice presentation. */
   async function customerCompletion(token: string, request: Request): Promise<Response> {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
       return json(415, { error: 'unsupported_media_type' }, cors);
@@ -1179,6 +1176,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return view(token, false);
   }
 
+  /** A paid-job complaint reuses the job's open complaint row. */
   async function concern(token: string, request: Request): Promise<Response> {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
       return json(415, { error: 'unsupported_media_type' }, cors);

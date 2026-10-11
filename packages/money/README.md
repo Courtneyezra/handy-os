@@ -166,7 +166,9 @@ invoice collection and its stricter opt-out rules are owned by
   photos for each task (or a finished-work photo when there are no tasks). The deterministic thin check
   also holds an unhappy customer verdict for Ben. A failed check raises
   `completion_validation_failed` on his exceptions queue and presents no invoice. Resolving the
-  exception durably queues a recheck using the stored customer confirmation. The customer can also
+  exception durably queues a recheck using the current persisted confirmation under the job lock,
+  without rewriting the customer signature. Ben's queue shows the current failure codes and issue
+  reason from the completion record, rather than the original exception snapshot. The customer can also
   confirm corrected work through the same link. A pass queues durable invoice
   presentation; the customer quote-link route also presents immediately through the same money seam.
   `signOffJob`, contractor paperwork and contractor payouts are not gates for customer invoicing or pay.
