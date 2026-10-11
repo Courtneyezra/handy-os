@@ -23,6 +23,7 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   fixtures = await seedDashboardFixtures(t.db, seeded.first, now);
   await withBusiness(t.db, seeded.first, async (scope) => {
+<<<<<<< HEAD
     // Seed messages use the database clock; keep that history before this conversation.
     const history = await scope.tx
       .select()
@@ -45,6 +46,29 @@ beforeAll(async () => {
           jobId: seeded.first.jobId,
         },
         idempotencyKey: `inbox-history:${turn.id}`,
+=======
+    // Seed history must precede the fixed-clock assignment and subsequent turns.
+    for (const [id, minutesAgo] of [
+      [seeded.first.inboundTurnId, 40],
+      [seeded.first.outboundTurnId, 39],
+    ] as const) {
+      await scope.tx
+        .update(schema.turns)
+        .set({ occurredAt: new Date(now.getTime() - minutesAgo * 60_000) })
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, id)));
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: id,
+        jobId: seeded.first.jobId,
+        payload: {
+          conversationId: seeded.first.conversationId,
+          direction: id === seeded.first.inboundTurnId ? 'inbound' : 'outbound',
+          channel: 'whatsapp',
+          jobId: seeded.first.jobId,
+        },
+        idempotencyKey: `inbox-seed-clock:${id}`,
+>>>>>>> 70743c7 (no-mistakes(ci): Rebased onto latest main and fixed both seeded inbox turn timestamps to use the test’s fixed clock. Reproduced the failure before fixing. VITEST_MAX_WORKERS=2 pnpm check passed: 195 files, 2,486 tests, lint, formatting, typecheck, migrations, eval catalogue, and web build. Provider CI remains pending outer-executor push and rerun; no approval or push performed)
       });
     }
     // Pin the seed's default-now assignment to the same clock as these messages.
