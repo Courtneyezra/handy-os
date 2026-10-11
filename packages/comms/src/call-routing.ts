@@ -7,7 +7,7 @@
 export type InboundLeg = 'assignee' | 'business' | 'text';
 
 export interface InboundNumbers {
-  /** Only a live assignee with an accepted offer on the customer's unambiguous job; otherwise null. */
+  /** Only the shared live assignee of the customer's eligible accepted jobs; otherwise null. */
   assignee: string | null;
   /** The office handset, or null when none is configured. */
   business: string | null;

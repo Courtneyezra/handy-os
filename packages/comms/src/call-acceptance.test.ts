@@ -71,7 +71,10 @@ type Fixture = {
   assignmentId: string;
 };
 
-async function fixture(existing?: Pick<Fixture, 'customerPartyId' | 'phone'>): Promise<Fixture> {
+async function fixture(
+  existing?: Pick<Fixture, 'customerPartyId' | 'phone'>,
+  contractorPartyId = seeded.first.parties.contractor,
+): Promise<Fixture> {
   const phone = existing?.phone ?? `+447700900${serial++}`;
   return withBusiness(t.db, seeded.first, async (scope) => {
     const customerPartyId =
@@ -110,14 +113,14 @@ async function fixture(existing?: Pick<Fixture, 'customerPartyId' | 'phone'>): P
       id: offerId,
       businessId: scope.businessId,
       jobId,
-      contractorPartyId: seeded.first.parties.contractor,
+      contractorPartyId,
       rank: 1,
       offeredAt: NOW,
       expiresAt: new Date(NOW.getTime() + 30 * 60_000),
     });
     await event(scope, 'offer.made', offerId, {
       jobId,
-      contractorPartyId: seeded.first.parties.contractor,
+      contractorPartyId,
       rank: 1,
     });
     return { jobId, offerId, customerPartyId, phone, assignmentId: randomUUID() };
@@ -253,7 +256,7 @@ describe('offer acceptance controls inbound customer calls', () => {
     await finish(wrongContractor.id, 'business');
   });
 
-  it('prefers a sole accepted live job over a newer offer, then goes to Ben if both qualify', async () => {
+  it('prefers accepted work and bridges multiple accepted jobs with the same live handyman', async () => {
     const accepted = await fixture();
     await respond(accepted, 'accepted');
     await assign(accepted);
@@ -264,6 +267,20 @@ describe('offer acceptance controls inbound customer calls', () => {
     await finish(call.id, 'assignee');
     await respond(newer, 'accepted');
     await assign(newer);
+    const shared = await ring(accepted, 'assignee');
+    expect(shared.job_id).toBe(newer.jobId);
+    expect(shared.contractor_party_id).toBe(seeded.first.parties.contractor);
+    await onBridgeAccepted(t.db, seeded.first, shared.id, '1', deps);
+    await finish(shared.id, 'assignee');
+  });
+
+  it('goes to Ben when accepted jobs have different live handymen', async () => {
+    const accepted = await fixture();
+    await respond(accepted, 'accepted');
+    await assign(accepted);
+    const other = await fixture(accepted, seeded.first.parties.operator);
+    await respond(other, 'accepted');
+    await assign(other, other.offerId, seeded.first.parties.operator);
     const ambiguous = await ring(accepted, 'business');
     await finish(ambiguous.id, 'business');
   });

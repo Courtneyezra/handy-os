@@ -23,8 +23,8 @@
  * do-not-contact stops the call and the text. A customer who does not answer a call the handyman
  * placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
  * answer, nothing is sent. The inbound assignee must be the live lead from an accepted offer on
- * the same customer party's open job. Multiple eligible jobs go to Ben. A withheld caller cannot be
- * texted. The whisper never includes a phone number.
+ * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
+ * cannot be texted. The whisper never includes a phone number.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -1543,7 +1543,8 @@ export async function beginInboundCall(
           .orderBy(desc(jobs.createdAt), desc(jobs.id))
       : [];
     const acceptedJobs = customerJobs.filter((candidate) => candidate.acceptedContractorPartyId);
-    const unambiguous = acceptedJobs.length === 1;
+    const unambiguous =
+      new Set(acceptedJobs.map((candidate) => candidate.acceptedContractorPartyId)).size === 1;
     const job = unambiguous ? acceptedJobs[0] : customerJobs[0];
     const priorLead = unambiguous && job ? job.acceptedContractorPartyId : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
