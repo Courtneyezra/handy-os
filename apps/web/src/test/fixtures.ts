@@ -74,6 +74,8 @@ export const handymanQuote = (jobId: string, over: Partial<HandymanQuoteView> = 
     {
       lineKey: 'line_1',
       description: 'Replace the tap cartridge',
+      assumptions: ['The isolation valve works'],
+      notIncluded: ['A new tap'],
       minutes: 45,
       aiMinutes: 45,
       stepMinutes: 15,
