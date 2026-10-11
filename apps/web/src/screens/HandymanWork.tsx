@@ -200,13 +200,9 @@ export function HandymanWork() {
     <div className="hs-stack">
       <PageTitle
         title="My work"
-        about={
-          needYou
-            ? `${needYou} need you${todayBooking ? ` · today, ${todayBooking.title.toLowerCase()}` : ''}`
-            : expired
-              ? 'That offer has moved on.'
-              : 'No offers waiting.'
-        }
+        about={`${
+          needYou ? `${needYou} need you` : expired ? 'That offer has moved on.' : 'No offers waiting.'
+        }${todayBooking ? ` · today, ${todayBooking.title.toLowerCase()}` : ''}`}
       />
       {expired && <p role="status">This has gone to the next handyman.</p>}
       {nothing ? (

@@ -371,6 +371,45 @@ describe('GET /v1/handyman/work', () => {
     expect(ids(second).filter((id) => ids(first).includes(id))).toEqual([]);
     expect(second.offers[0]?.offerId).toBe(fixtures.second.openOfferId);
   });
+  it('uses the first readable customer photo after unreadable photos on offered and assigned jobs', async () => {
+    const jobIds = [fixtures.first.jobs.doors, fixtures.first.jobs.grout];
+    for (const jobId of jobIds) {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        for (let n = 0; n < 2; n++) {
+          const id = randomUUID();
+          const storageKey = `tests/${jobId}/${id}`;
+          await files.put(storageKey, new Uint8Array([n + 1]), 'image/jpeg');
+          await scope.tx.insert(schema.documents).values({
+            id,
+            businessId: scope.businessId,
+            jobId,
+            kind: 'customer_photo',
+            storageKey,
+            durability: 'stored',
+            retentionClass: 'job_record',
+            createdAt: new Date(Date.now() + 60_000 + n * 1000),
+          });
+          await appendEvent(scope, {
+            type: 'document.recorded',
+            subjectId: id,
+            actor: systemActor('test'),
+            payload: { kind: 'customer_photo' },
+            idempotencyKey: `photo:${id}`,
+          });
+        }
+      });
+    }
+    const work = await read('handymanWork', { as: 'handyman' });
+    for (const jobId of jobIds) {
+      const card = [...work.offers.map((offer) => offer.job), ...work.quoted].find(
+        (job) => job.jobId === jobId,
+      );
+      expect(card?.thumbnailUrl).toMatch(/^https:\/\/api\.handy-os\.example\.invalid\/object-reads\//);
+      const response = await createApp({ auth, photos: files }).request(card!.thumbnailUrl!);
+      expect(response.status).toBe(200);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1]));
+    }
+  });
 });
 
 describe('GET /v1/jobs/:jobId', () => {

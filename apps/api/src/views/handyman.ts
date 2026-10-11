@@ -121,11 +121,11 @@ export async function handymanWork(
         )
         .orderBy(asc(documents.createdAt))
     : [];
-  const thumbnails = new Map<string, string | null>();
+  const thumbnails = new Map<string, string>();
   for (const picture of pictureRows) {
     if (!picture.jobId || thumbnails.has(picture.jobId)) continue;
     const signed = photos ? await signDocumentRead(photos, picture) : null;
-    thumbnails.set(picture.jobId, signed && requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed);
+    if (signed) thumbnails.set(picture.jobId, requestUrl ? absoluteObjectUrl(requestUrl, signed) : signed);
   }
   for (const [jobId, record] of records) {
     record.card.thumbnailUrl = thumbnails.get(jobId) ?? null;

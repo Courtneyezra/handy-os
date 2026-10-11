@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { assigned, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
+import { ukDayOf } from '../quote/format';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
 const section = (name: string) => screen.getByRole('region', { name });
@@ -12,6 +13,25 @@ const work = (over: Partial<Parameters<typeof answer<'handymanWork'>>[1]> = {}) 
   answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [], ...over });
 
 describe('the handyman’s work', () => {
+  it.each([
+    ['nothing waiting', [], [], 'No offers waiting.'],
+    ['expired offer', [offerCard(1, { expiresAt: minutesAgo(1) })], [], 'That offer has moved on.'],
+    ['open offer', [offerCard(1)], [], '1 need you'],
+    ['quote to check', [], [assigned(2)], '1 need you'],
+  ] as const)('keeps today’s booking in the glance line with %s', async (_label, offers, toApprove, lead) => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          offers: [...offers],
+          toApprove: [...toApprove],
+          booked: [assigned(4, { title: 'Fit a worktop', bookingDay: ukDayOf(new Date()) })],
+        }),
+      },
+    });
+    expect(await screen.findByText(`${lead} · today, fit a worktop`)).toBeInTheDocument();
+  });
+
   it('groups offers, quotes to check and booked jobs, and each card opens the job page', async () => {
     const offer = offerCard(1, {
       job: job(1, {
