@@ -75,23 +75,23 @@ export function AssignedRow({
   href?: string;
   state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed';
 }) {
+  const today = todayUK();
+  const isToday = job.bookingDays?.includes(today) ?? false;
+  const displayDay = isToday ? today : job.bookingDay;
   return (
     <li className="hs-stack">
       <Link href={href} className="hs-work-link">
         <WorkCard>
-          {state === 'booked' && job.bookingDay ? (
-            <span
-              className={`hs-work-date${job.bookingDay === todayUK() ? ' today' : ''}`}
-              aria-label={job.bookingDay}
-            >
+          {state === 'booked' && displayDay ? (
+            <span className={`hs-work-date${isToday ? ' today' : ''}`} aria-label={displayDay}>
               <b>
-                {job.bookingDay === todayUK()
+                {isToday
                   ? 'Today'
                   : new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(
-                      new Date(`${job.bookingDay}T12:00:00Z`),
+                      new Date(`${displayDay}T12:00:00Z`),
                     )}
               </b>
-              <span>{new Date(`${job.bookingDay}T12:00:00Z`).getUTCDate()}</span>
+              <span>{new Date(`${displayDay}T12:00:00Z`).getUTCDate()}</span>
             </span>
           ) : job.thumbnailUrl ? (
             <img className="hs-work-thumb" src={job.thumbnailUrl} alt="" />
@@ -186,7 +186,7 @@ export function HandymanWork() {
   const sortedBooked = [...booked].sort((a, b) =>
     (a.bookingDay ?? '9999-12-31').localeCompare(b.bookingDay ?? '9999-12-31'),
   );
-  const todayBooking = sortedBooked.find((job) => job.bookingDay === todayUK());
+  const todayBooking = sortedBooked.find((job) => job.bookingDays?.includes(todayUK()));
   const needYou = open.length + toApprove.length;
   const nothing =
     !open.length &&

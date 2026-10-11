@@ -410,6 +410,17 @@ describe('GET /v1/handyman/work', () => {
       expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1]));
     }
   });
+  it('preserves the actual nonconsecutive booking days on assigned cards', async () => {
+    const { jobId } = await freshDraft();
+    const days = ['2026-10-13', '2026-10-15'];
+    await bookDraft(jobId, days);
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.toApprove.find((job) => job.jobId === jobId)).toMatchObject({
+      bookingDay: days[0],
+      bookingDays: days,
+      bookingSlot: 'am',
+    });
+  });
 });
 
 describe('GET /v1/jobs/:jobId', () => {
@@ -1596,10 +1607,10 @@ async function storeJobFile(
 }
 
 /** A confirmed place, so a before or after photo is allowed on a draft that is not booked yet. */
-async function bookDraft(jobId: string) {
+async function bookDraft(jobId: string, days = ['2026-10-08']) {
   await withBusiness(t.db, seeded.first, async (scope) => {
     const id = randomUUID();
-    const day = '2026-10-08';
+    const day = days[0]!;
     const holdExpiresAt = new Date(NOW.getTime() + 20 * 60_000);
     await scope.tx.insert(schema.bookings).values({
       id,
@@ -1608,9 +1619,9 @@ async function bookDraft(jobId: string) {
       contractorPartyId: seeded.first.parties.contractor,
       status: 'confirmed',
       slot: 'am',
-      days: [day],
+      days,
       firstDay: day,
-      lastDay: day,
+      lastDay: days.at(-1)!,
       minutes: 60,
       heldBy: systemActor('test'),
       heldAt: NOW,
@@ -1625,7 +1636,7 @@ async function bookDraft(jobId: string) {
         contractorPartyId: seeded.first.parties.contractor,
         day,
         slot: 'am',
-        days: 1,
+        days: days.length,
       },
       idempotencyKey: `test:booking.confirmed:${id}`,
       jobId,

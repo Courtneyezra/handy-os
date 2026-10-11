@@ -161,6 +161,7 @@ export const AssignedJobCard = JobCard.extend({
   pay: JobPayView.optional(),
   /** The confirmed booking shown on the Work card. */
   bookingDay: z.iso.date().optional(),
+  bookingDays: z.array(z.iso.date()).optional(),
   bookingSlot: z.enum(DIARY_SLOTS).optional(),
 });
 export type AssignedJobCard = z.infer<typeof AssignedJobCard>;

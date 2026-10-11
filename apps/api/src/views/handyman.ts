@@ -176,7 +176,7 @@ export async function handymanWork(
   );
   const confirmed = held.length
     ? await scope.tx
-        .select({ jobId: bookings.jobId, day: bookings.firstDay, slot: bookings.slot })
+        .select({ jobId: bookings.jobId, day: bookings.firstDay, days: bookings.days, slot: bookings.slot })
         .from(bookings)
         .where(
           and(
@@ -203,6 +203,7 @@ export async function handymanWork(
       ...(bookingByJob.has(assignment.jobId)
         ? {
             bookingDay: bookingByJob.get(assignment.jobId)!.day,
+            bookingDays: bookingByJob.get(assignment.jobId)!.days,
             bookingSlot: bookingByJob.get(assignment.jobId)!.slot,
           }
         : {}),

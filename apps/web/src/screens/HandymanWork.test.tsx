@@ -25,12 +25,57 @@ describe('the handyman’s work', () => {
         ...work({
           offers: [...offers],
           toApprove: [...toApprove],
-          booked: [assigned(4, { title: 'Fit a worktop', bookingDay: ukDayOf(new Date()) })],
+          booked: [
+            assigned(4, {
+              title: 'Fit a worktop',
+              bookingDay: ukDayOf(new Date()),
+              bookingDays: [ukDayOf(new Date())],
+            }),
+          ],
         }),
       },
     });
     expect(await screen.findByText(`${lead} · today, fit a worktop`)).toBeInTheDocument();
   });
+
+  it.each([true, false])(
+    'uses booked-day membership for the glance and date badge (working today: %s)',
+    async (workingToday) => {
+      const today = ukDayOf(new Date());
+      const date = new Date(`${today}T12:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - 1);
+      const firstDay = ukDayOf(date);
+      date.setUTCDate(date.getUTCDate() + 2);
+      const lastDay = ukDayOf(date);
+      renderApp({
+        answers: {
+          ...ME,
+          ...work({
+            booked: [
+              assigned(4, {
+                title: 'Fit a worktop',
+                bookingDay: firstDay,
+                bookingDays: workingToday ? [firstDay, today, lastDay] : [firstDay, lastDay],
+              }),
+            ],
+          }),
+        },
+      });
+      await screen.findByRole('region', { name: 'Booked' });
+      const card = within(section('Booked')).getByRole('link');
+      const badge = within(card).getByLabelText(workingToday ? today : firstDay);
+      if (workingToday) {
+        expect(screen.getByText('No offers waiting. · today, fit a worktop')).toBeInTheDocument();
+        expect(badge).toHaveTextContent('Today');
+        expect(badge).toHaveTextContent(String(new Date(`${today}T12:00:00Z`).getUTCDate()));
+        expect(badge).toHaveClass('today');
+      } else {
+        expect(screen.getByText('No offers waiting.')).toBeInTheDocument();
+        expect(badge).not.toHaveTextContent('Today');
+        expect(badge).not.toHaveClass('today');
+      }
+    },
+  );
 
   it('groups offers, quotes to check and booked jobs, and each card opens the job page', async () => {
     const offer = offerCard(1, {
