@@ -216,16 +216,23 @@ const QUIET_KINDS = new Set(['short_pause', 'promise_of_more', 'not_ready']);
  * mention is decided, so no photo is asked for ahead of an offer still to come (CF13).
  */
 export function offerableConversation(file: CaseFile, party: Party, turn: Turn): boolean {
+  return !file.callOffer && callFirstConversation(file, party, turn);
+}
+
+export function callFirstConversation(file: CaseFile, party: Party, turn: Turn): boolean {
   if (file.intent !== 'quote_request') return false;
   // Nothing sent, accepted or booked on it: a quote Quoting has drafted for Ben to price is not one the customer has.
   if (file.stage !== 'first_contact' && file.stage !== 'scoping' && file.stage !== 'ready') return false;
   if (file.job.bookingRef) return false;
-  return callOfferableParty(file, party, turn);
+  return callFirstParty(file, party, turn);
 }
 
 /** Whether this customer may be offered a call on this turn at all: no offer yet, WhatsApp or SMS, and none of 259's or the text preference's bars. */
 export function callOfferableParty(file: CaseFile, party: Party, turn: Turn): boolean {
-  if (file.callOffer) return false;
+  return !file.callOffer && callFirstParty(file, party, turn);
+}
+
+function callFirstParty(file: CaseFile, party: Party, turn: Turn): boolean {
   if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return false;
   return !party.prefersText && !hasRung(file, party) && party.role !== 'internal';
 }

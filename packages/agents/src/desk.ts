@@ -67,7 +67,7 @@ import {
   callOfferLine,
   asksIfRealPerson,
   callOfferableParty,
-  offerableConversation,
+  callFirstConversation,
   emergencyCallNeeded,
   emergencySafetyAdvice,
   realPersonLineText,
@@ -1257,9 +1257,9 @@ export class Desk implements DeskLike {
     // unexpectedly before the customer chooses now or a slot.
     if (
       offerDeps &&
-      offerableConversation(file, party, turn) &&
+      callFirstConversation(file, party, turn) &&
       !route.exceptions.some((exception) => FIXED_LINE_ONLY.has(exception)) &&
-      (asksForCall(turn.body) || emergencyCallNeeded(turn.body))
+      (emergencyCallNeeded(turn.body) || (!file.callOffer && asksForCall(turn.body)))
     ) {
       if (emergencyCallNeeded(turn.body)) {
         const rung = offerDeps.acts
@@ -1268,7 +1268,8 @@ export class Desk implements DeskLike {
               .catch((error: unknown) => ({ ok: false as const, detail: messageOf(error) }))
           : { ok: false as const, detail: 'No call bridge' };
         if (rung.ok) {
-          recordOffer(file, { at: this.now(), turnId: null, nowOffered: true, slots: [] });
+          if (!file.callOffer)
+            recordOffer(file, { at: this.now(), turnId: null, nowOffered: true, slots: [] });
           recordRungNow(file.callOffer!, this.now(), rung.bridgeId, turn.id);
           return this.offerLineAlone(
             file,

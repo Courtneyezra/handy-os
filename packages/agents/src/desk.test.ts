@@ -599,6 +599,60 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(second.file.ledger.find((l) => l.subject === 'postcode')?.askedAt ?? null).toBeNull();
   });
 
+  it.each(['offered', 'declined', 'taken'] as const)(
+    'bridges an emergency after a %s call offer without losing its history',
+    async (state) => {
+      const rings: string[] = [];
+      const door = offerDoor({
+        callOffer: callFirst({
+          ringNow: async (_file, key) => {
+            rings.push(key);
+            return { ok: true, bridgeId: 'emergency-bridge' };
+          },
+        }),
+      });
+      await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+      const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+      const offer = second.file.callOffer!;
+      offer.state = state;
+      const history = [...offer.history];
+      const third = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Water is pouring out and I cannot stop it.',
+      });
+
+      expect(rings).toHaveLength(1);
+      expect(third.file.callOffer).toBe(offer);
+      expect(third.file.callOffer).toMatchObject({
+        state: 'taken',
+        takenAs: 'now',
+        bridgeId: 'emergency-bridge',
+      });
+      expect(offer.history.slice(0, history.length)).toEqual(history);
+      expect(third.result.delivered).toBe(true);
+      expect(third.received.join(' ')).toMatch(/stopcock/);
+      expect(third.result.note).toBe('emergency bridged to Ben');
+    },
+  );
+
+  it('holds an emergency after a standing offer when Ben cannot be bridged', async () => {
+    const door = offerDoor();
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const offer = second.file.callOffer!;
+    const third = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring out and I cannot stop it.',
+    });
+
+    expect(third.file.callOffer).toBe(offer);
+    expect(offer.state).toBe('offered');
+    expect(
+      third.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
+    ).toBe(true);
+    expect(third.received.join(' ')).toMatch(/stopcock.*Ben needs to pick this up/);
+  });
+
   it('waits while the customer is still listing what they want done', async () => {
     const door = offerDoor({
       models: {
