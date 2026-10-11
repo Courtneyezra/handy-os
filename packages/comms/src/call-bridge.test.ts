@@ -1444,7 +1444,7 @@ describe('an inbound call to the business number', () => {
     }
   });
 
-  it('follows the customer’s newest open job, and another business’s bridge is invisible', async () => {
+  it('prefers the accepted live job over a newer enquiry, and another business’s bridge is invisible', async () => {
     const hangup = await onInboundDialEnded(
       t.db,
       seeded.first,
@@ -1495,12 +1495,22 @@ describe('an inbound call to the business number', () => {
       { callSid, from: business().customerPhone, to: business().businessPhone },
       deps(),
     );
-    expect(twiml).not.toContain('<Dial');
-    expect(twiml).toContain('sent you a text');
-    const [bridge] = await t.admin<{ status: string; contractor_party_id: string | null }>(
-      `select status, contractor_party_id from bridge_calls where parent_call_sid = $1`,
+    expect(twiml).toContain(business().contractorPhone);
+    const [bridge] = await t.admin<{ id: string; status: string; contractor_party_id: string | null }>(
+      `select id, status, contractor_party_id from bridge_calls where parent_call_sid = $1`,
       [callSid],
     );
-    expect(bridge).toEqual({ status: 'missed', contractor_party_id: null });
+    expect(bridge).toMatchObject({
+      status: 'ringing_assignee',
+      contractor_party_id: business().parties.contractor,
+    });
+    await onInboundDialEnded(
+      t.db,
+      business(),
+      bridge!.id,
+      'assignee',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+      deps(),
+    );
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Where an inbound call goes next. Pure: the assignee, then the business handset, then the one
+ * Where an inbound call goes next. Pure: the eligible assignee, then Ben's handset, then the one
  * text. A number that is missing, or that is the business number the customer already dialled, is
  * not a leg.
  */
@@ -7,7 +7,7 @@
 export type InboundLeg = 'assignee' | 'business' | 'text';
 
 export interface InboundNumbers {
-  /** The assigned handyman's number, or null when there is nobody to ring. */
+  /** Only a live assignee with an accepted offer on the customer's unambiguous job; otherwise null. */
   assignee: string | null;
   /** The office handset, or null when none is configured. */
   business: string | null;
