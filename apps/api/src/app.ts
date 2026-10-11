@@ -98,7 +98,6 @@ import { authenticateRequest, unauthenticated, type Auth } from './auth';
 import {
   commandFailure,
   postComplete,
-  postCustomerCompletion,
   postExtraAccept,
   postExtraDecline,
   postExtraWork,
@@ -764,7 +763,6 @@ export function createApp({
   };
   const command = (
     key:
-      | 'customerCompletion'
       | 'jobProgress'
       | 'jobComplete'
       | 'jobExtraWork'
@@ -841,9 +839,6 @@ export function createApp({
       throw error;
     }
   });
-  command('customerCompletion', (principal, jobId, request) =>
-    postCustomerCompletion(commands, principal, jobId, request),
-  );
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
   command('jobExtraWorkAccept', (principal, jobId, request) =>

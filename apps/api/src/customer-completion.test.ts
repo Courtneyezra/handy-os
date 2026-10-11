@@ -57,25 +57,19 @@ async function fixture() {
   const providers = createFakeProviders(quoted.jobId);
   const notices = { providers, now: () => NOW };
   const identities: Record<string, AuthIdentity> = {};
-  for (const [name, partyId] of [
-    ['handyman', handyman],
-    ['customer', business.parties.customer],
-    ['other', business.parties.owner],
-  ]) {
-    identities[name!] = {
+  identities.handyman = {
+    provider: 'clerk',
+    subject: `completion:${quoted.jobId}:handyman`,
+    expiresAt: new Date(NOW.getTime() + 3_600_000),
+  };
+  await withBusiness(t.db, business, (scope) =>
+    linkLogin(scope, {
+      partyId: handyman,
       provider: 'clerk',
-      subject: `completion:${quoted.jobId}:${name}`,
-      expiresAt: new Date(NOW.getTime() + 3_600_000),
-    };
-    await withBusiness(t.db, business, (scope) =>
-      linkLogin(scope, {
-        partyId: partyId!,
-        provider: 'clerk',
-        subject: `completion:${quoted.jobId}:${name}`,
-        by: TEST,
-      }),
-    );
-  }
+      subject: identities.handyman!.subject,
+      by: TEST,
+    }),
+  );
   identities.operator = {
     provider: 'clerk',
     subject: business.operatorLogin.subject,
@@ -98,19 +92,19 @@ async function fixture() {
       webBaseUrl: 'https://app.example.invalid',
     },
   });
-  const post = (path: string, body: unknown, as?: string, businessId = business.businessId) =>
+  const post = (path: string, body: unknown, as?: string) =>
     app.request(`${API}${path}`, {
       method: 'POST',
       body: JSON.stringify(body),
       headers: {
         'content-type': 'application/json',
-        ...(as ? { authorization: `Bearer ${as}`, [BUSINESS_HEADER]: businessId } : {}),
+        ...(as ? { authorization: `Bearer ${as}`, [BUSINESS_HEADER]: business.businessId } : {}),
       },
     });
   const publicPost = (route: keyof typeof QUOTE_PAGE_ROUTES, body: unknown) =>
     post(QUOTE_PAGE_ROUTES[route].replace(':token', quoted.token), body);
-  const command = (route: keyof typeof API_ROUTES, body: unknown, as = 'handyman', businessId?: string) =>
-    post(API_ROUTES[route].path.replace(':jobId', quoted.jobId), body, as, businessId);
+  const command = (route: keyof typeof API_ROUTES, body: unknown) =>
+    post(API_ROUTES[route].path.replace(':jobId', quoted.jobId), body, 'handyman');
   const webhook = async (reference: string) => {
     const delivery = payments.webhookFor(reference, SECRET, NOW);
     return app.request(`${API}/webhooks/payments/${business.businessId}`, {
@@ -196,13 +190,6 @@ it('requires independent customer confirmation, sends the invoice without Ben an
       { provider: f.payments, pdf: { documents: f.documents, publicBaseUrl: API }, deliver: async () => {} },
     ),
   ).rejects.toThrow('both completion sign-offs');
-  expect((await f.command('customerCompletion', { verdict: 'happy' }, 'handyman')).status).toBe(404);
-  expect((await f.command('customerCompletion', { verdict: 'happy' }, 'other')).status).toBe(404);
-  expect(
-    (await f.command('customerCompletion', { verdict: 'happy' }, 'customer', businesses.second.businessId))
-      .status,
-  ).toBe(401);
-  expect((await f.command('customerCompletion', { verdict: 'happy' }, 'customer')).status).toBe(200);
   const response = await f.publicPost('completion', { verdict: 'happy' });
   expect(response.status).toBe(200);
   const page = QuotePageView.parse(await response.json());

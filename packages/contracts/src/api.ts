@@ -1730,13 +1730,6 @@ export const API_ROUTES = {
     body: ManualPayoutRequest,
     response: DeskJobMoneyView,
   },
-  customerCompletion: {
-    path: '/v1/jobs/:jobId/customer-completion',
-    method: 'POST',
-    anyOf: [],
-    body: CustomerCompletionRequest,
-    response: z.object({ status: z.enum(['passed', 'failed']) }),
-  },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',
     method: 'POST',

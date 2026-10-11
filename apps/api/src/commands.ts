@@ -4,7 +4,6 @@
  */
 import type { GateDeps } from '@handy-os/comms';
 import {
-  CustomerCompletionRequest,
   ExtraWorkAnswerRequest,
   ExtraWorkRequest,
   isUuid,
@@ -17,7 +16,6 @@ import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { type InvoicePdfDelivery, type PaymentProvider, TotalBelowPaidError } from '@handy-os/money';
 import {
-  confirmCustomerCompletion,
   acceptExtraWork,
   completeJob,
   confirmJobFile,
@@ -250,20 +248,5 @@ export async function postExtraDecline(
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, ...(await answered(request)) },
     deps.notices,
-  );
-}
-
-export async function postCustomerCompletion(
-  deps: CommandDeps,
-  principal: Principal,
-  jobId: string,
-  request: Request,
-) {
-  const parsed = CustomerCompletionRequest.parse(await body(request));
-  return confirmCustomerCompletion(
-    deps.db,
-    principal,
-    { ...parsed, jobId: jobOf(jobId), byPartyId: principal.partyId },
-    deps.photos,
   );
 }
