@@ -71,6 +71,8 @@ export type MeView = z.infer<typeof MeView>;
 /** A job in a list: enough to recognise it, never the door it is behind or who lives there. */
 export const JobCard = z.object({
   customerTimeframe: CustomerTimeframe.optional(),
+  /** A signed customer photo for a compact work card, when one can be read. */
+  thumbnailUrl: z.string().nullable().optional(),
   jobId: id,
   title: z.string(),
   stage: z.enum(JOB_STAGES),
@@ -157,6 +159,9 @@ export const AssignedJobCard = JobCard.extend({
   customerName: z.string(),
   assignedAt: at,
   pay: JobPayView.optional(),
+  /** The confirmed booking shown on the Work card. */
+  bookingDay: z.iso.date().optional(),
+  bookingSlot: z.enum(DIARY_SLOTS).optional(),
 });
 export type AssignedJobCard = z.infer<typeof AssignedJobCard>;
 
@@ -170,6 +175,8 @@ export const HandymanWorkView = z.object({
   quoted: z.array(AssignedJobCard),
   /** His jobs the customer has accepted, up to the work being signed off. */
   booked: z.array(AssignedJobCard),
+  /** Jobs whose work is done and is being checked before payment. */
+  verifying: z.array(AssignedJobCard).optional(),
   completed: z.array(AssignedJobCard).optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;

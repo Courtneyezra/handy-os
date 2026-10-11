@@ -12,10 +12,11 @@ import { useNow } from '../lib/clock';
 import { plural, workWords } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { JobFacts } from './JobFacts';
+import { ukDayOf } from '../quote/format';
 import { secondsLeft } from './JobOffer';
 
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
+const todayUK = (): string => ukDayOf(new Date());
 
 /** The clock as words: "24 min left", or that it waits for the morning. No ring, no movement. */
 export function clockWords(offer: OfferCard, now: Date): string {
@@ -29,6 +30,7 @@ function OfferRow({ offer, now }: { offer: OfferCard; now: Date }) {
     <li className="hs-stack">
       <Link href={jobHref(job.jobId)} className="hs-work-link">
         <WorkCard offer>
+          {job.thumbnailUrl && <img className="hs-work-thumb" src={job.thumbnailUrl} alt="" />}
           <div className="hs-work-main">
             <h3 className="hs-work-title" title={job.title}>
               {job.title}
@@ -66,24 +68,70 @@ export function AssignedRow({
   job,
   actions,
   href = jobHref(job.jobId),
+  state,
 }: {
   job: AssignedJobCard;
   actions?: ReactNode;
   href?: string;
+  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed';
 }) {
   return (
     <li className="hs-stack">
       <Link href={href} className="hs-work-link">
         <WorkCard>
+          {state === 'booked' && job.bookingDay ? (
+            <span
+              className={`hs-work-date${job.bookingDay === todayUK() ? ' today' : ''}`}
+              aria-label={job.bookingDay}
+            >
+              <b>
+                {job.bookingDay === todayUK()
+                  ? 'Today'
+                  : new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(
+                      new Date(`${job.bookingDay}T12:00:00Z`),
+                    )}
+              </b>
+              <span>{new Date(`${job.bookingDay}T12:00:00Z`).getUTCDate()}</span>
+            </span>
+          ) : job.thumbnailUrl ? (
+            <img className="hs-work-thumb" src={job.thumbnailUrl} alt="" />
+          ) : null}
           <div className="hs-work-main">
             <h3 className="hs-work-title">{job.title}</h3>
-            <p className="hs-tiny hs-mut">For {job.customerName}</p>
-            <JobFacts job={job} />
-            {job.pay && (
+            {state === 'check' && <p className="hs-tiny hs-mut">Ready for your check</p>}
+            {state === 'customer' &&
+              (job.pay?.approvedPayPence !== null && job.pay?.approvedPayPence !== undefined ? (
+                <p className="hs-tiny hs-mut">
+                  Quote sent · about {formatPence(job.pay.approvedPayPence)} for you
+                </p>
+              ) : (
+                <p className="hs-tiny hs-mut">Quote sent</p>
+              ))}
+            {state === 'booked' && (
+              <p className="hs-tiny hs-mut">
+                {job.bookingSlot === 'am'
+                  ? 'Morning'
+                  : job.bookingSlot === 'pm'
+                    ? 'Afternoon'
+                    : job.bookingSlot === 'full_day'
+                      ? 'All day'
+                      : 'Booking time to be confirmed'}
+                {job.area ? ` · ${job.area}` : ''}
+              </p>
+            )}
+            {(state === 'booked' || state === 'verifying' || state === 'completed') && job.pay && (
               <p>
                 Owed {formatPence(job.pay.owedPence)} · Paid {formatPence(job.pay.paidPence)}
               </p>
             )}
+            {state === 'booked' &&
+              job.pay?.approvedPayPence !== null &&
+              job.pay?.approvedPayPence !== undefined && (
+                <p className="hs-work-status good">
+                  About {formatPence(job.pay.approvedPayPence)} · deposit paid
+                </p>
+              )}
+            {state === 'verifying' && <p className="hs-work-status good">Done · payment being checked</p>}
             {job.pay?.status === 'awaiting_sign_off' && (
               <Muted>Awaiting sign-off; tax is worked out then.</Muted>
             )}
@@ -102,18 +150,20 @@ function AssignedList({
   title,
   none,
   jobs,
+  state,
 }: {
   title: string;
   about: string;
   none: string;
   jobs: AssignedJobCard[];
+  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed';
 }) {
   return (
     <WorkGroup title={title} count={jobs.length} hot={title === 'Quotes to check'}>
       {jobs.length ? (
         <ul className="hs-stack">
           {jobs.map((job) => (
-            <AssignedRow key={job.jobId} job={job} />
+            <AssignedRow key={job.jobId} job={job} state={state} />
           ))}
         </ul>
       ) : (
@@ -129,18 +179,29 @@ export function HandymanWork() {
 
   if (work.isPending) return <Loading label="Loading your work" />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
-  const { offers, toApprove, quoted, booked, completed = [] } = work.data;
+  const { offers, toApprove, quoted, booked, verifying = [], completed = [] } = work.data;
   const open = offers.filter((offer) => new Date(offer.expiresAt).getTime() > now.getTime());
   const expired = offers.length > open.length;
-  const nothing = !open.length && !toApprove.length && !quoted.length && !booked.length && !completed.length;
+  const sortedBooked = [...booked].sort((a, b) =>
+    (a.bookingDay ?? '9999-12-31').localeCompare(b.bookingDay ?? '9999-12-31'),
+  );
+  const todayBooking = sortedBooked.find((job) => job.bookingDay === todayUK());
+  const needYou = open.length + toApprove.length;
+  const nothing =
+    !open.length &&
+    !toApprove.length &&
+    !quoted.length &&
+    !booked.length &&
+    !verifying.length &&
+    !completed.length;
 
   return (
     <div className="hs-stack">
       <PageTitle
         title="My work"
         about={
-          open.length + toApprove.length
-            ? `${open.length + toApprove.length} need you`
+          needYou
+            ? `${needYou} need you${todayBooking ? ` · today, ${todayBooking.title.toLowerCase()}` : ''}`
             : expired
               ? 'That offer has moved on.'
               : 'No offers waiting.'
@@ -170,18 +231,41 @@ export function HandymanWork() {
             about="The quote is yours to check"
             none="Nothing to approve."
             jobs={toApprove}
+            state="check"
           />
           {quoted.length > 0 && (
-            <AssignedList title="With the customer" about="Quoted, waiting for a yes" none="" jobs={quoted} />
+            <AssignedList
+              title="With the customer"
+              about="Quoted, waiting for a yes"
+              none=""
+              jobs={quoted}
+              state="customer"
+            />
           )}
           <AssignedList
             title="Booked"
             about="Accepted by the customer"
             none="Nothing booked yet."
-            jobs={booked}
+            jobs={sortedBooked}
+            state="booked"
           />
+          {verifying.length > 0 && (
+            <AssignedList
+              title="Done · being paid"
+              about="Finished work awaiting sign-off"
+              none=""
+              jobs={verifying}
+              state="verifying"
+            />
+          )}
           {completed.length > 0 && (
-            <AssignedList title="Finished work" about="Your pay on each job" none="" jobs={completed} />
+            <AssignedList
+              title="Finished work"
+              about="Your pay on each job"
+              none=""
+              jobs={completed}
+              state="completed"
+            />
           )}
         </>
       )}

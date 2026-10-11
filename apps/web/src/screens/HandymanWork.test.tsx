@@ -55,6 +55,7 @@ describe('the handyman’s work', () => {
       'href',
       `/jobs/${quoted.jobId}`,
     );
+    expect(section('With the customer')).toHaveTextContent('Quote sent');
   });
 
   it('keeps completed work visible with owed and paid amounts', async () => {
@@ -74,6 +75,48 @@ describe('the handyman’s work', () => {
     const region = await screen.findByRole('region', { name: 'Finished work' });
     expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
     expect(within(region).getByRole('link')).toHaveAttribute('href', `/jobs/${finished.jobId}`);
+  });
+
+  it('shows card thumbnails, sorts booked work by day, and separates work being checked for payment', async () => {
+    const earlier = assigned(4, {
+      title: 'Earlier booking',
+      bookingDay: '2026-10-13',
+      bookingSlot: 'am',
+      thumbnailUrl: '/earlier.jpg',
+      stage: 'scheduled',
+    });
+    const later = assigned(5, {
+      title: 'Later booking',
+      bookingDay: '2026-10-18',
+      bookingSlot: 'pm',
+      stage: 'scheduled',
+    });
+    const verifying = assigned(6, { title: 'Payment check', stage: 'verifying' });
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          offers: [offerCard(1, { job: job(1, { thumbnailUrl: '/offer.jpg' }) })],
+          toApprove: [assigned(2, { title: 'Quote check', thumbnailUrl: '/quote.jpg' })],
+          booked: [later, earlier],
+          verifying: [verifying],
+        }),
+      },
+    });
+
+    const offers = within(await screen.findByRole('region', { name: 'New offers' }));
+    expect(offers.getByRole('link').querySelector('img')).toHaveAttribute('src', '/offer.jpg');
+    const quotes = within(section('Quotes to check'));
+    expect(quotes.getByRole('link').querySelector('img')).toHaveAttribute('src', '/quote.jpg');
+    const booked = within(section('Booked'));
+    expect(booked.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      expect.stringContaining('Earlier booking'),
+      expect.stringContaining('Later booking'),
+    ]);
+    expect(booked.getByRole('link', { name: /Earlier booking/ })).toHaveTextContent(
+      'Morning · Nottingham NG2',
+    );
+    expect(within(section('Done · being paid')).getByRole('link')).toHaveTextContent('Payment check');
   });
 
   it('shows a paused priced offer while its clock waits for the morning', async () => {
@@ -149,7 +192,7 @@ describe('the handyman’s work', () => {
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     const toCheck = within(section('Quotes to check')).getByRole('listitem');
     expect(toCheck).toHaveTextContent('Fix the dripping kitchen tap');
-    expect(toCheck).toHaveTextContent('For Test Customer');
+    expect(toCheck).toHaveTextContent('Ready for your check');
     expect(within(section('Booked')).getByRole('listitem')).toHaveTextContent('Fit a new kitchen worktop');
     expect(screen.queryByRole('region', { name: 'With the customer' })).not.toBeInTheDocument();
   });
