@@ -567,6 +567,14 @@ describe('post-call template selection and delivery', () => {
     ['Please send a video of the tap.', '1_contact_generic'],
     ['We will continue on WhatsApp.', 'video_request'],
     ['No photos or video needed.', 'video_request'],
+    ["I'll send you a video explaining the repair.", 'video_request'],
+    ["I'll send you photos of the replacement.", 'video_request'],
+    ['We talked about the video.', 'video_request'],
+    ['We discussed photos of the tap.', 'video_request'],
+    ['Could you send me a video of the tap?', '1_contact_generic'],
+    ['Please share photos with us.', 'post_call_followup_v1'],
+    ['Please do not send photos.', 'video_request'],
+    ['Send a video to the customer.', 'video_request'],
   ])('uses one approved template for %s, including duplicate callbacks', async (discussion, purpose) => {
     const call = await inbound();
     await finish(call, transcript.replace('Send over photos here.', discussion));

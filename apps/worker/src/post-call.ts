@@ -45,7 +45,12 @@ function followupPurpose(transcript: string): string {
     .flatMap((line) => line.replace(/^[^:]+:\s*/, '').split(/[.!?]/))
     .filter(
       (sentence) =>
-        /\b(?:send|share|show|take|discuss(?:ed)?|talk(?:ed)?)\b/i.test(sentence) &&
+        /^\s*(?:please\s+|(?:can|could|would|will) you\s+(?:please\s+)?|(?:I|we) (?:need|ask|would like) you to\s+)?(?:send|share|show|take)\b/i.test(
+          sentence,
+        ) &&
+        !/\b(?:send|share|show)\s+(?:you|him|her|them)\b|\b(?:to|with|for) (?:you|him|her|them|the customer)\b/i.test(
+          sentence,
+        ) &&
         !/\b(?:no|not|never|without|\w+n['’]t)\b/i.test(sentence),
     );
   if (requests.some((sentence) => /\bvideos?\b/i.test(sentence))) return '1_contact_generic';

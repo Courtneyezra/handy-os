@@ -170,17 +170,35 @@ describe('who is offered, and when', () => {
     ['The socket is sparking with exposed wires', 'electrician'],
     ['We have no running water', 'phone'],
     ['The only toilet is blocked', 'phone'],
+    ['The only toilet is not working', 'phone'],
+    ['There is no sparking, but water is pouring from the sink', 'stopcock'],
+    ['This is not an emergency, but the socket is sparking', 'electrician'],
   ])('bridges an emergency early with safety advice: %s', (body, advice) => {
     expect(emergencyCallNeeded(body)).toBe(true);
     expect(emergencySafetyAdvice(body)).toContain(advice);
   });
 
-  it.each(['A gate repair asap', 'My kitchen tap is dripping', 'This is not an emergency'])(
-    'keeps an ordinary or negated emergency in normal intake: %s',
-    (body) => {
-      expect(emergencyCallNeeded(body)).toBe(false);
-    },
-  );
+  it.each([
+    'A gate repair asap',
+    'My kitchen tap is dripping',
+    'This is not an emergency',
+    'The tap needs replacing; there is no water leaking',
+    'No water is leaking from the tap',
+    'There is no water dripping from the tap',
+    'The socket is not sparking',
+    'There is no flooding',
+    'It is not a burst pipe',
+    'There are no exposed wires',
+    'There is no burning smell',
+    'It is not true that I cannot lock my front door',
+    'It is not true that we have no running water',
+    'The only toilet is not blocked',
+    "The only toilet isn't broken",
+    'There is no emergency',
+  ])('keeps an ordinary or negated emergency in normal intake: %s', (body) => {
+    expect(emergencyCallNeeded(body)).toBe(false);
+    expect(emergencySafetyAdvice(body)).toBeNull();
+  });
 
   it('a new job enquiry on WhatsApp or SMS, never a question about an existing job, a web form or someone who prefers text', () => {
     expect(offerableConversation(fileWith(), party, turn())).toBe(true);

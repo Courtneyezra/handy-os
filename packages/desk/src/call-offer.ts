@@ -293,26 +293,32 @@ export function emergencyCallNeeded(text: string): boolean {
 
 /** Ruling 256's emergency categories and short safety advice, never an arrival or price promise. */
 export function emergencySafetyAdvice(text: string): string | null {
-  const current = text
-    .split(/[.!?\n]/)
-    .filter(
-      (sentence) =>
-        !/\b(?:not (?:an? )?emergency|no emergency|isn't an emergency|isn’t an emergency)\b/i.test(sentence),
-    )
-    .join(' ');
-  if (/\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater is (?:pouring|gushing)\b/i.test(current))
+  const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
+  const affirmative = (pattern: RegExp): boolean =>
+    clauses.some((clause) => {
+      const match = pattern.exec(clause);
+      if (!match) return false;
+      const hazard = match[0].replace(
+        /\b(?:no (?:running )?water|(?:cannot|can't|can’t) (?:secure|lock)|not working)\b/gi,
+        '',
+      );
+      const rest = clause.slice(0, match.index) + hazard + clause.slice(match.index + match[0].length);
+      return !/\b(?:no|not|never|without|cannot|can['’]t|\w+n['’]t)\b/i.test(rest);
+    });
+  if (affirmative(/\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater is (?:pouring|gushing)\b/i))
     return 'If it is safe, turn off the water at the stopcock.';
-  if (/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i.test(current))
+  if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
     return 'Keep clear of the electrical danger and call an electrician.';
-  if (/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i.test(current))
+  if (affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i))
     return 'Stay somewhere secure while Ben talks through the next steps.';
   if (
-    /\bno (?:running )?water\b|\bonly toilet\b.*\b(?:broken|blocked|out of (?:use|order)|not working)\b/i.test(
-      current,
-    )
+    affirmative(
+      /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
+    ) ||
+    affirmative(/\bonly toilet\b[^.!?;,]*\b(?:broken|blocked|out of (?:use|order)|not working)\b/i)
   )
     return 'Ben can talk through the next steps on the phone.';
-  return /\bemergency\b/i.test(current) ? 'Ben can talk through the next steps on the phone.' : null;
+  return affirmative(/\bemergency\b/i) ? 'Ben can talk through the next steps on the phone.' : null;
 }
 
 export interface OfferTimes {
