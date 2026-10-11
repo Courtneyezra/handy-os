@@ -173,6 +173,19 @@ describe('who is offered, and when', () => {
     ['The only toilet is not working', 'phone'],
     ['There is no sparking, but water is pouring from the sink', 'stopcock'],
     ['This is not an emergency, but the socket is sparking', 'electrician'],
+    ['My home is flooding which I cannot stop', 'stopcock'],
+    ['A burst pipe is leaking which I cannot stop', 'stopcock'],
+    ['Water is pouring out which I cannot stop', 'stopcock'],
+    ['The socket is sparking which I cannot stop', 'electrician'],
+    ['There are exposed wires which I cannot make safe', 'electrician'],
+    ['There is a burning smell which I cannot locate', 'electrician'],
+    ['I cannot lock my front door because I do not have a working key', 'secure'],
+    ['We have no running water which I cannot restore', 'phone'],
+    ['The only toilet is blocked which I cannot clear', 'phone'],
+    ['The only toilet is not working which I cannot fix', 'phone'],
+    ['This is an emergency which I cannot handle', 'phone'],
+    ['I cannot stop it: my home is flooding', 'stopcock'],
+    ['There is no flooding but the socket is sparking which I cannot stop', 'electrician'],
   ])('bridges an emergency early with safety advice: %s', (body, advice) => {
     expect(emergencyCallNeeded(body)).toBe(true);
     expect(emergencySafetyAdvice(body)).toContain(advice);
@@ -195,6 +208,13 @@ describe('who is offered, and when', () => {
     'The only toilet is not blocked',
     "The only toilet isn't broken",
     'There is no emergency',
+    'My home is not currently flooding',
+    'The only toilet is not actually blocked',
+    'The only toilet is not out of order',
+    'The flooding is not happening',
+    "The sparking isn't happening",
+    "The only toilet being blocked isn't true",
+    'There is no flooding but there is not any sparking',
   ])('keeps an ordinary or negated emergency in normal intake: %s', (body) => {
     expect(emergencyCallNeeded(body)).toBe(false);
     expect(emergencySafetyAdvice(body)).toBeNull();

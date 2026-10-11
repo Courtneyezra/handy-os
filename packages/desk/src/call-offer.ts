@@ -295,16 +295,19 @@ export function emergencyCallNeeded(text: string): boolean {
 export function emergencySafetyAdvice(text: string): string | null {
   const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
   const affirmative = (pattern: RegExp): boolean =>
-    clauses.some((clause) => {
-      const match = pattern.exec(clause);
-      if (!match) return false;
-      const hazard = match[0].replace(
-        /\b(?:no (?:running )?water|(?:cannot|can't|can’t) (?:secure|lock)|not working)\b/gi,
-        '',
-      );
-      const rest = clause.slice(0, match.index) + hazard + clause.slice(match.index + match[0].length);
-      return !/\b(?:no|not|never|without|cannot|can['’]t|\w+n['’]t)\b/i.test(rest);
-    });
+    clauses.some((clause) =>
+      [...clause.matchAll(new RegExp(pattern.source, 'gi'))].some((match) => {
+        const hazard = match[1] ?? match[0];
+        const start = match.index + (match[1] ? match[0].lastIndexOf(hazard) : 0);
+        const before = clause.slice(0, start);
+        const after = clause.slice(start + hazard.length);
+        return (
+          !/\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*$/i.test(
+            before,
+          ) && !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)\b|(?:isn|aren|wasn|weren)['’]t\b)/i.test(after)
+        );
+      }),
+    );
   if (affirmative(/\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater is (?:pouring|gushing)\b/i))
     return 'If it is safe, turn off the water at the stopcock.';
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
@@ -315,7 +318,7 @@ export function emergencySafetyAdvice(text: string): string | null {
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
     ) ||
-    affirmative(/\bonly toilet\b[^.!?;,]*\b(?:broken|blocked|out of (?:use|order)|not working)\b/i)
+    affirmative(/\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working)\b/i)
   )
     return 'Ben can talk through the next steps on the phone.';
   return affirmative(/\bemergency\b/i) ? 'Ben can talk through the next steps on the phone.' : null;
