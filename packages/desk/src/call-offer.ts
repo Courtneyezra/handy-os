@@ -308,7 +308,11 @@ export function emergencySafetyAdvice(text: string): string | null {
         );
       }),
     );
-  if (affirmative(/\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater is (?:pouring|gushing)\b/i))
+  if (
+    affirmative(
+      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater (?:is )?(?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b/i,
+    )
+  )
     return 'If it is safe, turn off the water at the stopcock.';
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
     return 'Keep clear of the electrical danger and call an electrician.';

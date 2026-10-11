@@ -635,6 +635,32 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     },
   );
 
+  it('bridges a ceiling water leak immediately with stopcock advice', async () => {
+    const rings: string[] = [];
+    const door = offerDoor({
+      callOffer: callFirst({
+        ringNow: async (_file, key) => {
+          rings.push(key);
+          return { ok: true, bridgeId: 'ceiling-leak-bridge' };
+        },
+      }),
+    });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is leaking through my ceiling and I cannot stop it',
+    });
+
+    expect(rings).toHaveLength(1);
+    expect(file.callOffer).toMatchObject({
+      state: 'taken',
+      takenAs: 'now',
+      bridgeId: 'ceiling-leak-bridge',
+    });
+    expect(result.delivered).toBe(true);
+    expect(result.note).toBe('emergency bridged to Ben');
+    expect(received.join(' ')).toMatch(/stopcock/);
+  });
+
   it('holds an emergency after a standing offer when Ben cannot be bridged', async () => {
     const door = offerDoor();
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });

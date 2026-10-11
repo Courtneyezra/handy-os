@@ -166,6 +166,10 @@ describe('the words', () => {
 describe('who is offered, and when', () => {
   it.each([
     ['Water is pouring from the sink and the floor is flooding', 'stopcock'],
+    ['Water is leaking through my ceiling and I cannot stop it', 'stopcock'],
+    ['There is a water leak through my ceiling', 'stopcock'],
+    ['Leaking water is coming through my ceiling', 'stopcock'],
+    ['Water is gushing through my ceiling', 'stopcock'],
     ["I can't secure my home because the front door is broken", 'secure'],
     ['The socket is sparking with exposed wires', 'electrician'],
     ['We have no running water', 'phone'],
