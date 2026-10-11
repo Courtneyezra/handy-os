@@ -41,6 +41,29 @@ describe('checking a quote', () => {
     expect(screen.getByRole('region', { name: 'Not included' })).toHaveTextContent('A new tap');
   });
 
+  it('does not show scope notes when none were returned', async () => {
+    const quote = handymanQuote(JOB);
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanQuote',
+          {
+            ...quote,
+            lines: quote.lines.map((line) => ({ ...line, assumptions: [], notIncluded: [] })),
+          },
+          { jobId: JOB },
+        ),
+      },
+    });
+
+    await linePage();
+    expect(screen.queryByRole('region', { name: 'Assumptions' })).not.toBeInTheDocument();
+    await review();
+    expect(screen.queryByRole('region', { name: 'Not included' })).not.toBeInTheDocument();
+  });
+
   it('returns the visible track to the first line when sending refreshes the version', async () => {
     const quote = handymanQuote(JOB);
     const answers = {
