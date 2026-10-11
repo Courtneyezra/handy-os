@@ -284,7 +284,7 @@ export interface CompleteInput {
   accessNotes: string | null;
 }
 
-/** Finish the job. The gate runs on the uploaded signature and photos before the customer is told. */
+/** Record handyman sign-off after the evidence gate; independent customer validation is still required. */
 export async function completeJob(
   db: Database,
   context: BusinessContext,

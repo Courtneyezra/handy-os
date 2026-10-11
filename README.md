@@ -597,7 +597,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
   remains separate from customer collection; see
   [the money guide](packages/money/README.md#the-balance-invoice).
 - **Rules.** Photos are required. They are what she sees on S14. Materials off the list need the receipt photo.
-- **Chosen variant.** Photos, the scope, then one finish button. Payout copy stays "paid after sign-off".
+- **Chosen variant.** Photos, the scope, then one finish button.
 
 #### S9 — Messages and calls
 

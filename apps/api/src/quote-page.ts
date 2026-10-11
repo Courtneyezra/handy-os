@@ -18,6 +18,7 @@
  * Nobody signs in to read a quote. The link's token is the whole credential: it names its business,
  * so the request runs in that business's scope and no other, and carries a part nobody can guess.
  * A token that opens nothing is a 404 that says nothing more.
+ * It also authorizes customer completion; QUOTE_PAGE_ROUTES in contracts owns that route contract.
  *
  * Nothing here decides a price, a date or a posting. The price is the approved version's (the one
  * price writer), the dates are the one resolver's, the deposit is the money package's rule, and the
