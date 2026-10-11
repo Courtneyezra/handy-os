@@ -48,7 +48,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('link', { name: 'Back', exact: true }).tap();
   await page.getByRole('button', { name: "I'm on my way" }).tap();
   await shot(page, info, '05-handyman-on-way');
-  await page.getByRole('button', { name: "I've arrived" }).tap();
+  await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
   await page.getByText('Found more work', { exact: true }).tap();
   await page.getByLabel('What else is needed').fill('Fit an extra shelf');

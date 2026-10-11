@@ -95,20 +95,34 @@ export function JobMessages({ jobId }: { jobId: string }) {
         <p>{view.banner}</p>
       </Card>
       {view.window.notice && <p>{view.window.notice}</p>}
-      {view.messages.length === 0 ? (
+      {view.messages.length === 0 && view.events.length === 0 ? (
         <p>No messages yet.</p>
       ) : (
-        view.messages.map((message) => (
-          <Message key={message.id} from={fromOf[message.from]} meta={message.status}>
-            {message.body}
-            {message.unopened?.map((kind, index) => (
-              <p key={`${kind}:${index}`}>
-                {kind === 'voice note' ? 'Voice note' : 'Attachment'} unavailable here. Text or a call may
-                help.
-              </p>
-            ))}
-          </Message>
-        ))
+        [
+          ...view.messages.map((message) => ({ kind: 'message' as const, at: message.at, row: message })),
+          ...view.events.map((event) => ({ kind: 'event' as const, at: event.at, row: event })),
+        ]
+          .sort((a, b) => a.at.localeCompare(b.at))
+          .map((item) =>
+            item.kind === 'event' ? (
+              <div
+                key={`event-${item.row.id}`}
+                className={`hs-thread-event hs-thread-event-${item.row.tone}`}
+              >
+                <time dateTime={item.row.at}>{item.row.label}</time>
+              </div>
+            ) : (
+              <Message key={`message-${item.row.id}`} from={fromOf[item.row.from]} meta={item.row.status}>
+                {item.row.body}
+                {item.row.unopened?.map((kind, index) => (
+                  <p key={`${kind}:${index}`}>
+                    {kind === 'voice note' ? 'Voice note' : 'Attachment'} unavailable here. Text or a call may
+                    help.
+                  </p>
+                ))}
+              </Message>
+            ),
+          )
       )}
       <div className="hs-thread-presets">
         {view.presets.map((preset) => (

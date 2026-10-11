@@ -472,6 +472,25 @@
 .hs-thread-presets .hs-btn {
   width: auto;
 }
+.hs-thread-event {
+  align-self: center;
+  max-width: 90%;
+  padding: 6px 12px;
+  border: 1px solid var(--slate-700);
+  border-radius: 999px;
+  background: var(--slate-800);
+  color: var(--slate-300);
+  font-size: 0.82rem;
+  text-align: center;
+}
+.hs-thread-event-success {
+  border-color: var(--good-bg);
+  color: var(--good);
+}
+.hs-thread-event-warning {
+  border-color: var(--amber-400);
+  color: var(--amber-400);
+}
 .hs-day-photos {
   display: grid;
   grid-template-columns: 1fr 1fr;

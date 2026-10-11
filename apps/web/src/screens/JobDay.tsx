@@ -20,12 +20,6 @@ const freshKey = (): string => {
   return `day-${messageKeys}-${Date.now()}`;
 };
 
-function sentence(name: string, step: 'on_my_way' | 'arrived' | 'complete' | null): string {
-  if (step === 'on_my_way') return `${name} has arrived.`;
-  if (step === 'arrived' || step === 'complete') return `${name} has finished the work.`;
-  return `${name} is on the way.`;
-}
-
 /** A receipt he bought on the day goes to Ben to check. It does not change the quote. */
 function DayReceipt({ jobId }: { jobId: string }) {
   const upload = useJobFileUpload(jobId);
@@ -67,7 +61,6 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
 
   const step = sheet.progress?.step ?? null;
   const current = step == null ? 0 : step === 'on_my_way' ? 1 : 2;
-  const name = sheet.lead?.name || 'Your handyman';
   const covered = (taskId: string, kind: 'before' | 'after') =>
     sheet.photos.some((item) => item.taskId === taskId && item.kind === kind && item.url !== null);
   const photosReady = sheet.tasks.every(
@@ -137,11 +130,6 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
             </li>
           ))}
         </ul>
-      )}
-      {step !== 'complete' && (
-        <p>
-          She gets, from Handy Services: <b>{sentence(name, step)}</b>
-        </p>
       )}
       {progress.data && <p role="status">{progress.data.words}</p>}
       {progress.isError && <p role="alert">That did not go through. She has not been told. Try again.</p>}
@@ -230,7 +218,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
           busy={progress.isPending}
           onClick={() => progress.mutate({ step: step === 'on_my_way' ? 'arrived' : 'on_my_way' })}
         >
-          {step === 'on_my_way' ? "I've arrived" : "I'm on my way"}
+          {step === 'on_my_way' ? "I'm here" : "I'm on my way"}
         </Button>
       )}
       {step !== 'complete' && (

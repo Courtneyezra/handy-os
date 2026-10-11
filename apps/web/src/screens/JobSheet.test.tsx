@@ -257,6 +257,7 @@ describe('the job sheet', () => {
             window: { state: 'open', channel: 'whatsapp', opensUntil: null, notice: null },
             presets: [],
             messages: [],
+            events: [],
           },
           { jobId: JOB_ID },
         ),
@@ -285,7 +286,7 @@ describe('the job sheet', () => {
     expect(document.body).not.toHaveTextContent('3 Example Road');
   });
 
-  it('tells her he is on the way, in the words she will get, before he finishes', async () => {
+  it('shows the real progress result after each job action', async () => {
     const tasks = sheet().tasks;
     const photos = tasks.flatMap((task, index) => [
       {
@@ -339,8 +340,8 @@ describe('the job sheet', () => {
       },
     });
     const day = await screen.findByRole('region', { name: 'On the day' });
-    expect(day).toHaveTextContent('She gets, from Handy Services:');
-    expect(day).toHaveTextContent('Test Handyman has finished the work.');
+    expect(day).not.toHaveTextContent('She gets, from Handy Services:');
+    expect(day).not.toHaveTextContent('Test Handyman has finished the work.');
     expect(day).toHaveTextContent('Paid after sign-off.');
     const finish = within(day).getByRole('button', { name: 'Finish job' });
     expect(finish).toBeDisabled();
@@ -391,7 +392,7 @@ describe('the job sheet', () => {
       },
     });
     const day = await screen.findByRole('region', { name: 'On the day' });
-    expect(day).toHaveTextContent('Test Handyman is on the way.');
+    expect(day).not.toHaveTextContent('Test Handyman is on the way.');
     await userEvent.click(within(day).getByRole('button', { name: "I'm on my way" }));
     expect(calls.find((call) => call.path.endsWith('/progress'))?.body).toEqual({ step: 'on_my_way' });
     expect(await within(day).findByRole('status')).toHaveTextContent('Test Handyman is on the way.');

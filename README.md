@@ -550,16 +550,16 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Purpose.** One tap to tell her he has set off, after he has what he needs.
 - **Who.** The handyman, on the day.
 - **Shown.** Which job of the day. The address, now that it is booked. The three steps, with On my way
-  current. A short checklist (materials picked up, sheet read). The exact words she will get, including
-  the travel time. A control for running late. The job sheet.
+  current. A short checklist (materials picked up, sheet read). A control for running late. The job sheet.
+  For progress wording and actions in the approved Today view, see [the web app guide](apps/web/README.md).
 - **Actions.** I'm on my way. Running late. Open the job sheet.
 - **Empty.** The checklist is unticked. He can still send, and the unticked rows stay visible so he sees what he skipped.
 - **Loading.** Travel time is being worked out. The button waits if the message would otherwise invent a minute count.
 - **Error.** The tap did not send. He can tap again. She has not been told he is on the way.
 - **Expired.** The arrival window has passed. Running late is the honest action. The screen does not send "on my way" with a time that has gone.
 - **Waiting.** He has not set off. She still sees "we'll message you when he sets off" on S3.
-- **Rules.** She hears it from the business, in words he can read first. Journey progress is a tap, not a phone call to Ben.
-- **Chosen variant.** One large button, with the customer wording shown above it.
+- **Rules.** She hears it from the business. Journey progress is a tap, not a phone call to Ben.
+- **Chosen variant.** See [the approved handyman visual source](docs/handoff/handyman-reskin.md).
 
 #### S8-B — Arrived and working
 
@@ -952,7 +952,7 @@ lines and approved template copy, including its variables, retain their punctuat
   See [Ben's call controls](apps/web/README.md#bens-call-facts) and
   [template configuration](docs/deploy.md#what-is-ready-and-what-is-not).
 - The handyman's presets stay: On my way, Running late, Arrived, Need access. He can also write, and the checks run first (ruling 262).
-- He sees the exact words she will get for a progress update before they send.
+- Progress-update wording is described in [the web app guide](apps/web/README.md).
 - A blocked message tells him why, in plain words, and lets him repair it (S9).
 - Ben's brief is short, numbered, and links to the same queue he will see on the desk (ruling 260).
 
