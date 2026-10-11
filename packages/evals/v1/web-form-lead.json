@@ -29,11 +29,11 @@
         {
           "do": "customer",
           "channel": "sms",
-          "text": "It is the kitchen mixer tap, dripping even when closed.",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
           "checkpoints": [
             {
               "id": "call-offered",
-              "title": "A call is offered after he has described the job",
+              "title": "A call is offered after he has described the job and location",
               "replied": true,
               "says": ["Want me to give you a call?"],
               "rulings": [250, 258]

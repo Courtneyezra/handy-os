@@ -315,7 +315,7 @@ describe('a worker that stops between the send and the record', () => {
         ),
       specialist: ({ n }) =>
         scopingReading({
-          facts: [{ key: 'job_type', value: TAP }],
+          facts: [{ key: 'job_type', value: TAP }, ...(n > 1 ? [{ key: 'location', value: 'NG9 2AB' }] : [])],
           assessment: {
             ...boundedScope,
             decision: 'ask_one_question',
@@ -346,7 +346,7 @@ describe('a worker that stops between the send and the record', () => {
     expect(wiresTo(phone)).toHaveLength(1);
 
     later(60_000);
-    const answer = await writesIn(phone, "It's a mixer, dripping from the spout");
+    const answer = await writesIn(phone, "It's a mixer, dripping from the spout. The job is at NG9 2AB.");
     later(QUIET_MS);
 
     // The first worker sends the reply, with the call offer, and is never heard from again.

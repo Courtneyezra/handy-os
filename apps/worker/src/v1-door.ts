@@ -288,6 +288,7 @@ export function createV1Door(
             ],
           },
           facts: [
+            ...(/Text only please\./.test(currentText) ? [{ key: 'prefers_text', value: 'true' }] : []),
             { key: 'job_type', value: unidentified ? 'unspecified repair' : 'kitchen tap repair' },
             ...(/NG1 1AA/.test(currentText) ? [{ key: 'location', value: 'NG1 1AA' }] : []),
           ],
@@ -305,6 +306,7 @@ export function createV1Door(
             }
           : {}),
         facts: [
+          ...(/Text only please\./.test(currentText) ? [{ key: 'prefers_text', value: 'true' }] : []),
           {
             key: 'job_type',
             value: /fence/i.test(currentText)

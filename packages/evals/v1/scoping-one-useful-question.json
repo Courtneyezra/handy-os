@@ -14,7 +14,7 @@
       "beats": [
         {
           "do": "customer",
-          "text": "Something is wrong with my kitchen tap. NG1 1AA.",
+          "text": "Something is wrong with my kitchen tap. NG1 1AA. Text only please.",
           "checkpoints": [
             {
               "id": "clarify",

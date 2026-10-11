@@ -14,7 +14,7 @@
       "beats": [
         {
           "do": "customer",
-          "text": "Something needs fixing at NG1 1AA, but I cannot describe it.",
+          "text": "Something needs fixing at NG1 1AA, but I cannot describe it. Text only please.",
           "checkpoints": [
             {
               "id": "first",

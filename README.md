@@ -1041,7 +1041,7 @@ whole catalogue is expected to pass.
 | ----------------------------- | -------------------------------------------------------------------------- |
 | `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
 | `web-form-lead`               | The form continues on WhatsApp, else SMS                                   |
-| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                       |
+| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                      |
 | `complaint`                   | Ben's line, then the conversation carries on                               |
 | `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
 | `emergency-any-hour`          | Safety advice and a call now; an ordinary rush is not an emergency         |

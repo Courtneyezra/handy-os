@@ -14,7 +14,7 @@
       "beats": [
         {
           "do": "customer",
-          "text": "My kitchen tap is dripping. Can you quote to fix it? No rush, any time in the next couple of weeks."
+          "text": "My kitchen tap is dripping. Can you quote to fix it? No rush, any time in the next couple of weeks. Text only please."
         },
         {
           "do": "customer",
