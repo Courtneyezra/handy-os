@@ -46,7 +46,7 @@ that route into Scoping; an explicit `desk.scoping.describe` still takes precede
 production composition currently supplies no description provider, so a stored photo or video
 requires Ben's review. Setting a model API key alone does not install this route.
 Without a usable description it keeps a review item and carries no inferred dimensions
-or diagnosis. Description-route availability is documented in [the agents guide](../packages/agents/README.md#what-runs-and-what-does-not-yet). Download or validation failures
+or diagnosis. Download or validation failures
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a
 call. Unsupported voice notes are named on the turn and get an honest text-or-call alternative;
 no transcript is invented. After offer acceptance, the unsupported attachment is visible in his

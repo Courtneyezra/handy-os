@@ -4,10 +4,11 @@
  * a full stop, or a new message." The composer is told so, and this rewrites whatever still carries
  * one, because a model told once still writes "NG9 2AB - got that".
  *
- * A spaced hyphen, an em dash or an en dash between two words becomes a comma; one that follows
- * punctuation already there is dropped, as is one that ends a line. A hyphenated word
+ * A spaced hyphen, repeated hyphens (spaced or unspaced), an em dash or an en dash between
+ * two words becomes a comma; one that follows punctuation already there is dropped, as is one
+ * that ends a line. A hyphenated word
  * ("follow-up"), a range between digits ("9–5" becomes "9-5") and a hyphen opening a line are
- * not punctuation and stay.
+ * not punctuation and stay. HTTP and HTTPS URL spans are preserved exactly.
  *
  * Only words the desk wrote pass through here: a person's own words on Ben's board are sent as
  * typed (`render`'s `asTyped`), and Ben's signed words inside a reply are kept as he wrote them
@@ -29,8 +30,9 @@ function lineWithoutDashes(line: string): string {
 }
 
 /**
- * The text with every dash used as punctuation rewritten as a comma, except inside `keep`: words Ben
- * signed (a fixed line, a reviewed knowledge-base row), which go exactly as he wrote them (answer 205).
+ * The text with every dash used as punctuation rewritten as a comma, except inside HTTP/HTTPS URLs
+ * and `keep`: words Ben signed (a fixed line, a reviewed knowledge-base row), which go exactly as
+ * he wrote them (answer 205).
  * Each kept stretch stands in the text as one token while the rest is rewritten, so a dash beside it
  * is read the way it would be beside any other word.
  */
