@@ -33,11 +33,11 @@ change.
 | `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                   |
 | `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                         |
 | `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                           |
-| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`                                                                                               |
+| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`                                                                                        |
 | `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                            |
 | `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                               |
 | `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated |
-| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, approve the payout and record the job on the property                |
+| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, approve the payout and record the job on the property      |
 | `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                 |
 | `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
