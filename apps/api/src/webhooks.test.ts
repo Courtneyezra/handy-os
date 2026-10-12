@@ -213,23 +213,28 @@ describe('the Twilio message webhook', () => {
     expect(optOuts).toEqual([{ scope: 'marketing' }]);
   });
 
-  it('keeps a photo as a document, by the provider’s ids and never its URL', async () => {
-    const phone = mobile();
-    const messageSid = sid('MM');
-    const mediaSid = `ME${'a'.repeat(32)}`;
-    await twilio('messages', {
-      ...whatsappFields(phone),
-      MessageSid: messageSid,
-      NumMedia: '1',
-      MediaContentType0: 'image/jpeg',
-      MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/${messageSid}/Media/${mediaSid}`,
-    });
-    const documents = await t.admin(
-      `select d.storage_key from documents d join party_identifiers i on i.party_id = d.party_id where i.value = $1`,
-      [phone],
-    );
-    expect(documents).toEqual([{ storage_key: `provider/twilio/messages/${messageSid}/media/${mediaSid}` }]);
-  });
+  it.each(['image/jpeg', 'video/mp4'])(
+    'keeps %s as a document, by the provider’s ids and never its URL',
+    async (contentType) => {
+      const phone = mobile();
+      const messageSid = sid('MM');
+      const mediaSid = `ME${'a'.repeat(32)}`;
+      await twilio('messages', {
+        ...whatsappFields(phone),
+        MessageSid: messageSid,
+        NumMedia: '1',
+        MediaContentType0: contentType,
+        MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/${messageSid}/Media/${mediaSid}`,
+      });
+      const documents = await t.admin(
+        `select d.storage_key from documents d join party_identifiers i on i.party_id = d.party_id where i.value = $1`,
+        [phone],
+      );
+      expect(documents).toEqual([
+        { storage_key: `provider/twilio/messages/${messageSid}/media/${mediaSid}` },
+      ]);
+    },
+  );
 });
 
 describe('the Twilio status webhooks', () => {

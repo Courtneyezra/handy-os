@@ -218,7 +218,13 @@ export function isCallOfferLine(line: { kind: string }): boolean {
  */
 export interface FixedLine {
   kind:
-    FixedLineKind | 'same_address' | 'read_back' | 'details_answer' | CallOfferLineKind | 'handyman_preset';
+    | FixedLineKind
+    | 'neutral_open'
+    | 'same_address'
+    | 'read_back'
+    | 'details_answer'
+    | CallOfferLineKind
+    | 'handyman_preset';
   text: string;
   kbId: string | null;
 }

@@ -31,6 +31,13 @@ fixed lines and hands them back on a retry, so a turn handed over again records 
 `gate.ts` says the same. The production worker hosts this loop; see the
 [deployment guide](../../docs/deploy.md).
 
+A bare greeting before a quote is sent gets a neutral “Hi! How can I help?” without routing it
+as a quote request. Unclassified openings stay conversational; quote intake starts when the
+customer describes work or asks for a quote. Wiring a drafter does not make a general question a
+scoping turn. The call offer still waits for basic what and where, except for a requested call or
+an emergency. The outbound gate converts internal bubble markers to paragraph breaks before
+sending WhatsApp copy, and normalizes dash punctuation in the desk's own words.
+
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
 for the lane). The one exception is a date change on a booked job: when a `dateChange` reader is
 handed in (the worker's is `apps/worker/src/date-change.ts`), the desk sends the assigned

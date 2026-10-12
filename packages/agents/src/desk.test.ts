@@ -39,6 +39,128 @@ function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>
   });
 }
 
+describe('a conversational opening before quote intake', () => {
+  it.each(['hi', 'hello', 'Hi!', 'Hello there 👋', 'Good morning', 'hey Ben'])(
+    'answers %s neutrally without scoping or a call offer',
+    async (text) => {
+      const door = tapDoor(['What work do you need? Send a photo.'], { callOffer: callFirst() });
+      const { file, result, received } = await door.message({ from: DRAMA_PHONE, text });
+      expect(result.delivered).toBe(true);
+      expect(received).toEqual(['Hi! How can I help?']);
+      expect(file.intent).toBeNull();
+      expect(file.job.type).toBeNull();
+      expect(file.callOffer).toBeUndefined();
+      expect(file.ledger).toEqual([]);
+      expect(door.models.calls).toEqual([]);
+    },
+  );
+
+  it('starts photo scoping only when the customer follows the greeting with work', async () => {
+    const door = tapDoor(['Got that. What is the postcode? A photo would help if it is easy.']);
+    await door.message({ from: DRAMA_PHONE, text: 'hi' });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking. Can I get a quote?',
+    });
+    expect(result.delivered).toBe(true);
+    expect(file.intent).toBe('quote_request');
+    expect(file.job.type).toBe(TAP);
+    expect(received.join(' ')).toContain('photo');
+    expect(file.ledger.find((entry) => entry.subject === 'media')?.askCount).toBe(1);
+    expect(file.callOffer).toBeUndefined();
+  });
+
+  it('keeps an unclear opening neutral without inventing scope facts', async () => {
+    const door = tapDoor(['How can I help?'], {
+      models: {
+        router: () => routerReading({ intent: null, asks: [], turnKind: 'other' }),
+      },
+    });
+    const { file, result, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you help me please?',
+    });
+    expect(result.delivered).toBe(true);
+    expect(received).toEqual(['How can I help?']);
+    expect(file.job.type).toBeNull();
+    expect(door.calls('specialist')).toBe(0);
+  });
+
+  it('sends an unclear opening back to the composer if it asks for work or photos', async () => {
+    const door = tapDoor(['What work do you need? Could you send a photo?', 'How can I help?'], {
+      models: {
+        router: () => routerReading({ intent: null, asks: [], turnKind: 'other' }),
+      },
+    });
+    const { result, received, file } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you help me please?',
+    });
+    expect(result.delivered).toBe(true);
+    expect(result.composerCalls).toBe(2);
+    expect(received).toEqual(['How can I help?']);
+    expect(file.ledger).toEqual([]);
+  });
+
+  it('does not start quote intake on a general question when quoting is wired', async () => {
+    const draft = vi.fn(async () => {
+      throw new Error('A general question must not draft a quote');
+    });
+    const door = tapDoor([''], {
+      quoting: { jobIdOf: () => null, draft: { draft } },
+      callOffer: callFirst(),
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'general_question',
+            asks: [{ intent: 'general_question', words: 'Are you insured?' }],
+            turnKind: 'question',
+          }),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'hello' });
+    const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you insured?' });
+    expect(file.intent).toBe('general_question');
+    expect(file.job.type).toBeNull();
+    expect(file.callOffer).toBeUndefined();
+    expect(door.calls('specialist')).toBe(0);
+    expect(draft).not.toHaveBeenCalled();
+    expect(received.join(' ')).not.toMatch(/photo|picture|call|postcode|what work/i);
+    expect(file.held.some((item) => item.asked === 'Are you insured?')).toBe(true);
+  });
+
+  it('describes the photo supplied with a job request, without asking for it again', async () => {
+    const describe = vi.fn(async () => ({
+      ok: true as const,
+      description: 'A kitchen tap with a drip.',
+      confidence: 'high' as const,
+      model: 'scripted-vision',
+      usage: null,
+      durationMs: 1,
+    }));
+    const door = tapDoor(['Thanks for the photo. What is the postcode?'], { scoping: { describe } });
+    const { result, file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you fix this leaking tap?',
+      media: [
+        {
+          id: 'photo-test',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: 'test/photo.jpg',
+          url: null,
+          description: null,
+          stored: 'durable',
+        },
+      ],
+    });
+    expect(result.delivered).toBe(true);
+    expect(describe).toHaveBeenCalledTimes(1);
+    expect(file.turns[0]!.media[0]!.description?.description).toBe('A kitchen tap with a drip.');
+    expect(received.join(' ')).not.toMatch(/send.*photo|--|—|–/);
+  });
+});
+
 describe('a lead is scoped automatically', () => {
   it('answers a new enquiry through the gate, with the job on the record and the postcode asked', async () => {
     const door = tapDoor(["Thanks for getting in touch. What's the postcode for the job?"]);
@@ -1228,7 +1350,7 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
               }),
       },
     });
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const sentBefore = door.gate.sent.length;
     const composedBefore = door.calls('composer');
     const turn = appendTurn(
@@ -1265,7 +1387,7 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
       },
       models: { router: ({ n }) => (n === 1 ? routerReading() : { unreadable: true }) },
     });
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const sentBefore = door.gate.sent.length;
     const turn = appendTurn(
       file,
@@ -1307,7 +1429,7 @@ describe('the booked date picker (rulings 136, 230, 252)', () => {
               }),
       },
     });
-    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const sentBefore = door.gate.sent.length;
     const turn = appendTurn(
       file,

@@ -57,6 +57,10 @@ describe('withoutDashPunctuation', () => {
       'a leaking tap—no problem',
       'a leaking tap – no problem',
       'a leaking tap -- no problem',
+      'a leaking tap--no problem',
+      'a leaking tap --no problem',
+      'a leaking tap-- no problem',
+      'a leaking tap --- no problem',
     ]) {
       expect(withoutDashPunctuation(text), text).toBe('a leaking tap, no problem');
     }
@@ -67,6 +71,7 @@ describe('withoutDashPunctuation', () => {
       'Thanks Sam. Whereabouts are you?',
     );
     expect(withoutDashPunctuation('Got it -\n\nWhereabouts are you?')).toBe('Got it\n\nWhereabouts are you?');
+    expect(withoutDashPunctuation('--Hello--')).toBe('Hello');
   });
 
   it('leaves hyphenated words, a range and a hyphen opening a line alone', () => {

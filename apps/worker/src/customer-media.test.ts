@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import { receiveMessage, readHandymanThread, type InboundMedia } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -72,6 +73,44 @@ async function arrive(media: InboundMedia[], body = '', phone = `+447700900${ser
   if (received.outcome !== 'recorded') throw new Error('customer turn missing');
   return { ...received, phone };
 }
+
+it('forwards a configured model-layer route for imported WhatsApp photos and videos', async () => {
+  const received = await arrive(
+    [
+      { contentType: image.contentType, ref: 'photo' },
+      { contentType: video.contentType, ref: 'video' },
+    ],
+    'My kitchen tap is dripping.',
+  );
+  const store = memoryObjectStore({ durability: 'stored' });
+  const describe = vi.fn(async (input: { path: string; kind: 'image' | 'video' }) => {
+    expect(await store.get(input.path)).toEqual(input.kind === 'image' ? image : video);
+    return {
+      ok: true as const,
+      description: 'A dripping kitchen tap.',
+      confidence: 'high' as const,
+      model: 'scripted-vision',
+      usage: null,
+      durationMs: 1,
+    };
+  });
+  const pass = await workDeskQueue(t.db, seeded.first, {
+    providers: createFakeProviders(),
+    now: () => NOW,
+    quietMs: 0,
+    media: { store, provider: { read: async (ref) => (ref === 'photo' ? image : video) } },
+    desk: { client: modelLayer({ text: models(), describe }) },
+  });
+  expect(pass.turns.every((turn) => turn.outcome.outcome !== 'failed')).toBe(true);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const turn = kept!.file.turns.find((turn) => turn.id === received.turnId)!;
+  expect(describe).toHaveBeenCalledTimes(2);
+  expect(turn.media.map((item) => item.description?.description)).toEqual([
+    'A dripping kitchen tap.',
+    'A dripping kitchen tap.',
+  ]);
+  expect(kept!.file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(false);
+});
 
 it('stores a photo and video across one pending burst, binds both to its job, and makes their paths readable without guessed descriptions', async () => {
   const first = await arrive([], 'My kitchen tap is dripping.');

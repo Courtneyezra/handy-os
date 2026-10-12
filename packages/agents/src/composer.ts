@@ -282,7 +282,7 @@ export const COMPOSER_SYSTEM = [
   '- When the notes say Ben has priced the quote and it is going now, you are writing the delivery, not a reply: tell them the quote is ready, give the link exactly as the notes spell it, and say to reply here with any questions. Do not answer their last message again, and give no figure, no timing and no other promise.',
   '- Fixed lines: include each one given, keeping its meaning and its first-person words, woven into the reply naturally. A reply with a fixed line to carry is never empty.',
   '',
-  'No dash as punctuation: never " - " between words, never an em dash or an en dash. Where a dash would join two thoughts, use a comma or a full stop instead. A hyphenated word (follow-up) is fine. Return the JSON object only: reply, factIds (the ids of the facts you used), kbIds (the knowledge-base ids you cited, usually none), sources (one entry for each sentence carrying a figure, a date or a claim about the business: the sentence as written, its factIds, its kbIds).',
+  'No dash as punctuation: never " - " or "--" between thoughts, spaced or unspaced, never an em dash or an en dash. Where a dash would join two thoughts, use a comma or a full stop instead. A hyphenated word (follow-up) is fine. Return the JSON object only: reply, factIds (the ids of the facts you used), kbIds (the knowledge-base ids you cited, usually none), sources (one entry for each sentence carrying a figure, a date or a claim about the business: the sentence as written, its factIds, its kbIds).',
 ].join('\n');
 
 /**
@@ -924,6 +924,10 @@ export function buildComposerUser(input: ComposeInput): string {
   if (input.late)
     lines.push(
       `This reply is late: the message marked >> came in ${input.late.waited === 'days' ? 'more than a day' : 'more than an hour'} ago and has had no answer until now. Open the reply by acknowledging the wait in a few words of your own, such as "Sorry for the slow reply", in its first bubble, straight after any greeting and before anything else, and in the same bubble as what follows it, never a bubble of its own. Say nothing about how long it has been (no duration, no day, no date, no time), give no reason or excuse for the wait, promise nothing about being quicker, and never say that anyone will come back, check or be in touch. Its words count in the length you are given, so keep it to a few words.${input.reserved ? ' The line the desk writes goes straight after your acknowledgement, not ahead of it, so make the acknowledgement a sentence of its own.' : ''} If nothing else in the turn is yours to answer, the reply is still empty: the acknowledgement never goes on its own.`,
+    );
+  if (!file.intent && !file.job.type)
+    lines.push(
+      'Their intent is not clear yet. Stay warm and neutral: ask how you can help. Do not ask what work they want, their postcode or for photos. Do not offer a call.',
     );
   if (proposal) {
     lines.push('Proposal from Scoping:');

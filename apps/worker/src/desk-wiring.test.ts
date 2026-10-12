@@ -396,7 +396,7 @@ describe('a worker that stops between the send and the record', () => {
     const { file } = await storedFor(lead.partyId);
     const last = file.turns.at(-1)!;
     expect(last).toMatchObject({ id: reply.id, direction: 'outbound', answers: [answer.turnId] });
-    expect(last.body).toBe(reply.body.split('\n---\n').join('\n'));
+    expect(last.body).toBe(reply.body);
     expect(last.body).not.toMatch(/Which other job/);
     expect(file.callOffer).toMatchObject({
       state: 'offered',

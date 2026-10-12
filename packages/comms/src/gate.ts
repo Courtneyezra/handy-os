@@ -198,7 +198,7 @@ export type SendResult =
       fellBack: false;
       attempts: [];
       duplicate: true;
-      /** The words that went, bursts still split on their lone `---` lines. */
+      /** The words that went, with internal bubble separators rendered as paragraph breaks. */
       body: string;
       /** The fixed lines they carried. */
       lines: SendLine[];
@@ -499,7 +499,8 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     (channel === 'whatsapp' || channel === 'sms')
   ) {
     const keep = lines.data.filter((line) => line.kbId !== null).map((line) => line.text);
-    body = withoutDashPunctuation(body, keep);
+    // Bubble separators are an internal format, never words to send to Twilio.
+    body = withoutDashPunctuation(smsBody(body), keep);
     lines.data = lines.data.map((line) =>
       line.kbId !== null ? line : { ...line, text: withoutDashPunctuation(line.text, keep) },
     );

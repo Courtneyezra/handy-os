@@ -922,6 +922,22 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
   // refused. A sentence that also asks the proposed subject is refused all the same: the day-of-job
   // words are in it. Ben's fixed lines are his own.
   const proposed = input.proposedSubject;
+  const route = input.file.routes.findLast((reading) => reading.turnId === input.turn.id);
+  if (
+    route &&
+    !input.file.job.type &&
+    input.file.intent !== 'quote_request' &&
+    !route.asks?.includes('quote_request') &&
+    ['first_contact', 'scoping', 'ready'].includes(input.file.stage)
+  ) {
+    const scopeAsk = ownSentences(input).find((sentence) =>
+      ['job', 'postcode', 'media', 'timeframe'].some((subject) => sentenceAsks(sentence, subject)),
+    );
+    if (scopeAsk)
+      return fail(
+        'the customer has not asked for a job or quote; stay neutral and ask how you can help, without job details, a postcode or photos',
+      );
+  }
   if (BEFORE_BOOKING.includes(input.file.stage)) {
     const dayOf = ownSentences(input).find(asksDayOfJob);
     if (dayOf)

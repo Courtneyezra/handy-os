@@ -4,7 +4,7 @@
  * A desk is one business's. Its gate is bound to the business it sends for, so a desk can only
  * ever send for the business whose queue it was built to work.
  */
-import { Desk, modelLayer, type DeskDeps } from '@handy-os/agents';
+import { Desk, modelLayer, type DeskDeps, type ModelLayer } from '@handy-os/agents';
 import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps } from '@handy-os/comms';
 import type { EnquiryLocation } from '@handy-os/desk';
 import type { BusinessContext, Database } from '@handy-os/db';
@@ -47,6 +47,12 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     client,
     reviewCustomerMedia: true,
     scoping: {
+      ...('describe' in client && typeof client.describe === 'function'
+        ? {
+            describe: (input: Parameters<ModelLayer['describe']>[0]) =>
+              (client as ModelLayer).describe(input),
+          }
+        : {}),
       ...(deps.locatePostcode
         ? { serviceArea: (postcode: string) => deps.locatePostcode!(postcode) !== null }
         : {}),

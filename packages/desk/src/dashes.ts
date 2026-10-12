@@ -14,14 +14,14 @@
  * (`keep`, `render`'s `verbatim`; answer 205).
  */
 
-/** A spaced hyphen (or two), or any em or en dash, with the spaces either side of it. */
-const RE_DASH = /[ \t]+-{1,2}(?=[ \t]|$)[ \t]*|[ \t]*[–—]+[ \t]*/g;
+/** A spaced hyphen, repeated hyphens (spaced or unspaced), or any em or en dash. */
+const RE_DASH = /[ \t]*-{2,}[ \t]*|[ \t]+-(?=[ \t]|$)[ \t]*|[ \t]*[–—]+[ \t]*/g;
 
 function lineWithoutDashes(line: string): string {
   return line.replace(/(\d)–(?=\d)/g, '$1-').replace(RE_DASH, (dash, offset: number, whole: string) => {
     const before = whole.slice(0, offset);
     const after = whole.slice(offset + dash.length);
-    if (!before.trim()) return /[–—]/.test(dash) ? '' : dash;
+    if (!before.trim()) return /[–—]|--/.test(dash) ? '' : dash;
     if (!after.trim()) return '';
     if (/[.,;:!?]$/.test(before) || /^[.,;:!?)]/.test(after)) return /^[.,;:!?)]/.test(after) ? '' : ' ';
     return ', ';
