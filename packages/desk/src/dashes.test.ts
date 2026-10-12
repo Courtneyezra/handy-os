@@ -41,6 +41,24 @@ function fixture(): CaseFile {
 }
 
 describe('withoutDashPunctuation', () => {
+  it('preserves URL credentials, queries and fragments while normalizing surrounding prose', () => {
+    for (const url of [
+      'https://quotes.invalid/quote/ab--cd#change-date',
+      'http://quotes.invalid/ab---cd?token=ef--gh#ij--kl',
+    ]) {
+      const text = `Choose here -- ${url}\nThanks--see you soon.`;
+      const expected = `Choose here, ${url}\nThanks, see you soon.`;
+      expect(withoutDashPunctuation(text)).toBe(expected);
+      expect(withoutDashPunctuation(expected)).toBe(expected);
+      expect(hasDashPunctuation(url)).toBe(false);
+      for (const channel of ['whatsapp', 'sms', 'email'] as const) {
+        const result = render(channel, text);
+        expect(result.ok).toBe(true);
+        expect(result.bubbles.map((bubble) => bubble.text).join('\n')).toContain(url);
+      }
+    }
+  });
+
   it('makes the dashes in the first live replies commas', () => {
     expect(withoutDashPunctuation('thanks for getting in touch - sorry to hear about the tap')).toBe(
       'thanks for getting in touch, sorry to hear about the tap',

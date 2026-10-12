@@ -35,9 +35,12 @@ function lineWithoutDashes(line: string): string {
  * is read the way it would be beside any other word.
  */
 export function withoutDashPunctuation(text: string, keep: readonly string[] = []): string {
-  const kept = Array.from(new Set(keep.map((k) => k.trim()).filter((k) => k && text.includes(k)))).sort(
-    (a, b) => b.length - a.length,
-  );
+  const kept = Array.from(
+    new Set([
+      ...keep.map((k) => k.trim()).filter((k) => k && text.includes(k)),
+      ...(text.match(/https?:\/\/[^\s<>"']+/gi) ?? []),
+    ]),
+  ).sort((a, b) => b.length - a.length);
   let marked = text;
   kept.forEach((k, i) => {
     marked = marked.split(k).join(`${KEPT_OPEN}${i}${KEPT_CLOSE}`);
