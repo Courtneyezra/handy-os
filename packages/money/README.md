@@ -33,11 +33,11 @@ change.
 | `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                   |
 | `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                         |
 | `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                           |
-| `payouts.ts`                                      | `approvePayout` at sign-off; `markPayoutPaid`                                                                                               |
+| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`                                                                                               |
 | `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                            |
 | `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                               |
 | `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated |
-| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, sign off and record the job on the property                |
+| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, approve the payout and record the job on the property                |
 | `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                 |
 | `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
 | `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
@@ -75,8 +75,8 @@ categories when the invoice is issued. On a job within the scheme the deduction 
 handyman's **labour only, never his materials**: 20% if he is registered, 30% if he is unverified,
 nothing if he has gross payment status. The database holds the same line (`payouts_deduction_check`).
 
-**A payout is due after sign-off.** See [the balance invoice](#the-balance-invoice) for the
-production sign-off requirements, including receipt checks and contractor paperwork.
+**Payout approval is separate from dual job completion.** See [the balance invoice](#the-balance-invoice)
+for payout approval and manual payment requirements.
 
 **A VAT-registered handyman** is self-billed (with a self-billing agreement in force, started on a
 date and reviewed yearly). On a job within the scheme the construction reverse charge applies: he
@@ -89,7 +89,7 @@ addresses and references (his UTR, VAT number and verification reference; Handy'
 employer reference) are fixed on the day each payout is approved, so a document produced again says
 what it said the first time:
 
-- the **per-job statement** at sign-off, or its **self-billed invoice** variant with the required wording;
+- the **per-job statement** at payout approval, or its **self-billed invoice** variant with the required wording;
 - the **monthly payment and deduction statement** for each tax month (the 6th to the 5th). It must
   show Handy's employer reference, his UTR and, where 30% was taken, his verification number, so a
   payout on a job within the scheme is not approved without them (nor a self-billed one without both
@@ -131,12 +131,7 @@ but not yet done are the accountant's.
 ## Not built
 
 - **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
-  V1 pays handymen by manual bank transfer. Ben approves the handyman payout and records a verified
-  transfer with its reference, date and exact payable amount in the desk. Ben confirms it reached
-  the handyman; a future transfer date is refused. The recording posts to
-  the bank account once and does not call a payout provider. A reference may be reused across
-  transfers; repeating the same payout record is idempotent, while a different reference or date
-  for an already recorded manual payout is refused.
+  V1's manual bank-transfer recording is described under [the balance invoice](#the-balance-invoice).
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
@@ -225,8 +220,9 @@ invoice collection and its stricter opt-out rules are owned by
   proposed date charges nothing and leaves the original booking in place.
 - The production desk derives the handyman's pay from his approved quote, preserving its labour
   share rather than applying a later pricing setting. Checked day receipts are reimbursed at cost.
-  Ben's **Owed money** queue (`/desk/payouts`) lists all unfinished handyman payments, oldest
-  work first, including completed jobs waiting on blockers. It has no newest-jobs cap. Each card
+  Ben's **Owed money** queue (`/desk/payouts`) lists jobs at `verifying`, `done` or `closed` whose
+  lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
+  jobs by creation time, oldest first, with job id breaking ties, and has no newest-jobs cap. Each card
   shows the handyman, owed amount, materials and what is missing, and opens the job's payment controls.
   Payout approval requires validated dual completion, completion photos, full customer payment,
   approved pay, a lead handyman and checked receipts. The money package's read-only `previewPayout`
@@ -242,7 +238,10 @@ invoice collection and its stricter opt-out rules are owned by
   confirmation that the transfer reached the handyman; current completion, photos, receipt and
   customer-balance blockers still apply. Statement facts use the approved payout's snapshot.
   Recording moves the amount from owed to paid once and removes it from Ben's owed queue.
-  It sends no money and promises no payment day. Pay tiers are not built.
+  The recording posts to the bank account and calls no payout provider. A bank reference may be
+  reused across transfers; repeating the same payout record is idempotent, while a different
+  reference or date for an already recorded manual payout is refused. It sends no money and
+  promises no payment day. Pay tiers are not built.
 - A dual sign-off validation pass queues `invoice.present` in its transaction; the customer quote route immediately
   calls the existing balance presenter. The worker retries that same presentation after a provider
   failure or interrupted request; its provider key, invoice and outbound notice keys stay the same.

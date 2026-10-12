@@ -345,7 +345,7 @@ export async function recordManualFromDesk(
   return deskJobMoney(scope, jobId, now);
 }
 
-/** Every finished job still awaiting its bank transfer, including ones waiting on a blocker.
+/** Include verifying jobs so incomplete completion checks cannot hide a debt.
  * Unlike All jobs this queue has no newest-jobs cap that can hide an older debt.
  */
 export async function deskPayouts(scope: BusinessScope, now: Date): Promise<DeskPayoutsView> {
