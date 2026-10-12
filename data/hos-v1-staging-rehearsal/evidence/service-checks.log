@@ -1,0 +1,8 @@
+
+ RUN  v5.0.3 /home/fleet-max/.treehouse/handy-os-9085c9/2/handy-os
+
+
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  05:11:11
+   Duration  18.92s (tests 63%, transform 20%, import 17%)

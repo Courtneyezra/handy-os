@@ -1,0 +1,24 @@
+$ playwright test --project=iphone-chromium
+[WebServer] (node:3692404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:3692487) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:3692515) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:3699029) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:3699219) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./addresses" without a file extension (tools/e2e/vite.config.ts:3:36). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 3 tests using 1 worker
+
+(node:3699680) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [iphone-chromium] › tools/e2e/iphone.spec.ts:18:1 › customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat (22.1s)
+  ✓  2 [iphone-chromium] › tools/e2e/iphone.spec.ts:126:1 › handyman accepts an offer and approves a quote (6.9s)
+  ✓  3 [iphone-chromium] › tools/e2e/iphone.spec.ts:183:1 › Ben sees exceptions and the 8am brief; founder sees the week (8.7s)
+
+  3 passed (53.2s)

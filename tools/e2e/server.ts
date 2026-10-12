@@ -1,5 +1,6 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { serve } from '@hono/node-server';
+import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedDashboardFixtures, seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { sendMessage } from '@handy-os/comms';
@@ -17,7 +18,6 @@ import {
 } from '@handy-os/money';
 
 const now = () => new Date('2026-10-07T10:00:00Z');
-const origin = 'http://127.0.0.1:4173';
 const secret = 'iphone_synthetic_webhook_only';
 const database = await createTestDatabase();
 const business = (await seedTestBusinesses(database.db)).first;
@@ -82,7 +82,7 @@ const app = createApp({
 });
 const server = serve({
   hostname: '127.0.0.1',
-  port: 4174,
+  port: apiPort,
   fetch: async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/__e2e/fixture')

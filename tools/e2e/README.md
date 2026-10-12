@@ -1,4 +1,14 @@
 Run `pnpm exec playwright install --with-deps webkit`, then `pnpm e2e:iphone`.
+If another local run owns the default ports, select two unused ports for this invocation:
+
+```sh
+HANDY_E2E_WEB_PORT=4273 HANDY_E2E_API_PORT=4274 pnpm e2e:iphone
+```
+
+Both ports must be distinct integers between 1024 and 65535. The fixture API, Vite proxy,
+payment redirects and browser share these settings; the defaults remain 4173 and 4174.
+An occupied port still fails the run, so it cannot reuse another run's fixture database.
+
 WebKit in CI is the iPhone proof. `pnpm e2e:iphone:local` is only a local convenience for machines that cannot install WebKit's system libraries: it runs the same iPhone descriptor in Chromium, which is not Safari's engine, and CI never runs it. It uses Playwright's own Chromium (`pnpm exec playwright install chromium`), or the browser at `PLAYWRIGHT_CHROMIUM_PATH` when that is set.
 
 This lane uses Playwright's WebKit engine and iPhone 15 device descriptor. It emulates the mobile viewport, touch input and browser engine; it is not an Apple iOS Simulator or a physical iPhone test.
