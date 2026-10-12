@@ -1,0 +1,115 @@
+# V1 step 13 staging rehearsal
+
+12 October 2026, 05:15 UTC. **Incomplete: live staging access is required.** Local service
+and mobile Chromium checks pass. These results do not sign off staging, Safari, Twilio delivery,
+live model scoping, Clerk login, or Stripe test webhooks.
+
+Branch: `fm/hos-v1-staging-rehearsal`. Rehearsed code base:
+`4c955e66355d304ddf980db1cd83d33469ded478`, also GitHub main at inspection time.
+
+## Step results
+
+| Step                                                 | Staging result                                            | Evidence available in this worktree                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Current main deployed                                | **FAIL: deployment record lags main; runtime unverified** | Latest GitHub Railway deployment is `6970209407`, SHA `f1f820a1f8f4483bff68cf55b908f90988d9c50c`, successful at 9 October 20:22:07 UTC. No subsequent deployment appears in the repository deployment list. This does not establish the SHA of each running service.                                                                                         |
+| Demo handyman profile and availability               | **BLOCKED: runtime seed unread**                          | **PASS locally:** staging seed tests create skills, Nottingham base, 30-mile radius and Monday–Friday availability; repeat without new events; preserve later edits; offer common Nottingham/Derby work; reject regulated work and cross-business lookup.                                                                                                    |
+| Fresh inbound → scope → priced draft → match → offer | **BLOCKED: no staging sender/session**                    | **PASS locally:** fresh-to-paid service test receives a signed invented WhatsApp enquiry and retry through the production webhook, runs scripted worker intake, and creates a fresh property/job/quote and offer. External providers and models are fakes.                                                                                                   |
+| New handyman Work / offer / quote approval           | **BLOCKED: no staging Clerk session**                     | **PASS locally:** iPhone Chromium journey opens an offer from Work, accepts it, checks assumptions/exclusions, edits time/material controls and sends an approved quote. Work/Today/Messages navigation is present. The UI journey uses separate offer and draft fixtures; it is not one fresh inbound UI journey.                                           |
+| Customer dates / deposit / booking                   | **BLOCKED: no staging quote link**                        | **PASS locally:** customer mobile journey chooses date and morning slot, pays with the fake provider and sees the booking. The fresh-to-paid service test proves the same new enquiry through offer approval, quote delivery, signed deposit webhook and booking. Stripe Checkout and its configured test webhook remain unverified.                         |
+| Dual sign-off / invoice / balance                    | **BLOCKED on staging**                                    | **PASS locally:** no balance link after handyman sign-off alone; customer sign-off exposes invoice and balance. Mobile fixture uses its documented loopback balance bridge and fake provider. Fresh-to-paid test uses production API/payment routes through balance settlement, Ben sign-off and verified manual payout recording. No bank payment was made. |
+| iPhone Safari / WebKit                               | **BLOCKED by host libraries; physical iPhone untested**   | WebKit's three tests fail at browser launch, before application assertions. **PASS fallback:** all three iPhone Chromium journeys pass with the iPhone 15 descriptor. This is Chromium emulation, not Safari.                                                                                                                                                |
+
+## Deployment and access evidence
+
+Railway project: [staging environment](https://railway.com/project/7de6e4a1-694d-4f67-8546-c9ac1571a95d?environmentId=af81706a-ed06-4811-9ed5-27ab8d1eb1cf).
+GitHub evidence: [deployment list](https://api.github.com/repos/Courtneyezra/handy-os/deployments),
+[latest deployment statuses](https://api.github.com/repos/Courtneyezra/handy-os/deployments/6970209407/statuses),
+[inspected main](https://github.com/Courtneyezra/handy-os/commit/4c955e66355d304ddf980db1cd83d33469ded478).
+Filtered snapshots are [deployments.txt](evidence/deployments.txt) and [main.txt](evidence/main.txt).
+
+The isolated `chrome-devtools-axi` session opens Railway to a Login button and an inaccessible
+project page; [screenshot](evidence/railway-access.png). Railway CLI is absent from PATH.
+This shell has no Railway, staging database, Clerk, Twilio, Stripe or model environment variables.
+Repository Actions variables are empty. The deployment statuses link to the Railway dashboard,
+not the application domain. **The staging web URL is unknown here**; it has not been guessed.
+No redeploy, seed execution, database query, staging enquiry, provider send or payment was attempted.
+
+The existing safe release procedure is [docs/staging.md](../../docs/staging.md): deploy API
+with migration/bootstrap first, wait for readiness, then deploy the single worker, then web.
+The staging API pre-deploy override must also run `node dist/staging-seed.js`. Its current
+override cannot be verified without project access. Independent automatic worker deployments
+must remain disabled. Deployment lag needs resolution before founder follow-up can exercise
+the new UI. Do not substitute a source upload from this unvalidated feature branch for main.
+
+## Missing access and configuration to resume
+
+These are unavailable to this worker, **not confirmed absent on the deployed services**:
+
+1. Authenticated access to the named Railway staging project, through an existing authorized
+   session or securely supplied CLI credentials. Confirm each service's running SHA and deploy
+   current main in API → worker → web order using the existing procedure.
+2. The existing staging web origin (`SITE_ADDRESS`), business (`HANDY_BUSINESS_ID`), and access
+   to the configured staging API shell. Verify `HANDY_HOST=staging`,
+   `HANDY_STAGING_DATABASE_HOST`, and the seed override before running the guarded seed.
+3. Development Clerk demo login access. Verify `STAGING_CLERK_OWNER_SUBJECT`,
+   `STAGING_CLERK_OPERATOR_SUBJECT`, `STAGING_CLERK_CONTRACTOR_SUBJECT` and each demo user's
+   `publicMetadata.handy_os.businessId`. No authentication bypass is proposed.
+4. The existing staging inbound WhatsApp number/config (`TWILIO_FROM_NUMBER` and signed
+   webhook), with an approved sender in `STAGING_ALLOWED_PHONES`; for web intake, use only
+   the already approved identifiers in `STAGING_ALLOWED_PHONES` / `STAGING_ALLOWED_EMAILS`.
+   Keep consenting tester identifiers and credentials out of this repository and screenshots.
+5. Verify the deployed `STRIPE_SECRET_KEY` is test-mode, `STRIPE_WEBHOOK_SECRET` targets the
+   staging payment route, and the model route has its authorized low budget before provider
+   rehearsal. No new credentials, contacts or provider accounts were invented.
+
+Once access is supplied, inspect the demo profile and actual diary without exporting staging
+records. Existing profile/day edits are preserved by the seed, so do not assume a repeat seed
+repairs an intentionally changed radius or inactive day. Submit an invented ordinary job with
+an invented Nottingham-area property and a common skill, retain the fresh job's ids privately,
+observe scope and pricing, confirm a matcher offer, accept as the demo handyman, approve/send
+the quote, then use its customer link for dates and Stripe test deposit. Continue to dual
+sign-off only with invented evidence. Confirm before acceptance calls reach Ben and after
+acceptance the assigned handyman; test real call legs only with consenting allowlisted testers.
+Use Safari on the HTTPS origin for the founder pass. No wipe is needed to resume.
+
+## Blocker fixed in this branch
+
+The first `pnpm e2e:iphone` failed because `127.0.0.1:4174/__e2e/fixture` was already served by
+another process. The suite correctly refused to reuse it. No existing process was stopped.
+
+Add `HANDY_E2E_WEB_PORT` and `HANDY_E2E_API_PORT`, defaulting to 4173/4174, through a shared
+loopback-address module. Playwright readiness URLs, Vite proxy, fixture listener, payment
+redirects and browser base URL now agree. Distinct ports in 1024–65535 are required; existing
+servers still cannot be reused. Documented in [tools/e2e/README.md](../../tools/e2e/README.md).
+The isolated run on 4273/4274 starts and completes the full Chromium suite.
+
+Existing seed/media fix: [merged change](https://github.com/Courtneyezra/handy-os/pull/64).
+It is already in this base; no additional seed or product defect was reproduced locally.
+**New fix PR: pending firstmate's no-mistakes handoff; nothing pushed or merged.**
+
+## Verification and screenshots
+
+- `VITEST_MAX_WORKERS=2 pnpm exec vitest run apps/api/src/staging-seed.test.ts tools/v1/fresh-to-paid.test.ts --maxWorkers=2`: **7 tests passed**, [log](evidence/service-checks.log).
+- Changed TypeScript files: ESLint and Prettier **passed**. Workspace `pnpm typecheck`: **passed**, [log](evidence/typecheck.log).
+- Default `pnpm e2e:iphone`: refused occupied API port, [log](evidence/iphone-webkit.log).
+- `VITEST_MAX_WORKERS=2 HANDY_E2E_WEB_PORT=4273 HANDY_E2E_API_PORT=4274 pnpm e2e:iphone`: host starts; WebKit dependencies missing, [log](evidence/iphone-webkit-isolated.log). Includes the exact missing-library list, beginning with `libgtk-4.so.1`, `libgraphene-1.0.so.0` and `libevent-2.1.so.7`. No shared system packages were installed.
+- `VITEST_MAX_WORKERS=2 HANDY_E2E_WEB_PORT=4273 HANDY_E2E_API_PORT=4274 PLAYWRIGHT_CHROMIUM_PATH=/usr/bin/google-chrome pnpm e2e:iphone:local`: **3 journeys passed**, [log](evidence/iphone-chromium.log).
+
+Saved screenshots below use invented local fixtures and Chromium iPhone emulation. They are
+selected copies of the Playwright report attachments; the full HTML report remains in ignored
+`playwright-report/index.html` in this worktree. They do not contain staging records or tester
+identifiers.
+
+| Screen                                     | Screenshot                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------- |
+| Offer and Work/Today/Messages navigation   | [handyman-offer.png](evidence/handyman-offer.png)                               |
+| Assumptions, exclusions, pay and materials | [handyman-check-quote.png](evidence/handyman-check-quote.png)                   |
+| Quote approved                             | [handyman-quote-approved.png](evidence/handyman-quote-approved.png)             |
+| Customer quote                             | [01-customer-quote.png](evidence/01-customer-quote.png)                         |
+| Deposit booked                             | [03-customer-deposit-booked.png](evidence/03-customer-deposit-booked.png)       |
+| Handyman sign-off waiting on customer      | [11-handyman-finished.png](evidence/11-handyman-finished.png)                   |
+| Customer sign-off exposes invoice          | [customer-signed-invoice-ready.png](evidence/customer-signed-invoice-ready.png) |
+
+No real customer data, staging record export, production credentials or production money were
+used. No Herdr command or fleet lifecycle action was needed for these checks. The live rehearsal
+and no-mistakes shipping gates remain open.

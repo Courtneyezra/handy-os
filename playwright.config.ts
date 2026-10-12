@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { apiOrigin, webOrigin } from './tools/e2e/addresses';
 export default defineConfig({
   testDir: './tools/e2e',
   testMatch: '**/*.spec.ts',
@@ -8,7 +9,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL: 'http://127.0.0.1:4173', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  use: { baseURL: webOrigin, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     { name: 'iphone-webkit', use: { ...devices['iPhone 15'], browserName: 'webkit' } },
     {
@@ -24,12 +25,12 @@ export default defineConfig({
   webServer: [
     {
       command: 'pnpm exec tsx tools/e2e/server.ts',
-      url: 'http://127.0.0.1:4174/__e2e/fixture',
+      url: `${apiOrigin}/__e2e/fixture`,
       timeout: 180_000,
     },
     {
       command: 'pnpm exec vite --config tools/e2e/vite.config.ts',
-      url: 'http://127.0.0.1:4173',
+      url: webOrigin,
       timeout: 60_000,
     },
   ],
