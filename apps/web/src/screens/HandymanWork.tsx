@@ -131,8 +131,9 @@ export function AssignedRow({
               )}
             {state === 'verifying' && <p className="hs-work-status good">Done · payment being checked</p>}
             {job.pay && <p className="hs-tiny hs-mut">Materials {formatPence(job.pay.materialsPence)}</p>}
+            {job.pay?.paidOn && <Muted>Paid on {job.pay.paidOn}</Muted>}
             {job.pay?.status === 'awaiting_sign_off' && (
-              <Muted>Awaiting sign-off; tax is worked out then.</Muted>
+              <Muted>Awaiting payout approval; tax is worked out then.</Muted>
             )}
           </div>
           <OutlineIcon>

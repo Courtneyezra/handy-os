@@ -147,6 +147,14 @@ export const DeskJobMoneyView = JobPayView.extend({
 });
 export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
 
+/** The operator's outstanding handyman payments, oldest work first. */
+export const DeskPayoutsView = z.object({
+  jobs: z.array(
+    z.object({ jobId: id, title: z.string(), handymanName: z.string().nullable(), money: DeskJobMoneyView }),
+  ),
+});
+export type DeskPayoutsView = z.infer<typeof DeskPayoutsView>;
+
 export const ManualPayoutRequest = z.object({
   reference: z.string().trim().min(1).max(200),
   paidOn: z.iso.date(),
@@ -1732,11 +1740,13 @@ export const API_ROUTES = {
     anyOf: ['jobs.view_assigned'],
     response: JobPayView,
   },
+  deskPayouts: { path: '/v1/desk/payouts', anyOf: ['desk.view_all'], response: DeskPayoutsView },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],
     response: DeskJobMoneyView,
   },
+  /** Approve the handyman payout after completion. The V1 sign-off address remains compatible. */
   signOffJob: {
     path: '/v1/desk/jobs/:jobId/sign-off',
     method: 'POST',

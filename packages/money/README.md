@@ -131,7 +131,7 @@ but not yet done are the accountant's.
 ## Not built
 
 - **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
-  V1 pays handymen by manual bank transfer. Ben signs off the paid job and records a verified
+  V1 pays handymen by manual bank transfer. Ben approves the handyman payout and records a verified
   transfer with its reference, date and exact payable amount in the desk. Ben confirms it reached
   the handyman; a future transfer date is refused. The recording posts to
   the bank account once and does not call a payout provider. A reference may be reused across
@@ -225,13 +225,24 @@ invoice collection and its stricter opt-out rules are owned by
   proposed date charges nothing and leaves the original booking in place.
 - The production desk derives the handyman's pay from his approved quote, preserving its labour
   share rather than applying a later pricing setting. Checked day receipts are reimbursed at cost.
-  Desk sign-off requires finished work, full customer payment, approved pay, a lead handyman
-  and checked receipts. It calls `signOffJob`, which retains the tax and agreement gates, closes
-  the job on the property and posts the payable. His app retains finished work and shows owed, paid, materials,
-  and any tax withheld or VAT added. Before sign-off, owed is the approved pay including
-  reimbursable materials, with tax still to be calculated. After sign-off it is the net payable;
-  recording the transfer moves that amount from owed to paid and shows the payment date.
-  Pay tiers are not built.
+  Ben's **Owed money** queue (`/desk/payouts`) lists all unfinished handyman payments, oldest
+  work first, including completed jobs waiting on blockers. It has no newest-jobs cap. Each card
+  shows the handyman, owed amount, materials and what is missing, and opens the job's payment controls.
+  Payout approval requires validated dual completion, completion photos, full customer payment,
+  approved pay, a lead handyman and checked receipts. The money package's read-only `previewPayout`
+  checks the same tax, agreement, self-billing and statement facts as approval, so missing paperwork
+  blocks the desk action before a payable is posted. `signOffJob` posts that payable and retains
+  the property-record closure for a job still at `done`; a job already `closed` can have its
+  payout approved without closing it again. This is payout approval, separate from customer
+  completion and invoice collection, which do not require Ben.
+  His app retains finished work and shows owed, paid, materials, the recorded payment date,
+  and any tax withheld or VAT added. Before payout approval, owed is the approved pay including
+  reimbursable materials, with tax still to be calculated. After approval it is the net payable.
+  Recording requires the exact approved amount, a bank reference, a non-future date and Ben's
+  confirmation that the transfer reached the handyman; current completion, photos, receipt and
+  customer-balance blockers still apply. Statement facts use the approved payout's snapshot.
+  Recording moves the amount from owed to paid once and removes it from Ben's owed queue.
+  It sends no money and promises no payment day. Pay tiers are not built.
 - A dual sign-off validation pass queues `invoice.present` in its transaction; the customer quote route immediately
   calls the existing balance presenter. The worker retries that same presentation after a provider
   failure or interrupted request; its provider key, invoice and outbound notice keys stay the same.
@@ -239,7 +250,8 @@ invoice collection and its stricter opt-out rules are owned by
 - `completion-to-manual-bank-transfer` is the scripted V1 regression through the real API routes,
   including duplicate completion, webhook and bank-transfer records, unpaid and missing-paperwork
   refusals, receipt reimbursement and the handyman's finished-work view.
-- Signing off sets the job's stage to `closed`. That is the record of the job on its property.
+- Payout approval records a `done` job on its property as `closed`; it does not stand in for the
+  independent handyman and customer completion confirmations or gate the customer's invoice.
 
 ## The fallback: the agent/marketplace model
 

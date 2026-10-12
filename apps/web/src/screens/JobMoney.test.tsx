@@ -32,7 +32,7 @@ function open(view: DeskJobMoneyView, extra = {}) {
   });
 }
 
-it('Ben signs off a fully paid job and cannot sign off a blocked job', async () => {
+it('Ben approves the payout of a fully paid job', async () => {
   const { calls } = open(
     money,
     answer(
@@ -41,18 +41,35 @@ it('Ben signs off a fully paid job and cannot sign off a blocked job', async () 
       params,
     ),
   );
-  await userEvent.click(await screen.findByRole('button', { name: 'Sign off job' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Signed off.');
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve handyman payout' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Payout approved.');
   expect(calls.find((call) => call.path.endsWith('/sign-off'))?.body).toEqual({});
 });
 
 it('shows why an unpaid or undocumented job waits', async () => {
   open({ ...money, customerPaid: false, blockers: ['balance_unpaid', 'tax_profile_missing'] });
-  const sign = await screen.findByRole('button', { name: 'Sign off job' });
+  const sign = await screen.findByRole('button', { name: 'Approve handyman payout' });
   expect(sign).toBeDisabled();
-  const region = screen.getByRole('region', { name: 'Sign-off and payment' });
+  const region = screen.getByRole('region', { name: 'Handyman payment' });
   expect(region).toHaveTextContent('Customer balance unpaid');
   expect(region).toHaveTextContent('Tax paperwork missing');
+});
+
+it('blocks transfer recording while completion photos or paperwork are missing', async () => {
+  open({
+    ...money,
+    payoutId: '00000000-0000-4000-8000-000000000711',
+    status: 'owed',
+    blockers: ['no_completion_photos', 'payout_paperwork_missing'],
+  });
+  const button = await screen.findByRole('button', { name: 'Record bank transfer' });
+  await userEvent.type(screen.getByLabelText('Bank transfer reference'), 'EXAMPLE-BANK-REF');
+  await userEvent.type(screen.getByLabelText('Transfer date'), '2026-10-06');
+  await userEvent.click(screen.getByRole('checkbox'));
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('region', { name: 'Handyman payment' })).toHaveTextContent(
+    'Completion photos missing',
+  );
 });
 
 it('records the amount, date and reference only after Ben verifies the bank transfer', async () => {
@@ -72,7 +89,7 @@ it('records the amount, date and reference only after Ben verifies the bank tran
       params,
     ),
   );
-  const region = await screen.findByRole('region', { name: 'Sign-off and payment' });
+  const region = await screen.findByRole('region', { name: 'Handyman payment' });
   const button = within(region).getByRole('button', { name: 'Record bank transfer' });
   expect(button).toBeDisabled();
   await userEvent.type(screen.getByLabelText('Bank transfer reference'), 'EXAMPLE-BANK-REF');

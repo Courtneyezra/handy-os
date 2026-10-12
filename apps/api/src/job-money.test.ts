@@ -8,9 +8,17 @@ import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses } from '@handy-os/db/testing';
 import { loadPrincipal } from '@handy-os/identity';
-import { deskJobMoney, jobPay, jobPays, recordManualFromDesk, signOffFromDesk } from './job-money';
+import {
+  deskJobMoney,
+  deskPayouts,
+  jobPay,
+  jobPays,
+  recordManualFromDesk,
+  signOffFromDesk,
+} from './job-money';
 import { seedQuoteFixture } from './quote-fixtures';
 import { handymanWork, NO_DRAFT_QUOTES } from './views/handyman';
+import { deskJobs } from './views/desk';
 
 const client = new PGlite();
 let queries = 0;
@@ -168,4 +176,85 @@ it('batches accumulated work without read locks and retains mutation locks and p
       expect(await locks(scope)).toEqual([{ table_name: 'invoices' }, { table_name: 'jobs' }]);
     });
   }
+
+  // A payable cannot bypass independent completion or photos just because it already exists.
+  await withBusiness(db, first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'closed', closedAt: now })
+      .where(eq(schema.jobs.id, first.jobId));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: by,
+      subjectId: first.jobId,
+      payload: { from: 'scoping', to: 'closed' },
+      idempotencyKey: `test:closed:${first.jobId}`,
+    });
+    const principal = await loadPrincipal(scope, first.parties.operator);
+    if (!principal) throw new Error('Missing fixture operator');
+    const input = {
+      reference: 'EXAMPLE-TRANSFER',
+      paidOn: '2026-10-09',
+      amountPence: 5000,
+      verified: true as const,
+    };
+    const view = await deskJobMoney(scope, first.jobId, now);
+    expect(view).toMatchObject({ customerPaid: true, status: 'owed', owedPence: 5000 });
+    expect(view.blockers).toEqual(
+      expect.arrayContaining(['completion_not_validated', 'no_completion_photos']),
+    );
+    await expect(recordManualFromDesk(scope, principal, first.jobId, input, now)).rejects.toThrow();
+
+    const [completion] = await scope.tx
+      .select()
+      .from(schema.jobCompletions)
+      .where(eq(schema.jobCompletions.jobId, first.jobId));
+    await scope.tx
+      .update(schema.jobCompletions)
+      .set({
+        customerSignedAt: now,
+        customerSignedBy: `party:${first.parties.customer}`,
+        validationStatus: 'passed',
+        completedBy: `party:${first.parties.contractor}`,
+      })
+      .where(eq(schema.jobCompletions.id, completion!.id));
+    await appendEvent(scope, {
+      type: 'job.completion_validated',
+      actor: by,
+      subjectId: completion!.id,
+      payload: { jobId: first.jobId, passed: true, failures: [] },
+      idempotencyKey: `test:validated:${first.jobId}`,
+    });
+    expect((await deskJobMoney(scope, first.jobId, now)).blockers).toContain('no_completion_photos');
+    await expect(recordManualFromDesk(scope, principal, first.jobId, input, now)).rejects.toThrow();
+
+    // New enquiries can fill All jobs without hiding an older payment from Owed money.
+    const [olderJob] = await scope.tx
+      .select({ createdAt: schema.jobs.createdAt })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, first.jobId));
+    const newerCreatedAt = new Date(olderJob!.createdAt.getTime() + 1000);
+    for (let n = 0; n < 201; n++) {
+      const id = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id,
+        businessId: scope.businessId,
+        objectiveId: first.objectiveId,
+        customerPartyId: first.parties.customer,
+        propertyId: first.propertyId,
+        stage: 'enquiry',
+        createdAt: newerCreatedAt,
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: by,
+        subjectId: id,
+        payload: { objectiveId: first.objectiveId, stage: 'enquiry' },
+        idempotencyKey: `test:newer:${id}`,
+      });
+    }
+    expect((await deskJobs(scope)).jobs.some((job) => job.jobId === first.jobId)).toBe(false);
+    const queue = await deskPayouts(scope, now);
+    expect(queue.jobs.find((job) => job.jobId === first.jobId)?.money.owedPence).toBe(5000);
+  });
 });

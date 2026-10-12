@@ -5,6 +5,7 @@ const TABS = [
   { href: '/desk', label: 'Needs me' },
   { href: '/desk/quality', label: 'Quality' },
   { href: '/desk/handymen', label: 'Handymen' },
+  { href: '/desk/payouts', label: 'Owed money' },
   { href: '/desk/jobs', label: 'All jobs' },
 ] as const;
 

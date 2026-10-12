@@ -96,6 +96,96 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
     };
   }
 
+  const { amounts, issuer, subcontractor, cisInScope, accounting, profile } = await preparePayout(
+    scope,
+    input,
+    invoice,
+  );
+
+  const payoutId = randomUUID();
+  const { entryId } = await postEntry(scope, {
+    kind: 'contractor_payout_due',
+    jobId,
+    occurredAt: input.signedOffAt,
+    postings: [
+      debit('subcontract_labour', labourPence),
+      debit('materials', materialsPence),
+      // VAT he charges is reclaimed on standard accounting; under the Flat Rate Scheme, or with the
+      // business unregistered, it is a cost.
+      debit(accounting.scheme === 'standard' ? 'vat_control' : 'irrecoverable_vat', amounts.vatPence),
+      credit('cis_control', amounts.cisDeductionPence),
+      credit('contractor_payable', amounts.netPence, contractorPartyId),
+    ],
+    by: input.by,
+    idempotencyKey: `contractor_payout_due:${jobId}:${contractorPartyId}`,
+  });
+
+  const [last] = await scope.tx
+    .select({ number: sql<number>`coalesce(max(${payouts.statementNumber}), 0)::int` })
+    .from(payouts)
+    .where(eq(payouts.businessId, scope.businessId));
+  const statementNumber = (last?.number ?? 0) + 1;
+  await scope.tx.insert(payouts).values({
+    id: payoutId,
+    businessId: scope.businessId,
+    jobId,
+    contractorPartyId,
+    statementNumber,
+    labourPence,
+    materialsPence,
+    cisInScope,
+    cisStatus: profile.cisStatus,
+    ...amounts,
+    issuer,
+    subcontractor,
+    signedOffAt: input.signedOffAt,
+    dueEntryId: entryId,
+  });
+  await appendEvent(scope, {
+    type: 'payout.approved',
+    actor: input.by,
+    subjectId: payoutId,
+    payload: {
+      jobId,
+      contractorPartyId,
+      labourPence,
+      materialsPence,
+      cisDeductionPence: amounts.cisDeductionPence,
+      vatPence: amounts.vatPence,
+      netPence: amounts.netPence,
+    },
+    idempotencyKey: `payout.approved:${jobId}:${contractorPartyId}`,
+    occurredAt: input.signedOffAt,
+    jobId,
+    partyId: contractorPartyId,
+  });
+  return { payoutId, statementNumber, cisInScope, ...amounts, approved: true };
+}
+
+/** Read the exact payable and paperwork gates without posting money or taking read locks. */
+export async function previewPayout(scope: BusinessScope, input: ApprovePayout): Promise<PayoutAmounts> {
+  const [invoice] = await scope.tx
+    .select({ status: invoices.status, cisInScope: invoices.cisInScope })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    );
+  return (await preparePayout(scope, input, invoice)).amounts;
+}
+
+async function preparePayout(
+  scope: BusinessScope,
+  input: ApprovePayout,
+  invoice: { status: typeof invoices.$inferSelect.status; cisInScope: boolean } | undefined,
+) {
+  const { jobId, contractorPartyId } = input;
+  const labourPence = pence(input.labourPence, 'labour');
+  const materialsPence = pence(input.materialsPence, 'materials');
+  if (labourPence + materialsPence === 0) throw new MoneyRuleError('a payout pays something');
   const [assigned] = await scope.tx
     .select({ id: assignments.id })
     .from(assignments)
@@ -157,64 +247,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
     subcontractor,
   });
 
-  const payoutId = randomUUID();
-  const { entryId } = await postEntry(scope, {
-    kind: 'contractor_payout_due',
-    jobId,
-    occurredAt: input.signedOffAt,
-    postings: [
-      debit('subcontract_labour', labourPence),
-      debit('materials', materialsPence),
-      // VAT he charges is reclaimed on standard accounting; under the Flat Rate Scheme, or with the
-      // business unregistered, it is a cost.
-      debit(accounting.scheme === 'standard' ? 'vat_control' : 'irrecoverable_vat', amounts.vatPence),
-      credit('cis_control', amounts.cisDeductionPence),
-      credit('contractor_payable', amounts.netPence, contractorPartyId),
-    ],
-    by: input.by,
-    idempotencyKey: `contractor_payout_due:${jobId}:${contractorPartyId}`,
-  });
-
-  const [last] = await scope.tx
-    .select({ number: sql<number>`coalesce(max(${payouts.statementNumber}), 0)::int` })
-    .from(payouts)
-    .where(eq(payouts.businessId, scope.businessId));
-  const statementNumber = (last?.number ?? 0) + 1;
-  await scope.tx.insert(payouts).values({
-    id: payoutId,
-    businessId: scope.businessId,
-    jobId,
-    contractorPartyId,
-    statementNumber,
-    labourPence,
-    materialsPence,
-    cisInScope: invoice.cisInScope,
-    cisStatus: profile.cisStatus,
-    ...amounts,
-    issuer,
-    subcontractor,
-    signedOffAt: input.signedOffAt,
-    dueEntryId: entryId,
-  });
-  await appendEvent(scope, {
-    type: 'payout.approved',
-    actor: input.by,
-    subjectId: payoutId,
-    payload: {
-      jobId,
-      contractorPartyId,
-      labourPence,
-      materialsPence,
-      cisDeductionPence: amounts.cisDeductionPence,
-      vatPence: amounts.vatPence,
-      netPence: amounts.netPence,
-    },
-    idempotencyKey: `payout.approved:${jobId}:${contractorPartyId}`,
-    occurredAt: input.signedOffAt,
-    jobId,
-    partyId: contractorPartyId,
-  });
-  return { payoutId, statementNumber, cisInScope: invoice.cisInScope, ...amounts, approved: true };
+  return { amounts, issuer, subcontractor, cisInScope: invoice.cisInScope, accounting, profile };
 }
 
 export interface PayoutPaid {

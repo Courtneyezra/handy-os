@@ -219,6 +219,10 @@ going fine, gather one decision from several screens, or do the scoping, matchin
 7. **B7 Recruits.** Each candidate and their stage: applied, vetted (identity, and insurance on file
    with an expiry), onboarded. The three current handymen come first. This is a tab on
    [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
+8. **B8 Owed money.** The desk's Owed money tab lists unfinished handyman payments and their
+   blockers. Ben approves the payout and records a verified manual bank transfer after dual completion
+   and full customer payment. Customer completion and invoice collection do not require Ben; see
+   [the money guide](packages/money/README.md#the-balance-invoice) for the payment gates.
 
 A qualifying job (a large quote, a complex job, a business customer) gets a badge on the desk and no
 notification (ruling 251). It is not a queue item.
@@ -1141,7 +1145,7 @@ never the customer's price. He sees material costs where the existing data provi
 Payouts are manual for V1, with no payout-day promise. This replaces ruling 263's customer-price
 visibility for the handyman.
 See [the web app README](apps/web/README.md) for the implemented quote-check behavior.
-For approved pay, sign-off and manual payments, see [the money guide](packages/money/README.md#the-balance-invoice).
+For approved pay, payout approval and manual bank-transfer recording, see [the money guide](packages/money/README.md#the-balance-invoice).
 
 ## For developers
 

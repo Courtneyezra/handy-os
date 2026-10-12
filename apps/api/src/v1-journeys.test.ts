@@ -10,6 +10,7 @@ import {
   HandymanWorkView,
   JobPayView,
   DeskJobMoneyView,
+  DeskPayoutsView,
   partyActor,
   systemActor,
   QUOTE_PAGE_ROUTES,
@@ -157,6 +158,11 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
       const response = await ask('deskJobMoney', 'operator');
       expect(response.status).toBe(200);
       return DeskJobMoneyView.parse(await response.json());
+    };
+    const readQueue = async (inBusiness = business.businessId) => {
+      const response = await ask('deskPayouts', 'operator', undefined, inBusiness);
+      expect(response.status).toBe(200);
+      return DeskPayoutsView.parse(await response.json()).jobs;
     };
     const photoIds: string[] = [];
     let linkSeen = false;
@@ -500,6 +506,13 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 expect((await ask('signOffJob', 'operator', {}, otherBusiness.businessId)).status).toBe(404);
                 expect((await ask('jobPay', 'other')).status).toBe(404);
                 expect((await ask('deskJobMoney', 'handyman')).status).toBe(403);
+                expect((await ask('deskPayouts', 'handyman')).status).toBe(403);
+                expect(
+                  (await readQueue()).find((job) => job.jobId === fixture.jobId)?.money.blockers,
+                ).toContain('balance_unpaid');
+                expect(
+                  (await readQueue(otherBusiness.businessId)).some((job) => job.jobId === fixture.jobId),
+                ).toBe(false);
                 expect(
                   (
                     await ask('recordManualPayout', 'operator', {
@@ -618,6 +631,29 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               expect(response.status).toBe(200);
             }
             expect((await readDesk()).customerPaid).toBe(true);
+            if (journey.id === 'completion-to-manual-bank-transfer') {
+              // A completed job already on the property must not need Ben to close it again.
+              await withBusiness(t.db, business, async (scope) => {
+                await scope.tx
+                  .update(schema.jobs)
+                  .set({ stage: 'closed', closedAt: NOW })
+                  .where(
+                    and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)),
+                  );
+                await appendEvent(scope, {
+                  type: 'job.stage_changed',
+                  actor: BY,
+                  subjectId: fixture.jobId,
+                  payload: { from: 'done', to: 'closed' },
+                  idempotencyKey: `job.stage_changed:${fixture.jobId}:closed`,
+                  jobId: fixture.jobId,
+                  occurredAt: NOW,
+                });
+              });
+              expect(
+                (await readQueue()).find((job) => job.jobId === fixture.jobId)?.money.blockers,
+              ).toContain('tax_profile_missing');
+            }
             break;
           }
           case 'ben_sign_off': {
@@ -628,6 +664,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               expect((await ask('signOffJob', 'operator', {})).status).toBe(422);
               await paperwork(true);
               expect((await readPay()).materialsPence).toBe(600);
+              const ready = (await readQueue()).find((job) => job.jobId === fixture.jobId);
+              expect(ready?.money).toMatchObject({ customerPaid: true, materialsPence: 600, blockers: [] });
               approvedPay = (await readPay()).approvedPayPence;
               await share(10);
               expect((await readPay()).approvedPayPence).toBe(approvedPay);
@@ -645,6 +683,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             break;
           }
           case 'ben_record_transfer': {
+            const queued = (await readQueue()).find((job) => job.jobId === fixture.jobId);
+            expect(queued?.money.status).toBe('owed');
             const owed = (await readDesk()).owedPence;
             const input = {
               reference: beat.reference,
@@ -665,6 +705,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               (await ask('recordManualPayout', 'operator', { ...input, reference: 'DIFFERENT' })).status,
             ).toBe(422);
             expect(await readPay()).toMatchObject({ owedPence: 0, paidPence: owed, paidOn: beat.paidOn });
+            expect((await readQueue()).some((job) => job.jobId === fixture.jobId)).toBe(false);
             const work = HandymanWorkView.parse(await (await ask('handymanWork')).json());
             expect(work.completed?.find((job) => job.jobId === fixture.jobId)?.pay).toMatchObject({
               owedPence: 0,

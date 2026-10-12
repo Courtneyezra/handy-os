@@ -3,6 +3,7 @@ import {
   EXCEPTION_CONTEXT,
   partyActor,
   type DeskJobMoneyView,
+  type DeskPayoutsView,
   type JobPayView,
   type ManualPayoutRequest,
 } from '@handy-os/contracts';
@@ -15,13 +16,17 @@ import {
   markPayoutPaid,
   MoneyRuleError,
   NotFoundError,
+  previewPayout,
   signOffJob,
+  PayoutNotDueError,
+  requireDocumentFacts,
   ukDate,
 } from '@handy-os/money';
 import { loadCurrentQuoteVersions, loadQuoteForJob, payOf, type QuoteVersionView } from '@handy-os/quoting';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { loadJobs } from './views/jobs';
+import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 
-const { assignments, exceptions, invoices, jobs, payouts } = schema;
+const { assignments, documents, exceptions, invoices, jobCompletions, jobs, parties, payouts } = schema;
 
 function payAmounts(
   version: QuoteVersionView | null | undefined,
@@ -71,7 +76,7 @@ function payAmounts(
   };
 }
 
-async function facts(scope: BusinessScope, jobId: string, lock = false) {
+async function facts(scope: BusinessScope, jobId: string, now: Date, lock = false) {
   const jobQuery = scope.tx
     .select()
     .from(jobs)
@@ -124,12 +129,54 @@ async function facts(scope: BusinessScope, jobId: string, lock = false) {
   );
   if (!customerPaid) blockers.push('balance_unpaid');
   if (job.stage !== 'done' && job.stage !== 'closed') blockers.push('job_not_done');
-  if (amounts.approvedPayPence === null) blockers.push('approved_pay_missing');
+  const [completion] = await scope.tx
+    .select()
+    .from(jobCompletions)
+    .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
+  if (completion?.validationStatus !== 'passed' || !completion.customerSignedAt)
+    blockers.push('completion_not_validated');
+  const [photo] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'after'),
+      ),
+    )
+    .limit(1);
+  if (!photo) blockers.push('no_completion_photos');
+  if (!payout && amounts.approvedPayPence === null) blockers.push('approved_pay_missing');
   if (!lead) blockers.push('lead_missing');
-  else {
+  else if (!payout) {
     if (!(await getContractorTaxProfile(scope, lead.partyId))) blockers.push('tax_profile_missing');
     if (!(await latestAcceptedAgreement(scope, lead.partyId))?.clauses.includes('statements'))
       blockers.push('agreement_missing');
+  }
+  // The preview runs the money package's own tax, agreement and document rules. Approval fixes
+  // those facts on the payout; later recording uses that snapshot, not today's tax profile.
+  if (payout) {
+    try {
+      requireDocumentFacts(payout);
+    } catch (error) {
+      if (!(error instanceof MoneyRuleError)) throw error;
+      blockers.push('payout_paperwork_missing');
+    }
+  } else if (!blockers.length && lead && amounts.labourPence !== null) {
+    try {
+      await previewPayout(scope, {
+        jobId,
+        contractorPartyId: lead.partyId,
+        labourPence: amounts.labourPence,
+        materialsPence: amounts.materialsPence,
+        signedOffAt: now,
+        by: partyActor(lead.partyId),
+      });
+    } catch (error) {
+      if (!(error instanceof MoneyRuleError)) throw error;
+      blockers.push(...(error instanceof PayoutNotDueError ? error.blockers : ['payout_paperwork_missing']));
+    }
   }
   return {
     job,
@@ -236,13 +283,17 @@ export async function jobPays(
   return result;
 }
 
-export async function deskJobMoney(scope: BusinessScope, jobId: string): Promise<DeskJobMoneyView> {
-  const f = await facts(scope, jobId);
+export async function deskJobMoney(
+  scope: BusinessScope,
+  jobId: string,
+  now = new Date(),
+): Promise<DeskJobMoneyView> {
+  const f = await facts(scope, jobId, now);
   return {
     ...payView(f),
     payoutId: f.payout?.id ?? null,
     customerPaid: f.customerPaid,
-    blockers: f.payout ? (f.customerPaid ? [] : ['balance_unpaid']) : f.blockers,
+    blockers: f.payout?.status === 'paid' ? [] : f.blockers,
     transferReference: f.payout?.providerReference ?? null,
   };
 }
@@ -250,10 +301,10 @@ export async function deskJobMoney(scope: BusinessScope, jobId: string): Promise
 export async function signOffFromDesk(scope: BusinessScope, principal: Principal, jobId: string, now: Date) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
-  const f = await facts(scope, jobId, true);
+  const f = await facts(scope, jobId, now, true);
   if (!f.payout) {
     if (f.blockers.length || !f.lead || f.labourPence === null)
-      throw new MoneyRuleError(`sign-off is waiting: ${f.blockers.join(', ')}`);
+      throw new MoneyRuleError(`payout approval is waiting: ${f.blockers.join(', ')}`);
     await signOffJob(scope, {
       jobId,
       contractorPartyId: f.lead.partyId,
@@ -263,7 +314,7 @@ export async function signOffFromDesk(scope: BusinessScope, principal: Principal
       by: partyActor(principal.partyId),
     });
   }
-  return deskJobMoney(scope, jobId);
+  return deskJobMoney(scope, jobId, now);
 }
 
 export async function recordManualFromDesk(
@@ -275,9 +326,11 @@ export async function recordManualFromDesk(
 ) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
-  const f = await facts(scope, jobId, true);
-  if (!f.customerPaid || !f.payout || f.job.stage !== 'closed')
-    throw new MoneyRuleError('sign-off and full customer payment are required');
+  const f = await facts(scope, jobId, now, true);
+  if (!f.payout || (f.payout.status !== 'paid' && f.blockers.length))
+    throw new MoneyRuleError(
+      `payout approval is required and payment must be ready: ${f.blockers.join(', ')}`,
+    );
   if (input.amountPence !== f.payout.netPence || input.verified !== true)
     throw new MoneyRuleError('the bank transfer must match his approved payout');
   const paidAt = new Date(`${input.paidOn}T12:00:00Z`);
@@ -289,5 +342,65 @@ export async function recordManualFromDesk(
     providerReference: input.reference,
     by: partyActor(principal.partyId),
   });
-  return deskJobMoney(scope, jobId);
+  return deskJobMoney(scope, jobId, now);
+}
+
+/** Every finished job still awaiting its bank transfer, including ones waiting on a blocker.
+ * Unlike All jobs this queue has no newest-jobs cap that can hide an older debt.
+ */
+export async function deskPayouts(scope: BusinessScope, now: Date): Promise<DeskPayoutsView> {
+  const candidates = await scope.tx
+    .select({ jobId: jobs.id, handymanName: parties.displayName })
+    .from(jobs)
+    .leftJoin(
+      assignments,
+      and(
+        eq(assignments.businessId, jobs.businessId),
+        eq(assignments.jobId, jobs.id),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .leftJoin(
+      payouts,
+      and(
+        eq(payouts.businessId, jobs.businessId),
+        eq(payouts.jobId, jobs.id),
+        eq(payouts.contractorPartyId, assignments.contractorPartyId),
+      ),
+    )
+    .leftJoin(
+      parties,
+      and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.stage, ['verifying', 'done', 'closed']),
+        or(isNull(payouts.id), ne(payouts.status, 'paid')),
+      ),
+    )
+    .orderBy(asc(jobs.createdAt), asc(jobs.id));
+  const records = await loadJobs(
+    scope,
+    candidates.map((row) => row.jobId),
+  );
+  const rows: DeskPayoutsView['jobs'] = [];
+  for (const candidate of candidates) {
+    const f = await facts(scope, candidate.jobId, now);
+    if (f.payout?.status === 'paid') continue;
+    rows.push({
+      jobId: candidate.jobId,
+      title: records.get(candidate.jobId)?.card.title ?? 'Finished job',
+      handymanName: candidate.handymanName,
+      money: {
+        ...payView(f),
+        payoutId: f.payout?.id ?? null,
+        customerPaid: f.customerPaid,
+        blockers: f.blockers,
+        transferReference: f.payout?.providerReference ?? null,
+      },
+    });
+  }
+  return { jobs: rows };
 }
