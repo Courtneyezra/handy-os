@@ -18,7 +18,7 @@ export function PayAmounts({ pay }: { pay: JobPayView }) {
       <p>
         Owed {formatPence(pay.owedPence)} · Paid {formatPence(pay.paidPence)}
       </p>
-      {pay.status === 'awaiting_sign_off' && <Muted>Awaiting sign-off; tax is worked out then.</Muted>}
+      {pay.status === 'awaiting_sign_off' && <Muted>Awaiting payout approval; tax is worked out then.</Muted>}
       {!!pay.taxDeductionPence && <Muted>Tax withheld {formatPence(pay.taxDeductionPence)}</Muted>}
       {!!pay.vatPence && <Muted>VAT added {formatPence(pay.vatPence)}</Muted>}
       {pay.paidOn && <Muted>Paid on {pay.paidOn}</Muted>}
@@ -34,7 +34,10 @@ export function JobPay({ jobId }: { jobId: string }) {
   return <p>This job pays you {formatPence(quote.data.payPence)}.</p>;
 }
 
-const BLOCKER_WORDS: Record<string, string> = {
+export const BLOCKER_WORDS: Record<string, string> = {
+  completion_not_validated: 'Awaiting both completion confirmations and validation',
+  no_completion_photos: 'Completion photos missing',
+  payout_paperwork_missing: 'Payout statement or self-billing paperwork missing',
   balance_unpaid: 'Customer balance unpaid',
   job_not_done: 'Work not finished',
   approved_pay_missing: 'Approved pay missing',
@@ -49,7 +52,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
   const view = useRoute('deskJobMoney', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
   const me = useRoute('me');
   const canDecide = me.data?.capabilities.includes('approvals.decide') ?? false;
-  const changed = ['deskJobMoney', 'deskJobs', 'jobSheet', 'handymanWork', 'jobPay'] as const;
+  const changed = ['deskJobMoney', 'deskPayouts', 'deskJobs', 'jobSheet', 'handymanWork', 'jobPay'] as const;
   const sign = usePost('signOffJob', { jobId }, changed);
   const record = usePost('recordManualPayout', { jobId }, changed);
   const [reference, setReference] = useState('');
@@ -61,7 +64,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
   const money = view.data;
   const busy = sign.isPending || record.isPending;
   return (
-    <Section title="Sign-off and payment">
+    <Section title="Handyman payment">
       <Card>
         <div className="hs-stack">
           <p>
@@ -69,6 +72,9 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
             {money.approvedPayPence === null ? 'not approved' : formatPence(money.approvedPayPence)}. Owed{' '}
             {formatPence(money.owedPence)} · Paid {formatPence(money.paidPence)}.
           </p>
+          <Muted>Materials {formatPence(money.materialsPence)}</Muted>
+          {!!money.taxDeductionPence && <Muted>Tax withheld {formatPence(money.taxDeductionPence)}</Muted>}
+          {!!money.vatPence && <Muted>VAT added {formatPence(money.vatPence)}</Muted>}
           <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
           {money.blockers.map((word) => (
             <Muted key={word}>{BLOCKER_WORDS[word] ?? word}</Muted>
@@ -81,15 +87,15 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
                 setSaid(null);
                 void sign
                   .mutateAsync({})
-                  .then(() => setSaid('Signed off. The handyman is owed his pay.'))
+                  .then(() => setSaid('Payout approved. The handyman is owed his pay.'))
                   .catch(() =>
                     setSaid(
-                      'Sign-off is waiting on payment, receipts or paperwork. Check the records and try again.',
+                      'Payout approval is waiting on completion, payment, receipts or paperwork. Check the records and try again.',
                     ),
                   );
               }}
             >
-              Sign off job
+              Approve handyman payout
             </Button>
           )}
           {money.payoutId && money.status !== 'paid' && canDecide && (
@@ -107,8 +113,8 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               }}
             >
               <Muted>
-                Transfer {formatPence(money.owedPence)} through your bank, then record it here. Agreement, tax
-                and bank details stay with Ben.
+                Transfer {formatPence(money.owedPence)} through your bank, then record it here. This records
+                your transfer; it sends no money.
               </Muted>
               <label className="hs-stack">
                 Bank transfer reference
@@ -140,7 +146,14 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               </label>
               <Button
                 variant="dark"
-                disabled={busy || !money.customerPaid || !verified || !reference.trim() || !paidOn}
+                disabled={
+                  busy ||
+                  money.blockers.length > 0 ||
+                  !money.customerPaid ||
+                  !verified ||
+                  !reference.trim() ||
+                  !paidOn
+                }
                 type="submit"
               >
                 Record bank transfer

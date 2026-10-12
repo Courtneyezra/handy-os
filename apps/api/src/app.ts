@@ -107,7 +107,7 @@ import {
   type CommandDeps,
 } from './commands';
 import { manualQuoteStart } from './views/manual-quote';
-import { deskJobMoney, jobPay, recordManualFromDesk, signOffFromDesk } from './job-money';
+import { deskJobMoney, deskPayouts, jobPay, recordManualFromDesk, signOffFromDesk } from './job-money';
 import { deskBrief } from './views/brief';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
@@ -332,10 +332,11 @@ export function createApp({
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
   );
-  serve('deskJobMoney', async ({ scope, params }) => {
+  serve('deskPayouts', ({ scope, now }) => deskPayouts(scope, now));
+  serve('deskJobMoney', async ({ scope, params, now }) => {
     if (!isUuid(params.jobId)) return null;
     try {
-      return await deskJobMoney(scope, params.jobId);
+      return await deskJobMoney(scope, params.jobId, now);
     } catch (error) {
       if (error instanceof MoneyNotFoundError) return null;
       throw error;

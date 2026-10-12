@@ -1,6 +1,6 @@
 {
   "id": "completion-to-manual-bank-transfer",
-  "title": "Completion sends one collectible balance and Ben records the handyman's bank transfer once",
+  "title": "Dual completion collects the customer balance, then Ben records the handyman's bank transfer once",
   "kind": "regression",
   "persona": {
     "name": "Robin Example",
@@ -11,7 +11,7 @@
   "stages": [
     {
       "id": "money-loop",
-      "title": "From finished work to paid handyman",
+      "title": "From dual completion to a manual bank transfer",
       "beats": [
         {
           "do": "handyman_approve",
@@ -44,7 +44,7 @@
           "checkpoints": [
             {
               "id": "collectible-balance",
-              "title": "The invoice reaches the customer without a separate desk run",
+              "title": "Both parties confirm independently and the invoice reaches the customer without Ben",
               "replied": true,
               "says": ["invoice", "pay"],
               "handymanPay": "awaiting_sign_off"
@@ -59,7 +59,7 @@
           "checkpoints": [
             {
               "id": "owed",
-              "title": "His approved pay remains visible as owed",
+              "title": "Ben approves the payout of an already closed job and his pay remains visible as owed",
               "handymanPay": "owed"
             }
           ]

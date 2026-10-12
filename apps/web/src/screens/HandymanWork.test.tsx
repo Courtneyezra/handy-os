@@ -140,6 +140,7 @@ describe('the handyman’s work', () => {
     const region = await screen.findByRole('region', { name: 'Finished work' });
     expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
     expect(region).toHaveTextContent('Materials £2.00');
+    expect(region).toHaveTextContent('Paid on 2026-10-06');
     expect(within(region).getByRole('link')).toHaveAttribute('href', `/jobs/${finished.jobId}`);
   });
 

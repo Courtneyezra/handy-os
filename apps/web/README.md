@@ -85,9 +85,10 @@ tracker and the web form:
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
   (`/desk/jobs`), with **Build a quote** for Ben. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
-  the review-and-send flow. The job page also offers separate contractor-pay approval and verified bank-transfer recording;
-  see [the money guide](../../packages/money/README.md#not-built) for the manual payment rules. Receipts
-  sit on Quality (`/desk/quality`) as well as the queue; their sign-off requirements are in
+  the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers.
+  Each opens the job page's separate **Approve handyman payout** and verified **Record bank transfer** controls;
+  see [the money guide](../../packages/money/README.md#the-balance-invoice) for queue eligibility and manual payment rules. Receipts
+  sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
   [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
   (`/desk/handymen`) are who can be offered work. The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. For the opening-invoice controls above

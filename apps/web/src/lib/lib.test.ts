@@ -62,9 +62,9 @@ describe('the navigation', () => {
       ROLES.map((role) => [role, navFor(ROLE_CAPABILITIES[role]).map((item) => item.label)]),
     );
     expect(labels).toEqual({
-      owner: ['The week', 'Needs you', 'All jobs'],
-      admin: ['Needs you', 'All jobs'],
-      operator: ['Needs you', 'All jobs'],
+      owner: ['The week', 'Needs you', 'Owed money', 'All jobs'],
+      admin: ['Needs you', 'Owed money', 'All jobs'],
+      operator: ['Needs you', 'Owed money', 'All jobs'],
       contractor: ['Work', 'Today', 'Messages'],
       customer: [],
       landlord: [],
@@ -73,8 +73,8 @@ describe('the navigation', () => {
     expect(navFor([])).toEqual([]);
   });
 
-  it('follows the capability, not the role: the list of every job needs only the right to see them', () => {
-    expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual(['All jobs']);
+  it('follows the capability, not the role: the job and owed-money lists need only the right to see them', () => {
+    expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual(['Owed money', 'All jobs']);
     expect(navFor(['approvals.decide']).map((item) => item.label)).toEqual(['Needs you']);
     expect(navFor(['offers.respond']).map((item) => item.label)).toEqual(['Work', 'Today']);
     expect(navFor(['jobs.view_assigned']).map((item) => item.label)).toEqual(['Work', 'Today', 'Messages']);

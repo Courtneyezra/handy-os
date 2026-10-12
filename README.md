@@ -83,7 +83,7 @@ These are the choices from the prototype review. The variants that were not chos
 | A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                               |
 | Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                          |
 | Who buys materials              | He pays and is repaid with the job.                                                                                                                         |
-| Payout wording                  | "Paid after sign-off" for now. See [the money guide](packages/money/README.md#the-balance-invoice) for sign-off requirements.                               |
+| Payout wording                  | See [the money guide](packages/money/README.md#the-balance-invoice) for payout approval and manual payment wording.                                         |
 | Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                       |
 | Extra screens asked for         | Extra work found on the job, the customer's job-done page, and Ben's 8am brief.                                                                             |
 
@@ -214,11 +214,14 @@ going fine, gather one decision from several screens, or do the scoping, matchin
    arrived, in Monday to Friday 8am to 6pm.
 6. **B6 Checks completed work.** Completion photos next to the scope. Pass, or flag rework and the same
    handyman goes back under the guarantee. Receipts for materials added by photo sit here too; see
-   [the money guide](packages/money/README.md#the-balance-invoice) for their effect on sign-off.
+   [the money guide](packages/money/README.md#the-balance-invoice) for their effect on payout approval.
    This is a tab on [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
 7. **B7 Recruits.** Each candidate and their stage: applied, vetted (identity, and insurance on file
    with an expiry), onboarded. The three current handymen come first. This is a tab on
    [S10](docs/design/v1-screens.html#S10A). The tab's own screen is not drawn.
+8. **B8 Owed money.** The desk's Owed money tab lists unfinished handyman payments and their
+   blockers, with payout approval and bank-transfer recording on each job. See
+   [the money guide](packages/money/README.md#the-balance-invoice) for queue eligibility and payment gates.
 
 A qualifying job (a large quote, a complex job, a business customer) gets a badge on the desk and no
 notification (ruling 251). It is not a queue item.
@@ -764,7 +767,7 @@ A tab on [S10](docs/design/v1-screens.html#S10A).
 - **Error.** A photo will not open. He can retry. He is not asked to pass a photo he cannot see.
 - **Expired.** No expiry. The oldest check is visible from the queue card.
 - **Waiting.** A rework flag is out and the handyman has not been back. The original check stays visible with that status.
-- **Rules.** Photos are checked against the scope. For receipt checks and sign-off, see
+- **Rules.** Photos are checked against the scope. For receipt checks and payout approval, see
   [the money guide](packages/money/README.md#the-balance-invoice).
 - **Chosen variant.** Not drawn. Use the same slate and amber cards as S10 and S11.
 
@@ -1141,7 +1144,7 @@ never the customer's price. He sees material costs where the existing data provi
 Payouts are manual for V1, with no payout-day promise. This replaces ruling 263's customer-price
 visibility for the handyman.
 See [the web app README](apps/web/README.md) for the implemented quote-check behavior.
-For approved pay, sign-off and manual payments, see [the money guide](packages/money/README.md#the-balance-invoice).
+For approved pay, payout approval and manual bank-transfer recording, see [the money guide](packages/money/README.md#the-balance-invoice).
 
 ## For developers
 
