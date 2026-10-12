@@ -143,10 +143,8 @@ Use Safari on the HTTPS origin for the founder pass. No wipe is needed to resume
 The first `pnpm e2e:iphone` failed because `127.0.0.1:4174/__e2e/fixture` was already served by
 another process. The suite correctly refused to reuse it. No existing process was stopped.
 
-Add `HANDY_E2E_WEB_PORT` and `HANDY_E2E_API_PORT`, defaulting to 4173/4174, through a shared
-loopback-address module. Playwright readiness URLs, Vite proxy, fixture listener, payment
-redirects and browser base URL now agree. Distinct ports in 1024–65535 are required; existing
-servers still cannot be reused. Documented in [tools/e2e/README.md](../../tools/e2e/README.md).
+This branch adds configurable loopback ports; usage and constraints are owned by
+[tools/e2e/README.md](../../tools/e2e/README.md).
 The isolated run on 4273/4274 starts and completes the full Chromium suite.
 
 Existing seed/media fix: [merged change](https://github.com/Courtneyezra/handy-os/pull/64).
