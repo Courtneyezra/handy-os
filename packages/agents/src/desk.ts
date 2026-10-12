@@ -958,7 +958,13 @@ export class Desk implements DeskLike {
         party,
         turn,
         ctx,
-        { kind: 'neutral_open', text: 'Hi! How can I help?', kbId: null },
+        {
+          kind: 'neutral_open',
+          text: lateReplyOf(turn, this.now())
+            ? `${WAIT_ACK_LINE}\n\nHi! How can I help?`
+            : 'Hi! How can I help?',
+          kbId: null,
+        },
         this.nothing(file, party.personId, runId, calls, 'greeting without a job request'),
       );
       return { ...result, decision: result.delivered ? 'send' : result.decision };

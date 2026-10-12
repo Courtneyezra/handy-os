@@ -55,6 +55,28 @@ describe('a conversational opening before quote intake', () => {
     },
   );
 
+  it.each(['hi', 'Hello there 👋', 'Good morning', 'hey Ben'])(
+    'acknowledges the wait before answering a delayed %s neutrally',
+    async (text) => {
+      const door = tapDoor(['What work do you need? Send a photo.'], {
+        callOffer: callFirst(),
+        now: () => new Date('2026-10-09T12:00:00Z'),
+      });
+      const { file, result, received } = await door.message({
+        from: DRAMA_PHONE,
+        text,
+        at: '2026-10-09T10:00:00Z',
+      });
+      expect(result.delivered).toBe(true);
+      expect(received.join(' ')).toBe('Sorry for the slow reply. Hi! How can I help?');
+      expect(file.intent).toBeNull();
+      expect(file.job.type).toBeNull();
+      expect(file.callOffer).toBeUndefined();
+      expect(file.ledger).toEqual([]);
+      expect(door.models.calls).toEqual([]);
+    },
+  );
+
   it('starts photo scoping only when the customer follows the greeting with work', async () => {
     const door = tapDoor(['Got that. What is the postcode? A photo would help if it is easy.']);
     await door.message({ from: DRAMA_PHONE, text: 'hi' });
