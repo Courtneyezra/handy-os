@@ -26,9 +26,9 @@ Running 3 tests using 1 worker
   ✘  3 [iphone-webkit] › tools/e2e/iphone.spec.ts:183:1 › Ben sees exceptions and the 8am brief; founder sees the week (5ms)
 
 
-  1) [iphone-webkit] › tools/e2e/iphone.spec.ts:18:1 › customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat 
+  1) [iphone-webkit] › tools/e2e/iphone.spec.ts:18:1 › customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat
 
-    Error: browserType.launch: 
+    Error: browserType.launch:
     ╔══════════════════════════════════════════════════════╗
     ║ Host system is missing dependencies to run browsers. ║
     ║ Missing libraries:                                   ║
@@ -84,9 +84,9 @@ Running 3 tests using 1 worker
 
     ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  2) [iphone-webkit] › tools/e2e/iphone.spec.ts:126:1 › handyman accepts an offer and approves a quote 
+  2) [iphone-webkit] › tools/e2e/iphone.spec.ts:126:1 › handyman accepts an offer and approves a quote
 
-    Error: browserType.launch: 
+    Error: browserType.launch:
     ╔══════════════════════════════════════════════════════╗
     ║ Host system is missing dependencies to run browsers. ║
     ║ Missing libraries:                                   ║
@@ -142,9 +142,9 @@ Running 3 tests using 1 worker
 
     ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  3) [iphone-webkit] › tools/e2e/iphone.spec.ts:183:1 › Ben sees exceptions and the 8am brief; founder sees the week 
+  3) [iphone-webkit] › tools/e2e/iphone.spec.ts:183:1 › Ben sees exceptions and the 8am brief; founder sees the week
 
-    Error: browserType.launch: 
+    Error: browserType.launch:
     ╔══════════════════════════════════════════════════════╗
     ║ Host system is missing dependencies to run browsers. ║
     ║ Missing libraries:                                   ║
@@ -201,7 +201,7 @@ Running 3 tests using 1 worker
     ────────────────────────────────────────────────────────────────────────────────────────────────
 
   3 failed
-    [iphone-webkit] › tools/e2e/iphone.spec.ts:18:1 › customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat 
-    [iphone-webkit] › tools/e2e/iphone.spec.ts:126:1 › handyman accepts an offer and approves a quote 
-    [iphone-webkit] › tools/e2e/iphone.spec.ts:183:1 › Ben sees exceptions and the 8am brief; founder sees the week 
+    [iphone-webkit] › tools/e2e/iphone.spec.ts:18:1 › customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat
+    [iphone-webkit] › tools/e2e/iphone.spec.ts:126:1 › handyman accepts an offer and approves a quote
+    [iphone-webkit] › tools/e2e/iphone.spec.ts:183:1 › Ben sees exceptions and the 8am brief; founder sees the week
 [ELIFECYCLE] Command failed with exit code 1.
