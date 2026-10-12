@@ -28,11 +28,30 @@ GitHub evidence: [deployment list](https://api.github.com/repos/Courtneyezra/han
 Filtered snapshots are [deployments.txt](evidence/deployments.txt) and [main.txt](evidence/main.txt).
 
 The isolated `chrome-devtools-axi` session opens Railway to a Login button and an inaccessible
-project page; [screenshot](evidence/railway-access.png). Railway CLI is absent from PATH.
+project page; [screenshot](evidence/railway-access.png). At initial inspection Railway CLI was absent from PATH.
 This shell has no Railway, staging database, Clerk, Twilio, Stripe or model environment variables.
 Repository Actions variables are empty. The deployment statuses link to the Railway dashboard,
 not the application domain. **The staging web URL is unknown here**; it has not been guessed.
 No redeploy, seed execution, database query, staging enquiry, provider send or payment was attempted.
+
+### Retry after reported invoice clearance
+
+At approximately 05:26 UTC, firstmate relayed the instruction to retry after the reported unpaid
+invoice issue cleared. The project still presents Login and an inaccessible page in the isolated
+browser session; [retry screenshot](evidence/railway-access-retry.png). Installed Railway CLI
+5.64.2 only under ignored `eval-results/railway-cli`, with its package cache also inside this
+worktree. Its `railway whoami` returned `Unauthorized. Please login with railway login` (exit 1).
+No Railway or staging credential environment variable is available. Re-read GitHub main and
+deployments: main is still `4c955e66355d304ddf980db1cd83d33469ded478`; the latest deployment
+record is still the 9 October `f1f820a1f8f4483bff68cf55b908f90988d9c50c` deployment.
+
+The remaining immediate blocker is **authenticated Railway access**, independently of billing
+status. This worker needs an authorized Railway session or securely supplied token. The staging
+application origin, each running service SHA and deployed seed state cannot be discovered from
+the inaccessible project. Clerk demo session and allowlisted inbound tester access remain
+unavailable here; Stripe's deployed configuration cannot yet be inspected. No further login
+attempts, deployment changes or provider actions were made. This repeated access blocker is
+reported to firstmate as `staging-auth`; live rehearsal and no-mistakes shipping remain pending.
 
 The existing safe release procedure is [docs/staging.md](../../docs/staging.md): deploy API
 with migration/bootstrap first, wait for readiness, then deploy the single worker, then web.
