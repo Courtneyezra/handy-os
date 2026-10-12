@@ -31,6 +31,10 @@ fixed lines and hands them back on a retry, so a turn handed over again records 
 `gate.ts` says the same. The production worker hosts this loop; see the
 [deployment guide](../../docs/deploy.md).
 
+The [product guide's message rules](../../README.md#notification-and-message-tone) own neutral
+openings, quote-intake timing, call offers and outbound punctuation. Wiring a drafter does not
+make a general question a scoping turn.
+
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
 for the lane). The one exception is a date change on a booked job: when a `dateChange` reader is
 handed in (the worker's is `apps/worker/src/date-change.ts`), the desk sends the assigned
@@ -89,5 +93,5 @@ Explicit assumptions flow into the intake and estimator through an unambiguous t
 using normalized work words, allowing rephrased titles without transferring assumptions between
 separate tasks. If an assessed task with assumptions cannot be associated with exactly one intake
 line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
-history. A missing media-description route retains Ben's attachment-review path; it never invents
-visual evidence. Tests use scripted descriptions and reasoning, not live model calls.
+history. [The media guide](../../docs/object-storage.md) owns description-route wiring and
+attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.

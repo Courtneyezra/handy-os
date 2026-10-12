@@ -907,9 +907,15 @@ The handyman's primary action is a full-width button. Decline is always availabl
 
 Customer messages sound like a friendly UK handyman: warm, brief, and specific to what she just said.
 Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
-WhatsApp delivery fallback to SMS. Human-authored messages, email subjects, signed knowledge-base
-lines and approved template copy, including its variables, retain their punctuation.
+spaced or unspaced repeated hyphens and WhatsApp delivery fallback to SMS. HTTP and HTTPS links
+retain their exact text. Internal bubble markers become paragraph breaks before delivery.
+Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
+including its variables, retain their punctuation.
 
+- A bare greeting in intake gets “Hi! How can I help?”, with a wait acknowledgement if the reply
+  is late. Unclassified openings stay neutral, without requests for work details, a postcode or
+  photos, or a call offer. Quote intake starts when the customer describes work or asks for a
+  quote; a general question stays conversational.
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before

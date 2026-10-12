@@ -941,6 +941,35 @@ export class Desk implements DeskLike {
       );
     }
 
+    // A greeting carries no job intent, even if a model would infer an enquiry from it.
+    if (
+      !ctx.pickerOnly &&
+      !file.job.quoteRef &&
+      !file.job.bookingRef &&
+      ['first_contact', 'scoping', 'ready'].includes(file.stage) &&
+      !turn.media.length &&
+      !turn.unopened?.length &&
+      /^(?:hi|hello|hey|hiya|(?:good )?(?:morning|afternoon|evening))(?:\s+(?:there|ben))?[\s.!?,👋]*$/iu.test(
+        turn.body.trim(),
+      )
+    ) {
+      const result = await this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        {
+          kind: 'neutral_open',
+          text: lateReplyOf(turn, this.now())
+            ? `${WAIT_ACK_LINE}\n\nHi! How can I help?`
+            : 'Hi! How can I help?',
+          kbId: null,
+        },
+        this.nothing(file, party.personId, runId, calls, 'greeting without a job request'),
+      );
+      return { ...result, decision: result.delivered ? 'send' : result.decision };
+    }
+
     // A question about whether we are a real person is held for Ben, never denied, and offered a
     // call under the call offer's own rules (rulings 250, 259): none while call-first is off, to a
     // customer who has rung, or where an offer has already been made.
@@ -1513,6 +1542,9 @@ export class Desk implements DeskLike {
     const scopingRan =
       route.subjects.includes('scoping') ||
       (!!this.deps.quoting &&
+        (!!file.job.type ||
+          route.intent === 'quote_request' ||
+          route.asks.some((ask) => ask.intent === 'quote_request')) &&
         !file.job.quoteRef &&
         ['first_contact', 'scoping', 'ready'].includes(file.stage)) ||
       (['scoping', 'ready'].includes(file.stage) && pendingAsks(file, turn).includes('timeframe'));
@@ -1524,7 +1556,10 @@ export class Desk implements DeskLike {
         client,
         { kb: this.deps.kb, ...this.deps.scoping, now: this.now },
         // No Service lane answers a question about the business yet, so Scoping reads the reviewed rows.
-        { knowledgeBase: true },
+        {
+          knowledgeBase: true,
+          neutralOpening: !route.fallback && !file.intent && !file.job.type && !turn.media.length,
+        },
       );
       calls.push(...s.calls);
       specialists.push(s);

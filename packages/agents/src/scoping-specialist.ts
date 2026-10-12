@@ -183,6 +183,8 @@ export interface ScopingDeps extends DescribeDeps {
 }
 
 export interface ScopeOptions {
+  /** A successfully read opening with no established job intent. */
+  neutralOpening?: boolean;
   /**
    * Service is not answering this turn, so a question about the business asked inside it is
    * Scoping's to answer from a reviewed row (`§escalation` "Tools before holds", "A question with
@@ -387,6 +389,25 @@ async function scopeThrough(
   const notes: LaneNote[] = [];
   let error: string | null = null;
   const by = 'scoping';
+
+  // An unclassified opening is conversational, not permission to start quote intake.
+  if (opts.neutralOpening)
+    return {
+      specialist: 'scoping',
+      factIds,
+      calls,
+      error,
+      notes,
+      note: 'intent not yet established',
+      proposal: {
+        nextQuestion: null,
+        offerCall: false,
+        mentionPhotos: false,
+        thankForMedia: false,
+        ready: false,
+        holds: [],
+      },
+    };
 
   // The tool server first: describe what arrived, once. A turn already described at another stage
   // (`describeOnTurn`) costs nothing here: describe_media returns what is on the turn as it stands.
@@ -726,7 +747,8 @@ async function scopeThrough(
   // Photos are mentioned once, on the first reply of a job that arrived without any ("ask for a
   // photo, but if there is hesitation do not insist"), so the ask is on the ledger from the start
   // and next_question never returns it again.
-  const firstReply = !file.turns.some((t) => t.direction === 'outbound');
+  const firstReply =
+    !file.turns.some((t) => t.direction === 'outbound') || !file.ledger.some((entry) => entry.askCount > 0);
   if (firstReply && !stopped && !mediaReceived(file) && !mediaDeclined(file) && !everAsked(file, 'media')) {
     proposal.mentionPhotos = true;
     if (proposal.nextQuestion?.subject === 'media') proposal.nextQuestion = null;

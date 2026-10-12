@@ -127,6 +127,32 @@ function expectRefused(result: SendResult, reason: string) {
 }
 
 describe('outbound punctuation at the one gate', () => {
+  it.each(['whatsapp', 'sms'] as const)(
+    'preserves links in automated bodies and fixed lines on %s',
+    async (channel) => {
+      const customer = await whatsappCustomer(seeded.first);
+      const url = 'https://quotes.invalid/quote/ab--cd?token=ef--gh#change-date';
+      const text = `Choose a date -- ${url}`;
+      const expected = `Choose a date, ${url}`;
+      const result = await send(
+        reply(customer.partyId, {
+          sender: 'agent.desk',
+          approver: agentActor('desk'),
+          runId: 'url-tone-test',
+          channel,
+          body: text,
+          lines: [{ kind: 'call_offer', text, kbId: null }],
+        }),
+        seeded.first,
+      );
+      expect(result.outcome).toBe('sent');
+      expect(providers.messaging.sent.at(-1)?.body).toBe(expected);
+      if (result.outcome !== 'sent') return;
+      const [row] = await t.admin('select body, lines from turns where id = $1', [result.turnId]);
+      expect(row).toMatchObject({ body: expected, lines: [{ text: expected }] });
+    },
+  );
+
   const body = 'Got that — thanks. A follow-up - about 9–5, at NG9-2AB. Yes – fine.';
   const expected = 'Got that, thanks. A follow-up, about 9-5, at NG9-2AB. Yes, fine.';
 
@@ -155,6 +181,25 @@ describe('outbound punctuation at the one gate', () => {
       });
     },
   );
+
+  it('sends paragraph breaks instead of internal bubble markers and keeps that copy on a retry', async () => {
+    const customer = await whatsappCustomer();
+    const message = reply(customer.partyId, {
+      sender: 'agent.desk',
+      approver: agentActor('desk'),
+      runId: 'bubble-tone-test',
+      body: 'Got that--thanks.\n---\nWhat is the postcode?',
+    });
+    const first = await send(message);
+    expect(first.outcome).toBe('sent');
+    expect(providers.messaging.sent.at(-1)?.body).toBe('Got that, thanks.\n\nWhat is the postcode?');
+    expect(providers.messaging.sent.at(-1)?.body).not.toMatch(/--|—|–/);
+    expect(await send({ ...message, body: 'Changed copy' })).toMatchObject({
+      duplicate: true,
+      body: 'Got that, thanks.\n\nWhat is the postcode?',
+    });
+    expect(wires(customer.phone)).toEqual(['whatsapp']);
+  });
 
   it.each(['whatsapp', 'sms'] as const)('preserves human text on %s', async (channel) => {
     const customer = await whatsappCustomer();
@@ -329,7 +374,7 @@ describe('a send that goes', () => {
       outcome: 'sent',
       duplicate: true,
       turnId: (first as { turnId: string }).turnId,
-      body: message.body,
+      body: ['Thanks for that.', gas.text, offer.text].join('\n\n'),
       lines: [gas, offer],
     });
     expect(wires(customer.phone)).toEqual(['whatsapp']);

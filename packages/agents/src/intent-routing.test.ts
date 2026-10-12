@@ -180,7 +180,7 @@ describe('intent-first routing on the desk', () => {
     expect(first.file.routes[0]!.lanes).toEqual(['scoping']);
     const scopingCall = (c: { role: string; system: string }) =>
       c.role === 'specialist' && c.system.startsWith('You are the Scoping specialist');
-    expect(client.calls.some(scopingCall)).toBe(true);
+    expect(client.calls.some(scopingCall)).toBe(false); // No job intent to scope yet.
     first.file.stage = 'quoted';
     const before = client.calls.length;
     const later = await gateway.inbound(turn('???', '2026-09-11T11:00:00.000Z'));
@@ -414,7 +414,7 @@ describe('intent-first routing on the desk', () => {
     const { gateway } = desk({
       router: () => reading(null, { turnKind: 'other' }),
       specialist: facts,
-      composer: () => ({ reply: 'Thanks Sam, what is the job?', factIds: [], kbIds: [] }),
+      composer: () => ({ reply: 'How can I help?', factIds: [], kbIds: [] }),
     });
     const out = await gateway.inbound(turn('Hmm, about the thing', '2026-09-11T10:00:00.000Z'));
     expect(out.result).toMatchObject({ decision: 'send', delivered: true });
@@ -488,8 +488,12 @@ describe('intent-first routing on the desk', () => {
     const { gateway } = desk(
       {
         router: () => ({ error: 'router down' }),
-        specialist: facts,
-        composer: () => ({ reply: 'Thanks Sam, what is the job?', factIds: [], kbIds: [] }),
+        specialist: () => ({
+          ...facts(),
+          facts: [{ key: 'job_type', value: 'repair fallen fence' }],
+          answeredSubjects: ['job'],
+        }),
+        composer: () => ({ reply: 'Thanks Sam, what is the postcode?', factIds: [], kbIds: [] }),
       },
       {
         page: async (p) => {
@@ -497,7 +501,7 @@ describe('intent-first routing on the desk', () => {
         },
       },
     );
-    const out = await gateway.inbound(turn('Hello there', '2026-09-11T10:00:00.000Z'));
+    const out = await gateway.inbound(turn('My fence has blown down', '2026-09-11T10:00:00.000Z'));
     expect(out.result.decision).toBe('send');
     expect(out.result.delivered).toBe(true);
     expect(out.file.routes[0]!).toMatchObject({
