@@ -197,9 +197,9 @@ it('offers text or a call when the download fails, without claiming to see the p
   });
   const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.body).toContain('couldn’t open');
-  expect(sent[0]!.body).toContain('type the details');
-  expect(sent[0]!.body).toContain('prefer a call');
+  expect(sent[0]!.body).toContain("couldn't open");
+  expect(sent[0]!.body).toContain('type it out');
+  expect(sent[0]!.body).toContain('have a quick call');
   const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
     mediaFailed: 1,
@@ -225,8 +225,8 @@ it('keeps an unsupported voice note visible and sends the honest fallback once, 
   const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
   expect(sent).toHaveLength(1);
   expect(sent[0]!.body).toContain('listen to voice notes');
-  expect(sent[0]!.body).toContain('type the details');
-  expect(sent[0]!.body).toContain('prefer a call');
+  expect(sent[0]!.body).toContain('type it out');
+  expect(sent[0]!.body).toContain('shall I give you a ring');
   const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
     media: [],
@@ -275,7 +275,7 @@ it.each([
     const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
     const reply = sent.map((message) => message.body).join('\n');
     expect(reply).toContain(DEFAULT_FIXED_LINES[exception === 'refund' ? 'refund' : 'gas'].split('\n')[0]);
-    const fallback = mediaType === 'audio/ogg' ? 'listen to voice notes' : 'couldn’t open';
+    const fallback = mediaType === 'audio/ogg' ? 'listen to voice notes' : "couldn't open";
     expect(reply.split(fallback)).toHaveLength(2);
     const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
     if (exception === 'refund') {

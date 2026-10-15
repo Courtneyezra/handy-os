@@ -10,6 +10,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CALL_OFFER_NUDGE_AFTER_MS,
+  CALL_OFFER_NUDGE_LINE,
+  CALL_NOW_LINE,
   CALL_OFFER_NUDGE_WITHIN_MS,
   bookedLineText,
   emergencyCallNeeded,
@@ -148,6 +150,11 @@ describe('the words', () => {
     );
   });
 
+  it('keeps the one nudge and the connected-call acknowledgement short', () => {
+    expect(CALL_OFFER_NUDGE_LINE).toBe('Still want a quick call? Photos here are fine too.');
+    expect(CALL_NOW_LINE).toBe("OK, I'll give you a ring now.");
+  });
+
   it('offers now only when it can ring, and photos always', () => {
     const s = slots(TUESDAY);
     expect(offerLineText(true, s)).toBe(
@@ -159,7 +166,7 @@ describe('the words', () => {
     expect(pickLineText(s, true)).toBe(
       'Sorry, that time has just gone. Which time suits you: Tuesday 29 September about 10:30am, 11am or 11:30am?',
     );
-    expect(bookedLineText(s[1]!)).toBe("Great, I'll ring you on Tuesday 29 September about 11am.");
+    expect(bookedLineText(s[1]!)).toBe("OK, I'll ring you on Tuesday 29 September about 11am.");
   });
 });
 

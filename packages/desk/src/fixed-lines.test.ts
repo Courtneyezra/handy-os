@@ -24,6 +24,25 @@ const SIGN_OFF = /\n\nThanks\nBen$/;
 const entries = Object.entries(DEFAULT_FIXED_LINES) as Array<[FixedLineKind, string]>;
 
 describe('the default fixed lines', () => {
+  it.each([
+    ['first_contact_ack', 'Hi, Ben here from Handy Services. Thanks for your message.'],
+    [
+      'voice_note_unavailable',
+      "I can't listen to voice notes here. Can you type it out, or shall I give you a ring?",
+    ],
+    [
+      'customer_media_unavailable',
+      "I couldn't open that. Can you send it again, type it out or have a quick call?",
+    ],
+    [
+      'complaint',
+      "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
+    ],
+    ['move_to_whatsapp', "You can WhatsApp us on this number too, if that's easier."],
+  ] as const)('returns the short customer wording for %s', async (kind, text) => {
+    expect(await fixedLine(kind)).toEqual({ kind, text, kbId: null });
+  });
+
   it('no line names Ben except as the sign-off, and none talks about him, the office or the team', () => {
     for (const [kind, text] of entries) {
       const body = text.replace(SIGN_OFF, '').replace(/\bBen here\b/, '');
@@ -145,14 +164,14 @@ describe('the late thanks for media', () => {
     const yesterday = lateMediaAckLine([video('v')], sent, new Date('2026-09-16T04:38:49.000Z'));
     expect(yesterday).toEqual({
       kind: 'late_media_ack',
-      text: "Thanks for the video you sent yesterday, sorry I'm only getting back to you on it now.",
+      text: 'Thanks for the video you sent yesterday, sorry for the slow reply.',
       kbId: null,
     });
     expect(lateMediaAckLine([photo('p')], sent, new Date('2026-09-15T22:00:00.000Z')).text).toBe(
-      "Thanks for the photo you sent earlier, sorry I'm only getting back to you on it now.",
+      'Thanks for the photo you sent earlier, sorry for the slow reply.',
     );
     expect(lateMediaAckLine([photo('p'), photo('q')], sent, new Date('2026-09-19T09:00:00.000Z')).text).toBe(
-      "Thanks for the photos you sent the other day, sorry I'm only getting back to you on it now.",
+      'Thanks for the photos you sent the other day, sorry for the slow reply.',
     );
     // London days, not UTC: 23:30 UTC on the 15th is already the 16th in London.
     expect(

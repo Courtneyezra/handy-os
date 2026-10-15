@@ -252,7 +252,7 @@ describe('production call-first', () => {
 
     await write(phone, 'The first one please');
     await work(client);
-    expect(sentTo().at(-1)?.body).toContain("Great, I'll ring you on ");
+    expect(sentTo().at(-1)?.body).toContain("OK, I'll ring you on ");
   });
 
   it.each([false, true])(
