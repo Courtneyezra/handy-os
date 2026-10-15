@@ -125,12 +125,11 @@ describe('a conversational opening before quote intake', () => {
   });
 
   it('does not start quote intake on a general question when quoting is wired', async () => {
-    let now = Date.parse('2026-10-09T12:00:00Z');
     const draft = vi.fn(async () => {
       throw new Error('A general question must not draft a quote');
     });
     const door = tapDoor([''], {
-      now: () => new Date((now += 1_000)),
+      now: () => new Date('2026-10-15T10:00:00.000Z'),
       quoting: { jobIdOf: () => null, draft: { draft } },
       callOffer: callFirst(),
       models: {
@@ -151,6 +150,13 @@ describe('a conversational opening before quote intake', () => {
     expect(draft).not.toHaveBeenCalled();
     expect(received.join(' ')).not.toMatch(/photo|picture|call|postcode|what work/i);
     expect(file.held.some((item) => item.asked === 'Are you insured?')).toBe(true);
+    await expect(
+      door.message({
+        from: DRAMA_PHONE,
+        text: 'An older message',
+        at: '2026-10-15T10:00:00.000Z',
+      }),
+    ).rejects.toThrow('the turn is out of order');
   });
 
   it('describes the photo supplied with a job request, without asking for it again', async () => {

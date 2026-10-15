@@ -206,9 +206,14 @@ export class StubDoor {
     const key = canonical(input.from);
     if (!key) throw new Error(`${input.from} is neither an E.164 number nor an email address`);
     const personId = this.personOf(input.from);
-    const at = input.at ?? this.now().toISOString();
     const kind: Turn['kind'] = channel === 'form' ? 'form' : input.media?.length ? 'media' : 'text';
     const standing = this.store.findOpenFor(personId);
+    const last = standing?.turns.at(-1);
+    // Replies can advance beyond a fixed or same-millisecond clock. Only synthetic defaults move;
+    // explicit timestamps still exercise the conversation's ordering guard.
+    const at =
+      input.at ??
+      new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
     let file: CaseFile;
     let turn: Turn;
     if (standing && !isClosed(standing.stage)) {
