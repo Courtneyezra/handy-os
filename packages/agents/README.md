@@ -96,8 +96,9 @@ placement for contractor matching, and unplaced priced work goes to Ben's unassi
 The assessment is an internal, erasable case-file fact, bound to the scope fact ids. Both a new
 turn and the quiet clock require a current assessment before invoking the existing quote drafter.
 Explicit assumptions flow into the intake and estimator through an unambiguous task association
-using normalized work words, allowing rephrased titles without transferring assumptions between
-separate tasks. If an assessed task with assumptions cannot be associated with exactly one intake
+using normalized work words. When the assessment and intake each have just one task, a matching
+category also permits rephrased titles. Assumptions never transfer between separate tasks.
+If an assessed task with assumptions cannot be associated with exactly one intake
 line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
 history. [The media guide](../../docs/object-storage.md) owns description-route wiring and
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.

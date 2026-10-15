@@ -269,8 +269,8 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 - **Shown.** The business name and the business number. Short bubbles, one question at a time. A light
   mention of a photo. A holding line while the quote is prepared. Then one quote link whose preview
   image is a mini quote: the price, the jobs, the handyman, and a line that she can pick a date.
-- **Actions.** She replies with text and photos. She can accept a call, pick a slot, or send photos
-  instead, under the [call-first rules](#notification-and-message-tone). She can say stop.
+- **Actions.** She replies with text and photos and can say stop. Calls follow the
+  [call-first rules](#notification-and-message-tone).
 - **Empty.** A new thread. If the enquiry does not identify the work, the first reply asks what
   it is and names no price and no date. An explicit call request or emergency follows the
   [call-first rules](#notification-and-message-tone). Known work is not asked again.
@@ -280,7 +280,8 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
   There is no fixed question limit: useful new evidence permits a follow-up; circular or repeatedly
   unanswered questions go to Ben. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
-  where useful and never blocks a draft. Unsupported estimates or unplaced locations go to Ben.
+  where useful and never blocks a draft. Unsupported estimates go to Ben. Postcode placement
+  follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
   Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** A send failure is recovered by sending again. She is not shown an error code. A photo that

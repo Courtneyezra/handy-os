@@ -8,7 +8,9 @@
  *                  sent to them and nothing booked on it yet), a returning customer's new job
  *                  included, since it is a new conversation; never a question about an existing job
  *                  or booking. WhatsApp and SMS, where they wrote. Not a customer who told us they
- *                  prefer text. And not one who has already rung us (ruling 259): "Callers who have
+ *                  prefer text or asked for a price once basic job and location evidence exists,
+ *                  unless safety unknowns or an explicit call request require the call path.
+ *                  And not one who has already rung us (ruling 259): "Callers who have
  *                  rang first do not need the call as its simply for the human touch point and not
  *                  necessarily to ask scoping questions". The offer is for a lead who has not
  *                  spoken to a person yet; it is not a scoping tool.
@@ -17,11 +19,11 @@
  *                  emergency escalation. While an offer is still to come or unanswered, Scoping
  *                  mentions no photo and asks for none, so evidence intake cannot delay the call.
  *   What           the one question that turn: a soft call-only invitation, "now" only where a
- *                  call can ring. No clock menus or photo request. The fixed words are not the composer's, so the
- *                  commitment guard never refuses the offer itself; the days and times in them come
- *                  from the slot read on this run, so the date guard reads them as the desk's own.
+ *                  call can ring. No clock menus or photo request. The fixed words are not the
+ *                  composer's, so the commitment guard never refuses the offer itself.
  *   An answer      `readOfferAnswer`, in code: photos or a no is a decline, and the call is never
- *                  offered again in this job unless they ask; a time is that slot, booked; "now",
+ *                  offered again in this job unless they ask; an explicit matching time can book
+ *                  a checked slot, but bare numbers cannot select an unseen slot; "now",
  *                  or a plain yes to an offer that included now, rings where a call can ring; any
  *                  other yes is asked when a call would suit; a time that cannot be booked goes
  *                  to Ben to arrange, so nobody is rung unexpectedly. The quote continues independently.
