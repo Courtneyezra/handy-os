@@ -471,8 +471,9 @@ describe('what an answer says', () => {
   const offer = { slots: slots(TUESDAY), nowOffered: true };
   it('never books an unseen menu number, but can book a customer-nominated free time', () => {
     const softOffer = { ...offer, slotMenuShown: false };
-    for (const body of ['1', 'second', 'the first one', 'third please'])
+    for (const body of ['second', 'the first one', 'third please'])
       expect(readOfferAnswer(body, softOffer), body).toBeNull();
+    expect(readOfferAnswer('1', softOffer, { now: TUESDAY })).toEqual({ kind: 'another_time' });
     expect(readOfferAnswer('11am please', softOffer, { now: TUESDAY })).toEqual({
       kind: 'slot',
       slot: offer.slots[1],

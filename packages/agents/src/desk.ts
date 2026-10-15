@@ -1918,7 +1918,6 @@ export class Desk implements DeskLike {
             stillListing: route.continuity === 'further_job',
             // The same-address question waits for the offer; everything else the reply already carries leaves the offer to a later turn.
             busy:
-              !!file.job.quoteRef ||
               quotingQuestion ||
               (heldBesideQuoting && !scopeOnlyHold) ||
               fixedLines.some((line) => line.kind !== 'move_to_whatsapp') ||
