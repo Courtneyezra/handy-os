@@ -155,6 +155,15 @@ describe('guards', () => {
         'Whereabouts are you based?',
         'Could you share your address?',
         'No need for a postcode, which area are you in?',
+        "What's the first half of your postcode?",
+        'Could you send your outward postcode?',
+        'Please send your postcode outward code.',
+        'What is your postcode prefix?',
+        'Could you share the prefix of your postcode?',
+        'What is your postcode district only?',
+        'Please share a partial postcode.',
+        'Could you send your postcode, just the first half?',
+        'Your post-code prefix please.',
       ]) {
         expect(check(reply).result).toBe('fail');
         expect(check(reply).note).toMatch(/required.*postcode/i);

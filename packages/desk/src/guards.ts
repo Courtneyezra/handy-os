@@ -951,15 +951,19 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
     const asked =
       subject === 'job'
         ? asksProposed(input.reply, subject)
-        : sentencesOf(input.reply).some((sentence) =>
-            clausesOf(sentence).some(
-              (clause) =>
-                /\b(?:postcode|post code|post-code)\b/i.test(clause) &&
-                !RE_DISMISSIVE.test(clause) &&
-                (sentenceAsks(clause, 'postcode') ||
-                  RE_REQUESTING.test(clause) ||
-                  /\bplease\b/i.test(clause)),
-            ),
+        : sentencesOf(input.reply).some(
+            (sentence) =>
+              !/\b(?:first (?:half|part|section)|outward(?:[- ]code)?|(?:postcode|post[- ]code) (?:prefix|district|area)|prefix of (?:your |the )?(?:postcode|post[- ]code)|partial (?:postcode|post[- ]code)|district only|only (?:the |your )?district)\b/i.test(
+                sentence,
+              ) &&
+              clausesOf(sentence).some(
+                (clause) =>
+                  /\b(?:postcode|post code|post-code)\b/i.test(clause) &&
+                  !RE_DISMISSIVE.test(clause) &&
+                  (sentenceAsks(clause, 'postcode') ||
+                    RE_REQUESTING.test(clause) ||
+                    /\bplease\b/i.test(clause)),
+              ),
           );
     if (!asked)
       return fail(
