@@ -296,6 +296,7 @@ describe('who is offered, and when', () => {
 
   it.each([
     'Just need a price please',
+    'Price to remove a TV bracket please?',
     'Can I get a quote for removing a TV bracket?',
     'Could you quote me for this?',
     'I only want an estimate',
@@ -313,11 +314,13 @@ describe('who is offered, and when', () => {
 
   it('remembers a price request when the location or media follows on another turn', () => {
     const file = fileWith();
-    file.turns[0]!.body = 'Can I have a quote please?';
+    file.turns[0]!.body = 'Price to remove a TV bracket please?';
     file.job.location = null;
     expect(priceBeforeCall(file, turn())).toBe(false);
     file.job.location = 'NG3 3EG';
     expect(priceBeforeCall(file, turn())).toBe(true);
+    expect(offerableConversation(file, party, turn())).toBe(false);
+    expect(photosWaitForOffer(file, party, turn())).toBe(false);
     file.job.type = null;
     expect(priceBeforeCall(file, turn())).toBe(false);
     const photo = turn({

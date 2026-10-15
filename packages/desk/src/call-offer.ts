@@ -211,7 +211,7 @@ export function offerableConversation(file: CaseFile, party: Party, turn: Turn):
 }
 
 const RE_PRICE_REQUEST =
-  /\b(?:(?:need|want|after|looking for|like|give me|send me|get me|have|get)\s+(?:just\s+|only\s+)?(?:an?\s+|the\s+|some\s+)?(?:rough\s+|quick\s+|ballpark\s+)?(?:price|quote|quotation|estimate|pricing)\b|(?:can|could|would|will) you\s+(?:please\s+)?quote\b|please quote\b|(?:price|quote|quotation|estimate)\s+(?:for\b|please\b)|how much(?:\s+(?:would|will|does|is|for|to|roughly|please)\b|(?=\s*[?!.]|\s*$))|what(?:['’]s| is| would| will| does)\b[^.!?\n]{0,40}\b(?:cost|price)\b)/gi;
+  /\b(?:(?:need|want|after|looking for|like|give me|send me|get me|have|get)\s+(?:just\s+|only\s+)?(?:an?\s+|the\s+|some\s+)?(?:rough\s+|quick\s+|ballpark\s+)?(?:price|quote|quotation|estimate|pricing)\b|(?:can|could|would|will) you\s+(?:please\s+)?quote\b|please quote\b|(?:price|quote|quotation|estimate)\s+(?:for\b|to\b|please\b)|how much(?:\s+(?:would|will|does|is|for|to|roughly|please)\b|(?=\s*[?!.]|\s*$))|what(?:['’]s| is| would| will| does)\b[^.!?\n]{0,40}\b(?:cost|price)\b)/gi;
 
 function requestsPrice(text: string): boolean {
   if (bareQuoteRequest(text)) return true;

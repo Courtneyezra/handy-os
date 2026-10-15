@@ -807,15 +807,27 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     },
   );
 
-  it('treats a price request with the basic facts as choosing text after a standing call offer', async () => {
+  it('keeps a price-to request on the text path when the postcode follows', async () => {
     const door = offerDoor();
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is dripping.' });
-    const offered = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
-    expect(offered.file.callOffer?.state).toBe('offered');
-    const next = await door.message({ from: DRAMA_PHONE, text: 'Just need a price please.' });
-    expect(next.file.callOffer?.state).toBe('declined');
+    await door.message({ from: DRAMA_PHONE, text: 'Price to remove a TV bracket please?' });
+    const next = await door.message({ from: DRAMA_PHONE, text: 'NG3 3EG' });
+    expect(next.result.delivered).toBe(true);
+    expect(next.file.callOffer ?? null).toBeNull();
     expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
   });
+
+  it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
+    'treats a price request with the basic facts as choosing text after a standing call offer: %s',
+    async (request) => {
+      const door = offerDoor();
+      await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is dripping.' });
+      const offered = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+      expect(offered.file.callOffer?.state).toBe('offered');
+      const next = await door.message({ from: DRAMA_PHONE, text: request });
+      expect(next.file.callOffer?.state).toBe('declined');
+      expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
+    },
+  );
 
   it('can take a requested call after choosing the price path', async () => {
     const rings: string[] = [];
@@ -955,7 +967,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
   it('books the slot a customer picks, and says so in the fixed line', async () => {
     const offer = callFirst();
-    const door = offerDoor({ callOffer: offer });
+    const door = offerDoor({ callOffer: offer, now: () => NOW });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     await door.message({ from: DRAMA_PHONE, text: '11am please' });
