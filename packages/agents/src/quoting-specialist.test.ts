@@ -152,12 +152,24 @@ describe('every job the thread named is a line of the quote', () => {
   const draft = (file: CaseFile, client: FakeModelClient, quoting: QuotingLane) =>
     quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
 
-  it.each(['separate', 'rephrased', 'duplicate', 'ambiguous', 'missing', 'duplicate_assessment'])(
+  it.each([
+    'separate',
+    'rephrased',
+    'single_rephrased',
+    'duplicate',
+    'ambiguous',
+    'missing',
+    'duplicate_assessment',
+  ])(
     'associates required assumptions safely: %s',
     async (scenario) => {
       const file = fixture(
-        'replace kitchen mixer tap and bathroom mixer tap, NG9 2AB',
-        'replace kitchen mixer tap; replace bathroom mixer tap',
+        scenario === 'single_rephrased'
+          ? 'replace kitchen mixer tap, NG9 2AB'
+          : 'replace kitchen mixer tap and bathroom mixer tap, NG9 2AB',
+        scenario === 'single_rephrased'
+          ? 'replace kitchen mixer tap'
+          : 'replace kitchen mixer tap; replace bathroom mixer tap',
       );
       recordFact(file, {
         key: 'scoping_assessment',
@@ -168,7 +180,11 @@ describe('every job the thread named is a line of the quote', () => {
               {
                 ...boundedScope.lines[0],
                 task:
-                  scenario === 'rephrased' ? 'Replace one kitchen mixer tap' : 'replace kitchen mixer tap',
+                  scenario === 'single_rephrased'
+                    ? 'Replace chrome kitchen mixer tap'
+                    : scenario === 'rephrased'
+                      ? 'Replace one kitchen mixer tap'
+                      : 'replace kitchen mixer tap',
                 assumptions: ['replacement supplied'],
               },
               {
@@ -186,6 +202,18 @@ describe('every job the thread named is a line of the quote', () => {
       });
       ask(file, JOB_LIST_SUBJECT, { now: () => new Date('2026-10-03T10:00:00.000Z') });
       const lines = [tapLine, { ...tapLine, title: 'Replace bathroom mixer tap' }];
+      if (scenario === 'single_rephrased') {
+        lines.splice(1);
+        const fact = file.facts.findLast((f) => f.key === 'scoping_assessment')!;
+        const recorded = JSON.parse(fact.value);
+        recorded.assessment.lines.splice(1);
+        recordFact(file, {
+          key: fact.key,
+          value: JSON.stringify(recorded),
+          source: fact.source,
+          by: 'scoping',
+        });
+      }
       if (scenario === 'duplicate') lines.push({ ...tapLine });
       if (scenario === 'ambiguous') lines[0] = { ...tapLine, title: 'Replace mixer tap' };
       if (scenario === 'missing') lines.splice(0, 1);
@@ -203,7 +231,7 @@ describe('every job the thread named is a line of the quote', () => {
       const client = new FakeModelClient({ specialist: () => ({ lines, missing: [] }) });
       const { lane: quoting, drafts } = lane();
       const result = await draft(file, client, quoting);
-      if (!['separate', 'rephrased'].includes(scenario)) {
+      if (!['separate', 'rephrased', 'single_rephrased'].includes(scenario)) {
         expect(drafts).toEqual([]);
         expect(file.job.quoteRef).toBeNull();
         expect(result.proposal.holds).toEqual([
@@ -216,7 +244,8 @@ describe('every job the thread named is a line of the quote', () => {
       }
       expect(drafts).toHaveLength(1);
       expect(drafts[0]!.lines[0]!.assumptions).toEqual(['replacement supplied']);
-      expect(drafts[0]!.lines[1]!.assumptions).toEqual(['source replacement']);
+      if (scenario !== 'single_rephrased')
+        expect(drafts[0]!.lines[1]!.assumptions).toEqual(['source replacement']);
     },
   );
 

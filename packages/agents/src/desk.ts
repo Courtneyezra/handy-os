@@ -100,6 +100,8 @@ import {
   coveredByReply,
   missingFor,
   moneyPart,
+  moneyIsTermsOrHaggle,
+  asksAboutInvoice,
   noFixedLineSource,
   noReplyToCheck,
   noteOnItem,
@@ -1695,6 +1697,16 @@ export class Desk implements DeskLike {
     } else {
       // 3. Gather: Scoping, where routed.
       if (scopingRan && !scoping) scoping = await runScoping();
+      // A first-turn price request can name the job that Scoping has only just confirmed.
+      if (
+        exceptions.includes('money') &&
+        scopedReady(file) &&
+        !file.job.quoteRef &&
+        !moneyIsTermsOrHaggle(turn.body) &&
+        !asksAboutInvoice(turn.body)
+      ) {
+        route.moneyBeforeQuote = true;
+      }
       // Scoping's holds, in the one vocabulary a fixed line answers. One a lane raises again while
       // its item is open is that item's, and carries no second line (ruling 247).
       const raisedHolds = specialists.flatMap((s) => s.proposal.holds);

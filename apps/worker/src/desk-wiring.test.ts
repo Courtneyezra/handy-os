@@ -244,7 +244,9 @@ describe('a WhatsApp lead', () => {
         return;
       }
       expect(file.stage).toBe('ready');
-      expect(file.held.filter((item) => item.exception === 'no_source')).toEqual([]);
+      expect(
+        file.held.filter((item) => item.exception === 'no_source' || item.exception === 'money'),
+      ).toEqual([]);
       const said = wiresTo(phone)
         .map((wire) => wire.body)
         .join(' ');
