@@ -50,47 +50,41 @@ describe('the stored-media description route', () => {
     },
   );
 
-  it('uses the existing gateway for images when enabled, with the no-storage policy', async () => {
-    const http = vi.fn<typeof fetch>(
-      async () =>
-        new Response(
-          JSON.stringify({
-            choices: [{ message: { content: JSON.stringify(summary) } }],
-            usage: { prompt_tokens: 12, completion_tokens: 20 },
-            model: 'served-vision',
-          }),
-        ),
-    );
-    const result = await createMediaDescriber({
-      read: async () => stored,
-      env: { COMMS_MODEL_GATEWAY: '1', OPENROUTER_API_KEY: 'test-key' },
-      fetch: http,
-    })(call);
-    expect(result).toMatchObject({ ok: true, ...summary, route: 'gateway', reportedModel: 'served-vision' });
-    expect(String(http.mock.calls[0]![0])).toBe('https://openrouter.ai/api/v1/chat/completions');
-    expect(JSON.parse(String(http.mock.calls[0]![1]?.body)).provider).toMatchObject({
-      data_collection: 'deny',
-      zdr: true,
-    });
-  });
-
-  it('keeps videos on the direct line when the gateway switch is on', async () => {
-    const onFailure = vi.fn();
-    const http = vi.fn<typeof fetch>();
-    expect(
-      await createMediaDescriber({
-        read: async () => stored,
-        env: { COMMS_MODEL_GATEWAY: '1', OPENROUTER_API_KEY: 'gateway-only' },
+  it.each(['image', 'video'] as const)(
+    'describes a stored %s through the gateway without a direct credential',
+    async (kind) => {
+      const mimeType = kind === 'image' ? 'image/jpeg' : 'video/mp4';
+      const http = vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            JSON.stringify({
+              choices: [{ message: { content: JSON.stringify(summary) } }],
+              usage: { prompt_tokens: 12, completion_tokens: 20 },
+              model: 'served-vision',
+            }),
+          ),
+      );
+      const result = await createMediaDescriber({
+        read: async () => ({ ...stored, contentType: mimeType }),
+        env: { COMMS_MODEL_GATEWAY: '1', OPENROUTER_API_KEY: 'test-key' },
         fetch: http,
-        onFailure,
-      })({ ...call, kind: 'video', mimeType: 'video/mp4' }),
-    ).toEqual({ ok: false, reason: 'missing_gemini_api_key' });
-    expect(http).not.toHaveBeenCalled();
-    expect(onFailure).toHaveBeenCalledExactlyOnceWith({
-      mediaId: call.mediaId,
-      reason: 'missing_gemini_api_key',
-    });
-  });
+      })({ ...call, kind, mimeType });
+      expect(result).toMatchObject({
+        ok: true,
+        ...summary,
+        route: 'gateway',
+        reportedModel: 'served-vision',
+      });
+      expect(String(http.mock.calls[0]![0])).toBe('https://openrouter.ai/api/v1/chat/completions');
+      const body = JSON.parse(String(http.mock.calls[0]![1]?.body));
+      expect(body.provider).toMatchObject({ data_collection: 'deny', zdr: true });
+      expect(body.messages[1].content[1]).toEqual(
+        kind === 'image'
+          ? { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AQID' } }
+          : { type: 'video_url', video_url: { url: 'data:video/mp4;base64,AQID' } },
+      );
+    },
+  );
 
   it.each([
     { env: {}, reason: 'missing_gemini_api_key' },

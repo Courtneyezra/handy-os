@@ -31,7 +31,7 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
       deps.onFailure?.({ mediaId: call.mediaId, reason });
       return { ok: false, reason };
     };
-    const gateway = gatewayEnabled(env) && call.kind === 'image';
+    const gateway = gatewayEnabled(env);
     const key = gateway ? env.OPENROUTER_API_KEY : env.GEMINI_API_KEY;
     if (!key?.trim()) return fail(gateway ? 'missing_openrouter_api_key' : 'missing_gemini_api_key');
     const start = Date.now();

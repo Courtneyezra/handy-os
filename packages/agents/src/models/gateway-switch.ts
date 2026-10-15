@@ -6,7 +6,7 @@
  * `COMMS_MODEL_GATEWAY` anything but exactly `1`, every model call takes the route it took before
  * M1b and records the model ids it recorded before M1b; with it `1`, the layer's default route is
  * the gateway (`models/gateway.ts`) and the two named exceptions still take their own lines
- * (a call recording on Deepgram, answer 197; a video the gateway cannot carry on Gemini,
+ * (a call recording on Deepgram, answer 197; media too large for the gateway on Gemini,
  * answer 195).
  *
  * Read exactly the way `COMMS_WORKER` and `COMMS_V2_INTAKE` are read, so there is one habit for
