@@ -275,6 +275,19 @@ it('logs a missing provider, acknowledges received media, and escalates an unans
     assignee: 'desk',
     context: { reviewDueAt: due.toISOString() },
   });
+  await t.admin('delete from queue.jobs where business_id=$1 and dedupe_key=$2', [
+    seeded.first.businessId,
+    `media.review_due:${item.id}`,
+  ]);
+  await workDeskQueue(t.db, seeded.second, deps);
+  expect(
+    await t.admin('select id from queue.jobs where business_id=$1 and dedupe_key=$2', [
+      seeded.first.businessId,
+      `media.review_due:${item.id}`,
+    ]),
+  ).toEqual([]);
+  await workDeskQueue(t.db, seeded.first, deps);
+  await workDeskQueue(t.db, seeded.first, deps);
   const queued = await t.admin<{ run_at: Date; payload: unknown }>(
     'select run_at, payload from queue.jobs where business_id=$1 and dedupe_key=$2',
     [seeded.first.businessId, `media.review_due:${item.id}`],

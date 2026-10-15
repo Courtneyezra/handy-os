@@ -129,7 +129,7 @@ describe('production call-first', () => {
           .filter((s) => s.to === phone)
           .map((s) => s.body)
           .join(' '),
-      ).toContain('Want me to give you a call?');
+      ).toContain('Fancy a quick call?');
       expect(
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
           .callOffer,
@@ -148,7 +148,7 @@ describe('production call-first', () => {
         .filter((s) => s.to === phone)
         .map((s) => s.body)
         .join(' '),
-    ).toContain('Want me to give you a call?');
+    ).toContain('Fancy a quick call?');
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
@@ -195,7 +195,7 @@ describe('production call-first', () => {
         .filter((message) => message.to === phone)
         .map((message) => message.body)
         .join(' '),
-    ).not.toContain('Want me to give you a call?');
+    ).not.toContain('Fancy a quick call?');
     await write(phone, 'NG9 2AB. It drips when closed, the mixer tap.');
     await work(client);
     expect(
@@ -203,7 +203,7 @@ describe('production call-first', () => {
         .filter((message) => message.to === phone)
         .map((message) => message.body)
         .join(' '),
-    ).toContain('Want me to give you a call?');
+    ).toContain('Fancy a quick call?');
     await write(phone, 'Now please');
     await work(client);
     expect(voice.placed.at(-1)).toMatchObject({
@@ -248,9 +248,7 @@ describe('production call-first', () => {
       sentTo()
         .slice(before)
         .map((message) => message.body),
-    ).toEqual([
-      expect.stringMatching(/^Sorry, I'm on a job right now\. What time suits you for a quick call\?/),
-    ]);
+    ).toEqual(["Sorry, I'm on a job right now. When would suit you for a quick call?"]);
     expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
     expect(await callBackNow()).toHaveLength(1);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -459,12 +457,12 @@ describe('production call-first', () => {
     expect(queued[0]?.count).toBe(0);
   });
 
-  it('offers the callback slots when Ben has no handset, and a due one goes on his desk', async () => {
+  it('offers a call when Ben has no handset, and a booked callback goes on his desk', async () => {
     const phone = `+447700900${n++}`;
     await write(phone, 'Are you a real person?', seeded.second);
     await work(models(), seeded.second);
     const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
-    expect(offer).toEqual([expect.stringMatching(/^Want me to give you a call\?$/)]);
+    expect(offer).toEqual(['Want a quick call with Ben?']);
     expect(offer[0]).not.toContain('now');
 
     const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);

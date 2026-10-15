@@ -9,6 +9,7 @@ import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps }
 import { loadCaseFile, raiseQuoteReview, type EnquiryLocation } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
@@ -105,12 +106,13 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
 }
 
 /** One pass over a business's inbound turns: each is scoped and answered through the gate. */
-export function workDeskQueue(
+export async function workDeskQueue(
   db: Database,
   context: BusinessContext,
   deps: DeskWorkerDeps,
 ): Promise<QueuePass> {
   const client = deps.desk?.client ?? modelLayer();
+  await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   return runDeskQueue(db, context, {
     callTurn: (turnId) =>
       handleCallTurn(db, context, turnId, {

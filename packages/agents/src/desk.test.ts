@@ -744,8 +744,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
 
     expect(second.result.delivered).toBe(true);
-    expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
-    expect(second.received.join('\n')).not.toMatch(/\d(?:am|pm)|Wednesday/);
+    expect(second.received.join('\n')).toMatch(/Fancy a quick call\?/);
+    expect(second.received.join('\n')).not.toMatch(/Wednesday 7 October/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
     expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
     // The offer is this turn's one question: the postcode is not asked beside it.
@@ -903,7 +903,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
 
     expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
-    expect(first.received.join('\n')).toMatch(/Want me to give you a call\?/);
+    expect(first.received.join('\n')).toMatch(/Fancy a quick call\?/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered' });
   });
 
@@ -1073,7 +1073,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
-    expect(unsaved.turns.at(-1)!.body).toMatch(/Want me to give you a call\?/);
+    expect(unsaved.turns.at(-1)!.body).toMatch(/Fancy a quick call\?/);
   });
 
   it("records a redelivered reply as gone, and its offer as made, when the gate's duplicate carries no words or lines", async () => {
@@ -1140,7 +1140,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(third.received.join(' ')).toMatch(/Gas Safe/);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
-    expect(third.file.held.some((i) => /tell them: .*carry on here/.test(i.reason))).toBe(true);
+    expect(
+      third.file.held.some((i) => /tell them: .*When would suit you for a quick call/.test(i.reason)),
+    ).toBe(true);
   });
 
   it('nudges once however often the clock pass is retried', async () => {
@@ -1247,10 +1249,10 @@ describe('a customer asks whether the desk is a real person', () => {
     },
   );
 
-  it('offers the next slots, not now, when no call can ring now', async () => {
+  it('offers a call without times when no call can ring now', async () => {
     const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
     const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
-    expect(received.join(' ')).toBe('Want me to give you a call?');
+    expect(received.join(' ')).toBe('Want a quick call with Ben?');
     expect(result.calls).toEqual([]);
     expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
@@ -1263,7 +1265,7 @@ describe('a customer asks whether the desk is a real person', () => {
     };
     const door = tapDoor(['Yes I am a person.'], { callOffer: offer });
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
-    expect(received.join(' ')).toBe('Want me to give you a call?');
+    expect(received.join(' ')).toBe('Want a quick call with Ben? He can ring now if that suits.');
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
   });
 

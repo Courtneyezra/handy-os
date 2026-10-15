@@ -14,6 +14,8 @@ import {
   CALL_NOW_LINE,
   CALL_OFFER_NUDGE_WITHIN_MS,
   bookedLineText,
+  realPersonLineText,
+  benOnAJobLineText,
   emergencyCallNeeded,
   emergencySafetyAdvice,
   hasRung,
@@ -151,17 +153,21 @@ describe('the words', () => {
   });
 
   it('keeps the one nudge and the connected-call acknowledgement short', () => {
-    expect(CALL_OFFER_NUDGE_LINE).toBe('Would a quick call be easier?');
+    expect(CALL_OFFER_NUDGE_LINE).toBe('Just checking, fancy a quick call?');
     expect(CALL_NOW_LINE).toBe("OK, I'll give you a ring now.");
   });
 
-  it('offers only a call, with no clock-slot menu even when several slots are free', () => {
+  it('offers a call without a slot menu', () => {
     const s = slots(TUESDAY);
-    expect(offerLineText(true, s)).toBe('Want me to give you a call?');
-    expect(offerLineText(false, s)).toBe('Want me to give you a call?');
+    expect(offerLineText(true, s)).toBe('Fancy a quick call? I can ring you now if that suits.');
+    expect(offerLineText(false, s)).toBe('Fancy a quick call?');
     expect(pickLineText(s, true)).toBe(
-      "Sorry, I can't confirm a call time just now. We can carry on here — send the job details or a few photos instead.",
+      'Sorry, that time has just gone. When would suit you for a quick call?',
     );
+    expect(realPersonLineText(true, s)).toBe('Want a quick call with Ben? He can ring now if that suits.');
+    expect(realPersonLineText(false, s)).toBe('Want a quick call with Ben?');
+    expect(pickLineText(s, false)).toBe('When would suit you for a quick call?');
+    expect(benOnAJobLineText(s)).toBe("Sorry, I'm on a job right now. When would suit you for a quick call?");
     expect(bookedLineText(s[1]!)).toBe("OK, I'll ring you on Tuesday 29 September about 11am.");
   });
 });
