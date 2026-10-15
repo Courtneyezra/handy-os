@@ -940,8 +940,8 @@ including its variables, retain their punctuation.
   Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
-  explanation that Ben needs to check it, with a visible exception. After two elapsed hours
-  unanswered, that exception moves to the founder. No acknowledgement promises an unqueued price.
+  explanation that Ben needs to check it, with a visible exception.
+  No acknowledgement promises an unqueued price.
 - An emergency in eligible new-enquiry intake gets safety advice and attempts the recorded Ben
   bridge immediately, at any hour, even with an existing call offer. Water leaks or flooding,
   electrical danger, inability to secure the home, no water or the only toilet out of use are
