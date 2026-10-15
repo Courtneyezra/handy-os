@@ -432,12 +432,8 @@ async function quoteThrough(
     return assessedLines.filter((supported) => {
       const taskWords = jobWords(supported.task);
       return (
-        (intakeLines.length === 1 &&
-          assessedLines.length === 1 &&
-          line.category === supported.category) ||
-        (words.size > 0 &&
-          words.size === taskWords.size &&
-          [...words].every((word) => taskWords.has(word)))
+        (intakeLines.length === 1 && assessedLines.length === 1 && line.category === supported.category) ||
+        (words.size > 0 && words.size === taskWords.size && [...words].every((word) => taskWords.has(word)))
       );
     });
   });
