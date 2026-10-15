@@ -522,7 +522,10 @@ describe('a worker that stops between the send and the record', () => {
 
   it('tries a turn that failed again after a pause, and the retry records the reply that went', async () => {
     const phone = mobile();
-    const client = tapModels(["Thanks. What's the postcode for the job?", 'Whereabouts are you?']);
+    const client = tapModels([
+      "Thanks. What's the postcode for the job?",
+      'Please share your full postcode for the repair.',
+    ]);
     const deps = worker(client);
     const lead = await writesIn(phone, 'My kitchen tap is leaking.');
     later(QUIET_MS);
@@ -555,7 +558,7 @@ describe('a worker that stops between the send and the record', () => {
     expect(wiresTo(phone)).toHaveLength(1);
     const { file } = await storedFor(lead.partyId);
     expect(file.turns.at(-1)!.body).toMatch(/postcode/);
-    expect(file.turns.at(-1)!.body).not.toMatch(/Whereabouts/);
+    expect(file.turns.at(-1)!.body).not.toMatch(/for the repair/);
   });
 });
 
