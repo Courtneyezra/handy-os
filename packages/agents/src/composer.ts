@@ -950,7 +950,10 @@ export function buildComposerUser(input: ComposeInput): string {
                 ? 'whether this is about their earlier job or quote, naming it from the earlier_ facts, or something new; never ask what the job is as if they were new'
                 : `the job: ${q.unknowns.length > 1 ? `only one of these, the one that matters most, and leave the rest for later turns: ${q.unknowns.join('; ')}` : (q.unknowns[0] ?? 'more detail')}`
       : null;
-    if (question) lines.push(`- this turn: ask one question about ${question}`);
+    if (question)
+      lines.push(
+        `- this turn: ask one question about ${question}. This question is required: empathy or acknowledgement may lead, but cannot be the whole reply.`,
+      );
     else if (
       proposal.ready &&
       !input.saidAgain &&

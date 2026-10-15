@@ -277,6 +277,9 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 - **Scoping.** The desk uses the whole thread, confirmed call facts and available photo or video
   descriptions to identify each task, its category and a bounded AI working-time estimate. It asks
   one highest-value question about an unknown that affects price, duration, skills or safety.
+  When that question is required to progress, empathy may lead but cannot be the whole reply:
+  the customer receives the question. If the desk cannot produce a complete reply, it holds it
+  for Ben rather than sending an acknowledgement that leaves the enquiry stalled.
   There is no fixed question limit: useful new evidence permits a follow-up; circular or repeatedly
   unanswered questions go to Ben. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once

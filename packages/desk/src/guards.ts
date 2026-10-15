@@ -81,6 +81,7 @@ import {
   partHeldBy,
   regulatedMatch,
   sentenceAsks,
+  asksProposed,
   asksDayOfJob,
   sentencesOf,
   SUBJECT_WORDS,
@@ -95,6 +96,7 @@ import {
   THANKS_LABELS,
   THANKS_SUBJECTS,
 } from './lexicon';
+import { recordedScope, scopeCurrent } from './scoping';
 import { provenCarriedLocation } from './person-context';
 import { dateChangeMatch } from './lane-matchers';
 import { conversationItems, heldKindOf, type HeldKind } from './hold-reasons';
@@ -929,6 +931,52 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
   // refused. A sentence that also asks the proposed subject is refused all the same: the day-of-job
   // words are in it. Ben's fixed lines are his own.
   const proposed = input.proposedSubject;
+  // A nonempty acknowledgement can still omit the next action. Check the selected required
+  // question against the current assessment, using the same retry/Ben path as other refusals.
+  // Optional media and timing, quiet turns, and questions replaced by the desk's fixed lines
+  // are not required scoping asks (the caller clears the proposal in those cases).
+  if (
+    input.composed !== null &&
+    input.speaker !== 'handyman' &&
+    proposed &&
+    ['job', 'postcode'].includes(proposed) &&
+    scopeCurrent(input.file) &&
+    recordedScope(input.file)?.assessment.decision === 'ask_one_question'
+  ) {
+    const unknowns = input.proposedUnknowns ?? [];
+    const subject =
+      proposed === 'postcode' || unknowns.some((unknown) => /\bpostcode\b/i.test(unknown))
+        ? 'postcode'
+        : proposed;
+    const asked =
+      subject === 'job'
+        ? asksProposed(input.reply, subject)
+        : sentencesOf(input.reply)
+            .map((sentence) =>
+              sentence.replace(
+                /\b(?:rather than|instead of|not just)\s+(?:just\s+)?(?:(?:the|your|a)\s+)?(?:outward(?:[- ](?:code|postcode))?|first (?:half|part|section)(?: of (?:your |the )?(?:postcode|post[- ]code))?|(?:postcode|post[- ]code) (?:prefix|district|area)|partial (?:postcode|post[- ]code)|district(?: only)?|full (?:postcode|post[- ]code))\b/gi,
+                '',
+              ),
+            )
+            .some(
+              (sentence) =>
+                !/\b(?:first (?:half|part|section)|outward(?:[- ]code)?|(?:postcode|post[- ]code) (?:prefix|district|area)|prefix of (?:your |the )?(?:postcode|post[- ]code)|partial (?:postcode|post[- ]code)|district only|only (?:the |your )?district)\b/i.test(
+                  sentence,
+                ) &&
+                clausesOf(sentence).some(
+                  (clause) =>
+                    /\b(?:postcode|post code|post-code)\b/i.test(clause) &&
+                    !RE_DISMISSIVE.test(clause) &&
+                    (sentenceAsks(clause, 'postcode') ||
+                      RE_REQUESTING.test(clause) ||
+                      /\bplease\b/i.test(clause)),
+                ),
+            );
+    if (!asked)
+      return fail(
+        `required scoping question missing: ask about ${subject}${unknowns.length ? ` (${unknowns.join('; ')})` : ''}; empathy or acknowledgement alone cannot replace the next question`,
+      );
+  }
   const route = input.file.routes.findLast((reading) => reading.turnId === input.turn.id);
   if (
     route &&

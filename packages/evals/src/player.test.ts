@@ -183,6 +183,7 @@ describe('the V1 journeys', () => {
         'scope-change-mid-job-requote-reapprove',
         'scoping-clear-photo',
         'scoping-one-useful-question',
+        'scoping-bed-and-tap-next-question',
         'scoping-stalled-to-ben',
       ].sort(),
     );

@@ -577,9 +577,9 @@ describe('a reply the guards refuse is never sent', () => {
 
   it('cuts a reply that fails only for its length back to its budget, and sends that rather than nothing', async () => {
     const long =
-      'Thanks for getting in touch about the tap. A dripping mixer is usually a worn cartridge. That is a common job and quick to sort. ' +
+      'What is the postcode for the job? Thanks for getting in touch about the tap. A dripping mixer is usually a worn cartridge. That is a common job and quick to sort. ' +
       'It helps to know the make if you can see one on the body. A photo of the tap would help too if that is easy. ' +
-      'It does not need to be a good one. A quick snap of the whole tap is plenty. What is the postcode for the job?';
+      'It does not need to be a good one. A quick snap of the whole tap is plenty.';
     const door = tapDoor([long, long]);
     const { file, result, received } = await door.message({
       from: DRAMA_PHONE,
@@ -591,6 +591,7 @@ describe('a reply the guards refuse is never sent', () => {
     expect(result.guards.length.result).toBe('pass');
     const went = received.join(' ');
     expect(went.length).toBeLessThan(long.length);
+    expect(went).toContain('postcode');
     expect(long.startsWith(went.split(' ').slice(0, 6).join(' '))).toBe(true);
     // What happened is on the flag record, and nothing is held for it.
     expect(file.flags.some((f) => f.kind === 'refused_reply' && f.reason.startsWith('length:'))).toBe(true);
@@ -728,8 +729,14 @@ describe('the call offer (rulings 250, 258, 259)', () => {
             },
             answeredSubjects: ['job'],
           }),
-        composer: ({ n }) =>
-          composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
+        composer: ({ n, user }) =>
+          composerWrites(
+            n === 1
+              ? 'Thanks. Is it a mixer tap or two separate taps?'
+              : user.includes('- this turn: ask one question')
+                ? 'Is the replacement supplied?'
+                : 'Thanks for that.',
+          ),
         ...opts.models,
       },
     });
@@ -1819,7 +1826,7 @@ describe('media receipt before analysis', () => {
   });
 
   it('uses one composed acknowledgement for a promptly answered video, including retries', async () => {
-    const door = tapDoor(['Got it.']);
+    const door = tapDoor(["Got it. What's the postcode for the job?"]);
     const { file, turn } = await door.message({
       from: DRAMA_PHONE,
       text: '',

@@ -331,7 +331,7 @@ describe('"What\'s the job?" to a returning person (`§escalation`; answer 148)'
     expect(user).toContain('Hang a bedroom door');
     expect(user).toContain('do not ask about the job again');
     expect(user).not.toContain('ask whether this is about that');
-    const reply = 'Hi Sam, happy to help.';
+    const reply = "Hi Sam, what's the postcode for the job?";
     const guards = runGuards({
       file,
       party: file.parties[0]!,
