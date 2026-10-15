@@ -844,9 +844,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       from: DRAMA_PHONE,
       text: 'Can you call me? There is a burnt socket sparking.',
     });
-    expect(next.received.join(' ')).toMatch(
-      /Keep clear of the electrical danger and call an electrician/,
-    );
+    expect(next.received.join(' ')).toMatch(/Keep clear of the electrical danger and call an electrician/);
     expect(
       next.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
     ).toBe(true);
