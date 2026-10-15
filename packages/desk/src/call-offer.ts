@@ -526,7 +526,7 @@ export function pickedSlot(
  * Read consent or a requested clock time against the standing offer's resolver candidates.
  * A short time answer books only one unambiguous match; bare hours are times, not menu positions.
  * Photos or a no decline. Only unambiguous consent can ring now (`ringsNow`). Other callback
- * requests ask what time suits; an unmatched time gets the text/photos fallback. Anything else
+ * requests ask what time suits; an unmatched time goes to the human callback queue. Anything else
  * leaves the offer standing, so nobody is rung unexpectedly.
  */
 export function readOfferAnswer(

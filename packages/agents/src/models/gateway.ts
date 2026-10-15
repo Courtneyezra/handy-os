@@ -504,7 +504,7 @@ export async function gatewayCredits(deps: GatewayDeps = {}): Promise<GatewayCre
 
 // ---------------------------------------------------------------- media, and what the gateway cannot carry
 
-/** Inline photos and videos use data URLs; larger media keeps its direct upload line.
+/** Inline photos and videos use data URLs; callers must handle media outside this limit.
  * Video wire format: https://openrouter.ai/docs/guides/overview/multimodal/videos
  */
 export const GATEWAY_MEDIA_LIMIT_BYTES = 20 * 1024 * 1024;

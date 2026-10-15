@@ -424,10 +424,11 @@ export class Desk implements DeskLike {
 
   /**
    * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
-   * acted on: a requested clock time matching a resolver candidate is booked; consent rings
-   * where a call can ring. Otherwise ask what time suits, or offer the text/photos fallback
-   * when the requested time cannot be confirmed. With no offer yet, the offer is made where
-   * the moment is right (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
+   * acted on: a time matching available slots is booked; "now", or a yes to an offer that included
+   * now, rings where a call can ring. Other requested times and failed bookings go to a person;
+   * when a call cannot ring now, the desk asks when suits without listing slots.
+   * With no offer yet, the offer is made where the moment is right
+   * (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
    */
   private async callOfferTurn(
     file: CaseFile,
