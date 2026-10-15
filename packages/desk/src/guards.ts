@@ -952,7 +952,12 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
       subject === 'job'
         ? asksProposed(input.reply, subject)
         : sentencesOf(input.reply)
-            .map((sentence) => sentence.replace(/\b(?:rather than|instead of|not just)\b[^.!?]*/gi, ''))
+            .map((sentence) =>
+              sentence.replace(
+                /\b(?:rather than|instead of|not just)\s+(?:just\s+)?(?:(?:the|your|a)\s+)?(?:outward(?:[- ](?:code|postcode))?|first (?:half|part|section)(?: of (?:your |the )?(?:postcode|post[- ]code))?|(?:postcode|post[- ]code) (?:prefix|district|area)|partial (?:postcode|post[- ]code)|district(?: only)?|full (?:postcode|post[- ]code))\b/gi,
+                '',
+              ),
+            )
             .some(
               (sentence) =>
                 !/\b(?:first (?:half|part|section)|outward(?:[- ]code)?|(?:postcode|post[- ]code) (?:prefix|district|area)|prefix of (?:your |the )?(?:postcode|post[- ]code)|partial (?:postcode|post[- ]code)|district only|only (?:the |your )?district)\b/i.test(

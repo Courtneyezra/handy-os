@@ -181,6 +181,10 @@ describe('guards', () => {
         'Could you send your full postcode, rather than just the first half?',
         'Please share your full post code instead of the postcode prefix.',
         'Your full post-code please, not just the district only.',
+        'Instead of just the outward code, could you send your full postcode?',
+        'Rather than the first half, please send your full postcode.',
+        'Instead of the postcode prefix could you send your full postcode?',
+        'Not just the partial postcode, your full postcode please.',
       ]) {
         expect(check(reply).result).toBe('pass');
       }
