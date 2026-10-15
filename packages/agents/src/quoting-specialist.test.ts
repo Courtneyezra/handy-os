@@ -481,6 +481,26 @@ describe('when the draft does and does not run', () => {
   });
 });
 
+it('drafts all scoped jobs when the customer explicitly wants a price instead of waiting on job-list confirmation', async () => {
+  const file = fixture(
+    'Replace kitchen mixer tap and repair side gate latch, NG9 2AB. Just need a price.',
+    'replace kitchen mixer tap; repair side gate latch',
+  );
+  const { lane: quoting, drafts } = lane();
+  const out = await quote(
+    file,
+    file.turns[0]!,
+    file.parties[0]!,
+    routeOf(),
+    new FakeModelClient({ specialist: () => tapAndGate }),
+    { lane: quoting },
+  );
+  expect(drafts).toHaveLength(1);
+  expect(drafts[0]!.lines).toHaveLength(2);
+  expect(out.notes).toEqual([{ kind: 'quote_unpriced', drafted: true }]);
+  expect(file.ledger.some((entry) => entry.subject === JOB_LIST_SUBJECT)).toBe(false);
+});
+
 describe('the desk drafts a scoped job', () => {
   const intake = {
     lines: [

@@ -125,12 +125,11 @@ describe('a conversational opening before quote intake', () => {
   });
 
   it('does not start quote intake on a general question when quoting is wired', async () => {
-    let now = Date.parse('2026-10-09T12:00:00Z');
     const draft = vi.fn(async () => {
       throw new Error('A general question must not draft a quote');
     });
     const door = tapDoor([''], {
-      now: () => new Date((now += 1_000)),
+      now: () => new Date('2026-10-15T10:00:00.000Z'),
       quoting: { jobIdOf: () => null, draft: { draft } },
       callOffer: callFirst(),
       models: {
@@ -151,6 +150,13 @@ describe('a conversational opening before quote intake', () => {
     expect(draft).not.toHaveBeenCalled();
     expect(received.join(' ')).not.toMatch(/photo|picture|call|postcode|what work/i);
     expect(file.held.some((item) => item.asked === 'Are you insured?')).toBe(true);
+    await expect(
+      door.message({
+        from: DRAMA_PHONE,
+        text: 'An older message',
+        at: '2026-10-15T10:00:00.000Z',
+      }),
+    ).rejects.toThrow('the turn is out of order');
   });
 
   it('describes the photo supplied with a job request, without asking for it again', async () => {
@@ -738,7 +744,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(second.result.delivered).toBe(true);
     expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
-    expect(second.received.join('\n')).toMatch(/Wednesday 7 October about 10am or 11am/);
+    expect(second.received.join('\n')).not.toMatch(/\d(?:am|pm)|Wednesday/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
     expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
     // The offer is this turn's one question: the postcode is not asked beside it.
@@ -1133,7 +1139,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(third.received.join(' ')).toMatch(/Gas Safe/);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
-    expect(third.file.held.some((i) => /tell them: .*Wednesday 7 October/.test(i.reason))).toBe(true);
+    expect(third.file.held.some((i) => /tell them: .*carry on here/.test(i.reason))).toBe(true);
   });
 
   it('nudges once however often the clock pass is retried', async () => {
@@ -1217,11 +1223,12 @@ describe('a conversation that is ready and waiting on a lane that is not built',
     expect(cards[0]!.notes.join(' ')).toMatch(/quote_request again/);
   });
 
-  it('raises no card for a thanks', async () => {
+  it('raises no additional card for a thanks', async () => {
     const door = readyDoor('acknowledgement');
-    await door.message({ from: DRAMA_PHONE, text: 'Leaking kitchen tap at NG9 2AB' });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Leaking kitchen tap at NG9 2AB' });
+    const heldIds = first.file.held.map((item) => item.id);
     const second = await door.message({ from: DRAMA_PHONE, text: 'Thanks' });
-    expect(second.file.held).toHaveLength(0);
+    expect(second.file.held.map((item) => item.id)).toEqual(heldIds);
   });
 });
 
@@ -1242,7 +1249,7 @@ describe('a customer asks whether the desk is a real person', () => {
   it('offers the next slots, not now, when no call can ring now', async () => {
     const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
     const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
-    expect(received.join(' ')).toBe('Want me to give you a call Wednesday 7 October about 10am or 11am?');
+    expect(received.join(' ')).toBe('Want me to give you a call?');
     expect(result.calls).toEqual([]);
     expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
@@ -1255,9 +1262,7 @@ describe('a customer asks whether the desk is a real person', () => {
     };
     const door = tapDoor(['Yes I am a person.'], { callOffer: offer });
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
-    expect(received.join(' ')).toBe(
-      'Want me to give you a call Wednesday 7 October about 10am or 11am, or now if that suits?',
-    );
+    expect(received.join(' ')).toBe('Want me to give you a call?');
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
   });
 

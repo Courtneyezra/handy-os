@@ -16,16 +16,17 @@
  *                  requests and emergencies before that gate; an existing offer must not block
  *                  emergency escalation. While an offer is still to come or unanswered, Scoping
  *                  mentions no photo and asks for none, so evidence intake cannot delay the call.
- *   What           the one question that turn: "now" only where a call can ring, the next free
- *                  slots, or photos instead. The words are fixed lines, not the composer's, so the
- *                  commitment guard never refuses the offer itself; the days and times in them come
- *                  from the slot read on this run, so the date guard reads them as the desk's own.
+ *   What           a plain invitation to a call, without clock-slot menus. A ready draft runs
+ *                  before the offer and never waits for an answer to it. Callback availability
+ *                  still comes from the resolver; only a confirmed callback names its time.
+ *                  The invitation is a fixed line, not the composer's.
  *   An answer      `readOfferAnswer`, in code: photos or a no is a decline, and the call is never
- *                  offered again in this job unless they ask; a time is that slot, booked; "now",
- *                  or a plain yes to an offer that included now, rings where a call can ring; any
- *                  other yes, or a time or day not among the slots, is asked which slot suits, so
- *                  nobody is rung unexpectedly. Anything else leaves the offer standing.
- *   No answer      one gentle nudge, call or photos, then nothing more. It goes after two quiet
+ *                  offered again in this job unless they ask. A requested clock time books only
+ *                  one matching resolver candidate. "Now" or a plain yes rings only where a call
+ *                  can ring; otherwise consent gets a question about timing. An unmatched time
+ *                  gets the text/photos fallback. Anything else leaves the offer standing, so
+ *                  nobody is rung unexpectedly.
+ *   No answer      one gentle call nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
  *                  once call-first's own switch reads off.
@@ -100,9 +101,9 @@ export interface CallOffer {
   offeredAt: string;
   /** The outbound turn that carried the offer. */
   offeredTurnId: string | null;
-  /** Whether "now" was in the offer the customer last saw. */
+  /** Whether ringing now was available when the standing offer was recorded. */
   nowOffered: boolean;
-  /** The slots the customer was last shown, oldest first. */
+  /** The resolver candidates retained for matching a requested clock time, oldest first. */
   slots: CallSlot[];
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
@@ -156,32 +157,29 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
   return each.length <= 1 ? (each[0] ?? '') : `${each.slice(0, -1).join(', ')}, or ${each[each.length - 1]}`;
 }
 
-/** The photos alternative every offer carries. */
+/** The photos alternative used after a missed call. */
 export const PHOTOS_INSTEAD = "Or if it's easier, send a few photos here instead.";
 
-function callWhen(nowOk: boolean, slots: readonly CallSlot[]): string {
-  const times = slotsInWords(slots);
-  return nowOk ? (times ? `${times}, or now if that suits` : 'now if that suits') : `${times}`;
+/** A soft call offer, without a clock-slot menu. The resolver still owns callback availability. */
+export function offerLineText(_nowOk: boolean, _slots: readonly CallSlot[]): string {
+  return 'Want me to give you a call?';
 }
 
-/** The offer (answer 250): the call now where it can ring, the three slots, or photos. */
-export function offerLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  return `Want me to give you a call? I could ring ${callWhen(nowOk, slots)}. ${PHOTOS_INSTEAD}`;
+/** A question about whether we are a real person gets the same plain invitation. */
+export function realPersonLineText(_nowOk: boolean, _slots: readonly CallSlot[]): string {
+  return 'Want me to give you a call?';
 }
 
-/** A question about whether we are a real person, answered with a call with Ben: now where it can ring, else the slots. */
-export function realPersonLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  return `Want me to give you a call ${callWhen(nowOk, slots)}?`;
-}
-
-/** The one gentle nudge (answer 250: "call or photos"). */
-export const CALL_OFFER_NUDGE_LINE = 'Still want a quick call? Photos here are fine too.';
+/** The one gentle nudge, with the same call-only wording as the soft offer. */
+export const CALL_OFFER_NUDGE_LINE = 'Would a quick call be easier?';
 /** A call now, rung. */
 export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
 
 /** Which time suits, when "now" cannot ring or they said yes without one. */
-export function pickLineText(slots: readonly CallSlot[], slotGone: boolean): string {
-  return `${slotGone ? 'Sorry, that time has just gone. ' : ''}Which time suits you: ${slotsInWords(slots)}?`;
+export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
+  return slotGone || !_slots.length
+    ? "Sorry, I can't confirm a call time just now. We can carry on here — send the job details or a few photos instead."
+    : 'What time suits you for a quick call?';
 }
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
@@ -428,13 +426,6 @@ function ringsNow(text: string, callRead: boolean): boolean {
   if (!words.every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w))) return false;
   return phrase || callRead || yesPhrase || words.some((w) => YES_WORDS.has(w));
 }
-const RE_ORDINAL: Array<[RegExp, number | 'last']> = [
-  [/\b(?:first|1st|earliest)\b/i, 0],
-  [/\b(?:second|2nd|middle)\b/i, 1],
-  [/\b(?:third|3rd)\b/i, 2],
-  [/\b(?:last|latest)\b/i, 'last'],
-];
-const RE_BARE_NUMBER = /^\s*(?:option\s*|number\s*)?([1-3])\s*[.!]?\s*(?:please)?\s*[.!]?\s*$/i;
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
@@ -442,12 +433,9 @@ function callTimeWords(text: string): string {
   return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** What a slot pick names: a time, a day or an ordinal, taken out before `slotPickOnly` reads the rest. */
-const RE_SLOT_NAMING = new RegExp(
-  `\\b(?:${WEEKDAYS.join('|')}|today|tomorrow|first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\\b`,
-  'gi',
-);
-/** The words around a slot pick besides a yes and politeness: "the first one", "11am works for me", "can you do 11am?". */
+/** Day names removed before `slotPickOnly` checks the words around a requested time. */
+const RE_SLOT_NAMING = new RegExp(`\\b(?:${WEEKDAYS.join('|')}|today|tomorrow)\\b`, 'gi');
+/** The words allowed around a requested clock time besides a yes and politeness. */
 const SLOT_WORDS = new Set([
   'the',
   'one',
@@ -468,10 +456,9 @@ const SLOT_WORDS = new Set([
   "i'll",
 ]);
 
-/** Whether the turn is only a slot picked: a bare 1, 2 or 3, or once one call phrase and the time, day or ordinal is out, every word left is a yes, politeness or a slot word. */
+/** Whether removing the call phrase, clock time and day leaves only consent, politeness or callback words. Bare hours are clock times, never menu positions. */
 function slotPickOnly(text: string): boolean {
   text = callTimeWords(text);
-  if (RE_BARE_NUMBER.test(text)) return true;
   const rest = normalised(text.replace(RE_TIME, ' ').replace(RE_SLOT_NAMING, ' '))
     .replace(RE_CALL_PHRASE, ' ')
     .replace(RE_POLITE_PHRASE, ' ')
@@ -510,7 +497,7 @@ function slotAt(slot: CallSlot, t: { hour: number; minute: number; meridiem: 'am
   return p.hour === hour || (hour >= 1 && hour <= 7 && p.hour === hour + 12);
 }
 
-/** The offered slots on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
+/** The resolver candidates on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
 function slotsOnNamedDay(text: string, slots: readonly CallSlot[], now: Date): readonly CallSlot[] {
   const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
   const relative = /\btoday\b/i.test(text) ? 0 : /\btomorrow\b/i.test(text) ? 1 : null;
@@ -526,36 +513,28 @@ function slotsOnNamedDay(text: string, slots: readonly CallSlot[], now: Date): r
   });
 }
 
-/** The one slot of those offered the words pick, or null: a time or an ordinal, only ever on the day they name if they name one, or a bare 1, 2 or 3. */
+/** Match a requested clock time to exactly one resolver candidate, restricted to the named day when present. Ordinal menu choices are not accepted. */
 export function pickedSlot(
   text: string,
   allSlots: readonly CallSlot[],
   now: Date = new Date(),
 ): CallSlot | null {
   if (!allSlots.length) return null;
-  const bare = RE_BARE_NUMBER.exec(text);
-  if (bare) return allSlots[Number(bare[1]) - 1] ?? null;
   const slots = slotsOnNamedDay(text, allSlots, now);
   const times = timesIn(text);
   if (times.length) {
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
     return matching.length === 1 ? matching[0]! : null;
   }
-  for (const [re, index] of RE_ORDINAL) {
-    if (re.test(text)) return (index === 'last' ? slots[slots.length - 1] : slots[index]) ?? null;
-  }
   return null;
 }
 
 /**
- * What the customer's turn says to an offer that stands, read in code: a time among the slots they
- * were shown, picked in a short answer (`slotPickOnly`), "now", photos or a no, a time or day not among those shown, a yes, or nothing about the
- * call at all (null). `callRead` is the router reading a call asked for or accepted on the turn; a
- * photo sent without the call named is photos chosen. A no declines only standing alone or with thanks.
- * "now" and a yes, the two answers that can ring Ben, are read only from an unambiguous yes to a call
- * now (`ringsNow`); any other turn naming a call to us, or a short answer putting it off, is not now or
- * another time, answered with the slots, as is a short pick of a time or day none of them fall on; anything else leaves the offer standing, so nobody is rung
- * unexpectedly.
+ * Read consent or a requested clock time against the standing offer's resolver candidates.
+ * A short time answer books only one unambiguous match; bare hours are times, not menu positions.
+ * Photos or a no decline. Only unambiguous consent can ring now (`ringsNow`). Other callback
+ * requests ask what time suits; an unmatched time gets the text/photos fallback. Anything else
+ * leaves the offer standing, so nobody is rung unexpectedly.
  */
 export function readOfferAnswer(
   text: string,
@@ -577,7 +556,7 @@ export function readOfferAnswer(
   const short = said.split(' ').length <= SHORT_ANSWER_WORDS;
   const shortAnswer = short && (RE_PUT_OFF.test(said) || (otherTime && RE_YES.test(body)));
   // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a
-  // time for the call that is not among the slots, so they are shown the slots (the journey catalogue of 4 Oct 2026,
+  // time for the call rather than a visit, so it receives the callback fallback (the journey catalogue of 4 Oct 2026,
   // ranked fix 7, where it was read as a visit time and the reply about it refused).
   const freeThen = otherTime && said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
   if (namesTheCall || shortAnswer || freeThen || (pickOnly && otherTime) || RE_NOT_A_GOOD_TIME.test(said))
@@ -663,7 +642,7 @@ export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: stri
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
 }
 
-/** Ben missed the call and its retry: the offer stands again on the slots the customer was just shown. */
+/** Ben missed the call and its retry: retain fresh resolver candidates for the next callback answer. */
 export function recordBenMissed(offer: CallOffer, at: Date, slots: CallSlot[], turnId: string): void {
   if (offer.history.some((h) => h.event === 'ben_missed' && h.turnId === turnId)) return;
   offer.state = 'offered';

@@ -535,6 +535,13 @@ export function checkCommitment(input: GuardInput): GuardVerdict {
   // nothing keeps it, so where the desk cannot answer it holds for Ben and says nothing. A fixed line
   // is Ben's own reviewed words and is read as it stands, so only the words around them are checked.
   const own = input.fixedLines.reduce((t, f) => t.split(verbatimKey(f.text)).join(' '), said);
+  const pricePromise =
+    (!input.file.job.quoteRef || !['first_contact', 'scoping', 'ready'].includes(input.file.stage)) &&
+    /\b(?:(?:i|we|ben|the handyman)(?:'ll| will| am going to| are going to|'m going to|'re going to)\s+(?:(?:price|quote)\b|(?:get|sort|prepare|draft|put(?: together)?|send|arrange|work out|draw up)\b[^.!?\n]{0,80}\b(?:price|priced|pricing|quote|quotation|cost|estimate)\b)|(?:your|the) (?:quote|price) (?:will|'ll)\b)/i.exec(
+      own,
+    );
+  if (pricePromise)
+    return fail(`a price promise without a recorded draft or queued review: "${pricePromise[0]}"`);
   const back = RE_COMES_BACK.exec(own);
   if (back)
     return fail(

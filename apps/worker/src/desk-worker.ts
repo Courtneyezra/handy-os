@@ -6,8 +6,9 @@
  */
 import { Desk, modelLayer, type DeskDeps, type ModelLayer } from '@handy-os/agents';
 import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps } from '@handy-os/comms';
-import type { EnquiryLocation } from '@handy-os/desk';
-import type { BusinessContext, Database } from '@handy-os/db';
+import { loadCaseFile, raiseQuoteReview, type EnquiryLocation } from '@handy-os/desk';
+import { systemActor } from '@handy-os/contracts';
+import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
@@ -46,6 +47,18 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...(deps.now ? { now: deps.now } : {}),
     client,
     reviewCustomerMedia: true,
+    recordPriceReview: (file, item) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored) throw new Error('price review needs a durable conversation');
+        await raiseQuoteReview(scope, {
+          jobId: stored.jobId,
+          conversationId: stored.conversationId,
+          subjectId: item.id,
+          by: systemActor('desk-price-review'),
+          at: deps.now?.(),
+        });
+      }),
     scoping: {
       ...('describe' in client && typeof client.describe === 'function'
         ? {

@@ -117,6 +117,7 @@ const INTAKE_SYSTEM = [
   'You are the Quoting specialist. You never write to the customer. You turn the thread into the lines of a quote for the pricing engine to price, for the assigned handyman to approve. No prose and never a figure of money. You do not estimate time or a price.',
   'lines: one per piece of work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
   'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
+  'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
   'Gas work (a boiler, a combi, a gas hob, fire or appliance) and asbestos work are never a line: we do not take them on. Quote only the other work they asked for; artex is work we do.',
   'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>" or "gas or asbestos: <the work>". Nothing else; empty when there is none.',
   'Reply with the JSON object only.',
@@ -269,12 +270,25 @@ export function quote(
   deps: QuotingDeps,
 ): Promise<SpecialistReturn> {
   return traceSpecialist('quoting', turn, async () => {
-    const conn = await quotingConnection(file, turn, party, deps);
+    let conn: ToolConnection | null = null;
     try {
+      conn = await quotingConnection(file, turn, party, deps);
       const out = await quoteThrough(conn, file, turn, party, route, client, deps);
       return { ...out, toolCalls: conn.calls };
+    } catch (error) {
+      const match = error instanceof Error ? error.message : String(error);
+      return {
+        specialist: 'quoting',
+        factIds: [],
+        calls: [],
+        toolCalls: conn?.calls ?? [],
+        proposal: { ...emptyProposal(true), holds: [{ reason: 'draft_failed', match }] },
+        notes: [{ kind: 'quote_draft_failed' }],
+        note: `quoting: draft failed (${match})`,
+        error: match,
+      };
     } finally {
-      await conn.close();
+      await conn?.close();
     }
   });
 }
@@ -329,7 +343,8 @@ async function quoteThrough(
     });
   }
   const jobList = jobListState(file, now());
-  if (jobList === 'waiting') {
+  const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
+  if (jobList === 'waiting' && !priceRequested) {
     return base({
       proposal: emptyProposal(),
       note: 'quoting: asked whether that is everything; the draft waits for the reply or two quiet hours',
@@ -359,7 +374,11 @@ async function quoteThrough(
   if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
 
   let out = clampIntake(res.output);
-  if (jobList === 'not_asked' && (out.lines.length > 1 || stillSending(file, turn, route))) {
+  if (
+    !priceRequested &&
+    jobList === 'not_asked' &&
+    (out.lines.length > 1 || stillSending(file, turn, route))
+  ) {
     ask(file, JOB_LIST_SUBJECT, fileDeps);
     const why = out.lines.length > 1 ? `${out.lines.length} jobs named` : 'the customer is still sending';
     const quiet = QUIET_TURN.has(route.turnKind);

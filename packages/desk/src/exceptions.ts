@@ -708,12 +708,35 @@ export async function raiseConversationHolds(
   input: {
     jobId: string | null;
     conversationId: string;
-    held: readonly { id: string; exception: string | null; asked: string; reason?: string }[];
+    held: readonly { id: string; exception: string | null; asked: string; reason?: string; since?: string }[];
+    released?: readonly { itemId?: string; reason: string }[];
     by: Actor;
     at?: Date;
   },
 ): Promise<void> {
+  for (const released of input.released ?? []) {
+    if (released.itemId && released.reason.startsWith('quote_needs_review:'))
+      await resolveException(scope, {
+        key: `held:quote_needs_review:${released.itemId}`,
+        resolution: 'cleared',
+        by: input.by,
+        at: input.at,
+      });
+  }
   for (const item of input.held) {
+    if (item.reason?.startsWith('quote_needs_review:')) {
+      const key = `held:quote_needs_review:${item.id}`;
+      if (!(await alreadyResolved(scope, key))) {
+        await raiseQuoteReview(scope, {
+          subjectId: item.id,
+          jobId: input.jobId,
+          conversationId: input.conversationId,
+          by: input.by,
+          at: item.since ? new Date(item.since) : input.at,
+        });
+      }
+      continue;
+    }
     if (item.reason?.startsWith('customer_media_review:')) {
       const key = `held:customer_media_review:${item.id}`;
       if (!(await alreadyResolved(scope, key)))
@@ -755,4 +778,18 @@ export async function raiseConversationHolds(
       at: input.at,
     });
   }
+}
+
+/** An explicit price handoff can reopen a previously cleared card; routine file saves cannot. */
+export async function raiseQuoteReview(
+  scope: BusinessScope,
+  input: ExceptionAbout & { subjectId: string; by: Actor; at?: Date },
+): Promise<OpenException<'held'>> {
+  return raiseException(scope, {
+    ...input,
+    kind: 'held',
+    key: `held:quote_needs_review:${input.subjectId}`,
+    reason: 'quote_needs_review',
+    context: {},
+  });
 }

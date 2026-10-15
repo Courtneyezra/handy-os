@@ -35,6 +35,11 @@ The [product guide's message rules](../../README.md#notification-and-message-ton
 openings, quote-intake timing, call offers and outbound punctuation. Wiring a drafter does not
 make a general question a scoping turn.
 
+The price-review hook commits the durable exception before the status line is sent. Other
+questions on the turn still go to the composer. The [turn regressions](src/price-request.test.ts)
+and [worker journey](../../apps/worker/src/price-request.test.ts) cover drafting, matching,
+failures and durable Ben handoff. Customer-facing behavior belongs to the product guide linked above.
+
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
 for the lane). The one exception is a date change on a booked job: when a `dateChange` reader is
 handed in (the worker's is `apps/worker/src/date-change.ts`), the desk sends the assigned
