@@ -269,12 +269,25 @@ export function quote(
   deps: QuotingDeps,
 ): Promise<SpecialistReturn> {
   return traceSpecialist('quoting', turn, async () => {
-    const conn = await quotingConnection(file, turn, party, deps);
+    let conn: ToolConnection | null = null;
     try {
+      conn = await quotingConnection(file, turn, party, deps);
       const out = await quoteThrough(conn, file, turn, party, route, client, deps);
       return { ...out, toolCalls: conn.calls };
+    } catch (error) {
+      const match = error instanceof Error ? error.message : String(error);
+      return {
+        specialist: 'quoting',
+        factIds: [],
+        calls: [],
+        toolCalls: conn?.calls ?? [],
+        proposal: { ...emptyProposal(true), holds: [{ reason: 'draft_failed', match }] },
+        notes: [{ kind: 'quote_draft_failed' }],
+        note: `quoting: draft failed (${match})`,
+        error: match,
+      };
     } finally {
-      await conn.close();
+      await conn?.close();
     }
   });
 }
@@ -329,7 +342,8 @@ async function quoteThrough(
     });
   }
   const jobList = jobListState(file, now());
-  if (jobList === 'waiting') {
+  const priceRequested = /\b(?:price|quote|quotation|cost|how much)\b/i.test(turn.body);
+  if (jobList === 'waiting' && !priceRequested) {
     return base({
       proposal: emptyProposal(),
       note: 'quoting: asked whether that is everything; the draft waits for the reply or two quiet hours',
@@ -359,7 +373,11 @@ async function quoteThrough(
   if (!res.output) return failed(res.error ?? 'the intake model returned nothing');
 
   let out = clampIntake(res.output);
-  if (jobList === 'not_asked' && (out.lines.length > 1 || stillSending(file, turn, route))) {
+  if (
+    !priceRequested &&
+    jobList === 'not_asked' &&
+    (out.lines.length > 1 || stillSending(file, turn, route))
+  ) {
     ask(file, JOB_LIST_SUBJECT, fileDeps);
     const why = out.lines.length > 1 ? `${out.lines.length} jobs named` : 'the customer is still sending';
     const quiet = QUIET_TURN.has(route.turnKind);

@@ -151,20 +151,16 @@ describe('the words', () => {
   });
 
   it('keeps the one nudge and the connected-call acknowledgement short', () => {
-    expect(CALL_OFFER_NUDGE_LINE).toBe('Still want a quick call? Photos here are fine too.');
+    expect(CALL_OFFER_NUDGE_LINE).toBe('Would a quick call be easier?');
     expect(CALL_NOW_LINE).toBe("OK, I'll give you a ring now.");
   });
 
-  it('offers now only when it can ring, and photos always', () => {
+  it('offers only a call, with no clock-slot menu even when several slots are free', () => {
     const s = slots(TUESDAY);
-    expect(offerLineText(true, s)).toBe(
-      "Want me to give you a call? I could ring Tuesday 29 September about 10:30am, 11am or 11:30am, or now if that suits. Or if it's easier, send a few photos here instead.",
-    );
-    expect(offerLineText(false, s)).toBe(
-      "Want me to give you a call? I could ring Tuesday 29 September about 10:30am, 11am or 11:30am. Or if it's easier, send a few photos here instead.",
-    );
+    expect(offerLineText(true, s)).toBe('Want me to give you a call?');
+    expect(offerLineText(false, s)).toBe('Want me to give you a call?');
     expect(pickLineText(s, true)).toBe(
-      'Sorry, that time has just gone. Which time suits you: Tuesday 29 September about 10:30am, 11am or 11:30am?',
+      'Sorry, that time has just gone. What time suits you for a quick call?',
     );
     expect(bookedLineText(s[1]!)).toBe("OK, I'll ring you on Tuesday 29 September about 11am.");
   });

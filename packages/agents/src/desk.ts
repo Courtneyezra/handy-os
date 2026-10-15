@@ -86,6 +86,7 @@ import {
   isCallOfferLine,
   isReady,
   scopedReady,
+  recordedScope,
   isTurnOf,
   jobConfirmedOnConversation,
   lanesFor,
@@ -125,6 +126,7 @@ import {
   recordRungNow,
   recordSend,
   recordSlotBooked,
+  releaseItem,
   recordTimesAgain,
   regulatedLineFor,
   regulatedMatch,
@@ -299,6 +301,8 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
+  /** Persist the price exception and its clock before telling the customer Ben has it. */
+  recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
     file: CaseFile,
@@ -338,6 +342,7 @@ interface RunContext {
   lateArrivals: (() => Turn[]) | null;
   /** The call offer's answer this turn (which time suits, the slot booked, the ring now) until it has gone: it goes alone wherever the turn ends without it. */
   offerAnswerLine: FixedLine | null;
+  priceStatus?: FixedLine | null;
   /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
   jobId: string | null;
   /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
@@ -701,13 +706,19 @@ export class Desk implements DeskLike {
       );
       const failed = result.proposal.holds.find((h) => h.reason === 'draft_failed');
       if (failed)
-        this.holdFor(file, 'no_source', `draft_failed: ${failed.match}`, {
+        this.holdFor(file, 'no_source', `quote_needs_review: draft_failed: ${failed.match}`, {
           turn,
           asked: failed.match,
           detail: 'the quoting lane',
+          ownCard: 'quote_needs_review:',
         });
       return { note: result.note ?? 'quoting: the quiet draft ran', calls: result.calls };
     } catch (error) {
+      this.holdFor(file, 'no_source', `quote_needs_review: ${messageOf(error)}`, {
+        turn,
+        ownCard: 'quote_needs_review:',
+        detail: 'the quoting lane',
+      });
       return { note: `quoting: the quiet draft failed (${messageOf(error)})`, calls: [] };
     }
   }
@@ -860,8 +871,11 @@ export class Desk implements DeskLike {
     r: DeskResult,
   ): Promise<DeskResult> {
     const party = partyOf(file, turn.partyId);
-    if (!ctx.offerAnswerLine || !party) return r;
-    return this.offerLineAlone(file, party, turn, ctx, ctx.offerAnswerLine, r);
+    if (!party) return r;
+    if (ctx.offerAnswerLine) return this.offerLineAlone(file, party, turn, ctx, ctx.offerAnswerLine, r);
+    if (ctx.priceStatus && !r.delivered && !r.joined?.length)
+      return this.offerLineAlone(file, party, turn, ctx, ctx.priceStatus, r);
+    return r;
   }
 
   private async runTurn(
@@ -1409,6 +1423,7 @@ export class Desk implements DeskLike {
     // message also asked for work we do, or the complaint, refund or trust line when it also asked for new work.
     let afterLine: FixedLine | null = null;
     let fixedLineOnly = false;
+    let priceStatus: FixedLine | null = null;
     const withLateAck = (text: string) => {
       const { body, signedOff } = splitTrailingSignOff(text);
       const joined = [
@@ -1419,6 +1434,7 @@ export class Desk implements DeskLike {
           ask: askLine,
         }).map((l) => l.text),
         attachmentLine?.text,
+        priceStatus && !body.includes(priceStatus.text) ? priceStatus.text : null,
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -1426,6 +1442,7 @@ export class Desk implements DeskLike {
     };
     const sentLines = (own: string | null) => [
       ...fixedLines,
+      ...(priceStatus && !fixedLines.includes(priceStatus) ? [priceStatus] : []),
       ...(attachmentLine ? [attachmentLine] : []),
       ...(afterLine ? [afterLine] : []),
       ...(lateAck ? [lateAck(own !== null && opensWithWaitAck(own))] : []),
@@ -1786,6 +1803,7 @@ export class Desk implements DeskLike {
         }
         // Quoting, once a drafter is handed in: a scoped job is drafted here, before the stage moves to ready.
         const earlyCall =
+          !scopedReady(file) &&
           offerDeps &&
           !notTheMoment(file, party, turn, {
             jobDescribed: !!file.job.type && jobConfirmedOnConversation(file),
@@ -1866,6 +1884,7 @@ export class Desk implements DeskLike {
             stillListing: route.continuity === 'further_job',
             // The same-address question waits for the offer; everything else the reply already carries leaves the offer to a later turn.
             busy:
+              !!file.job.quoteRef ||
               quotingQuestion ||
               (heldBesideQuoting && !scopeOnlyHold) ||
               fixedLines.some((line) => line.kind !== 'move_to_whatsapp') ||
@@ -1916,6 +1935,63 @@ export class Desk implements DeskLike {
           const cb: { match: string; speak: boolean } = offerCallback;
           await callbackAsked(cb.match, cb.speak);
         }
+        // A price request with established facts cannot end as an acknowledgement. A draft
+        // already queued its review/offer through the price writer; otherwise Ben owns the
+        // blocker. These status words are code's, so a failed/empty composer cannot suppress them.
+        const priceRequest =
+          !ASKS_NOTHING.has(route.turnKind) &&
+          ((!!this.deps.quoting &&
+            (route.intent === 'quote_request' || route.asks.some((ask) => ask.intent === 'quote_request'))) ||
+            /\b(?:price|quote|quotation|estimate|how much)\b/i.test(turn.body));
+        const draftReady = specialists.some((s) =>
+          s.notes?.some((note) => note.kind === 'quote_unpriced' && note.drafted),
+        );
+        const scopeBlocked = recordedScope(file)?.assessment.decision === 'needs_ben';
+        const priceBlocked =
+          priceRequest &&
+          !file.job.quoteRef &&
+          !!file.job.type &&
+          (!!file.job.location || scopeBlocked) &&
+          !quotingQuestion &&
+          recordedScope(file)?.assessment.decision !== 'ask_one_question' &&
+          (!scoping?.proposal.nextQuestion || scopeBlocked || scopedReady(file)) &&
+          (!askLine || isCallOfferLine(askLine));
+        if (priceBlocked) {
+          const blockers = specialists.flatMap((s) => s.proposal.holds.map((h) => h.match));
+          const item = holdFor(
+            'no_source',
+            `quote_needs_review: ${blockers.join('; ') || 'No draft was produced from the recorded scope'}`,
+            {
+              ownCard: 'quote_needs_review:',
+              asked: turn.body,
+              detail: 'Ben’s review of the price request and recorded scope',
+            },
+          );
+          if (item) {
+            await this.deps.recordPriceReview?.(file, item);
+            heldThisTurn = true;
+            priceStatus = {
+              kind: 'quote_progress',
+              text: "I need a quick check from Ben before I can price this. I've passed him the details.",
+              kbId: null,
+            };
+          }
+        } else if (draftReady) {
+          for (const item of file.held.filter((held) => held.reason.startsWith('quote_needs_review:')))
+            releaseItem(
+              file,
+              item.id,
+              item.approver,
+              'the requested draft quote has been produced and its review queued',
+              this.fileDeps(),
+            );
+          priceStatus = {
+            kind: 'quote_progress',
+            text: "I've put your quote together. It'll come over once the handyman's checked it.",
+            kbId: null,
+          };
+        }
+        ctx.priceStatus = priceStatus;
         // 4. Compose, once; the guards, a repeat and the ceiling send it back once between them (step 5).
         // Where part of the thread is held for a person the composer says nothing of it, and a turn
         // with nothing else to answer gets no reply at all.
@@ -1937,6 +2013,21 @@ export class Desk implements DeskLike {
         noteOwed = held && owesANote(input);
         // Beside gas, a turn whose every other part is held with no line leaves the composer nothing to say: the gas line goes alone (ruling 254).
         if (
+          priceStatus &&
+          route.asks.every((ask) => ['quote_request', 'asking_for_call'].includes(ask.intent))
+        ) {
+          fixedLines.push(priceStatus);
+          if (afterLine) fixedLines.push(afterLine);
+          if (askLine) fixedLines.push(askLine);
+          afterLine = null;
+          askLine = null;
+          if (scoping) {
+            scoping.proposal.nextQuestion = null;
+            scoping.proposal.mentionPhotos = false;
+          }
+          fixedLineOnly = true;
+          reply = fixedLines.map((line) => line.text).join('\n\n');
+        } else if (
           gasRest &&
           !workBeside &&
           afterLine &&
@@ -3201,7 +3292,7 @@ export class Desk implements DeskLike {
     });
     const sent = await this.sendLine(file, party, turn, line, guards, ctx, held.calls);
     if (!sent.ok) {
-      const why = `the call offer's line did not go alone (${sent.reason})`;
+      const why = `the ${line.kind === 'quote_progress' ? 'price status' : 'call offer'} line did not go alone (${sent.reason})`;
       this.holdFor(file, 'send_refused', `send_refused: ${why}; tell them: ${line.text}`, { turn });
       return {
         ...held,

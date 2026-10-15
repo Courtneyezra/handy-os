@@ -223,7 +223,7 @@ describe('the production worker composition', () => {
     });
     const sent = requests.filter((r) => r.url.endsWith('/Messages.json') && r.body.get('To') === phone);
     expect(sent.map((r) => r.body.get('Body'))).toEqual([
-      expect.stringMatching(/^Want me to give you a call .+, or now if that suits/),
+      expect.stringMatching(/^Want me to give you a call\?/),
     ]);
   });
 

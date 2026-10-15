@@ -16,16 +16,16 @@
  *                  requests and emergencies before that gate; an existing offer must not block
  *                  emergency escalation. While an offer is still to come or unanswered, Scoping
  *                  mentions no photo and asks for none, so evidence intake cannot delay the call.
- *   What           the one question that turn: "now" only where a call can ring, the next free
- *                  slots, or photos instead. The words are fixed lines, not the composer's, so the
- *                  commitment guard never refuses the offer itself; the days and times in them come
- *                  from the slot read on this run, so the date guard reads them as the desk's own.
+ *   What           a plain invitation to a call, without clock-slot menus. A ready draft runs
+ *                  before the offer and never waits for an answer to it. Callback availability
+ *                  still comes from the resolver; only a confirmed callback names its time.
+ *                  The invitation is a fixed line, not the composer's.
  *   An answer      `readOfferAnswer`, in code: photos or a no is a decline, and the call is never
  *                  offered again in this job unless they ask; a time is that slot, booked; "now",
  *                  or a plain yes to an offer that included now, rings where a call can ring; any
- *                  other yes, or a time or day not among the slots, is asked which slot suits, so
+ *                  other yes, or a time or day not among the slots, is asked what time suits, so
  *                  nobody is rung unexpectedly. Anything else leaves the offer standing.
- *   No answer      one gentle nudge, call or photos, then nothing more. It goes after two quiet
+ *   No answer      one gentle call nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
  *                  once call-first's own switch reads off.
@@ -159,29 +159,24 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
 /** The photos alternative every offer carries. */
 export const PHOTOS_INSTEAD = "Or if it's easier, send a few photos here instead.";
 
-function callWhen(nowOk: boolean, slots: readonly CallSlot[]): string {
-  const times = slotsInWords(slots);
-  return nowOk ? (times ? `${times}, or now if that suits` : 'now if that suits') : `${times}`;
+/** A soft call offer, without a clock-slot menu. The resolver still owns callback availability. */
+export function offerLineText(_nowOk: boolean, _slots: readonly CallSlot[]): string {
+  return 'Want me to give you a call?';
 }
 
-/** The offer (answer 250): the call now where it can ring, the three slots, or photos. */
-export function offerLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  return `Want me to give you a call? I could ring ${callWhen(nowOk, slots)}. ${PHOTOS_INSTEAD}`;
+/** A question about whether we are a real person gets the same plain invitation. */
+export function realPersonLineText(_nowOk: boolean, _slots: readonly CallSlot[]): string {
+  return 'Want me to give you a call?';
 }
 
-/** A question about whether we are a real person, answered with a call with Ben: now where it can ring, else the slots. */
-export function realPersonLineText(nowOk: boolean, slots: readonly CallSlot[]): string {
-  return `Want me to give you a call ${callWhen(nowOk, slots)}?`;
-}
-
-/** The one gentle nudge (answer 250: "call or photos"). */
-export const CALL_OFFER_NUDGE_LINE = 'Still want a quick call? Photos here are fine too.';
+/** The one gentle nudge, with the same call-only wording as the soft offer. */
+export const CALL_OFFER_NUDGE_LINE = 'Would a quick call be easier?';
 /** A call now, rung. */
 export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
 
 /** Which time suits, when "now" cannot ring or they said yes without one. */
-export function pickLineText(slots: readonly CallSlot[], slotGone: boolean): string {
-  return `${slotGone ? 'Sorry, that time has just gone. ' : ''}Which time suits you: ${slotsInWords(slots)}?`;
+export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
+  return `${slotGone ? 'Sorry, that time has just gone. ' : ''}What time suits you for a quick call?`;
 }
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */

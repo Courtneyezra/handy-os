@@ -83,6 +83,12 @@ const models = () =>
           ...(n > 1 ? [{ key: 'location', value: 'NG9 2AB' }] : []),
         ],
         answeredSubjects: ['job'],
+        assessment: {
+          decision: 'ask_one_question',
+          reasons: ['A call can clarify the tap repair'],
+          lines: [],
+          unknowns: [{ key: 'tap-detail', detail: 'Where the tap is leaking', affects: ['duration'] }],
+        },
       }),
     composer: ({ n }) =>
       composerWrites(n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.'),
@@ -242,7 +248,9 @@ describe('production call-first', () => {
       sentTo()
         .slice(before)
         .map((message) => message.body),
-    ).toEqual([expect.stringMatching(/^Sorry, I'm on a job right now\. Which time suits you: .+\?/)]);
+    ).toEqual([
+      expect.stringMatching(/^Sorry, I'm on a job right now\. What time suits you for a quick call\?/),
+    ]);
     expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
     expect(await callBackNow()).toHaveLength(1);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -456,7 +464,7 @@ describe('production call-first', () => {
     await write(phone, 'Are you a real person?', seeded.second);
     await work(models(), seeded.second);
     const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
-    expect(offer).toEqual([expect.stringMatching(/^Want me to give you a call .+\?$/)]);
+    expect(offer).toEqual([expect.stringMatching(/^Want me to give you a call\?$/)]);
     expect(offer[0]).not.toContain('now');
 
     const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);

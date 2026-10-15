@@ -170,6 +170,7 @@ export async function saveCaseFile(
     jobId: held.jobId,
     conversationId: held.conversationId,
     held: file.held,
+    released: file.releases,
     by: about.by,
     at: about.now,
   });

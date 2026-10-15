@@ -296,7 +296,7 @@ describe('a worker that stops between the send and the record', () => {
   it('is handed the turn again, sends nothing twice, and records the reply and the call offer that went', async () => {
     const phone = mobile();
     let reads = 0;
-    // The times the offer shows change between the two attempts, and so does how the turn reads.
+    // Resolver availability changes between attempts; replay must retain the original offer record.
     const callOffer: CallOfferDeps = {
       enabled: async () => null,
       times: {
@@ -365,7 +365,7 @@ describe('a worker that stops between the send and the record', () => {
     await went;
     const offered = only(wiresTo(phone).slice(1));
     expect(offered.body).toMatch(/Want me to give you a call\?/);
-    expect(offered.body).toMatch(/Wednesday 7 October about 10am or 11am/);
+    expect(offered.body).not.toMatch(/Wednesday|\d(?:am|pm)/);
 
     // Nothing of that run reached the desk's record, and the turn is still on the queue.
     const before = await storedFor(lead.partyId);

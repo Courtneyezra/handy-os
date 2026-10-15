@@ -17,6 +17,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  systemActor,
   EXCEPTION_CONTEXT,
   EXCEPTION_REASON,
   EXCEPTION_URGENCY,
@@ -29,7 +30,7 @@ import {
   type ExceptionKind,
   type ExceptionResolution,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 const { events, exceptions, ledgerPostings } = schema;
@@ -708,12 +709,35 @@ export async function raiseConversationHolds(
   input: {
     jobId: string | null;
     conversationId: string;
-    held: readonly { id: string; exception: string | null; asked: string; reason?: string }[];
+    held: readonly { id: string; exception: string | null; asked: string; reason?: string; since?: string }[];
+    released?: readonly { itemId?: string; reason: string }[];
     by: Actor;
     at?: Date;
   },
 ): Promise<void> {
+  for (const released of input.released ?? []) {
+    if (released.itemId && released.reason.startsWith('quote_needs_review:'))
+      await resolveException(scope, {
+        key: `held:quote_needs_review:${released.itemId}`,
+        resolution: 'cleared',
+        by: input.by,
+        at: input.at,
+      });
+  }
   for (const item of input.held) {
+    if (item.reason?.startsWith('quote_needs_review:')) {
+      const key = `held:quote_needs_review:${item.id}`;
+      if (!(await alreadyResolved(scope, key))) {
+        await raiseQuoteReview(scope, {
+          subjectId: item.id,
+          jobId: input.jobId,
+          conversationId: input.conversationId,
+          by: input.by,
+          at: item.since ? new Date(item.since) : input.at,
+        });
+      }
+      continue;
+    }
     if (item.reason?.startsWith('customer_media_review:')) {
       const key = `held:customer_media_review:${item.id}`;
       if (!(await alreadyResolved(scope, key)))
@@ -755,4 +779,54 @@ export async function raiseConversationHolds(
       at: input.at,
     });
   }
+}
+
+/** A price request cannot wait indefinitely on the desk. This clock measures elapsed hours. */
+export const QUOTE_REVIEW_TIMEOUT_MS = 2 * 3_600_000;
+
+/** An explicit price handoff can reopen a previously cleared card; routine file saves cannot. */
+export async function raiseQuoteReview(
+  scope: BusinessScope,
+  input: ExceptionAbout & { subjectId: string; by: Actor; at?: Date },
+): Promise<OpenException<'held'>> {
+  const raised = await raiseException(scope, {
+    ...input,
+    kind: 'held',
+    key: `held:quote_needs_review:${input.subjectId}`,
+    reason: 'quote_needs_review',
+    context: {},
+  });
+  await enqueueJob(scope, {
+    type: 'quote.review_due',
+    payload: { exceptionId: raised.id },
+    dedupeKey: `quote.review_due:${raised.id}`,
+    runAt: new Date(raised.raisedAt.getTime() + QUOTE_REVIEW_TIMEOUT_MS),
+  });
+  return raised;
+}
+
+/** The durable clock is idempotent and never moves a resolved or another business's card. */
+export async function escalateQuoteReview(
+  scope: BusinessScope,
+  exceptionId: string,
+  at: Date,
+): Promise<void> {
+  const [open] = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.id, exceptionId),
+        eq(exceptions.reason, 'quote_needs_review'),
+        isNull(exceptions.resolvedAt),
+      ),
+    );
+  if (!open || at.getTime() < open.raisedAt.getTime() + QUOTE_REVIEW_TIMEOUT_MS) return;
+  await reassignException(scope, {
+    key: open.publicKey,
+    to: 'founder',
+    by: systemActor('quote-review-clock'),
+    at,
+  });
 }

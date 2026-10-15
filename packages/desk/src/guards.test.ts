@@ -109,6 +109,30 @@ function input(reply: string, over: Partial<GuardInput> = {}, text?: string): Gu
 }
 
 describe('guards', () => {
+  it('permits a price wrap-up once a draft review is recorded, and refuses a new promise against an old sent quote', () => {
+    const f = fixture();
+    f.file.job.quoteRef = 'q1';
+    f.file.stage = 'ready';
+    const reply = "I'll put the quote together and send it over.";
+    expect(runGuards(input(reply, { file: f.file })).guards.commitment_fault.result).toBe('pass');
+    f.file.stage = 'quoted';
+    expect(runGuards(input(reply, { file: f.file })).guards.commitment_fault.result).toBe('fail');
+  });
+
+  it.each([
+    "I'll get a price sorted",
+    "We'll sort a quote for you",
+    'I will prepare your quotation',
+    "We'll send a quote over",
+    "I'll price this up",
+    "I'll get it priced",
+    "I'll put a quote together",
+    'Ben will put your quote together',
+    'Your quote will be ready soon',
+  ])('refuses an unsupported price promise: %s', (reply) => {
+    expect(runGuards(input(reply)).guards.commitment_fault.result).toBe('fail');
+  });
+
   it('pass a plain scoping reply', () => {
     const g = runGuards(
       input(
@@ -310,7 +334,7 @@ describe('guards', () => {
     expect(runGuards(input("We'll fix that no problem.")).guards.commitment_fault.result).toBe('fail');
     expect(runGuards(input('That was our fault, sorry.')).guards.commitment_fault.result).toBe('fail');
     expect(runGuards(input('We guarantee the work.')).guards.commitment_fault.result).toBe('fail');
-    expect(runGuards(input('Ben will put your quote together.')).guards.commitment_fault.result).toBe('pass');
+    expect(runGuards(input('Ben will put your quote together.')).guards.commitment_fault.result).toBe('fail');
     // The composer may never say a change of details is done: only the desk's own line may, once the customer's yes has written it (answer 253).
     expect(
       runGuards(input("Thanks, I've updated your address for you.")).guards.commitment_fault.result,
@@ -440,7 +464,7 @@ describe('guards', () => {
         liveQuoteRefs: new Set(),
       }).guards.commitment_fault.result,
     ).toBe('fail');
-    // Not a promise to come back: an offer to call, and the wrap-up.
+    // A call offer is permitted; a quote wrap-up needs a recorded draft.
     expect(
       runGuards(input("Happy to give you a quick call if that's easier.", {}, 'Do you do guttering?')).guards
         .commitment_fault.result,
@@ -453,7 +477,7 @@ describe('guards', () => {
           'Do you do guttering?',
         ),
       ).guards.commitment_fault.result,
-    ).toBe('pass');
+    ).toBe('fail');
     // A fixed line is Ben's reviewed words and is read as it stands: only the words around it are checked.
     const complaint = {
       kind: 'complaint' as const,
@@ -1198,11 +1222,11 @@ describe('the three guards the page adds (Contract 4; `§boxes` "Guards & approv
       expect(c.result, bad).toBe('fail');
       expect(c.note).toMatch(/a promise to come back|a commitment/);
     }
-    // Neither the wrap-up nor an offer of a call puts a question off.
+    // A wrap-up needs a recorded draft; an optional call alone promises no price.
     expect(
       runGuards(own("That is everything I need for now, I'll put the quote together and send it over."))
         .guards.commitment_fault.result,
-    ).toBe('pass');
+    ).toBe('fail');
     expect(
       runGuards(own("Happy to give you a quick call if that's easier.")).guards.commitment_fault.result,
     ).toBe('pass');

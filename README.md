@@ -932,22 +932,22 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - Stop means silence (journey `stop-and-opt-out`). "I'll come back next month" means one acknowledgement and no chase.
 - A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
-- A new WhatsApp or SMS job enquiry gets Ben's call offer after basic what and where,
-  including in the first reply; detailed scope and photos can follow the call. A customer asking
-  for a call gets the offer before completing text intake. Text preference, a prior human call,
-  an existing quote or booking, and the call-first switch suppress the offer.
-  Ordinary calls bridge only after she chooses now or a slot. "Now" is offered Monday to Friday,
-  8am to 6pm, when Ben is available; otherwise she picks one of the next three free slots.
-  A yes to photos is not offered the call again. A quote of £300 or more can carry an offer to
-  talk it through (ruling 250).
-  Scheduled call options start on the hour and are phrased as “about 10am”; the reserved slot
-  remains half an hour. Replies such as “about 10”, “10” and “10am” can select an offered time.
+- A new WhatsApp or SMS job enquiry can get a short, optional call offer after basic what and
+  where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
+  quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
+  waiting for a call; for a simple job where the customer only wants a price, take the price path.
+  Callback times still use the availability resolver, and a confirmed booking can name its time.
+  Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
+- Once the facts support a draft, a price request produces the draft and queues handyman review
+  or matching before the desk reports progress. If it cannot draft, the customer gets a plain
+  explanation that Ben needs to check it, with a visible exception. After two elapsed hours
+  unanswered, that exception moves to the founder. No acknowledgement promises an unqueued price.
 - An emergency in eligible new-enquiry intake gets safety advice and attempts the recorded Ben
   bridge immediately, at any hour, even with an existing call offer. Water leaks or flooding,
   electrical danger, inability to secure the home, no water or the only toilet out of use are
   emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
   No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
-  A missed Ben bridge retries once after five minutes, then offers free slots. An emergency
+  A missed Ben bridge retries once after five minutes, then asks what time suits for a call. An emergency
   follow-up carries the advice for that missed bridge, including its original attempt on a retry,
   even when no slots are available.
 - For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
