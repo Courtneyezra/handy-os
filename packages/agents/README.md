@@ -84,9 +84,14 @@ The [product guide's scoping thread](../../README.md#s1--scoping-thread) owns th
 supported tasks, categories, time ranges, confidence, material unknowns and assumptions.
 `assessment.unknowns` is the sole material-question input to `next_question`.
 A current `ask_one_question` assessment also makes its selected job or postcode question a send
-requirement: empathy may lead, but an acknowledgement alone fails the ask-ledger guard. The
+requirement enforced by the ask-ledger guard. The
 composer gets its existing one retry; a second failure reaches Ben with the refused reply and
 sends nothing. The same check runs after length trimming, so shortening cannot remove the ask.
+For a required postcode question, area-only and explicitly partial or outward-code-only requests
+fail, including when the proposal is a job question whose unknown names the postcode. Ordinary
+postcode requests pass; full-postcode requests may contrast with partial codes in either order,
+and the contrast check does not alter the sent text. The
+[guard regressions](../desk/src/guards.test.ts) cover both proposal paths.
 Optional media and timeframe invitations and fixed-line substitutions keep their existing rules.
 [The completeness regressions](src/reply-completeness.test.ts) and the
 [bed-and-tap V1 journey](../evals/v1/scoping-bed-and-tap-next-question.json) reproduce the class
