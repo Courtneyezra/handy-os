@@ -125,10 +125,12 @@ describe('a conversational opening before quote intake', () => {
   });
 
   it('does not start quote intake on a general question when quoting is wired', async () => {
+    let now = Date.parse('2026-10-09T12:00:00Z');
     const draft = vi.fn(async () => {
       throw new Error('A general question must not draft a quote');
     });
     const door = tapDoor([''], {
+      now: () => new Date((now += 1_000)),
       quoting: { jobIdOf: () => null, draft: { draft } },
       callOffer: callFirst(),
       models: {
