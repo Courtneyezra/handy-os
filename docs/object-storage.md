@@ -40,13 +40,35 @@ intake puts an “attachment received by email, open in the inbox” item on Ben
 unsupported attachments. Email media import is a follow-up. The readable email text continues
 through its existing handling, and the notice does not change customer contact after handover.
 
-The desk attempts the supplied media-description route before deciding whether customer media needs
-Ben's review. When a worker is given a model-layer client with a description route, it forwards
-that route into Scoping; an explicit `desk.scoping.describe` still takes precedence. The default
-production composition currently supplies no description provider, so a stored photo or video
-requires Ben's review. Setting a model API key alone does not install this route.
-Without a usable description it keeps a review item and carries no inferred dimensions
-or diagnosis. Download or validation failures
+The production worker supplies a stored-media description route through the model layer. With
+`COMMS_MODEL_GATEWAY` unset, photos and videos use Gemini directly; set `GEMINI_API_KEY` on the
+staging worker (and on any production worker enabling this path). The gateway switch remains off
+until its separately authorized cutover. When enabled, images use the existing OpenRouter vision
+route with its no-storage/no-training policy and `OPENROUTER_API_KEY`; videos retain the direct
+Gemini route and still need `GEMINI_API_KEY`. No new key is required on the web app. Explicit
+`desk.scoping.describe` dependencies still take precedence in tests and alternate hosts.
+
+The route reads the verified object, checks its media type, and asks the existing Gemini Flash
+model for a factual JSON description and confidence. Provider calls time out after 30 seconds;
+inline media is limited to 14 MiB so base64 and the prompt fit the request limit. Larger imported
+videos go to human review. The [Gemini content API](https://ai.google.dev/api/generate-content)
+and [video guide](https://ai.google.dev/gemini-api/docs/video-understanding) describe the wire format.
+A successful description is persisted on the turn and as a sourced case-file fact, so Scoping
+can continue. A later inbound turn retries previously undescribed media; successful recovery
+releases that turn's review hold and resolves its review/overdue exception. Already described
+objects are not sent to a model again. Receiving media suppresses further photo requests even
+when its description failed.
+
+Missing keys, provider errors, or invalid descriptions log `about: "customer media description"`
+with only the media id and a safe reason code, never provider bodies, URLs, keys, or customer text.
+The worker remains available without `GEMINI_API_KEY`, but every attempted description fails loudly.
+For a stored attachment awaiting review, the desk sends one short acknowledgement with a text-or-call
+alternative. Ben receives an urgent media-review exception with a deadline 30 minutes after the
+hold began. Saving the hold atomically queues `media.review_due`; an unanswered deadline closes
+that card and raises a higher-priority founder card, preserving the review hold and its original
+media until a person answers or description succeeds. Closed or released reviews do not escalate;
+retries do not reset the deadline or duplicate the escalation. The deadline is shown on the desk.
+No dimensions or diagnosis are inferred when description fails. Download or validation failures
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a
 call. Unsupported voice notes are named on the turn and get an honest text-or-call alternative;
 no transcript is invented. After offer acceptance, the unsupported attachment is visible in his

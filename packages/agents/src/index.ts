@@ -55,3 +55,5 @@ export * from './tools/shared-server';
 export * from './trace-views';
 export * from './turn-watch';
 export * from './call-reading';
+
+export { createMediaDescriber } from './models/media-description';

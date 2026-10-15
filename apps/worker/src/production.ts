@@ -3,6 +3,7 @@
  * Stripe collects cards and refunds; contractor payouts remain unavailable. The model gateway stays off unless the environment
  * sets `COMMS_MODEL_GATEWAY=1`, which this process does not.
  */
+import { createMediaDescriber } from '@handy-os/agents';
 import {
   createResendProvider,
   createTwilioProvider,
@@ -86,6 +87,22 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
     providers,
     bridge,
     media,
+    scoping: {
+      describe: createMediaDescriber({
+        read: (path) => objects.get(path),
+        env: {
+          OPENROUTER_API_KEY: config.openRouterApiKey,
+          GEMINI_API_KEY: config.geminiApiKey,
+          COMMS_MODEL_GATEWAY: process.env.COMMS_MODEL_GATEWAY,
+        },
+        ...fetched,
+        onFailure: (about) =>
+          reportFailure(
+            { about: 'customer media description', ...about },
+            new Error('customer media description unavailable'),
+          ),
+      }),
+    },
     handlers: queueHandlers({
       db,
       recordings: {
@@ -108,7 +125,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const config = loadProductionConfig(env);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
-  const { providers, bridge, media, handlers } = workerComposition(handle.db, config);
+  const { providers, bridge, media, scoping, handlers } = workerComposition(handle.db, config);
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,
@@ -142,6 +159,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         providers,
         locatePostcode,
         media,
+        desk: { scoping },
         publicBaseUrl: config.webBaseUrl,
         bridge,
         draining,

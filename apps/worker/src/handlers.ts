@@ -29,6 +29,7 @@ import {
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
+import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import type { DeadHandlers, QueueHandlers } from './queue';
@@ -69,6 +70,7 @@ export function queueHandlers({
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
+    'media.review_due': (work, now) => mediaReviewDue(db, { businessId: work.businessId }, work.payload, now),
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
       await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);

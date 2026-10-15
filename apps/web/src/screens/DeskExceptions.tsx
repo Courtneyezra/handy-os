@@ -201,6 +201,24 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
+      if (item.reason === 'customer_media_review' || item.reason === 'customer_media_review_overdue')
+        return {
+          happened: (
+            <p>
+              Customer media needs review.
+              {item.reviewDueAt &&
+                ` Review by ${new Date(item.reviewDueAt).toLocaleString('en-GB', { timeZone: 'Europe/London' })}.`}
+            </p>
+          ),
+          stopped:
+            item.reason === 'customer_media_review_overdue'
+              ? 'The review deadline passed; this is with the founder.'
+              : 'The customer has been told the photo or video is being checked.',
+          options: [
+            'Open the job and describe the media in the conversation',
+            'Answer the customer and release the media review item',
+          ],
+        };
       if (item.reason === 'completion_validation_failed')
         return {
           happened: (

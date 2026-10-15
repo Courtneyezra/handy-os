@@ -6,6 +6,7 @@ import { boundedScope } from './testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  MEDIA_RECEIPT_TEXT,
   customerTurnUnanswered,
   coveredByReply,
   GUARD_NAMES,
@@ -1528,7 +1529,7 @@ describe('media receipt before analysis', () => {
     await analysing;
     expect(door.gate.sent).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(door.gate.sent.map((m) => m.body)).toEqual(["Got that, thanks. I'll have a look."]);
+    expect(door.gate.sent.map((m) => m.body)).toEqual([MEDIA_RECEIPT_TEXT]);
     finish();
     const completed = await reply;
     const file = completed.file;
@@ -1542,7 +1543,7 @@ describe('media receipt before analysis', () => {
     expect(coveredByReply(file, incoming)).toBe(true);
     await door.desk.handleTurn(file, incoming);
     expect(door.gate.sent).toHaveLength(2);
-    expect(door.gate.sent.filter((m) => m.body === "Got that, thanks. I'll have a look.")).toHaveLength(1);
+    expect(door.gate.sent.filter((m) => m.body === MEDIA_RECEIPT_TEXT)).toHaveLength(1);
   });
 
   it('sends only the composed reply for promptly answered media with a question', async () => {

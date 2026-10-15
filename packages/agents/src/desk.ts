@@ -95,6 +95,7 @@ import {
   measureSend,
   messagesOf,
   MEDIA_RECEIPT_TEXT,
+  CUSTOMER_MEDIA_REVIEW_TEXT,
   isMediaReceipt,
   coveredByReply,
   missingFor,
@@ -932,21 +933,31 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
-    if (this.deps.reviewCustomerMedia && turn.media.some((media) => !media.description))
-      calls.push(...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls);
-    if (
-      this.deps.reviewCustomerMedia &&
-      (turn.media.some((media) => !media.description) || turn.unopened?.length)
-    ) {
-      this.holdFor(
-        file,
-        'no_source',
-        `customer_media_review:${turn.id}: review the customer’s attachments; no automated description is available`,
-        {
-          turn,
-          detail: 'Ben’s review of the customer’s photos, videos or unsupported attachments',
-        },
+    if (this.deps.reviewCustomerMedia) {
+      const descriptions = await Promise.all(
+        file.turns
+          .filter((t) => t.direction === 'inbound' && t.media.some((media) => !media.description))
+          .map((pending) => describeOnTurn(file, pending, party, { ...this.deps.scoping, now: this.now })),
       );
+      calls.push(...descriptions.flatMap((description) => description.calls));
+    }
+    if (this.deps.reviewCustomerMedia) {
+      const incoming = new Set(messagesOf(turn));
+      for (const source of file.turns.filter(
+        (t) => incoming.has(t.id) && (t.media.some((media) => !media.description) || t.unopened?.length),
+      )) {
+        this.holdFor(
+          file,
+          'no_source',
+          `customer_media_review:${source.id}: review the customer’s attachments; no automated description is available`,
+          {
+            turn: source,
+            detail: 'Ben’s review of the customer’s photos, videos or unsupported attachments',
+            ownCard: `customer_media_review:${source.id}:`,
+            onTop: true,
+          },
+        );
+      }
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -1115,6 +1126,27 @@ export class Desk implements DeskLike {
         `the router's reading failed and named ${named}: nothing sent, the turn is on top of a person's desk with a page`,
         'hold',
       );
+    }
+
+    if (
+      this.deps.reviewCustomerMedia &&
+      turn.media.some((media) => media.path && !media.description) &&
+      !file.turns.some((t) => isMediaReceipt(t) && t.answers?.includes(`media:${turn.id}`))
+    ) {
+      const choice = chooseChannel(party, turn, this.now());
+      if (choice.ok)
+        await this.send(file, party, {
+          channel: choice.channel,
+          window: windowOf(party, choice.channel, this.now()),
+          bubbles: [{ text: CUSTOMER_MEDIA_REVIEW_TEXT, gapMs: 0 }],
+          runId: `${runId}:media`,
+          key: `${turn.id}:media-received`,
+          lines: [],
+          factIds: [],
+          kbIds: [],
+          calls: [],
+          answers: [`media:${turn.id}`],
+        });
     }
 
     if (
