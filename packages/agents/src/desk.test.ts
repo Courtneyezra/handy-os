@@ -816,6 +816,42 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
   });
 
+  it('does not retain a money hold while a price-to enquiry awaits its postcode', async () => {
+    const door = offerDoor({
+      models: {
+        router: ({ n }) => routerReading(n === 1 ? { exception: 'money' } : { turnKind: 'answer' }),
+      },
+    });
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Price to remove a TV bracket please?',
+    });
+    expect(first.file.held.filter((item) => item.exception === 'money')).toEqual([]);
+    const next = await door.message({ from: DRAMA_PHONE, text: 'NG3 3EG' });
+    expect(next.file.held.filter((item) => item.exception === 'money')).toEqual([]);
+    expect(next.file.callOffer ?? null).toBeNull();
+  });
+
+  it('gives electrical safety advice after the quote when a customer requests a callback', async () => {
+    const door = offerDoor();
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Price to remove a TV bracket please?',
+    });
+    first.file.stage = 'quoted';
+    first.file.job.quoteRef = 'test-quote';
+    const next = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Can you call me? There is a burnt socket sparking.',
+    });
+    expect(next.received.join(' ')).toMatch(
+      /Keep clear of the electrical danger and call an electrician/,
+    );
+    expect(
+      next.file.held.some((item) => item.reason === 'emergency: Ben could not be bridged immediately'),
+    ).toBe(true);
+  });
+
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
     'treats a price request with the basic facts as choosing text after a standing call offer: %s',
     async (request) => {

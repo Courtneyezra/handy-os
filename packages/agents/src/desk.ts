@@ -1334,7 +1334,8 @@ export class Desk implements DeskLike {
     // unexpectedly before the customer chooses now or a slot.
     if (
       offerDeps &&
-      callFirstConversation(file, party, turn) &&
+      (callFirstConversation(file, party, turn) ||
+        (offerChannel && party.role !== 'internal' && emergencyCallNeeded(turn.body))) &&
       !route.exceptions.some((exception) => FIXED_LINE_ONLY.has(exception)) &&
       (emergencyCallNeeded(turn.body) || (!file.callOffer && asksForCall(turn.body)))
     ) {
@@ -1697,10 +1698,11 @@ export class Desk implements DeskLike {
     } else {
       // 3. Gather: Scoping, where routed.
       if (scopingRan && !scoping) scoping = await runScoping();
-      // A first-turn price request can name the job that Scoping has only just confirmed.
+      // A first-turn price request can name the job Scoping has just confirmed, even before
+      // the postcode and remaining scope details arrive.
       if (
         exceptions.includes('money') &&
-        scopedReady(file) &&
+        !!file.job.type &&
         !file.job.quoteRef &&
         !moneyIsTermsOrHaggle(turn.body) &&
         !asksAboutInvoice(turn.body)
