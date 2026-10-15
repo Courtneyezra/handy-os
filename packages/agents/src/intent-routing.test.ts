@@ -152,7 +152,11 @@ describe('intent-first routing on the desk', () => {
       specialist: facts,
       composer: ({ user }) => {
         users.push(user);
-        return { reply: 'Thanks Sam.', factIds: [], kbIds: [] };
+        return {
+          reply: users.length === 1 ? 'What work needs doing?' : 'Thanks Sam.',
+          factIds: [],
+          kbIds: [],
+        };
       },
     });
     const first = await gateway.inbound(turn('Quote for a tap please', '2026-09-11T10:00:00.000Z'));
@@ -356,7 +360,7 @@ describe('intent-first routing on the desk', () => {
           ? reading(['quote_request'], { turnKind: 'enquiry' })
           : reading(['sales'], { turnKind: 'other' }),
       specialist: facts,
-      composer: () => ({ reply: 'Thanks Sam, whereabouts are you?', factIds: [], kbIds: [] }),
+      composer: () => ({ reply: 'Thanks Sam, what work needs doing?', factIds: [], kbIds: [] }),
     });
     const enquiry = await gateway.inbound(
       turn('Can I get a quote for a leaking tap?', '2026-09-11T10:00:00.000Z'),
@@ -444,7 +448,11 @@ describe('intent-first routing on the desk', () => {
     const { client, gateway } = desk({
       router: () => reading(['not_a_customer', 'quote_request'], { turnKind: 'question' }),
       specialist: facts,
-      composer: () => ({ reply: 'We do gutters, yes. Whereabouts are you?', factIds: [], kbIds: [] }),
+      composer: () => ({
+        reply: 'We do gutters, yes. What gutter work needs doing?',
+        factIds: [],
+        kbIds: [],
+      }),
     });
     const out = await gateway.inbound(
       turn('Sorry, wrong number, but do you also do gutters?', '2026-09-11T10:00:00.000Z'),

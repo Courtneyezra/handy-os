@@ -16,6 +16,7 @@ import { createV1Door } from './v1-door';
 const PLAYED = [
   'scoping-clear-photo',
   'scoping-one-useful-question',
+  'scoping-bed-and-tap-next-question',
   'scoping-stalled-to-ben',
   'ben-call-facts-to-scoping',
   'ben-call-missing-transcript',

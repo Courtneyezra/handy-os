@@ -183,6 +183,9 @@ const scriptRouter = (text: string) => {
 };
 
 const scriptComposer = (text: string): string => {
+  if (/a few jobs to quote/.test(text)) return 'What jobs need doing?';
+  if (/metal support bar.*partially snapped/.test(text))
+    return 'Sorry to hear about the dip, that sounds annoying!';
   if (/Something is wrong with my kitchen tap/.test(text))
     return 'A photo or short video would help if easy. What happens when the tap is shut?';
   if (/Something needs fixing/.test(text))
@@ -192,8 +195,7 @@ const scriptComposer = (text: string): string => {
   if (/It drips when closed/.test(text)) return 'Thanks, that detail helps. A photo would help if easy.';
   if (/It is the kitchen mixer|Now please/.test(text)) return 'Thanks for that.';
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return 'Thanks, that gives us the job location.';
-  if (/fence/i.test(text))
-    return 'Yes, we do fence repairs. Is it a single panel, and is the post still sound?';
+  if (/fence/i.test(text)) return "Yes, we do fence repairs. What's the postcode for the job?";
   if (/Thursday morning is fine/i.test(text)) return 'Thank you.';
   if (/discount|cheaper|best you can|for less/i.test(text)) return "I can't change the price myself.";
   return "Thanks. What's the postcode for the job?";
@@ -269,6 +271,32 @@ export function createV1Door(
           ],
           missing: [],
         };
+      if (/a few jobs to quote|metal support bar.*partially snapped/.test(currentText)) {
+        const described = /partially snapped/.test(currentText);
+        return scopingReading({
+          facts: described
+            ? [
+                { key: 'job_type', value: 'bed frame repair and dripping tap' },
+                {
+                  key: 'job_detail',
+                  value: 'Metal support bar partially snapped, causing a dip; tap dripping',
+                },
+              ]
+            : [],
+          assessment: {
+            ...boundedScope,
+            decision: 'ask_one_question',
+            unknowns: [
+              {
+                key: described ? 'postcode' : 'requested-work',
+                detail: described ? 'full postcode' : 'what work is needed',
+                affects: ['price'],
+              },
+            ],
+          },
+          answeredSubjects: described ? ['job'] : [],
+        });
+      }
       if (
         /Something (?:is wrong with my kitchen tap|needs fixing)|Can you just give a price/.test(currentText)
       ) {
@@ -340,7 +368,13 @@ export function createV1Door(
           : ['job'],
       });
     },
-    composer: () => composerWrites(scriptComposer(currentText)),
+    composer: (call) =>
+      composerWrites(
+        /metal support bar.*partially snapped/.test(currentText) &&
+          call.user.includes('required scoping question missing')
+          ? "Sorry to hear about the dip. What's the full postcode for the job?"
+          : scriptComposer(currentText),
+      ),
   });
   const worker: Worker = createWorker({
     db,

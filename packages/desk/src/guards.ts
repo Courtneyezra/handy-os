@@ -81,6 +81,8 @@ import {
   partHeldBy,
   regulatedMatch,
   sentenceAsks,
+  textAsks,
+  asksProposed,
   asksDayOfJob,
   sentencesOf,
   SUBJECT_WORDS,
@@ -95,6 +97,7 @@ import {
   THANKS_LABELS,
   THANKS_SUBJECTS,
 } from './lexicon';
+import { recordedScope, scopeCurrent } from './scoping';
 import { provenCarriedLocation } from './person-context';
 import { dateChangeMatch } from './lane-matchers';
 import { conversationItems, heldKindOf, type HeldKind } from './hold-reasons';
@@ -929,6 +932,29 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
   // refused. A sentence that also asks the proposed subject is refused all the same: the day-of-job
   // words are in it. Ben's fixed lines are his own.
   const proposed = input.proposedSubject;
+  // A nonempty acknowledgement can still omit the next action. Check the selected required
+  // question against the current assessment, using the same retry/Ben path as other refusals.
+  // Optional media and timing, quiet turns, and questions replaced by the desk's fixed lines
+  // are not required scoping asks (the caller clears the proposal in those cases).
+  if (
+    input.composed !== null &&
+    input.speaker !== 'handyman' &&
+    proposed &&
+    ['job', 'postcode'].includes(proposed) &&
+    scopeCurrent(input.file) &&
+    recordedScope(input.file)?.assessment.decision === 'ask_one_question'
+  ) {
+    const unknowns = input.proposedUnknowns ?? [];
+    const subject =
+      proposed === 'postcode' || unknowns.some((unknown) => /\bpostcode\b/i.test(unknown))
+        ? 'postcode'
+        : proposed;
+    const asked = subject === 'job' ? asksProposed(input.reply, subject) : textAsks(input.reply, subject);
+    if (!asked)
+      return fail(
+        `required scoping question missing: ask about ${subject}${unknowns.length ? ` (${unknowns.join('; ')})` : ''}; empathy or acknowledgement alone cannot replace the next question`,
+      );
+  }
   const route = input.file.routes.findLast((reading) => reading.turnId === input.turn.id);
   if (
     route &&

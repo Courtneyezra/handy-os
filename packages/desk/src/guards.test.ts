@@ -34,6 +34,7 @@ import {
   type GuardOutcome,
 } from './guards';
 import { measureSend } from './case-file';
+import { scopeFactIds } from './scoping';
 import { EMAIL_SIGN_OFF } from './sign-off';
 import { fixedLine, noFixedLineSource, type FixedLine } from './fixed-lines';
 import { missingFor } from './hold-reasons';
@@ -109,6 +110,58 @@ function input(reply: string, over: Partial<GuardInput> = {}, text?: string): Gu
 }
 
 describe('guards', () => {
+  it('ask ledger: a current required postcode ask cannot be replaced by empathy or another question', () => {
+    const f = fixture('The bed support bar is partially snapped and the tap drips.');
+    const fact = (key: string, value: string) =>
+      recordFact(f.file, {
+        key,
+        value,
+        source: { kind: 'thread', turnId: f.turn.id },
+        by: 'scoping',
+      });
+    fact('job_type', 'bed frame repair and dripping tap');
+    fact('job_detail', 'Partially snapped metal support bar causing a dip; tap dripping');
+    fact(
+      'scoping_assessment',
+      JSON.stringify({
+        assessment: {
+          decision: 'ask_one_question',
+          reasons: ['The full postcode is needed'],
+          lines: [],
+          unknowns: [{ key: 'postcode', detail: 'full postcode', affects: ['price'] }],
+        },
+        scopeFactIds: scopeFactIds(f.file),
+        evaluatedTurnId: f.turn.id,
+      }),
+    );
+    const check = (reply: string, over: Partial<GuardInput> = {}) =>
+      runGuards(
+        input(reply, {
+          ...f,
+          composed: reply,
+          proposedSubject: 'job',
+          proposedUnknowns: ['full postcode'],
+          ...over,
+        }),
+      ).guards.ask_ledger;
+    for (const reply of [
+      'Sorry to hear about the dip, that sounds annoying!',
+      'Could you send a photo?',
+      'Is it a mixer tap?',
+      'No need for a postcode. Anything else?',
+    ]) {
+      expect(check(reply).result).toBe('fail');
+      expect(check(reply).note).toMatch(/required.*postcode/i);
+    }
+    expect(check("Sorry to hear about the dip. What's the full postcode?").result).toBe('pass');
+    expect(check('Please send the full postcode.').result).toBe('pass');
+    expect(check('Thanks.', { composed: null, proposedSubject: null }).result).toBe('pass');
+    expect(check('Thanks.', { proposedSubject: 'timeframe' }).result).toBe('pass');
+    // Superseding job evidence invalidates an older assessment rather than forcing its old ask.
+    fact('job_detail', 'The customer has now removed the damaged support');
+    expect(check('Thanks.').result).toBe('pass');
+  });
+
   it('permits a price wrap-up once a draft review is recorded, and refuses a new promise against an old sent quote', () => {
     const f = fixture();
     f.file.job.quoteRef = 'q1';

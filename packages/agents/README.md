@@ -83,6 +83,17 @@ The [product guide's scoping thread](../../README.md#s1--scoping-thread) owns th
 `assess_scope` returns `ready_to_draft`, `ask_one_question` or `needs_ben`, with reasons,
 supported tasks, categories, time ranges, confidence, material unknowns and assumptions.
 `assessment.unknowns` is the sole material-question input to `next_question`.
+A current `ask_one_question` assessment also makes its selected job or postcode question a send
+requirement: empathy may lead, but an acknowledgement alone fails the ask-ledger guard. The
+composer gets its existing one retry; a second failure reaches Ben with the refused reply and
+sends nothing. The same check runs after length trimming, so shortening cannot remove the ask.
+Optional media and timeframe invitations and fixed-line substitutions keep their existing rules.
+[The completeness regressions](src/reply-completeness.test.ts) and the
+[bed-and-tap V1 journey](../evals/v1/scoping-bed-and-tap-next-question.json) reproduce the class
+seen in staging on 15 October 2026: bed support damage plus a dripping tap were recorded, but a
+sympathy-only reply omitted the needed full postcode. The journey uses invented people and
+scripted models, including an incomplete first draft; it needs no staging messages.
+
 A question's stable key is recorded only after its send succeeds. Without new scope fact ids,
 repeating that unresolved key reaches Ben; two inbound customer turns leaving a job or postcode
 question unanswered also reach Ben. Replayed known `job_detail` values do not add progress ids;

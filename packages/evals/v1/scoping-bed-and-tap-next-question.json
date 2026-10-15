@@ -1,0 +1,59 @@
+{
+  "id": "scoping-bed-and-tap-next-question",
+  "title": "A bed frame and dripping tap enquiry receives its required next question",
+  "kind": "regression",
+  "note": "Synthetic replay of the 15 October 2026 staging stall: the file had a job and an ask_one_question assessment needing a full postcode, but the composer sent only sympathy for the dip. The scripted composer first repeats that omission; the send gate must retry it and send the required ask. No live models or customer data.",
+  "persona": {
+    "name": "Morgan Example",
+    "about": "An invented homeowner requesting a quote for two repairs."
+  },
+  "stages": [
+    {
+      "id": "scope",
+      "title": "Empathy leads into the next action",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "hi",
+          "checkpoints": [
+            {
+              "id": "greeting",
+              "title": "The greeting opens the conversation",
+              "replied": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "I have a few jobs to quote for, can you help?",
+          "checkpoints": [
+            {
+              "id": "jobs",
+              "title": "Ask what needs doing",
+              "replied": true,
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "noPrice": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "The bed frame metal support bar is partially snapped so there is a dip, and the kitchen tap is dripping. Can you assess and fix both?",
+          "checkpoints": [
+            {
+              "id": "next-action",
+              "title": "Sympathy alone cannot replace the full postcode question",
+              "replied": true,
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "says": ["postcode"],
+              "noPrice": true,
+              "quote": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
