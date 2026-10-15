@@ -1133,7 +1133,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(third.received.join(' ')).toMatch(/Gas Safe/);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
-    expect(third.file.held.some((i) => /tell them: .*What time suits you/.test(i.reason))).toBe(true);
+    expect(third.file.held.some((i) => /tell them: .*carry on here/.test(i.reason))).toBe(true);
   });
 
   it('nudges once however often the clock pass is retried', async () => {

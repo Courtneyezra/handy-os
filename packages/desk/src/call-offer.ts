@@ -176,7 +176,9 @@ export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
 
 /** Which time suits, when "now" cannot ring or they said yes without one. */
 export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
-  return `${slotGone ? 'Sorry, that time has just gone. ' : ''}What time suits you for a quick call?`;
+  return slotGone || !_slots.length
+    ? "Sorry, I can't confirm a call time just now. We can carry on here — send the job details or a few photos instead."
+    : 'What time suits you for a quick call?';
 }
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
@@ -423,13 +425,6 @@ function ringsNow(text: string, callRead: boolean): boolean {
   if (!words.every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w))) return false;
   return phrase || callRead || yesPhrase || words.some((w) => YES_WORDS.has(w));
 }
-const RE_ORDINAL: Array<[RegExp, number | 'last']> = [
-  [/\b(?:first|1st|earliest)\b/i, 0],
-  [/\b(?:second|2nd|middle)\b/i, 1],
-  [/\b(?:third|3rd)\b/i, 2],
-  [/\b(?:last|latest)\b/i, 'last'],
-];
-const RE_BARE_NUMBER = /^\s*(?:option\s*|number\s*)?([1-3])\s*[.!]?\s*(?:please)?\s*[.!]?\s*$/i;
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
@@ -438,10 +433,7 @@ function callTimeWords(text: string): string {
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 /** What a slot pick names: a time, a day or an ordinal, taken out before `slotPickOnly` reads the rest. */
-const RE_SLOT_NAMING = new RegExp(
-  `\\b(?:${WEEKDAYS.join('|')}|today|tomorrow|first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\\b`,
-  'gi',
-);
+const RE_SLOT_NAMING = new RegExp(`\\b(?:${WEEKDAYS.join('|')}|today|tomorrow)\\b`, 'gi');
 /** The words around a slot pick besides a yes and politeness: "the first one", "11am works for me", "can you do 11am?". */
 const SLOT_WORDS = new Set([
   'the',
@@ -466,7 +458,6 @@ const SLOT_WORDS = new Set([
 /** Whether the turn is only a slot picked: a bare 1, 2 or 3, or once one call phrase and the time, day or ordinal is out, every word left is a yes, politeness or a slot word. */
 function slotPickOnly(text: string): boolean {
   text = callTimeWords(text);
-  if (RE_BARE_NUMBER.test(text)) return true;
   const rest = normalised(text.replace(RE_TIME, ' ').replace(RE_SLOT_NAMING, ' '))
     .replace(RE_CALL_PHRASE, ' ')
     .replace(RE_POLITE_PHRASE, ' ')
@@ -528,16 +519,11 @@ export function pickedSlot(
   now: Date = new Date(),
 ): CallSlot | null {
   if (!allSlots.length) return null;
-  const bare = RE_BARE_NUMBER.exec(text);
-  if (bare) return allSlots[Number(bare[1]) - 1] ?? null;
   const slots = slotsOnNamedDay(text, allSlots, now);
   const times = timesIn(text);
   if (times.length) {
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
     return matching.length === 1 ? matching[0]! : null;
-  }
-  for (const [re, index] of RE_ORDINAL) {
-    if (re.test(text)) return (index === 'last' ? slots[slots.length - 1] : slots[index]) ?? null;
   }
   return null;
 }

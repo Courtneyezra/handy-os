@@ -160,7 +160,7 @@ describe('the words', () => {
     expect(offerLineText(true, s)).toBe('Want me to give you a call?');
     expect(offerLineText(false, s)).toBe('Want me to give you a call?');
     expect(pickLineText(s, true)).toBe(
-      'Sorry, that time has just gone. What time suits you for a quick call?',
+      "Sorry, I can't confirm a call time just now. We can carry on here — send the job details or a few photos instead.",
     );
     expect(bookedLineText(s[1]!)).toBe("OK, I'll ring you on Tuesday 29 September about 11am.");
   });
@@ -391,7 +391,7 @@ describe('what an answer says', () => {
     expect(readOfferAnswer('here you go', offer, { media: true })?.kind).toBe('declined');
   });
 
-  it('reads a time, an ordinal or a number as that slot', () => {
+  it('reads clock times without hidden menu positions', () => {
     expect(readOfferAnswer('11am works', offer)).toMatchObject({
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
@@ -400,14 +400,8 @@ describe('what an answer says', () => {
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 10:30am' },
     });
-    expect(readOfferAnswer('the last one', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:30am' },
-    });
-    expect(readOfferAnswer('2', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
+    expect(readOfferAnswer('the last one', offer)?.kind).not.toBe('slot');
+    expect(readOfferAnswer('2', offer)?.kind).not.toBe('slot');
     expect(pickedSlot('at 4', offer.slots)).toBeNull();
     expect(readOfferAnswer('11am please', offer)).toMatchObject({
       kind: 'slot',
@@ -421,10 +415,7 @@ describe('what an answer says', () => {
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
     });
-    expect(readOfferAnswer('the first one', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 10:30am' },
-    });
+    expect(readOfferAnswer('the first one', offer)?.kind).not.toBe('slot');
     expect(readOfferAnswer('call me at 11am', offer)).toMatchObject({
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
@@ -439,10 +430,7 @@ describe('what an answer says', () => {
         slot: { label: 'Tuesday 29 September, 11:00am' },
       });
     }
-    expect(readOfferAnswer("I'll take the first one", offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 10:30am' },
-    });
+    expect(readOfferAnswer("I'll take the first one", offer)?.kind).not.toBe('slot');
   });
 
   it('picks a slot only on the day the customer names', () => {
@@ -758,5 +746,24 @@ describe('casual hour replies', () => {
       expect(readOfferAnswer(answer, file.callOffer!)).toEqual({ kind: 'slot', slot: ten });
     for (const answer of ['ten', 'about ten', 'ten am'])
       expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
+  });
+});
+
+describe('unlisted callback hours', () => {
+  it('never treats 3 as the third slot and matches it only to 3pm', () => {
+    const hidden = [10, 11, 12].map((hour) =>
+      slot(
+        `2026-09-29T${String(hour - 1).padStart(2, '0')}:00:00.000Z`,
+        `Tuesday 29 September, ${hour}:00am`,
+      ),
+    );
+    for (const answer of ['3', '3pm']) {
+      expect(readOfferAnswer(answer, { slots: hidden, nowOffered: false })).toEqual({ kind: 'another_time' });
+      const afternoon = slot('2026-09-29T14:00:00.000Z', 'Tuesday 29 September, 3:00pm');
+      expect(readOfferAnswer(answer, { slots: [...hidden, afternoon], nowOffered: false })).toEqual({
+        kind: 'slot',
+        slot: afternoon,
+      });
+    }
   });
 });

@@ -451,15 +451,9 @@ export class Desk implements DeskLike {
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
       const timesAgain = async (why: string, gone = false) => {
         const t = await offerTimes(at, deps);
-        if (!t.slots.length)
-          return {
-            line: null,
-            pending: null,
-            note: `${why}; no free slot could be offered (${t.slotsUnread ?? 'none is free'}), so nothing about the call was said`,
-          };
         recordTimesAgain(offer, at, t.slots, why, turn.id);
         return {
-          line: callOfferLine('call_offer_pick', pickLineText(t.slots, gone)),
+          line: callOfferLine('call_offer_pick', pickLineText(t.slots, gone || a.kind === 'another_time')),
           pending: null,
           note: `${why}: which time suits, from the slots free now`,
         };

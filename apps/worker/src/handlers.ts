@@ -11,7 +11,6 @@ import {
   type Providers,
 } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
-import { escalateQuoteReview } from '@handy-os/desk';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   completeJob as presentBalance,
@@ -70,10 +69,6 @@ export function queueHandlers({
 }: HandlerDependencies): QueueHandlers {
   const offers = offerChainWork(db, notifier, offerChain);
   return {
-    'quote.review_due': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        escalateQuoteReview(scope, work.payload.exceptionId, now),
-      ),
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
       await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);

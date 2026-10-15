@@ -37,11 +37,10 @@ make a general question a scoping turn.
 
 A ready quote runs before an optional call offer. An explicit price request does not wait on the
 job-list confirmation. The reply reports the recorded draft/review, or says plainly that Ben needs
-to check the price. That hold and its two-hour escalation
-clock are committed before the customer is told Ben has it; no model-written price promise can substitute for a draft. Other questions on the turn
+to check the price. That hold is committed before the customer is told Ben has it; no model-written price promise can substitute for a draft. Other questions on the turn
 still go to the composer. The [turn regressions](src/price-request.test.ts) and
 [worker journey](../../apps/worker/src/price-request.test.ts) cover drafting, matching, failures,
-clock replay and business separation. Default call invitations and callback prompts show no slot
+durable Ben handoff. Default call invitations and callback prompts show no slot
 menu; the resolver still checks a requested time.
 
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named

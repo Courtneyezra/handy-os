@@ -1,4 +1,4 @@
-/** The inbound price request reaches a durable draft/offer or Ben's timed exception. */
+/** The inbound price request reaches a durable draft/offer or Ben's exception. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
@@ -18,13 +18,7 @@ import {
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import {
-  listOpenExceptions,
-  openCaseFileOf,
-  saveCaseFile,
-  resolveException,
-  QUOTE_REVIEW_TIMEOUT_MS,
-} from '@handy-os/desk';
+import { listOpenExceptions, openCaseFileOf, saveCaseFile, resolveException } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { addTestHandyman, createFakeNotifier, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -163,7 +157,7 @@ it('produces a real draft and starts an eligible handyman offer without the soft
   expect(kept.file.callOffer).toBeUndefined();
 });
 
-it('keeps failed coverage visible, preserves its clock on save, and escalates only while open', async () => {
+it('keeps failed coverage visible with Ben across saves until resolved', async () => {
   const { kept, providers } = await journey('+447700900831', false);
   expect(kept.file.job.quoteRef).toBeNull();
   expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(/check.*Ben.*price/i);
@@ -172,48 +166,20 @@ it('keeps failed coverage visible, preserves its clock on save, and escalates on
   )!;
   expect(exception).toMatchObject({ assignee: 'desk', raisedAt: NOW });
   const saved = await withBusiness(t.db, seeded.first, (scope) =>
-    saveCaseFile(scope, kept, { by: BY, now: new Date(NOW.getTime() + 60_000) }),
+    saveCaseFile(scope, kept, { by: BY, now: new Date(NOW.getTime() + 3 * 3_600_000) }),
   );
-  const clocks = await t.admin<{ id: string; payload: { exceptionId: string }; run_at: Date }>(
-    "select id, payload, run_at from queue.jobs where type='quote.review_due' and payload->>'exceptionId'=$1",
-    [exception.id],
-  );
-  expect(clocks).toHaveLength(1);
-  const due = new Date(NOW.getTime() + QUOTE_REVIEW_TIMEOUT_MS);
-  expect(new Date(clocks[0]!.run_at)).toEqual(due);
-  const handlers = queueHandlers({
-    db: t.db,
-    notifier: createFakeNotifier(),
-    payments: createFakePaymentProvider(),
-  });
-  const work = {
-    ...clocks[0]!,
-    businessId: seeded.first.businessId,
-    type: 'quote.review_due' as const,
-    attempt: 1,
-  };
-  await handlers['quote.review_due'](work, new Date(due.getTime() - 1));
-  await handlers['quote.review_due']({ ...work, businessId: seeded.second.businessId }, due);
   expect(
-    (await withBusiness(t.db, seeded.first, listOpenExceptions)).find((row) => row.id === exception.id)
-      ?.assignee,
-  ).toBe('desk');
-  await handlers['quote.review_due'](work, due);
-  await handlers['quote.review_due'](work, due);
-  expect(
-    (await withBusiness(t.db, seeded.first, listOpenExceptions)).find((row) => row.id === exception.id)
-      ?.assignee,
-  ).toBe('founder');
+    (await withBusiness(t.db, seeded.first, listOpenExceptions)).find((row) => row.id === exception.id),
+  ).toMatchObject({ assignee: 'desk', raisedAt: NOW });
   expect(
     await t.admin("select id from events where subject_id=$1 and type='exception.reassigned'", [
       exception.id,
     ]),
-  ).toHaveLength(1);
+  ).toHaveLength(0);
   await withBusiness(t.db, seeded.first, async (scope) => {
     await resolveException(scope, { key: exception.key, resolution: 'cleared', by: BY });
     await saveCaseFile(scope, saved, { by: BY });
   });
-  await handlers['quote.review_due'](work, due);
   expect(
     (await withBusiness(t.db, seeded.first, listOpenExceptions)).some((row) => row.id === exception.id),
   ).toBe(false);
