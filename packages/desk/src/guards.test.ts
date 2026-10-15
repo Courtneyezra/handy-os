@@ -164,6 +164,8 @@ describe('guards', () => {
         'Please share a partial postcode.',
         'Could you send your postcode, just the first half?',
         'Your post-code prefix please.',
+        'Could you send your outward postcode rather than your full postcode?',
+        'Could you send the first half of your postcode instead of the full postcode?',
       ]) {
         expect(check(reply).result).toBe('fail');
         expect(check(reply).note).toMatch(/required.*postcode/i);
@@ -175,6 +177,10 @@ describe('guards', () => {
         'What is your post code?',
         'Your post-code please.',
         "We'll need your full postcode.",
+        'Could you send your full postcode rather than just the outward code?',
+        'Could you send your full postcode, rather than just the first half?',
+        'Please share your full post code instead of the postcode prefix.',
+        'Your full post-code please, not just the district only.',
       ]) {
         expect(check(reply).result).toBe('pass');
       }
