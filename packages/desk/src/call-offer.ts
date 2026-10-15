@@ -21,10 +21,11 @@
  *                  still comes from the resolver; only a confirmed callback names its time.
  *                  The invitation is a fixed line, not the composer's.
  *   An answer      `readOfferAnswer`, in code: photos or a no is a decline, and the call is never
- *                  offered again in this job unless they ask; a time is that slot, booked; "now",
- *                  or a plain yes to an offer that included now, rings where a call can ring; any
- *                  other yes, or a time or day not among the slots, is asked what time suits, so
- *                  nobody is rung unexpectedly. Anything else leaves the offer standing.
+ *                  offered again in this job unless they ask. A requested clock time books only
+ *                  one matching resolver candidate. "Now" or a plain yes rings only where a call
+ *                  can ring; otherwise consent gets a question about timing. An unmatched time
+ *                  gets the text/photos fallback. Anything else leaves the offer standing, so
+ *                  nobody is rung unexpectedly.
  *   No answer      one gentle call nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
