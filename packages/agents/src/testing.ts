@@ -212,8 +212,7 @@ export class StubDoor {
     // Replies can advance beyond a fixed or same-millisecond clock. Only synthetic defaults move;
     // explicit timestamps still exercise the conversation's ordering guard.
     const at =
-      input.at ??
-      new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
+      input.at ?? new Date(Math.max(this.now().getTime(), last ? Date.parse(last.at) + 1 : 0)).toISOString();
     let file: CaseFile;
     let turn: Turn;
     if (standing && !isClosed(standing.stage)) {
