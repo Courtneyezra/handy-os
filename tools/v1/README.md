@@ -43,8 +43,9 @@ This is outside CI. Supply the same model credentials/routes used by the product
 `ANTHROPIC_API_KEY`, or `COMMS_MODEL_GATEWAY=1` with `OPENROUTER_API_KEY`. Never commit a credential.
 Every scenario enters through real WhatsApp intake and the worker's production router, scoping,
 composer, estimator and engine. External messaging and object storage stay local. Scenario 1 imports
-the licensed tap image through the real inbound-media storage seam; media description uses the
-production default, including its honest refusal when no description route is configured. The
+the licensed tap image through the real inbound-media storage seam; this runner does not wire the production worker’s
+stored-media describer, so the model layer refuses description when no route is configured.
+[The media guide](../../docs/object-storage.md) owns production description wiring. The
 other scenarios carry only the textual evidence the source supplied: no fabricated photograph
 or description is treated as known. This is not evidence of live provider delivery or vision
 accuracy across all 25 cases.

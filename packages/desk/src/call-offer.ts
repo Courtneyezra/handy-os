@@ -165,7 +165,7 @@ export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]):
   return nowOk ? 'Want a quick call with Ben? He can ring now if that suits.' : 'Want a quick call with Ben?';
 }
 
-/** The one gentle nudge (answer 250: "call or photos"). */
+/** The one gentle call nudge. */
 export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
 /** A call now, rung. */
 export const CALL_NOW_LINE = "OK, I'll give you a ring now.";

@@ -43,9 +43,9 @@ through its existing handling, and the notice does not change customer contact a
 The production worker supplies a stored-media description route through the model layer. With
 `COMMS_MODEL_GATEWAY` unset, photos and videos use Gemini directly; set `GEMINI_API_KEY` on the
 staging worker (and on any production worker enabling this path). The gateway switch remains off
-until its separately authorized cutover. When enabled, images use the existing OpenRouter vision
-route with its no-storage/no-training policy and `OPENROUTER_API_KEY`; videos retain the direct
-Gemini route and still need `GEMINI_API_KEY`. No new key is required on the web app. Explicit
+until its separately authorized cutover. When enabled, photos and videos use the OpenRouter media
+route with its no-storage/no-training policy and `OPENROUTER_API_KEY`. No new key is required on
+the web app. Explicit
 `desk.scoping.describe` dependencies still take precedence in tests and alternate hosts.
 
 The route reads the verified object, checks its media type, and asks the existing Gemini Flash
@@ -61,7 +61,8 @@ when its description failed.
 
 Missing keys, provider errors, or invalid descriptions log `about: "customer media description"`
 with only the media id and a safe reason code, never provider bodies, URLs, keys, or customer text.
-The worker remains available without `GEMINI_API_KEY`, but every attempted description fails loudly.
+The worker remains available without the selected route’s key, but each attempted description
+reports the missing key and uses the review fallback.
 For a stored attachment awaiting review, the desk sends one short acknowledgement with a text-or-call
 alternative. Ben receives an urgent media-review exception with a deadline 30 minutes after the
 hold began. Saving the hold atomically queues `media.review_due`; an unanswered deadline closes
