@@ -9,6 +9,7 @@ import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps }
 import { loadCaseFile, raiseQuoteReview, type EnquiryLocation } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
@@ -42,6 +43,14 @@ export interface DeskWorkerDeps {
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
 export function deskFor(db: Database, context: BusinessContext, deps: DeskWorkerDeps): Desk {
   const client = deps.desk?.client ?? modelLayer();
+  const describe =
+    deps.desk?.scoping?.describe ??
+    ('describe' in client && typeof client.describe === 'function'
+      ? (input: Parameters<ModelLayer['describe']>[0]) => (client as ModelLayer).describe(input)
+      : undefined);
+  // A turn reaches describe_media before routing and again through Scoping. One provider attempt
+  // per medium per pass also bounds failure latency; the next inbound pass may retry a failed one.
+  const descriptions = new Map<string, ReturnType<ModelLayer['describe']>>();
   return new Desk({
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
@@ -60,16 +69,23 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         });
       }),
     scoping: {
-      ...('describe' in client && typeof client.describe === 'function'
-        ? {
-            describe: (input: Parameters<ModelLayer['describe']>[0]) =>
-              (client as ModelLayer).describe(input),
-          }
-        : {}),
       ...(deps.locatePostcode
         ? { serviceArea: (postcode: string) => deps.locatePostcode!(postcode) !== null }
         : {}),
       ...deps.desk?.scoping,
+      ...(describe
+        ? {
+            describe: (input: Parameters<ModelLayer['describe']>[0]) => {
+              const key = `${input.mediaId}:${input.path}`;
+              let result = descriptions.get(key);
+              if (!result) {
+                result = describe(input);
+                descriptions.set(key, result);
+              }
+              return result;
+            },
+          }
+        : {}),
     },
     callOffer:
       deps.desk?.callOffer ??
@@ -90,12 +106,13 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
 }
 
 /** One pass over a business's inbound turns: each is scoped and answered through the gate. */
-export function workDeskQueue(
+export async function workDeskQueue(
   db: Database,
   context: BusinessContext,
   deps: DeskWorkerDeps,
 ): Promise<QueuePass> {
   const client = deps.desk?.client ?? modelLayer();
+  await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   return runDeskQueue(db, context, {
     callTurn: (turnId) =>
       handleCallTurn(db, context, turnId, {

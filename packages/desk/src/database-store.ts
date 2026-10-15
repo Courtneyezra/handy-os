@@ -21,7 +21,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { projectEnquiry } from './enquiry-projection';
-import { raiseConversationHolds } from './exceptions';
+import { raiseConversationHolds, resolveException } from './exceptions';
 
 const { caseFiles, events, invoices, jobs, objectives } = schema;
 
@@ -169,11 +169,22 @@ export async function saveCaseFile(
   await raiseConversationHolds(scope, {
     jobId: held.jobId,
     conversationId: held.conversationId,
+    caseFileId: file.id,
     held: file.held,
     released: file.releases,
     by: about.by,
     at: about.now,
   });
+  for (const release of file.releases) {
+    if (!release.reason.startsWith('customer_media_review:')) continue;
+    for (const prefix of ['customer_media_review', 'customer_media_review_overdue'])
+      await resolveException(scope, {
+        key: `held:${prefix}:${release.itemId}`,
+        resolution: 'cleared',
+        by: about.by,
+        at: about.now,
+      });
+  }
   return { ...held, revision };
 }
 

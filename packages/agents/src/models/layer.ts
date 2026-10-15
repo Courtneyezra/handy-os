@@ -20,12 +20,9 @@
  *                store nor train on the call is NOT an outage and never reaches the standby: it
  *                takes the desk's existing refusal path (answer 199), which would be pointless if
  *                the same words then went down a route the policy had just refused.
- *   describe     A photo or a video, in words. The provider behind it (Gemini in
- *                handyservices-app, with the gateway carrying an image when its switch is on and a
- *                video keeping the direct line, ruling 195) reads the file from the durable media
- *                store, which is the channel layer's; so the route is handed to the layer
- *                (`ModelLayerRoutes.describe`) and until one is, a description is refused with the
- *                reason and the turn is read without it.
+ *   describe     A photo or video, in words, through an injected `ModelLayerRoutes.describe`.
+ *                Without a route, description is refused and the turn is read without it.
+ *                `docs/object-storage.md` owns production wiring and provider routing.
  *   transcribe   A voice note: one route for every voice note whatever its format and whatever
  *                the switch says (ruling 206, "Deepgram, as built"), so what the privacy notice
  *                says is true of every note and the gateway never carries a customer's audio.

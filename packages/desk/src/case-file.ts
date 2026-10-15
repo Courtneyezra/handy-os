@@ -1012,13 +1012,18 @@ export function lastTurn(file: CaseFile): Turn | null {
   return file.turns[file.turns.length - 1] ?? null;
 }
 
-export const MEDIA_RECEIPT_TEXT = "Got that, thanks. I'll have a look.";
+export const CUSTOMER_MEDIA_REVIEW_TEXT =
+  'I’m having a look at what you sent. You can tell me what needs doing here, or ask me to give you a ring.';
+
+export const MEDIA_RECEIPT_TEXT = 'I’ll have a look at that.';
 
 export function isMediaReceipt(turn: Turn): boolean {
   return (
     turn.direction === 'outbound' &&
     turn.approver === 'agent:desk' &&
-    turn.body === MEDIA_RECEIPT_TEXT &&
+    (turn.body === MEDIA_RECEIPT_TEXT ||
+      turn.body === CUSTOMER_MEDIA_REVIEW_TEXT ||
+      turn.body === "Got that, thanks. I'll have a look.") &&
     turn.answers?.length === 1 &&
     turn.answers[0]!.startsWith('media:')
   );

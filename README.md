@@ -925,7 +925,8 @@ including its variables, retain their punctuation.
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
-  Opt-out, routing silence and human control still apply.
+  Opt-out, routing silence and human control still apply. The [media guide](docs/object-storage.md)
+  owns automatic descriptions and the timed review fallback.
 - No price and no date until they are on a quote the business has approved. Anything said about money after that is a figure on her quote, to the penny (ruling 35).
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
@@ -937,8 +938,9 @@ including its variables, retain their punctuation.
   quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
   waiting for a call; for a simple job where the customer only wants a price, take the price path.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
-  Times must match one availability-resolver candidate; an unavailable time gets a text/photos
-  fallback. A confirmed booking can name its time.
+  Times must match one availability-resolver candidate; an unavailable time reaches the human
+  callback queue. A confirmed booking can name its time.
+  Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
@@ -949,8 +951,8 @@ including its variables, retain their punctuation.
   electrical danger, inability to secure the home, no water or the only toilet out of use are
   emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
   No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
-  A missed Ben bridge retries once after five minutes, then asks what time suits for a call. An emergency
-  follow-up carries the advice for that missed bridge, including its original attempt on a retry,
+  A missed Ben bridge retries once after five minutes, then asks when would suit her for a call.
+  An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry,
   even when no slots are available.
 - For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
   during the call. After completion, the desk uses those confirmed facts or reads the transcript

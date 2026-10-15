@@ -29,7 +29,7 @@ import {
   type ExceptionKind,
   type ExceptionResolution,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 const { events, exceptions, ledgerPostings } = schema;
@@ -703,11 +703,14 @@ async function alreadyResolved(scope: BusinessScope, key: string): Promise<boole
  * amount. A card he has already closed is not opened again by a later save of the same item. The
  * customer's words stay on the conversation.
  */
+export const CUSTOMER_MEDIA_REVIEW_MS = 30 * 60 * 1000;
+
 export async function raiseConversationHolds(
   scope: BusinessScope,
   input: {
     jobId: string | null;
     conversationId: string;
+    caseFileId?: string;
     held: readonly { id: string; exception: string | null; asked: string; reason?: string; since?: string }[];
     released?: readonly { itemId?: string; reason: string }[];
     by: Actor;
@@ -739,7 +742,9 @@ export async function raiseConversationHolds(
     }
     if (item.reason?.startsWith('customer_media_review:')) {
       const key = `held:customer_media_review:${item.id}`;
-      if (!(await alreadyResolved(scope, key)))
+      if (!(await alreadyResolved(scope, key))) {
+        const since = item.since ? new Date(item.since) : (input.at ?? new Date());
+        const due = new Date(since.getTime() + CUSTOMER_MEDIA_REVIEW_MS);
         await raiseException(scope, {
           kind: 'held',
           key,
@@ -748,8 +753,21 @@ export async function raiseConversationHolds(
           conversationId: input.conversationId,
           by: input.by,
           at: input.at,
-          context: {},
+          urgency: 60,
+          context: { reviewDueAt: due.toISOString() },
         });
+        if (input.caseFileId)
+          await enqueueJob(
+            scope,
+            {
+              type: 'media.review_due',
+              payload: { caseFileId: input.caseFileId, itemId: item.id },
+              dedupeKey: `media.review_due:${item.id}`,
+              runAt: due,
+            },
+            input.at,
+          );
+      }
       continue;
     }
     if (item.exception !== 'complaint' && item.exception !== 'refund') continue;

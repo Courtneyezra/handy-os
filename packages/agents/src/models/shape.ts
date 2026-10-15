@@ -102,7 +102,7 @@ export interface StructuredResult<T> {
 // ---------------------------------------------------------------- describe: a photo or a video, in words
 
 export interface DescribeCall {
-  /** Where the file is on disk. */
+  /** The stored-media key, resolved by the description route handed to the model layer. */
   path: string;
   kind: 'image' | 'video';
   mimeType: string;

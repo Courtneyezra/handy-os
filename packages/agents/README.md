@@ -48,9 +48,8 @@ reader answers only for a booking paid through its checkout, the one whose quote
 picker; any other turn stays with the assigned handyman. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
 its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 [scoping assessment contract](#v1-scoping-judgement-roadmap-step-7-9-october-2026). Without a drafter, or before the file is ready, a quoting subject is still
-held, and so is a question about a quote that has already gone out. Also not built here: the
-providers behind a photo description and a transcription (handed to the layer as routes), and the
-call bridge, which is `packages/comms`'s.
+held, and so is a question about a quote that has already gone out. The [media guide](../../docs/object-storage.md) owns stored-media description routing.
+Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
 
 ## No model is called by a check
 

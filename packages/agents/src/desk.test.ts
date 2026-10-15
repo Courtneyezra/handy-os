@@ -6,6 +6,7 @@ import { boundedScope } from './testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
+  MEDIA_RECEIPT_TEXT,
   customerTurnUnanswered,
   coveredByReply,
   GUARD_NAMES,
@@ -730,6 +731,40 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       },
     });
 
+  it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
+    'hands unsupported call time %s to a person without booking or repeating the question',
+    async (text) => {
+      const offer = callFirst();
+      const door = offerDoor({ callOffer: offer });
+      await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+      await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+      const third = await door.message({ from: DRAMA_PHONE, text });
+      expect(offer.booked).toEqual([]);
+      expect(third.file.held.some((item) => item.exception === 'callback' && item.asked === text)).toBe(true);
+      expect(third.received.join(' ')).not.toMatch(/When would suit/);
+      expect(third.file.callOffer?.state).toBe('declined');
+      const fourth = await door.message({ from: DRAMA_PHONE, text: 'Thanks' });
+      expect(offer.booked).toEqual([]);
+      expect(fourth.received.join(' ')).not.toMatch(/When would suit/);
+    },
+  );
+
+  it('hands a named time to a person when booking loses availability', async () => {
+    const bookSlot = vi.fn(async () => ({
+      ok: false as const,
+      reason: 'taken' as const,
+      message: 'slot taken',
+    }));
+    const door = offerDoor({ callOffer: callFirst({ bookSlot }) });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am' });
+    expect(bookSlot).toHaveBeenCalledOnce();
+    expect(third.file.held.some((item) => item.exception === 'callback')).toBe(true);
+    expect(third.file.callOffer?.takenAs).toBeNull();
+    expect(third.received.join(' ')).not.toMatch(/When would suit/);
+  });
+
   it('asks for basic where before offering the call', async () => {
     const door = offerDoor();
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
@@ -743,8 +778,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const second = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
 
     expect(second.result.delivered).toBe(true);
-    expect(second.received.join('\n')).toMatch(/Want me to give you a call\?/);
-    expect(second.received.join('\n')).not.toMatch(/\d(?:am|pm)|Wednesday/);
+    expect(second.received.join('\n')).toMatch(/Fancy a quick call\?/);
+    expect(second.received.join('\n')).not.toMatch(/Wednesday 7 October/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false });
     expect(second.file.callOffer!.offeredTurnId).toBe(second.result.landedTurnId);
     // The offer is this turn's one question: the postcode is not asked beside it.
@@ -902,7 +937,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const second = await door.message({ from: DRAMA_PHONE, text: "It's the spout dripping" });
 
     expect(second.file.held.some((i) => i.reason.startsWith('no_lane: the quoting lane'))).toBe(true);
-    expect(first.received.join('\n')).toMatch(/Want me to give you a call\?/);
+    expect(first.received.join('\n')).toMatch(/Fancy a quick call\?/);
     expect(second.file.callOffer).toMatchObject({ state: 'offered' });
   });
 
@@ -1072,7 +1107,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(door.gate.sent.filter((m) => m.lines.some((l) => l.kind === 'call_offer'))).toHaveLength(1);
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
-    expect(unsaved.turns.at(-1)!.body).toMatch(/Want me to give you a call\?/);
+    expect(unsaved.turns.at(-1)!.body).toMatch(/Fancy a quick call\?/);
   });
 
   it("records a redelivered reply as gone, and its offer as made, when the gate's duplicate carries no words or lines", async () => {
@@ -1139,7 +1174,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(third.received.join(' ')).toMatch(/Gas Safe/);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
-    expect(third.file.held.some((i) => /tell them: .*carry on here/.test(i.reason))).toBe(true);
+    expect(third.file.held.some((i) => i.exception === 'callback' && /tomorrow/.test(i.asked))).toBe(true);
   });
 
   it('nudges once however often the clock pass is retried', async () => {
@@ -1246,10 +1281,10 @@ describe('a customer asks whether the desk is a real person', () => {
     },
   );
 
-  it('offers the next slots, not now, when no call can ring now', async () => {
+  it('offers a call without times when no call can ring now', async () => {
     const door = tapDoor(['Yes I am a person.'], { callOffer: callFirst() });
     const { file, result, received } = await door.message({ from: DRAMA_PHONE, text: 'Is this a bot?' });
-    expect(received.join(' ')).toBe('Want me to give you a call?');
+    expect(received.join(' ')).toBe('Want a quick call with Ben?');
     expect(result.calls).toEqual([]);
     expect(file.held.some((item) => item.exception === 'callback')).toBe(true);
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slots: SLOTS });
@@ -1262,7 +1297,7 @@ describe('a customer asks whether the desk is a real person', () => {
     };
     const door = tapDoor(['Yes I am a person.'], { callOffer: offer });
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Are you a real person?' });
-    expect(received.join(' ')).toBe('Want me to give you a call?');
+    expect(received.join(' ')).toBe('Want a quick call with Ben? He can ring now if that suits.');
     expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
   });
 
@@ -1528,7 +1563,7 @@ describe('media receipt before analysis', () => {
     await analysing;
     expect(door.gate.sent).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(door.gate.sent.map((m) => m.body)).toEqual(["Got that, thanks. I'll have a look."]);
+    expect(door.gate.sent.map((m) => m.body)).toEqual([MEDIA_RECEIPT_TEXT]);
     finish();
     const completed = await reply;
     const file = completed.file;
@@ -1542,7 +1577,7 @@ describe('media receipt before analysis', () => {
     expect(coveredByReply(file, incoming)).toBe(true);
     await door.desk.handleTurn(file, incoming);
     expect(door.gate.sent).toHaveLength(2);
-    expect(door.gate.sent.filter((m) => m.body === "Got that, thanks. I'll have a look.")).toHaveLength(1);
+    expect(door.gate.sent.filter((m) => m.body === MEDIA_RECEIPT_TEXT)).toHaveLength(1);
   });
 
   it('sends only the composed reply for promptly answered media with a question', async () => {

@@ -180,6 +180,7 @@ export interface ProductionConfig {
   resendFromEmail: string;
   deepgramApiKey: string;
   openRouterApiKey: string;
+  geminiApiKey?: string;
   objectStorage: ObjectStorageConfig;
   port: number;
   workerPort: number;
@@ -281,6 +282,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     resendFromEmail: value.RESEND_FROM_EMAIL,
     deepgramApiKey: value.DEEPGRAM_API_KEY,
     openRouterApiKey: value.OPENROUTER_API_KEY,
+    geminiApiKey: env.GEMINI_API_KEY?.trim() || undefined,
     objectStorage: {
       endpoint: value.OBJECT_STORAGE_ENDPOINT.replace(/\/$/, ''),
       bucket: value.OBJECT_STORAGE_BUCKET,

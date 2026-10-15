@@ -157,34 +157,27 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
   return each.length <= 1 ? (each[0] ?? '') : `${each.slice(0, -1).join(', ')}, or ${each[each.length - 1]}`;
 }
 
-/** The photos alternative used after a missed call. */
-export const PHOTOS_INSTEAD = "Or if it's easier, send a few photos here instead.";
-
-/** A soft call offer, without a clock-slot menu. The resolver still owns callback availability. */
-export function offerLineText(_nowOk: boolean, _slots: readonly CallSlot[]): string {
-  return 'Want me to give you a call?';
+export function offerLineText(nowOk: boolean, _slots: readonly CallSlot[]): string {
+  return nowOk ? 'Fancy a quick call? I can ring you now if that suits.' : 'Fancy a quick call?';
 }
 
-/** A question about whether we are a real person gets the same plain invitation. */
-export function realPersonLineText(_nowOk: boolean, _slots: readonly CallSlot[]): string {
-  return 'Want me to give you a call?';
+export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]): string {
+  return nowOk ? 'Want a quick call with Ben? He can ring now if that suits.' : 'Want a quick call with Ben?';
 }
 
-/** The one gentle nudge, with the same call-only wording as the soft offer. */
-export const CALL_OFFER_NUDGE_LINE = 'Would a quick call be easier?';
+/** The one gentle call nudge. */
+export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
 /** A call now, rung. */
 export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
 
 /** Which time suits, when "now" cannot ring or they said yes without one. */
 export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
-  return slotGone || !_slots.length
-    ? "Sorry, I can't confirm a call time just now. We can carry on here — send the job details or a few photos instead."
-    : 'What time suits you for a quick call?';
+  return `${slotGone ? 'Sorry, that time has just gone. ' : ''}When would suit you for a quick call?`;
 }
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
-export function benOnAJobLineText(slots: readonly CallSlot[]): string {
-  return `Sorry, I'm on a job right now. ${pickLineText(slots, false)} ${PHOTOS_INSTEAD}`;
+export function benOnAJobLineText(_slots: readonly CallSlot[]): string {
+  return "Sorry, I'm on a job right now. When would suit you for a quick call?";
 }
 
 /** The slot, booked. */
@@ -433,8 +426,11 @@ function callTimeWords(text: string): string {
   return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** Day names removed before `slotPickOnly` checks the words around a requested time. */
-const RE_SLOT_NAMING = new RegExp(`\\b(?:${WEEKDAYS.join('|')}|today|tomorrow)\\b`, 'gi');
+/** Day and ordinal words recognised as callback answers, never as numbered booking choices. */
+const RE_SLOT_NAMING = new RegExp(
+  `\\b(?:${WEEKDAYS.join('|')}|today|tomorrow|first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\\b`,
+  'gi',
+);
 /** The words allowed around a requested clock time besides a yes and politeness. */
 const SLOT_WORDS = new Set([
   'the',
@@ -533,7 +529,7 @@ export function pickedSlot(
  * Read consent or a requested clock time against the standing offer's resolver candidates.
  * A short time answer books only one unambiguous match; bare hours are times, not menu positions.
  * Photos or a no decline. Only unambiguous consent can ring now (`ringsNow`). Other callback
- * requests ask what time suits; an unmatched time gets the text/photos fallback. Anything else
+ * requests ask what time suits; an unmatched time goes to the human callback queue. Anything else
  * leaves the offer standing, so nobody is rung unexpectedly.
  */
 export function readOfferAnswer(
@@ -552,7 +548,10 @@ export function readOfferAnswer(
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);
-  const otherTime = timesIn(body).length > 0 || RE_DAY.test(body);
+  const otherTime =
+    timesIn(body).length > 0 ||
+    RE_DAY.test(body) ||
+    (pickOnly && /\b(?:first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\b/i.test(body));
   const short = said.split(' ').length <= SHORT_ANSWER_WORDS;
   const shortAnswer = short && (RE_PUT_OFF.test(said) || (otherTime && RE_YES.test(body)));
   // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a

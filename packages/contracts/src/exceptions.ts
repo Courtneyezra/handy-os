@@ -135,6 +135,7 @@ export const EXCEPTION_CONTEXT = {
   /** The total of the quote the customer was asked to accept, and what they had already paid. */
   below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
   held: z.strictObject({
+    reviewDueAt: z.iso.datetime().optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
     callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),

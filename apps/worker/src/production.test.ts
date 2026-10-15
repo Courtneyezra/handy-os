@@ -11,7 +11,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
 import { workDeskQueue } from './desk-worker';
 import { workerComposition } from './production';
@@ -49,6 +49,7 @@ const config = (businessId: string): ProductionConfig => ({
   resendFromEmail: 'desk@handy.example.invalid',
   deepgramApiKey: 'unused',
   openRouterApiKey: 'unused',
+  geminiApiKey: 'test-gemini-key',
   objectStorage: {
     endpoint: 'https://store.example.invalid',
     bucket: 'unused',
@@ -106,6 +107,24 @@ describe('the production worker composition', () => {
             : new Response('provider body with secret information', { status });
         if (url === 'https://media.twiliocdn.com/test-photo')
           return new Response(png, { headers: { 'content-type': 'image/png' } });
+        if (url.startsWith('https://generativelanguage.googleapis.com/'))
+          return Response.json({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        description: 'A dripping tap with a visible handle.',
+                        confidence: 'high',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+          });
         if (url.startsWith('https://store.example.invalid/')) {
           if (init?.method === 'PUT') return new Response(null, { status: 200 });
           return new Response(png, { headers: { 'content-type': 'image/png' } });
@@ -140,6 +159,7 @@ describe('the production worker composition', () => {
           quietMs: 0,
           now: () => at,
           desk: {
+            scoping: parts.scoping,
             client: new FakeModelClient({
               router: () => routerReading(),
               specialist: () => scopingReading(),
@@ -172,6 +192,18 @@ describe('the production worker composition', () => {
             http.mock.calls.find(([input]) => String(input).includes('twiliocdn.com'))?.[1]?.headers,
           ).toEqual({});
           expect(log).not.toHaveBeenCalled();
+          const saved = await withBusiness(t.db, seeded.first, (scope) =>
+            openCaseFileOf(scope, arrived.partyId),
+          );
+          expect(saved!.file.facts).toContainEqual(
+            expect.objectContaining({
+              value: 'A dripping tap with a visible handle.',
+              source: expect.objectContaining({ kind: 'media_description' }),
+            }),
+          );
+          expect(saved!.file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(
+            false,
+          );
         } else {
           expect(doc).toMatchObject({ durability: 'local_only', content_hash: null });
           expect(log).toHaveBeenCalledExactlyOnceWith(
@@ -190,6 +222,36 @@ describe('the production worker composition', () => {
       }
     },
   );
+
+  it('logs missing media credentials loudly with no provider URL, key, or customer text', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const parts = workerComposition(
+        t.db,
+        { ...config(seeded.first.businessId), geminiApiKey: undefined },
+        fakeFetch,
+      );
+      expect(
+        await parts.scoping.describe({
+          path: 'stored/photo',
+          mediaId: 'photo-id',
+          kind: 'image',
+          mimeType: 'image/jpeg',
+          customerContext: 'Customer text must stay out of logs',
+        }),
+      ).toEqual({ ok: false, reason: 'missing_gemini_api_key' });
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({
+          about: 'customer media description',
+          mediaId: 'photo-id',
+          reason: 'missing_gemini_api_key',
+          error: 'Error: customer media description unavailable',
+        }),
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
 
   it("hands the desk the voice bridge, so a call now is offered in Ben's hours", async () => {
     const at = new Date('2026-10-06T10:00:00Z');
@@ -223,7 +285,7 @@ describe('the production worker composition', () => {
     });
     const sent = requests.filter((r) => r.url.endsWith('/Messages.json') && r.body.get('To') === phone);
     expect(sent.map((r) => r.body.get('Body'))).toEqual([
-      expect.stringMatching(/^Want me to give you a call\?/),
+      expect.stringMatching(/^Want a quick call with Ben\? He can ring now if that suits\.$/),
     ]);
   });
 

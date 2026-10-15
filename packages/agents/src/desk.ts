@@ -95,6 +95,7 @@ import {
   measureSend,
   messagesOf,
   MEDIA_RECEIPT_TEXT,
+  CUSTOMER_MEDIA_REVIEW_TEXT,
   isMediaReceipt,
   coveredByReply,
   missingFor,
@@ -423,10 +424,11 @@ export class Desk implements DeskLike {
 
   /**
    * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
-   * acted on: a requested clock time matching a resolver candidate is booked; consent rings
-   * where a call can ring. Otherwise ask what time suits, or offer the text/photos fallback
-   * when the requested time cannot be confirmed. With no offer yet, the offer is made where
-   * the moment is right (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
+   * acted on: a time matching available slots is booked; "now", or a yes to an offer that included
+   * now, rings where a call can ring. Other requested times and failed bookings go to a person;
+   * when a call cannot ring now, the desk asks when suits without listing slots.
+   * With no offer yet, the offer is made where the moment is right
+   * (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
    */
   private async callOfferTurn(
     file: CaseFile,
@@ -449,17 +451,25 @@ export class Desk implements DeskLike {
     const offer = file.callOffer;
     const a = opts.answer;
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
-      const timesAgain = async (why: string, gone = false) => {
+      const humanCallback = async (why: string) => {
+        const open = file.held.find((item) => item.exception === 'callback');
+        if (open) noteOnItem(file, open.id, { note: `call requested: ${turn.body}` });
+        else this.holdFor(file, 'callback', `callback: ${why}`, { turn, asked: turn.body });
+        recordDeclined(offer, at, 'callback handed to a person', turn.id);
+        return { line: await this.line('callback_to_ben'), pending: null, note: why };
+      };
+      if (a.kind === 'another_time') return humanCallback('the requested call time needs a person');
+      const timesAgain = async (why: string) => {
         const t = await offerTimes(at, deps);
         recordTimesAgain(offer, at, t.slots, why, turn.id);
         return {
-          line: callOfferLine('call_offer_pick', pickLineText(t.slots, gone || a.kind === 'another_time')),
+          line: callOfferLine('call_offer_pick', pickLineText(t.slots, false)),
           pending: null,
           note: `${why}: which time suits, from the slots free now`,
         };
       };
       if (a.kind === 'slot') {
-        if (!deps.acts) return timesAgain('nothing to book the slot with');
+        if (!deps.acts) return humanCallback('nothing to book the slot with');
         const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => ({
           ok: false as const,
           reason: 'conflict' as const,
@@ -473,10 +483,7 @@ export class Desk implements DeskLike {
             note: `slot booked for ${a.slot.label}`,
           };
         }
-        return timesAgain(
-          `the slot they picked could not be booked (${booked.message})`,
-          booked.reason === 'taken',
-        );
+        return humanCallback(`the requested call time could not be booked (${booked.message})`);
       }
       const canRing = await deps.times.nowCanRing(at);
       if ((a.kind === 'now' || (a.kind === 'yes' && offer.nowOffered)) && canRing) {
@@ -497,11 +504,9 @@ export class Desk implements DeskLike {
       return timesAgain(
         a.kind === 'later'
           ? 'now does not suit them'
-          : a.kind === 'another_time'
-            ? 'they named a time not among the slots offered'
-            : !canRing
-              ? 'a yes to the call when no call can ring now'
-              : 'a yes to the call with no call now offered',
+          : !canRing
+            ? 'a yes to the call when no call can ring now'
+            : 'a yes to the call with no call now offered',
       );
     }
     if (offer) return { line: null, pending: null, note: null };
@@ -932,21 +937,31 @@ export class Desk implements DeskLike {
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }
 
-    if (this.deps.reviewCustomerMedia && turn.media.some((media) => !media.description))
-      calls.push(...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls);
-    if (
-      this.deps.reviewCustomerMedia &&
-      (turn.media.some((media) => !media.description) || turn.unopened?.length)
-    ) {
-      this.holdFor(
-        file,
-        'no_source',
-        `customer_media_review:${turn.id}: review the customer’s attachments; no automated description is available`,
-        {
-          turn,
-          detail: 'Ben’s review of the customer’s photos, videos or unsupported attachments',
-        },
+    if (this.deps.reviewCustomerMedia) {
+      const descriptions = await Promise.all(
+        file.turns
+          .filter((t) => t.direction === 'inbound' && t.media.some((media) => !media.description))
+          .map((pending) => describeOnTurn(file, pending, party, { ...this.deps.scoping, now: this.now })),
       );
+      calls.push(...descriptions.flatMap((description) => description.calls));
+    }
+    if (this.deps.reviewCustomerMedia) {
+      const incoming = new Set(messagesOf(turn));
+      for (const source of file.turns.filter(
+        (t) => incoming.has(t.id) && (t.media.some((media) => !media.description) || t.unopened?.length),
+      )) {
+        this.holdFor(
+          file,
+          'no_source',
+          `customer_media_review:${source.id}: review the customer’s attachments; no automated description is available`,
+          {
+            turn: source,
+            detail: 'Ben’s review of the customer’s photos, videos or unsupported attachments',
+            ownCard: `customer_media_review:${source.id}:`,
+            onTop: true,
+          },
+        );
+      }
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -1115,6 +1130,27 @@ export class Desk implements DeskLike {
         `the router's reading failed and named ${named}: nothing sent, the turn is on top of a person's desk with a page`,
         'hold',
       );
+    }
+
+    if (
+      this.deps.reviewCustomerMedia &&
+      turn.media.some((media) => media.path && !media.description) &&
+      !file.turns.some((t) => isMediaReceipt(t) && t.answers?.includes(`media:${turn.id}`))
+    ) {
+      const choice = chooseChannel(party, turn, this.now());
+      if (choice.ok)
+        await this.send(file, party, {
+          channel: choice.channel,
+          window: windowOf(party, choice.channel, this.now()),
+          bubbles: [{ text: CUSTOMER_MEDIA_REVIEW_TEXT, gapMs: 0 }],
+          runId: `${runId}:media`,
+          key: `${turn.id}:media-received`,
+          lines: [],
+          factIds: [],
+          kbIds: [],
+          calls: [],
+          answers: [`media:${turn.id}`],
+        });
     }
 
     if (

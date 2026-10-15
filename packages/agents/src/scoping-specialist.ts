@@ -47,6 +47,7 @@ import {
   jobConfirmedOnConversation,
   pendingAsks,
   recordFact,
+  releaseItem,
   setStage,
   type CaseFile,
   type ModelCallRecord,
@@ -304,6 +305,18 @@ async function recordDescriptions(
   deps: ScopingDeps,
 ): Promise<string[]> {
   persistDescriptions(turn, described.fresh);
+  if (turn.media.length && turn.media.every((media) => media.description) && !turn.unopened?.length) {
+    for (const item of [...file.held]) {
+      if (item.turnId === turn.id && item.reason.startsWith('customer_media_review:'))
+        releaseItem(
+          file,
+          item.id,
+          item.approver,
+          'Automated descriptions are now recorded for every attachment on this turn.',
+          deps,
+        );
+    }
+  }
   const factIds: string[] = [];
   for (const d of described.described) {
     if (
@@ -704,6 +717,18 @@ async function scopeThrough(
     if (failedScope.ok) factIds.push(failedScope.value.id);
   }
   const ready = (await answer<{ ready: boolean }>(conn, 'readiness', { caseFileId: file.id })).ready;
+  if (ready) {
+    for (const item of [...file.held]) {
+      if (!item.kept && item.reason.startsWith('no_source: Scoping needs Ben:'))
+        releaseItem(
+          file,
+          item.id,
+          item.approver,
+          'The current scoping assessment now supports drafting the quote.',
+          deps,
+        );
+    }
+  }
   if (!ready && file.stage === 'ready' && !file.job.quoteRef)
     setStage(file, 'scoping', 'new evidence no longer supports a ready scoping assessment', deps);
   const next =

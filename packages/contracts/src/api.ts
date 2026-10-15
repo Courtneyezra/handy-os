@@ -418,6 +418,7 @@ export const HeldException = z.object({
   handymen: UnassignedException.shape.handymen.optional(),
   completionFailures: z.array(z.string()).optional(),
   completionReason: z.string().nullable().optional(),
+  reviewDueAt: z.iso.datetime().optional(),
   callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),

@@ -243,6 +243,7 @@ function toItem(
         kind: 'held',
         reason: row.reason,
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
+        ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
         ...(row.reason === 'completion_validation_failed'
           ? {

@@ -5,9 +5,8 @@
  * off-by-default switch, so it rolls back in one flip". That flip is this file. With
  * `COMMS_MODEL_GATEWAY` anything but exactly `1`, every model call takes the route it took before
  * M1b and records the model ids it recorded before M1b; with it `1`, the layer's default route is
- * the gateway (`models/gateway.ts`) and the two named exceptions still take their own lines
- * (a call recording on Deepgram, answer 197; a video the gateway cannot carry on Gemini,
- * answer 195).
+ * the gateway (`models/gateway.ts`). Call recordings keep their Deepgram route (answer 197);
+ * `docs/object-storage.md` owns stored-media routing and size limits.
  *
  * Read exactly the way `COMMS_WORKER` and `COMMS_V2_INTAKE` are read, so there is one habit for
  * every switch in this tree: the string `1`, nothing else, and off by default.

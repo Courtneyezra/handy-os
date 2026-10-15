@@ -492,9 +492,9 @@ describe('what the balance sink is told (ruling 198)', () => {
 });
 
 describe('what the gateway carries, and how it spells a model', () => {
-  it('lets the gateway carry a photo and keeps the direct Gemini line for a video and for anything at or over its limit (answer 195)', () => {
+  it('carries inline photos and videos and rejects empty or oversized media', () => {
     expect(gatewayCarriesMedia('image', 1024)).toBe(true);
-    expect(gatewayCarriesMedia('video', 1024)).toBe(false);
+    expect(gatewayCarriesMedia('video', 1024)).toBe(true);
     expect(gatewayCarriesMedia('image', GATEWAY_MEDIA_LIMIT_BYTES)).toBe(false);
     expect(gatewayCarriesMedia('image', 0)).toBe(false);
   });

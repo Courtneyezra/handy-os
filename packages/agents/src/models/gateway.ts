@@ -504,19 +504,14 @@ export async function gatewayCredits(deps: GatewayDeps = {}): Promise<GatewayCre
 
 // ---------------------------------------------------------------- media, and what the gateway cannot carry
 
-/**
- * The gateway carries a photo as a data URL inside the request body. A video it does not carry at
- * all, and bytes at or above this line would not fit a request body anyway, so both take the direct
- * Gemini line instead: "Keep the direct Gemini line" (answer 195), built here as the layer's own
- * routing decision rather than provider code at a call site. The figure is the description path's
- * own inline limit (`ported/tools/describe-video.ts` `INLINE_LIMIT_BYTES`), above which that path
- * already needs Gemini's resumable upload, which the gateway has no equivalent of.
+/** Inline photos and videos use data URLs; callers must handle media outside this limit.
+ * Video wire format: https://openrouter.ai/docs/guides/overview/multimodal/videos
  */
 export const GATEWAY_MEDIA_LIMIT_BYTES = 20 * 1024 * 1024;
 
 /** Can the gateway carry this media at all, or does it keep its direct line (answer 195)? */
 export function gatewayCarriesMedia(kind: 'image' | 'video', bytes: number): boolean {
-  return kind === 'image' && bytes > 0 && bytes < GATEWAY_MEDIA_LIMIT_BYTES;
+  return (kind === 'image' || kind === 'video') && bytes > 0 && bytes < GATEWAY_MEDIA_LIMIT_BYTES;
 }
 
 /**
@@ -552,10 +547,15 @@ export async function gatewayVisionCall(
           role: 'user',
           content: [
             { type: 'text', text: req.userPrompt },
-            {
-              type: 'image_url',
-              image_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
-            },
+            req.mimeType.startsWith('video/')
+              ? {
+                  type: 'video_url',
+                  video_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                }
+              : {
+                  type: 'image_url',
+                  image_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                },
           ],
         },
       ],

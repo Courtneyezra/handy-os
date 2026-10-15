@@ -39,6 +39,8 @@ type ReminderStepsMatch = [InvoiceReminderStep] extends [z.infer<typeof reminder
 void (true satisfies ReminderStepsMatch);
 
 export const QUEUE_REGISTRY = {
+  /** Unreviewed customer media reached its deadline: escalate to the founder. */
+  'media.review_due': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A callback the customer booked is due: Ben is rung, or told on his desk where he cannot be. */
   'call.remind': { payload: z.strictObject({ exceptionId: id }) },
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */

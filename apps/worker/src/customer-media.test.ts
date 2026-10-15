@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { modelLayer } from '@handy-os/agents';
+import { createMediaDescriber, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import { receiveMessage, readHandymanThread, type InboundMedia } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -18,6 +18,8 @@ import {
 } from '@handy-os/db/testing';
 import {
   DEFAULT_FIXED_LINES,
+  CUSTOMER_MEDIA_REVIEW_MS,
+  CUSTOMER_MEDIA_REVIEW_TEXT,
   openCaseFileOf,
   listOpenExceptions,
   resolveException,
@@ -26,6 +28,7 @@ import {
 import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
 import { workDeskQueue } from './desk-worker';
+import { mediaReviewDue } from './media-review';
 
 const NOW = new Date('2026-10-09T09:00:00Z');
 let t: TestDatabase;
@@ -110,6 +113,199 @@ it('forwards a configured model-layer route for imported WhatsApp photos and vid
     'A dripping kitchen tap.',
   ]);
   expect(kept!.file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(false);
+});
+
+it('clears a previous media hold and its exception when the provider recovers, then drafts without asking for another photo', async () => {
+  const received = await arrive([{ contentType: image.contentType, ref: 'photo' }], '');
+  await arrive([], 'My kitchen tap is dripping.', received.phone);
+  const store = memoryObjectStore({ durability: 'stored' });
+  const providers = createFakeProviders();
+  let available = false;
+  const describe = vi.fn(async () =>
+    available
+      ? {
+          ok: true as const,
+          description: 'A single kitchen tap dripping at the spout.',
+          confidence: 'high' as const,
+          model: 'scripted-vision',
+          usage: null,
+          durationMs: 1,
+        }
+      : { ok: false as const, reason: 'missing_gemini_api_key' },
+  );
+  const draft = vi.fn(async () => ({
+    quoteId: randomUUID(),
+    versionId: randomUUID(),
+    created: true,
+    estimatorFailed: null,
+    lines: [],
+  }));
+  const client = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: ({ system }) =>
+      system.startsWith('You are the Quoting specialist.')
+        ? {
+            lines: [
+              {
+                title: 'Fix the dripping kitchen tap',
+                category: 'plumbing_minor',
+                qty: 1,
+                detail: null,
+                assumptions: [],
+                notIncluded: [],
+              },
+            ],
+            missing: [],
+          }
+        : scopingReading({
+            facts: [
+              { key: 'job_type', value: 'dripping kitchen tap' },
+              ...(available ? [{ key: 'location', value: 'NG9 2AB' }] : []),
+            ],
+            answeredSubjects: available ? ['job', 'postcode'] : ['job'],
+            ...(!available
+              ? {
+                  assessment: {
+                    decision: 'needs_ben',
+                    reasons: ['The photo is awaiting review'],
+                    lines: [],
+                    unknowns: [],
+                  },
+                }
+              : {}),
+          }),
+    composer: () =>
+      composerWrites(available ? 'Thanks for the details.' : 'What is the postcode for the job?'),
+  });
+  const deps = {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: { store, provider: { read: async () => image } },
+    desk: {
+      client,
+      scoping: { describe, serviceArea: () => true },
+      callOffer: {
+        enabled: async () => 'off',
+        times: {
+          nowCanRing: async () => false,
+          nextSlots: async () => ({ ok: false as const, reason: 'off' }),
+        },
+      },
+      quoting: { jobIdOf: () => seeded.first.jobId, draft: { draft } },
+    },
+  };
+  await workDeskQueue(t.db, seeded.first, deps);
+  expect(describe).toHaveBeenCalledTimes(1);
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const item = held!.file.held.find((item) => item.reason.startsWith('customer_media_review:'))!;
+  expect(item).toBeTruthy();
+  expect(draft).not.toHaveBeenCalled();
+  // The provider recovers on the next text-only turn; the original object is used again.
+  available = true;
+  await arrive([], 'NG9 2AB', received.phone);
+  await workDeskQueue(t.db, seeded.first, deps);
+  const recovered = await withBusiness(t.db, seeded.first, (scope) =>
+    openCaseFileOf(scope, received.partyId),
+  );
+  expect(describe).toHaveBeenCalledTimes(2);
+  expect(recovered!.file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(false);
+  expect(recovered!.file.facts).toContainEqual(
+    expect.objectContaining({
+      source: expect.objectContaining({ kind: 'media_description' }),
+      value: 'A single kitchen tap dripping at the spout.',
+    }),
+  );
+  expect(draft).toHaveBeenCalledTimes(1);
+  expect(recovered!.file.held.some((item) => item.reason.includes('Scoping needs Ben:'))).toBe(false);
+  expect(client.calls.filter((call) => call.role === 'specialist').at(-1)!.user).toContain(
+    'A single kitchen tap dripping at the spout.',
+  );
+  const open = await withBusiness(t.db, seeded.first, listOpenExceptions);
+  expect(open.some((row) => row.key.endsWith(item.id))).toBe(false);
+  await mediaReviewDue(
+    t.db,
+    seeded.first,
+    { caseFileId: held!.file.id, itemId: item.id },
+    new Date(NOW.getTime() + CUSTOMER_MEDIA_REVIEW_MS),
+  );
+  expect(
+    (await withBusiness(t.db, seeded.first, listOpenExceptions)).some((row) => row.key.endsWith(item.id)),
+  ).toBe(false);
+  expect(
+    providers.messaging.sent
+      .filter((message) => message.to === received.phone)
+      .map((message) => message.body)
+      .join(' '),
+  ).not.toMatch(/(?:send|another|more) (?:a |the )?(?:photo|video)/i);
+});
+
+it('logs a missing provider, acknowledges received media, and escalates an unanswered review at its durable deadline once', async () => {
+  const received = await arrive([{ contentType: image.contentType, ref: 'photo' }], 'My tap is dripping.');
+  const store = memoryObjectStore({ durability: 'stored' });
+  const providers = createFakeProviders();
+  const onFailure = vi.fn();
+  const describe = createMediaDescriber({ env: {}, read: (path) => store.get(path), onFailure });
+  const deps = {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    media: { store, provider: { read: async () => image } },
+    desk: { client: models(), scoping: { describe } },
+  };
+  await workDeskQueue(t.db, seeded.first, deps);
+  await workDeskQueue(t.db, seeded.first, deps);
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const item = held!.file.held.find((item) => item.reason.startsWith('customer_media_review:'))!;
+  const due = new Date(NOW.getTime() + CUSTOMER_MEDIA_REVIEW_MS);
+  expect(onFailure).toHaveBeenCalledExactlyOnceWith({
+    mediaId: held!.file.turns.find((turn) => turn.id === received.turnId)!.media[0]!.id,
+    reason: 'missing_gemini_api_key',
+  });
+  expect(
+    providers.messaging.sent.filter(
+      (message) => message.to === received.phone && message.body === CUSTOMER_MEDIA_REVIEW_TEXT,
+    ),
+  ).toHaveLength(1);
+  const review = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find((row) =>
+    row.key.endsWith(item.id),
+  )!;
+  expect(review).toMatchObject({
+    urgency: 60,
+    assignee: 'desk',
+    context: { reviewDueAt: due.toISOString() },
+  });
+  await t.admin('delete from queue.jobs where business_id=$1 and dedupe_key=$2', [
+    seeded.first.businessId,
+    `media.review_due:${item.id}`,
+  ]);
+  await workDeskQueue(t.db, seeded.second, deps);
+  expect(
+    await t.admin('select id from queue.jobs where business_id=$1 and dedupe_key=$2', [
+      seeded.first.businessId,
+      `media.review_due:${item.id}`,
+    ]),
+  ).toEqual([]);
+  await workDeskQueue(t.db, seeded.first, deps);
+  await workDeskQueue(t.db, seeded.first, deps);
+  const queued = await t.admin<{ run_at: Date; payload: unknown }>(
+    'select run_at, payload from queue.jobs where business_id=$1 and dedupe_key=$2',
+    [seeded.first.businessId, `media.review_due:${item.id}`],
+  );
+  expect(queued).toEqual([{ run_at: due, payload: { caseFileId: held!.file.id, itemId: item.id } }]);
+  const payload = { caseFileId: held!.file.id, itemId: item.id };
+  await mediaReviewDue(t.db, seeded.second, payload, due);
+  await mediaReviewDue(t.db, seeded.first, payload, due);
+  await mediaReviewDue(t.db, seeded.first, payload, due);
+  const escalated = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter((row) =>
+    row.key.endsWith(item.id),
+  );
+  expect(escalated).toHaveLength(1);
+  expect(escalated[0]).toMatchObject({
+    reason: 'customer_media_review_overdue',
+    assignee: 'founder',
+    urgency: 85,
+  });
 });
 
 it('stores a photo and video across one pending burst, binds both to its job, and makes their paths readable without guessed descriptions', async () => {
