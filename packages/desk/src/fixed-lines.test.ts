@@ -25,7 +25,7 @@ const entries = Object.entries(DEFAULT_FIXED_LINES) as Array<[FixedLineKind, str
 
 describe('the default fixed lines', () => {
   it.each([
-    ['first_contact_ack', 'Hi, Ben here from Handy Services. Thanks for your message.'],
+    ['first_contact_ack', 'Hi, Ben here from Handy Services.'],
     [
       'voice_note_unavailable',
       "I can't listen to voice notes here. Can you type it out, or shall I give you a ring?",

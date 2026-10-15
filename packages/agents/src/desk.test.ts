@@ -79,7 +79,10 @@ describe('a conversational opening before quote intake', () => {
   );
 
   it('starts photo scoping only when the customer follows the greeting with work', async () => {
-    const door = tapDoor(['Got that. What is the postcode? A photo would help if it is easy.']);
+    let now = Date.parse('2026-10-09T12:00:00Z');
+    const door = tapDoor(['Got that. What is the postcode? A photo would help if it is easy.'], {
+      now: () => new Date((now += 1_000)),
+    });
     await door.message({ from: DRAMA_PHONE, text: 'hi' });
     const { file, result, received } = await door.message({
       from: DRAMA_PHONE,
