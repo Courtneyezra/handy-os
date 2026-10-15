@@ -938,6 +938,9 @@ including its variables, retain their punctuation.
   where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
   quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
   waiting for a call; for a simple job where the customer only wants a price, take the price path.
+  An explicit price or quote request suppresses the offer once a description or media and location
+  are known, including across later turns. Safety unknowns, emergencies and a request to talk
+  still allow the call path.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
   callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
