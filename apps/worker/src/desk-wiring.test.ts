@@ -255,7 +255,7 @@ describe('a WhatsApp lead', () => {
         expect(said).not.toMatch(/give you a call|ring you/i);
       } else {
         expect(file.callOffer?.state).toBe('offered');
-        expect(said).toContain('Want me to give you a call?');
+        expect(said).toContain('Fancy a quick call?');
         expect(said).not.toMatch(/\d(?:am|pm)|Wednesday|photos instead/i);
       }
     },

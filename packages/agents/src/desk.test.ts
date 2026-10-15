@@ -1004,8 +1004,6 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const door = offerDoor({ callOffer: offer, now: () => NOW });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    await door.message({ from: DRAMA_PHONE, text: '11am please' });
-    expect(offer.booked).toEqual([]);
     const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am please' });
 
     expect(offer.booked).toEqual([SLOTS[1]]);
@@ -1015,6 +1013,21 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       slotStartsAt: SLOTS[1]!.startsAt,
     });
     expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October about 11am/);
+  });
+
+  it('hands an unspecified future-day callback to Ben without booking a hidden slot', async () => {
+    const offer = callFirst();
+    const door = offerDoor({ callOffer: offer, now: () => NOW });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const reply = await door.message({ from: DRAMA_PHONE, text: '11am please' });
+
+    expect(offer.booked).toEqual([]);
+    expect(reply.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
+    expect(
+      reply.file.held.some((item) => item.exception === 'callback' && item.asked === '11am please'),
+    ).toBe(true);
+    expect(reply.received.join('\n')).toContain("No problem, I'll give you a call back.");
   });
 
   it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
