@@ -23,7 +23,8 @@
  *                  composer's, so the commitment guard never refuses the offer itself.
  *   An answer      `readOfferAnswer`, in code: photos or a no is a decline, and the call is never
  *                  offered again in this job unless they ask; an explicit matching time can book
- *                  a checked slot, but bare numbers cannot select an unseen slot; "now",
+ *                  a checked slot; without a named day only today's hidden slots can match,
+ *                  and bare numbers cannot select an unseen slot; "now",
  *                  or a plain yes to an offer that included now, rings where a call can ring; any
  *                  other yes is asked when a call would suit; a time that cannot be booked goes
  *                  to Ben to arrange, so nobody is rung unexpectedly. The quote continues independently.
@@ -589,7 +590,7 @@ export function readOfferAnswer(
   if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
   const namesTheCall = !!opts.callRead || RE_CALL_PHRASE.test(normalised(body));
   const pickOnly = slotPickOnly(body);
-  const namesTime = !RE_BARE_NUMBER.test(body) && timesIn(body).length > 0;
+  const namesTime = timesIn(body).length > 0;
   const now = opts.now ?? new Date();
   const candidates =
     offer.slotMenuShown === false ? slotsOnNamedDay(body, offer.slots, now, true) : offer.slots;

@@ -940,7 +940,8 @@ including its variables, retain their punctuation.
   waiting for a call; for a simple job where the customer only wants a price, take the price path.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
-  callback queue. A confirmed booking can name its time.
+  callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
+  A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
@@ -952,7 +953,7 @@ including its variables, retain their punctuation.
   electrical danger, inability to secure the home, no water or the only toilet out of use are
   emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
   No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
-  A missed Ben bridge retries once after five minutes, then asks when would suit her for a call.
+  A missed Ben bridge retries once after five minutes, then asks when a call would suit.
   An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry,
   even when no slots are available.
 - For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
