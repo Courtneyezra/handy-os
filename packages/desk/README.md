@@ -11,7 +11,7 @@ The conversation record, and everything that keeps a reply safe without calling 
 | `src/lexicon.ts`, `src/lane-matchers.ts`     | The deterministic readings: the belts under the router, what a sentence asks or promises, postcodes, the matchers of lanes not built yet              |
 | `src/guards.ts`                              | The eleven guards every reply passes before it may be sent (`GUARD_NAMES`), and who may release a held item                                           |
 | `src/internal-strings.ts`                    | The census of every string the desk mints for itself, which the disclosure guard refuses in a reply                                                   |
-| `src/fixed-lines.ts`, `src/hold-reasons.ts`  | The business's default lines and reviewed knowledge-base overrides, and the vocabulary of why an item is held                                       |
+| `src/fixed-lines.ts`, `src/hold-reasons.ts`  | The business's default lines and reviewed knowledge-base overrides, and the vocabulary of why an item is held                                         |
 | `src/render.ts`, `src/sms.ts`                | How one reply is laid out for WhatsApp, SMS and email, and what the desk reads of the channel and its window                                          |
 | `src/call-offer.ts`                          | The call offer: who is offered a call, when, what an answer to it means, and its one nudge (rulings 250, 258, 259)                                    |
 | `src/person-reply.ts`                        | A person's own words to a customer: the operator's, and the assigned handyman's with the desk's full checks (ruling 262)                              |
