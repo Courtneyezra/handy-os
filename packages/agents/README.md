@@ -89,7 +89,9 @@ question unanswered also reach Ben. Replayed known `job_detail` values do not ad
 singleton corrections do, including a return to an earlier value.
 Draft eligibility requires a confirmed job, its type and full postcode, and a current ready
 assessment with no material unknowns, nonempty task lines and bounded times at medium or high
-confidence. The worker checks placement against its trusted postcode directory.
+confidence. Postcode directory misses do not change the scope assessment: the worker checks
+placement for contractor matching, and unplaced priced work goes to Ben's unassigned queue
+([deployment guide](../../docs/deploy.md)).
 
 The assessment is an internal, erasable case-file fact, bound to the scope fact ids. Both a new
 turn and the quiet clock require a current assessment before invoking the existing quote drafter.

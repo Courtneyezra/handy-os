@@ -109,6 +109,7 @@ import {
   offerLineText,
   offerTimes,
   offersCall,
+  priceBeforeCall,
   opensWithWaitAck,
   optOutItem,
   partFor,
@@ -461,6 +462,7 @@ export class Desk implements DeskLike {
       if (a.kind === 'another_time') return humanCallback('the requested call time needs a person');
       const timesAgain = async (why: string) => {
         const t = await offerTimes(at, deps);
+        if (!t.slots.length) return humanCallback(`${why}; no free call time could be confirmed`);
         recordTimesAgain(offer, at, t.slots, why, turn.id);
         return {
           line: callOfferLine('call_offer_pick', pickLineText(t.slots, false)),
@@ -501,12 +503,12 @@ export class Desk implements DeskLike {
         }
         return timesAgain(`a call now could not ring (${rung.detail})`);
       }
+      if (a.kind === 'later')
+        return humanCallback(`the customer requested a call time to arrange: ${turn.body.trim()}`);
       return timesAgain(
-        a.kind === 'later'
-          ? 'now does not suit them'
-          : !canRing
-            ? 'a yes to the call when no call can ring now'
-            : 'a yes to the call with no call now offered',
+        !canRing
+          ? 'a yes to the call when no call can ring now'
+          : 'a yes to the call with no call now offered',
       );
     }
     if (offer) return { line: null, pending: null, note: null };
@@ -1386,11 +1388,13 @@ export class Desk implements DeskLike {
     const standingOffer =
       offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
     const offerAnswer: OfferAnswer | null = standingOffer
-      ? readOfferAnswer(turn.body, standingOffer, {
-          callRead: route.exceptions.includes('callback'),
-          media: turn.media.length > 0,
-          now: this.now(),
-        })
+      ? priceBeforeCall(file, turn)
+        ? { kind: 'declined', why: 'they asked for a price with the basic job and location supplied' }
+        : readOfferAnswer(turn.body, standingOffer, {
+            callRead: route.exceptions.includes('callback'),
+            media: turn.media.length > 0,
+            now: this.now(),
+          })
       : null;
     if (standingOffer && offerAnswer?.kind === 'declined')
       recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id);
@@ -1832,31 +1836,19 @@ export class Desk implements DeskLike {
           await callbackAsked(turn.body.trim().slice(0, 200), false);
         }
         // Quoting, once a drafter is handed in: a scoped job is drafted here, before the stage moves to ready.
-        const earlyCall =
-          !scopedReady(file) &&
-          offerDeps &&
-          !notTheMoment(file, party, turn, {
-            jobDescribed: !!file.job.type && jobConfirmedOnConversation(file),
-            locationKnown: !!file.job.location?.trim(),
-            scoped: !!scoping,
-            stillListing: route.continuity === 'further_job',
-            turnKind: route.turnKind,
-            busy: fixedLines.length > 0 || !!afterLine || exceptions.length > 0,
-          });
-        quotingQuestion = earlyCall
-          ? false
-          : await this.gatherQuoting(
-              file,
-              turn,
-              party,
-              route,
-              client,
-              ctx,
-              calls,
-              specialists,
-              scoping,
-              holdFor,
-            );
+        // A human-touch invitation never delays a scoped quote or its visible failure hold.
+        quotingQuestion = await this.gatherQuoting(
+          file,
+          turn,
+          party,
+          route,
+          client,
+          ctx,
+          calls,
+          specialists,
+          scoping,
+          holdFor,
+        );
         // A subject routed to a lane that is not built is held for a person, unless an item this turn already stands for the same words.
         // A quote request waiting on the Quoting lane is held the same, and is no reason to withhold the call offer (ruling 258).
         const waitsForQuoting = (a: Route['asks'][number]) =>
@@ -1935,7 +1927,6 @@ export class Desk implements DeskLike {
             if (scoping) {
               scoping.proposal.nextQuestion = null;
               scoping.proposal.mentionPhotos = false;
-              scoping.proposal.ready = false;
             }
           }
           if (offered.note) this.log(`call offer: ${offered.note}`);

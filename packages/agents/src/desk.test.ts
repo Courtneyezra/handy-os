@@ -786,6 +786,56 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(second.file.ledger.find((l) => l.subject === 'postcode')?.askedAt ?? null).toBeNull();
   });
 
+  it.each([true, false])(
+    'does not offer a call when the price request precedes the postcode (%s)',
+    async (sameTurn) => {
+      const door = offerDoor();
+      await door.message({
+        from: DRAMA_PHONE,
+        text: sameTurn ? 'My kitchen tap is dripping.' : 'Can I get a quote for my dripping kitchen tap?',
+      });
+      const second = await door.message({
+        from: DRAMA_PHONE,
+        text: sameTurn ? 'NG9 2AB, just need a price please.' : 'NG9 2AB',
+      });
+      expect(second.result.delivered).toBe(true);
+      expect(second.file.callOffer ?? null).toBeNull();
+      expect(second.received.join(' ')).not.toMatch(/give you a call|ring you/i);
+    },
+  );
+
+  it('treats a price request with the basic facts as choosing text after a standing call offer', async () => {
+    const door = offerDoor();
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is dripping.' });
+    const offered = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+    expect(offered.file.callOffer?.state).toBe('offered');
+    const next = await door.message({ from: DRAMA_PHONE, text: 'Just need a price please.' });
+    expect(next.file.callOffer?.state).toBe('declined');
+    expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
+  });
+
+  it('can take a requested call after choosing the price path', async () => {
+    const rings: string[] = [];
+    const offer = {
+      ...callFirst({
+        ringNow: async () => {
+          rings.push('rung');
+          return { ok: true, bridgeId: 'bridge' };
+        },
+      }),
+      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true as const, slots: SLOTS }) },
+    };
+    const door = offerDoor({ callOffer: offer });
+    await door.message({ from: DRAMA_PHONE, text: 'Just need a price for my dripping kitchen tap.' });
+    const scoped = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+    expect(scoped.file.callOffer ?? null).toBeNull();
+    const requested = await door.message({ from: DRAMA_PHONE, text: 'Could you call me?' });
+    expect(requested.file.callOffer?.state).toBe('offered');
+    const accepted = await door.message({ from: DRAMA_PHONE, text: 'Now please' });
+    expect(rings).toEqual(['rung']);
+    expect(accepted.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+  });
+
   it.each(['offered', 'declined', 'taken'] as const)(
     'bridges an emergency after a %s call offer without losing its history',
     async (state) => {
@@ -1571,6 +1621,10 @@ describe('media receipt before analysis', () => {
     const receiptOnly = { ...file, turns: file.turns.slice(0, 2) };
     expect(customerTurnUnanswered(receiptOnly, incoming.partyId)).toBe(true);
     expect(coveredByReply(receiptOnly, incoming)).toBe(false);
+    const legacyReceipt = structuredClone(receiptOnly);
+    legacyReceipt.turns[1]!.body = "Got that, thanks. I'll have a look.";
+    expect(customerTurnUnanswered(legacyReceipt, incoming.partyId)).toBe(true);
+    expect(coveredByReply(legacyReceipt, incoming)).toBe(false);
     expect(completed.result.delivered).toBe(true);
     expect(door.gate.sent).toHaveLength(2);
     expect(door.gate.sent[1]!.body).toMatch(/postcode/);

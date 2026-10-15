@@ -1035,8 +1035,8 @@ export function buildComposerUser(input: ComposeInput): string {
   else if (input.ask)
     lines.push(
       isCallOfferLine(input.ask)
-        ? // The call offer's lines (desk/call-offer.ts; answer 250) say everything about the call and the photos themselves.
-          `A line about a call with Ben is added after your reply as its own bubble, as it is: "${input.ask.text}". Do not mention a call, ringing, the phone, photos, a day or a time yourself, and ask no question: acknowledge what they said in a few words and nothing else.`
+        ? // The fixed invitation owns the call wording; it never replaces a ready quote.
+          `A line about a call with Ben is added after your reply as its own bubble, as it is: "${input.ask.text}". Do not mention a call, ringing, the phone, photos, a day or a time yourself, and ask no question. Acknowledge what they said briefly. If the notes confirm a quote was drafted, say you are putting the quote together and will send it over. Do not suggest the quote depends on taking the call.`
         : `A question about where this job is, in Ben's own words, is added after your reply as its own bubble. Do not ask where the job is, for an address or for a postcode yourself.`,
     );
   if (input.after) {

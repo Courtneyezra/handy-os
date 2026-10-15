@@ -176,8 +176,6 @@ function threadFor(file: CaseFile, turn: Turn): string {
 }
 
 export interface ScopingDeps extends DescribeDeps {
-  /** Trusted local location directory, never model-inferred coverage. */
-  serviceArea?: (postcode: string) => boolean;
   now?: () => Date;
   /** The reviewed knowledge base, read through the shared server (X15). Unset, a reader with no rows, so nothing is answered from it. */
   kb?: KbReader;
@@ -673,13 +671,6 @@ async function scopeThrough(
     caseFileId: file.id,
     assessment,
   });
-  const postcode = fullPostcodeIn(file.job.location);
-  if (postcode && deps.serviceArea && !deps.serviceArea(postcode)) {
-    assessed.assessment.decision = 'needs_ben';
-    assessed.assessment.reasons.push(
-      'The service area cannot be confirmed from the trusted postcode directory',
-    );
-  }
   const scopeFact = recordFact(
     file,
     {

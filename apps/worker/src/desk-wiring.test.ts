@@ -11,7 +11,7 @@ import { boundedScope } from '@handy-os/agents/testing';
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DESK_APPROVER, type DeskDeps } from '@handy-os/agents';
+import { DESK_APPROVER, type DeskDeps, type DraftInput } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   conversationOf,
@@ -40,6 +40,7 @@ import {
   openCaseFileOf,
   optOutItem,
   saveCaseFile,
+  scopedReady,
   setStage,
   type CallOfferDeps,
   type CallSlot,
@@ -50,6 +51,7 @@ import {
 import { DESK_INTAKE, DESK_PASS_LEASE_MS } from './desk-intake';
 import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { postcodeLocations } from './postcode-locations';
 
 const TAP = 'leaking kitchen tap';
 const QUIET_MS = 8_000;
@@ -150,6 +152,113 @@ const only = <T>(items: T[]): T => {
 };
 
 describe('a WhatsApp lead', () => {
+  it.each([
+    [undefined, true],
+    [JSON.stringify({ 'NG1 1AA': { latitude: 52.95, longitude: -1.15 } }), true],
+    [JSON.stringify({ 'NG3 3EG': { latitude: 52.96, longitude: -1.14 } }), true],
+    [JSON.stringify({ 'NG3 3EG': { latitude: 52.96, longitude: -1.14 } }), false],
+    [JSON.stringify({ 'NG3 3EG': { latitude: 52.96, longitude: -1.14 } }), false, true],
+  ])(
+    'prices a simple NG3 job without a scoping hold, even with a postcode directory gap (%s)',
+    async (directory, priceOnly, draftFails = false) => {
+      const phone = mobile();
+      const task = 'Remove one TV bracket';
+      const drafts: DraftInput[] = [];
+      const client = tapModels(['Thanks, that is all I need for now.'], {
+        specialist: ({ system }) =>
+          system.includes('lines of a quote')
+            ? {
+                lines: [
+                  {
+                    title: task,
+                    category: 'tv_mounting',
+                    qty: 1,
+                    detail: null,
+                    assumptions: [],
+                    notIncluded: [],
+                  },
+                ],
+                missing: [],
+              }
+            : scopingReading({
+                facts: [
+                  { key: 'job_type', value: task },
+                  { key: 'location', value: 'NG3 3EG' },
+                ],
+                assessment: {
+                  ...boundedScope,
+                  lines: [
+                    {
+                      ...boundedScope.lines[0]!,
+                      task,
+                      category: 'tv_mounting',
+                      assumptions: ['Bracket is accessible from floor level'],
+                    },
+                  ],
+                },
+                answeredSubjects: ['job', 'postcode'],
+              }),
+      });
+      const lead = await writesIn(
+        phone,
+        `Remove one TV bracket, NG3 3EG.${priceOnly ? ' Just need a price please.' : ''}`,
+      );
+      later(QUIET_MS);
+      const { outcome } = only(
+        (
+          await workDeskQueue(t.db, business, {
+            ...worker(client, {
+              callOffer: {
+                enabled: async () => null,
+                times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+              },
+              quoting: {
+                jobIdOf: () => 'job',
+                draft: {
+                  draft: async (input) => {
+                    drafts.push(input);
+                    if (draftFails) throw new Error('scripted draft failure');
+                    return {
+                      quoteId: 'quote',
+                      versionId: 'version',
+                      created: true,
+                      estimatorFailed: null,
+                      lines: [],
+                    };
+                  },
+                },
+              },
+            }),
+            locatePostcode: postcodeLocations(directory),
+          })
+        ).turns,
+      );
+      expect(outcome.outcome).toBe('handled');
+      const { file } = await storedFor(lead.partyId);
+      expect(scopedReady(file)).toBe(true);
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0]?.lines[0]?.assumptions).toContain('Bracket is accessible from floor level');
+      if (draftFails) {
+        expect(file.held.some((item) => item.reason.startsWith('draft_failed:'))).toBe(true);
+        expect(file.callOffer ?? null).toBeNull();
+        return;
+      }
+      expect(file.stage).toBe('ready');
+      expect(file.held.filter((item) => item.exception === 'no_source')).toEqual([]);
+      const said = wiresTo(phone)
+        .map((wire) => wire.body)
+        .join(' ');
+      if (priceOnly) {
+        expect(file.callOffer ?? null).toBeNull();
+        expect(said).not.toMatch(/give you a call|ring you/i);
+      } else {
+        expect(file.callOffer?.state).toBe('offered');
+        expect(said).toContain('Want me to give you a call?');
+        expect(said).not.toMatch(/\d(?:am|pm)|Wednesday|photos instead/i);
+      }
+    },
+  );
+
   it('is scoped and answered through the gate, as recorded turns on its job', async () => {
     const phone = mobile();
     const client = tapModels(["Thanks for getting in touch. What's the postcode for the job?"]);

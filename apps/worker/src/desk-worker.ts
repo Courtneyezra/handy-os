@@ -69,9 +69,6 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         });
       }),
     scoping: {
-      ...(deps.locatePostcode
-        ? { serviceArea: (postcode: string) => deps.locatePostcode!(postcode) !== null }
-        : {}),
       ...deps.desk?.scoping,
       ...(describe
         ? {
