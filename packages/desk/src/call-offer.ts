@@ -426,8 +426,11 @@ function callTimeWords(text: string): string {
   return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** Day names removed before `slotPickOnly` checks the words around a requested time. */
-const RE_SLOT_NAMING = new RegExp(`\\b(?:${WEEKDAYS.join('|')}|today|tomorrow)\\b`, 'gi');
+/** Day and ordinal words recognised as callback answers, never as numbered booking choices. */
+const RE_SLOT_NAMING = new RegExp(
+  `\\b(?:${WEEKDAYS.join('|')}|today|tomorrow|first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\\b`,
+  'gi',
+);
 /** The words allowed around a requested clock time besides a yes and politeness. */
 const SLOT_WORDS = new Set([
   'the',

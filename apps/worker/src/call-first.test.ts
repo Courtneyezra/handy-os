@@ -256,7 +256,7 @@ describe('production call-first', () => {
     expect(after?.file.callOffer?.slots).toHaveLength(3);
     expect(await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).toEqual([]);
 
-    await write(phone, after!.file.callOffer!.slots[0]!.label.split(', ')[1]!);
+    await write(phone, 'The first one please');
     await work(client);
     expect(sentTo().at(-1)?.body).toContain("No problem, I'll give you a call back.");
     const handed = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
