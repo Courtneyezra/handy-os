@@ -906,13 +906,18 @@ The handyman's primary action is a full-width button. Decline is always availabl
 ### Notification and message tone
 
 Customer messages sound like a friendly UK handyman: warm, brief, and specific to what she just said.
+Use UK English, contractions and the customer's words for the work. Ask “What's the postcode?”
+or “How many doors need doing?” Warmth comes from paying attention, without stock enquiry thanks,
+corporate reassurance or repeated “Perfect” and “Great” openings. Avoid forced slang, pet names,
+sales patter and claims that a job is easy. Introductions, exception replies and callback
+confirmations use the same plain voice; safety referrals and promises stay within their existing limits.
 Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
 spaced or unspaced repeated hyphens and WhatsApp delivery fallback to SMS. HTTP and HTTPS links
 retain their exact text. Internal bubble markers become paragraph breaks before delivery.
 Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
 including its variables, retain their punctuation.
 
-- A bare greeting in intake gets “Hi! How can I help?”, with a wait acknowledgement if the reply
+- A bare greeting in intake gets “Hi, how can I help?”, with a wait acknowledgement if the reply
   is late. Unclassified openings stay neutral, without requests for work details, a postcode or
   photos, or a call offer. Quote intake starts when the customer describes work or asks for a
   quote; a general question stays conversational.
