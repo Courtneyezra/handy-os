@@ -364,7 +364,7 @@ describe('a worker that stops between the send and the record', () => {
     void runDeskQueue(t.db, business, { desk: dying, now });
     await went;
     const offered = only(wiresTo(phone).slice(1));
-    expect(offered.body).toBe("Thanks for that.\n\nFancy a quick call?");
+    expect(offered.body).toBe('Thanks for that.\n\nFancy a quick call?');
 
     // Nothing of that run reached the desk's record, and the turn is still on the queue.
     const before = await storedFor(lead.partyId);
