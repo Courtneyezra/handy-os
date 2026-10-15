@@ -81,7 +81,6 @@ import {
   partHeldBy,
   regulatedMatch,
   sentenceAsks,
-  textAsks,
   asksProposed,
   asksDayOfJob,
   sentencesOf,
@@ -949,7 +948,19 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
       proposed === 'postcode' || unknowns.some((unknown) => /\bpostcode\b/i.test(unknown))
         ? 'postcode'
         : proposed;
-    const asked = subject === 'job' ? asksProposed(input.reply, subject) : textAsks(input.reply, subject);
+    const asked =
+      subject === 'job'
+        ? asksProposed(input.reply, subject)
+        : sentencesOf(input.reply).some((sentence) =>
+            clausesOf(sentence).some(
+              (clause) =>
+                /\b(?:postcode|post code|post-code)\b/i.test(clause) &&
+                !RE_DISMISSIVE.test(clause) &&
+                (sentenceAsks(clause, 'postcode') ||
+                  RE_REQUESTING.test(clause) ||
+                  /\bplease\b/i.test(clause)),
+            ),
+          );
     if (!asked)
       return fail(
         `required scoping question missing: ask about ${subject}${unknowns.length ? ` (${unknowns.join('; ')})` : ''}; empathy or acknowledgement alone cannot replace the next question`,
