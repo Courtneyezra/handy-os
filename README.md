@@ -936,7 +936,9 @@ including its variables, retain their punctuation.
   where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
   quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
   waiting for a call; for a simple job where the customer only wants a price, take the price path.
-  Callback times still use the availability resolver, and a confirmed booking can name its time.
+  Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
+  Times must match one availability-resolver candidate; an unavailable time gets a text/photos
+  fallback. A confirmed booking can name its time.
   Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain

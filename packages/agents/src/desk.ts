@@ -301,7 +301,7 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
-  /** Persist the price exception and its clock before telling the customer Ben has it. */
+  /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
@@ -423,10 +423,10 @@ export class Desk implements DeskLike {
 
   /**
    * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
-   * acted on: a time among the slots shown is booked; "now", or a yes to an offer that included
-   * now, rings where a call can ring; anything that cannot ring or book is asked which time suits,
-   * from the slots free now. With no offer yet, the offer is made where the moment is right
-   * (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
+   * acted on: a requested clock time matching a resolver candidate is booked; consent rings
+   * where a call can ring. Otherwise ask what time suits, or offer the text/photos fallback
+   * when the requested time cannot be confirmed. With no offer yet, the offer is made where
+   * the moment is right (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
    */
   private async callOfferTurn(
     file: CaseFile,

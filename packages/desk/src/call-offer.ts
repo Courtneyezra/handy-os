@@ -100,9 +100,9 @@ export interface CallOffer {
   offeredAt: string;
   /** The outbound turn that carried the offer. */
   offeredTurnId: string | null;
-  /** Whether "now" was in the offer the customer last saw. */
+  /** Whether ringing now was available when the standing offer was recorded. */
   nowOffered: boolean;
-  /** The slots the customer was last shown, oldest first. */
+  /** The resolver candidates retained for matching a requested clock time, oldest first. */
   slots: CallSlot[];
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
@@ -156,7 +156,7 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
   return each.length <= 1 ? (each[0] ?? '') : `${each.slice(0, -1).join(', ')}, or ${each[each.length - 1]}`;
 }
 
-/** The photos alternative every offer carries. */
+/** The photos alternative used after a missed call. */
 export const PHOTOS_INSTEAD = "Or if it's easier, send a few photos here instead.";
 
 /** A soft call offer, without a clock-slot menu. The resolver still owns callback availability. */
@@ -432,9 +432,9 @@ function callTimeWords(text: string): string {
   return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** What a slot pick names: a time, a day or an ordinal, taken out before `slotPickOnly` reads the rest. */
+/** Day names removed before `slotPickOnly` checks the words around a requested time. */
 const RE_SLOT_NAMING = new RegExp(`\\b(?:${WEEKDAYS.join('|')}|today|tomorrow)\\b`, 'gi');
-/** The words around a slot pick besides a yes and politeness: "the first one", "11am works for me", "can you do 11am?". */
+/** The words allowed around a requested clock time besides a yes and politeness. */
 const SLOT_WORDS = new Set([
   'the',
   'one',
@@ -455,7 +455,7 @@ const SLOT_WORDS = new Set([
   "i'll",
 ]);
 
-/** Whether the turn is only a slot picked: a bare 1, 2 or 3, or once one call phrase and the time, day or ordinal is out, every word left is a yes, politeness or a slot word. */
+/** Whether removing the call phrase, clock time and day leaves only consent, politeness or callback words. Bare hours are clock times, never menu positions. */
 function slotPickOnly(text: string): boolean {
   text = callTimeWords(text);
   const rest = normalised(text.replace(RE_TIME, ' ').replace(RE_SLOT_NAMING, ' '))
@@ -496,7 +496,7 @@ function slotAt(slot: CallSlot, t: { hour: number; minute: number; meridiem: 'am
   return p.hour === hour || (hour >= 1 && hour <= 7 && p.hour === hour + 12);
 }
 
-/** The offered slots on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
+/** The resolver candidates on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
 function slotsOnNamedDay(text: string, slots: readonly CallSlot[], now: Date): readonly CallSlot[] {
   const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
   const relative = /\btoday\b/i.test(text) ? 0 : /\btomorrow\b/i.test(text) ? 1 : null;
@@ -512,7 +512,7 @@ function slotsOnNamedDay(text: string, slots: readonly CallSlot[], now: Date): r
   });
 }
 
-/** The one slot of those offered the words pick, or null: a time or an ordinal, only ever on the day they name if they name one, or a bare 1, 2 or 3. */
+/** Match a requested clock time to exactly one resolver candidate, restricted to the named day when present. Ordinal menu choices are not accepted. */
 export function pickedSlot(
   text: string,
   allSlots: readonly CallSlot[],
@@ -529,14 +529,11 @@ export function pickedSlot(
 }
 
 /**
- * What the customer's turn says to an offer that stands, read in code: a time among the slots they
- * were shown, picked in a short answer (`slotPickOnly`), "now", photos or a no, a time or day not among those shown, a yes, or nothing about the
- * call at all (null). `callRead` is the router reading a call asked for or accepted on the turn; a
- * photo sent without the call named is photos chosen. A no declines only standing alone or with thanks.
- * "now" and a yes, the two answers that can ring Ben, are read only from an unambiguous yes to a call
- * now (`ringsNow`); any other turn naming a call to us, or a short answer putting it off, is not now or
- * another time, answered with the slots, as is a short pick of a time or day none of them fall on; anything else leaves the offer standing, so nobody is rung
- * unexpectedly.
+ * Read consent or a requested clock time against the standing offer's resolver candidates.
+ * A short time answer books only one unambiguous match; bare hours are times, not menu positions.
+ * Photos or a no decline. Only unambiguous consent can ring now (`ringsNow`). Other callback
+ * requests ask what time suits; an unmatched time gets the text/photos fallback. Anything else
+ * leaves the offer standing, so nobody is rung unexpectedly.
  */
 export function readOfferAnswer(
   text: string,
@@ -558,7 +555,7 @@ export function readOfferAnswer(
   const short = said.split(' ').length <= SHORT_ANSWER_WORDS;
   const shortAnswer = short && (RE_PUT_OFF.test(said) || (otherTime && RE_YES.test(body)));
   // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a
-  // time for the call that is not among the slots, so they are shown the slots (the journey catalogue of 4 Oct 2026,
+  // time for the call rather than a visit, so it receives the callback fallback (the journey catalogue of 4 Oct 2026,
   // ranked fix 7, where it was read as a visit time and the reply about it refused).
   const freeThen = otherTime && said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
   if (namesTheCall || shortAnswer || freeThen || (pickOnly && otherTime) || RE_NOT_A_GOOD_TIME.test(said))
@@ -644,7 +641,7 @@ export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: stri
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
 }
 
-/** Ben missed the call and its retry: the offer stands again on the slots the customer was just shown. */
+/** Ben missed the call and its retry: retain fresh resolver candidates for the next callback answer. */
 export function recordBenMissed(offer: CallOffer, at: Date, slots: CallSlot[], turnId: string): void {
   if (offer.history.some((h) => h.event === 'ben_missed' && h.turnId === turnId)) return;
   offer.state = 'offered';
