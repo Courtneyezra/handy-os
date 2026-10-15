@@ -175,9 +175,9 @@ export function realPersonLineText(nowOk: boolean, slots: readonly CallSlot[]): 
 }
 
 /** The one gentle nudge (answer 250: "call or photos"). */
-export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call, or would photos be easier?';
+export const CALL_OFFER_NUDGE_LINE = 'Still want a quick call? Photos here are fine too.';
 /** A call now, rung. */
-export const CALL_NOW_LINE = "Great, I'll give you a ring now.";
+export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
 
 /** Which time suits, when "now" cannot ring or they said yes without one. */
 export function pickLineText(slots: readonly CallSlot[], slotGone: boolean): string {
@@ -192,7 +192,7 @@ export function benOnAJobLineText(slots: readonly CallSlot[]): string {
 /** The slot, booked. */
 export function bookedLineText(slot: CallSlot): string {
   const { day, time } = slotParts(slot);
-  return `Great, I'll ring you on ${day} about ${time}.`;
+  return `OK, I'll ring you on ${day} about ${time}.`;
 }
 
 export function callOfferLine(kind: CallOfferLineKind, text: string): FixedLine {

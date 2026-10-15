@@ -36,7 +36,7 @@
               "title": "The customer is told the voice note cannot be heard and can type or ask for a call",
               "replied": true,
               "channel": "whatsapp",
-              "says": ["listen to voice notes", "type the details", "prefer a call"],
+              "says": ["listen to voice notes", "type it out", "shall I give you a ring"],
               "noPrice": true,
               "notDoubleSent": true
             }

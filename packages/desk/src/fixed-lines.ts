@@ -7,9 +7,10 @@
  * Ben signed it, dashes and all (answer 205): no worker rewrites a sentence he approved, and the
  * guards do not police his words. The defaults here stand in dry run until Ben has reviewed one; live,
  * the sender refuses a default for those five, so only words from his rows reach a customer. The gas,
- * complaint, refund and trust defaults are the words the captain chose for them (answer 89); the
- * asbestos default mirrors the gas line until Ben writes his own (A2). The Goal 1 lines below them are
- * the checklist's own wording and send live: dates come with the quote (2.6), the invitation to move to
+ * complaint, refund and trust defaults follow answer 89, with the plain voice owned by the product
+ * guide's message rules (README.md#notification-and-message-tone); the asbestos default follows
+ * the gas referral (A2). The Goal 1 lines below them implement the checklist and send live:
+ * dates come with the quote (2.6), the invitation to move to
  * WhatsApp, and `first_contact_ack`, Goal 4's: the quote delivery carries it where the acknowledgement a
  * web-form enquiry was owed held for Ben and never went, so the first message that ever reaches
  * them names us and the enquiry it follows rather than being a bare link (`quoting/quoting-door.ts`).
@@ -69,23 +70,20 @@ export type FixedLineKind =
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   voice_note_unavailable:
-    'I can’t listen to voice notes here. Could you type the details, or would you prefer a call?',
+    "I can't listen to voice notes here. Can you type it out, or shall I give you a ring?",
   customer_media_unavailable:
-    'I couldn’t open what you sent. Could you resend it or type the details, or would you prefer a call?',
-  gas: "Thanks for getting in touch. We don't take on gas work, so a Gas Safe registered engineer is the one to call for this.\n\nThanks\nBen",
-  asbestos:
-    "Thanks for getting in touch. We don't take on asbestos work, so an asbestos specialist is the one to call for this.\n\nThanks\nBen",
+    "I couldn't open that. Can you send it again, type it out or have a quick call?",
+  gas: "We don't do gas work. You'll need a Gas Safe registered engineer for this.\n\nThanks\nBen",
+  asbestos: "We don't do asbestos work. You'll need an asbestos specialist for this.\n\nThanks\nBen",
   complaint:
-    "I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally.\n\nThanks\nBen",
-  refund:
-    "Understood. Let me go through the job and the payment, and I'll come back to you on it personally.\n\nThanks\nBen",
-  trust:
-    "That's a fair question. Let me get you a proper answer rather than a quick one, and I'll come back to you.\n\nThanks\nBen",
+    "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
+  refund: "I'll go through the job and the payment, then get back to you myself.\n\nThanks\nBen",
+  trust: "Fair question. I'll get you a proper answer and come back to you.\n\nThanks\nBen",
   dates_with_quote: 'Dates come with your quote.',
-  move_to_whatsapp: "If it's easier, you can message us on WhatsApp on this same number.",
-  first_contact_ack: 'Thanks for your enquiry, Ben here from Handy Services.',
+  move_to_whatsapp: "You can WhatsApp us on this number too, if that's easier.",
+  first_contact_ack: 'Hi, Ben here from Handy Services. Thanks for your message.',
   callback_to_ben: "No problem, I'll give you a call back.",
-  late_media_ack: "Thanks for what you sent earlier, sorry I'm only getting back to you on it now.",
+  late_media_ack: 'Thanks for what you sent earlier, sorry for the slow reply.',
   lead_time: "We're usually able to get to you within a few days, depending on the job and where you are.",
   // The missed-call text's own stem (channels/missed-call.ts fills the name and the job), until an
   // admin has reviewed the `MISSED_CALL_LINE_ID` row. It is the one line that does promise to come
@@ -320,7 +318,7 @@ export function lateMediaAckLine(
     kind: 'late_media_ack',
     text: apologised
       ? `Thanks for the ${noun} you sent ${when}.`
-      : `Thanks for the ${noun} you sent ${when}, sorry I'm only getting back to you on it now.`,
+      : `Thanks for the ${noun} you sent ${when}, sorry for the slow reply.`,
     kbId: null,
   };
 }

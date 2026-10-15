@@ -8,7 +8,7 @@ Handy OS has two surfaces with one voice. Customer pages (the quote page, the tr
 - For money on handyman screens, follow the [settled pay and materials decision](../../README.md#handyman-pay-and-materials) and [the money guide](../../packages/money/README.md#the-balance-invoice).
 - The customer sees who is coming, by first name and initial, with "ID checked · insured · rated 4.9".
 - Area, not address, until the job is booked ("Beeston NG9 · 2.1 miles from you").
-- Customer messages sound like a person at the business: warm, brief, specific. At most three bubbles a turn, about 160 characters each, one question. Holding line: "We're putting your quote together and will send it here."
+- For customer-message voice, bubbles and holding lines, follow the [product guide's message rules](../../README.md#notification-and-message-tone).
 - Middle dot ` · ` separates facts on one line. Times as "10:30 to 11:00". Money to the penny once it is on a quote. No emoji.
 
 ## Visual foundations
