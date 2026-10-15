@@ -185,7 +185,7 @@ describe('production call-first', () => {
     }
   });
 
-  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then the customer picks a time', async () => {
+  it('offers after the job description and rings Ben before connecting the customer; a miss retries once, then an ordinal reply goes to a person', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
@@ -258,7 +258,14 @@ describe('production call-first', () => {
 
     await write(phone, after!.file.callOffer!.slots[0]!.label.split(', ')[1]!);
     await work(client);
-    expect(sentTo().at(-1)?.body).toContain("OK, I'll ring you on ");
+    expect(sentTo().at(-1)?.body).toContain("No problem, I'll give you a call back.");
+    const handed = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    expect(handed?.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
+    expect(
+      handed?.file.held.some(
+        (item) => item.exception === 'callback' && item.asked === 'The first one please',
+      ),
+    ).toBe(true);
   });
 
   it.each([false, true])(

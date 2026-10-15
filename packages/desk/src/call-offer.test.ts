@@ -397,7 +397,7 @@ describe('what an answer says', () => {
     expect(readOfferAnswer('here you go', offer, { media: true })?.kind).toBe('declined');
   });
 
-  it('reads clock times without hidden menu positions', () => {
+  it('books named times and leaves menu positions for a person', () => {
     expect(readOfferAnswer('11am works', offer)).toMatchObject({
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
@@ -406,9 +406,20 @@ describe('what an answer says', () => {
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 10:30am' },
     });
-    expect(readOfferAnswer('the last one', offer)?.kind).not.toBe('slot');
-    expect(readOfferAnswer('2', offer)?.kind).not.toBe('slot');
+    expect(readOfferAnswer('the last one', offer)).toEqual({ kind: 'another_time' });
+    expect(readOfferAnswer('2', offer)).toEqual({ kind: 'another_time' });
     expect(pickedSlot('at 4', offer.slots)).toBeNull();
+    expect(pickedSlot('2', offer.slots)).toBeNull();
+    const afternoon = {
+      ...offer.slots[0]!,
+      startsAt: '2026-09-29T13:00:00Z',
+      endsAt: '2026-09-29T13:30:00Z',
+    };
+    expect(readOfferAnswer('2', { ...offer, slots: [...offer.slots, afternoon] })).toEqual({
+      kind: 'slot',
+      slot: afternoon,
+    });
+    expect(pickedSlot('the second one', offer.slots)).toBeNull();
     expect(readOfferAnswer('11am please', offer)).toMatchObject({
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
@@ -421,7 +432,7 @@ describe('what an answer says', () => {
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
     });
-    expect(readOfferAnswer('the first one', offer)?.kind).not.toBe('slot');
+    expect(readOfferAnswer('the first one', offer)).toEqual({ kind: 'another_time' });
     expect(readOfferAnswer('call me at 11am', offer)).toMatchObject({
       kind: 'slot',
       slot: { label: 'Tuesday 29 September, 11:00am' },
@@ -436,7 +447,7 @@ describe('what an answer says', () => {
         slot: { label: 'Tuesday 29 September, 11:00am' },
       });
     }
-    expect(readOfferAnswer("I'll take the first one", offer)?.kind).not.toBe('slot');
+    expect(readOfferAnswer("I'll take the first one", offer)).toEqual({ kind: 'another_time' });
   });
 
   it('picks a slot only on the day the customer names', () => {

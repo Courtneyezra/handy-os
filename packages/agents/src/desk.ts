@@ -450,17 +450,25 @@ export class Desk implements DeskLike {
     const offer = file.callOffer;
     const a = opts.answer;
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
-      const timesAgain = async (why: string, gone = false) => {
+      const humanCallback = async (why: string) => {
+        const open = file.held.find((item) => item.exception === 'callback');
+        if (open) noteOnItem(file, open.id, { note: `call requested: ${turn.body}` });
+        else this.holdFor(file, 'callback', `callback: ${why}`, { turn, asked: turn.body });
+        recordDeclined(offer, at, 'callback handed to a person', turn.id);
+        return { line: await this.line('callback_to_ben'), pending: null, note: why };
+      };
+      if (a.kind === 'another_time') return humanCallback('the requested call time needs a person');
+      const timesAgain = async (why: string) => {
         const t = await offerTimes(at, deps);
         recordTimesAgain(offer, at, t.slots, why, turn.id);
         return {
-          line: callOfferLine('call_offer_pick', pickLineText(t.slots, gone || a.kind === 'another_time')),
+          line: callOfferLine('call_offer_pick', pickLineText(t.slots, false)),
           pending: null,
           note: `${why}: which time suits, from the slots free now`,
         };
       };
       if (a.kind === 'slot') {
-        if (!deps.acts) return timesAgain('nothing to book the slot with');
+        if (!deps.acts) return humanCallback('nothing to book the slot with');
         const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => ({
           ok: false as const,
           reason: 'conflict' as const,
@@ -474,10 +482,7 @@ export class Desk implements DeskLike {
             note: `slot booked for ${a.slot.label}`,
           };
         }
-        return timesAgain(
-          `the slot they picked could not be booked (${booked.message})`,
-          booked.reason === 'taken',
-        );
+        return humanCallback(`the requested call time could not be booked (${booked.message})`);
       }
       const canRing = await deps.times.nowCanRing(at);
       if ((a.kind === 'now' || (a.kind === 'yes' && offer.nowOffered)) && canRing) {
@@ -498,11 +503,9 @@ export class Desk implements DeskLike {
       return timesAgain(
         a.kind === 'later'
           ? 'now does not suit them'
-          : a.kind === 'another_time'
-            ? 'they named a time not among the slots offered'
-            : !canRing
-              ? 'a yes to the call when no call can ring now'
-              : 'a yes to the call with no call now offered',
+          : !canRing
+            ? 'a yes to the call when no call can ring now'
+            : 'a yes to the call with no call now offered',
       );
     }
     if (offer) return { line: null, pending: null, note: null };

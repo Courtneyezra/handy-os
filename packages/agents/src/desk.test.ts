@@ -731,6 +731,40 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       },
     });
 
+  it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
+    'hands unsupported call time %s to a person without booking or repeating the question',
+    async (text) => {
+      const offer = callFirst();
+      const door = offerDoor({ callOffer: offer });
+      await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+      await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+      const third = await door.message({ from: DRAMA_PHONE, text });
+      expect(offer.booked).toEqual([]);
+      expect(third.file.held.some((item) => item.exception === 'callback' && item.asked === text)).toBe(true);
+      expect(third.received.join(' ')).not.toMatch(/When would suit/);
+      expect(third.file.callOffer?.state).toBe('declined');
+      const fourth = await door.message({ from: DRAMA_PHONE, text: 'Thanks' });
+      expect(offer.booked).toEqual([]);
+      expect(fourth.received.join(' ')).not.toMatch(/When would suit/);
+    },
+  );
+
+  it('hands a named time to a person when booking loses availability', async () => {
+    const bookSlot = vi.fn(async () => ({
+      ok: false as const,
+      reason: 'taken' as const,
+      message: 'slot taken',
+    }));
+    const door = offerDoor({ callOffer: callFirst({ bookSlot }) });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am' });
+    expect(bookSlot).toHaveBeenCalledOnce();
+    expect(third.file.held.some((item) => item.exception === 'callback')).toBe(true);
+    expect(third.file.callOffer?.takenAs).toBeNull();
+    expect(third.received.join(' ')).not.toMatch(/When would suit/);
+  });
+
   it('asks for basic where before offering the call', async () => {
     const door = offerDoor();
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
@@ -1140,9 +1174,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
     expect(third.received.join(' ')).toMatch(/Gas Safe/);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
-    expect(
-      third.file.held.some((i) => /tell them: .*When would suit you for a quick call/.test(i.reason)),
-    ).toBe(true);
+    expect(third.file.held.some((i) => i.exception === 'callback' && /tomorrow/.test(i.asked))).toBe(true);
   });
 
   it('nudges once however often the clock pass is retried', async () => {

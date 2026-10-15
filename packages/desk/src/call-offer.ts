@@ -545,7 +545,10 @@ export function readOfferAnswer(
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);
-  const otherTime = timesIn(body).length > 0 || RE_DAY.test(body);
+  const otherTime =
+    timesIn(body).length > 0 ||
+    RE_DAY.test(body) ||
+    (pickOnly && /\b(?:first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\b/i.test(body));
   const short = said.split(' ').length <= SHORT_ANSWER_WORDS;
   const shortAnswer = short && (RE_PUT_OFF.test(said) || (otherTime && RE_YES.test(body)));
   // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a
