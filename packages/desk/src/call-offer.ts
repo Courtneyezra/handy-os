@@ -530,10 +530,21 @@ function slotAt(slot: CallSlot, t: { hour: number; minute: number; meridiem: 'am
   return p.hour === hour || (hour >= 1 && hour <= 7 && p.hour === hour + 12);
 }
 
-/** The resolver candidates on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
-function slotsOnNamedDay(text: string, slots: readonly CallSlot[], now: Date): readonly CallSlot[] {
+/** The offered slots on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
+function slotsOnNamedDay(
+  text: string,
+  slots: readonly CallSlot[],
+  now: Date,
+  defaultToday = false,
+): readonly CallSlot[] {
   const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
-  const relative = /\btoday\b/i.test(text) ? 0 : /\btomorrow\b/i.test(text) ? 1 : null;
+  const relative = /\btoday\b/i.test(text)
+    ? 0
+    : /\btomorrow\b/i.test(text)
+      ? 1
+      : defaultToday && weekday < 0
+        ? 0
+        : null;
   if (weekday < 0 && relative === null) return slots;
   const dayOf = (d: Date) => {
     const p = ukParts(d);
@@ -579,8 +590,11 @@ export function readOfferAnswer(
   const namesTheCall = !!opts.callRead || RE_CALL_PHRASE.test(normalised(body));
   const pickOnly = slotPickOnly(body);
   const namesTime = !RE_BARE_NUMBER.test(body) && timesIn(body).length > 0;
+  const now = opts.now ?? new Date();
+  const candidates =
+    offer.slotMenuShown === false ? slotsOnNamedDay(body, offer.slots, now, true) : offer.slots;
   const slot =
-    pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, offer.slots, opts.now) : null;
+    pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
   if (slot) return { kind: 'slot', slot };
   if (opts.media && !namesTheCall) return { kind: 'declined', why: 'they sent photos instead' };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };

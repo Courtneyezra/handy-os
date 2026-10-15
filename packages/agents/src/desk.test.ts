@@ -958,7 +958,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const door = offerDoor({ callOffer: offer });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
-    const third = await door.message({ from: DRAMA_PHONE, text: '11am please' });
+    await door.message({ from: DRAMA_PHONE, text: '11am please' });
+    expect(offer.booked).toEqual([]);
+    const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am please' });
 
     expect(offer.booked).toEqual([SLOTS[1]]);
     expect(third.file.callOffer).toMatchObject({

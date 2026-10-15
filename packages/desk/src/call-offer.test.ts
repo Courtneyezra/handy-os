@@ -32,6 +32,8 @@ import {
   readOfferAnswer,
   recordOffer,
   recordSlotBooked,
+  recordTimesAgain,
+  recordBenMissed,
   slotsInWords,
   type CallOfferDeps,
   type CallSlot,
@@ -471,8 +473,35 @@ describe('what an answer says', () => {
     const softOffer = { ...offer, slotMenuShown: false };
     for (const body of ['1', 'second', 'the first one', 'third please'])
       expect(readOfferAnswer(body, softOffer), body).toBeNull();
-    expect(readOfferAnswer('11am please', softOffer)).toEqual({ kind: 'slot', slot: offer.slots[1] });
+    expect(readOfferAnswer('11am please', softOffer, { now: TUESDAY })).toEqual({
+      kind: 'slot',
+      slot: offer.slots[1],
+    });
   });
+  it.each(['initial', 'refreshed', 'missed'] as const)(
+    'requires a selected day for unseen future slots on a %s offer',
+    (state) => {
+      const file = fileWith();
+      const offer = recordOffer(file, {
+        at: FRIDAY,
+        turnId: 'invitation',
+        nowOffered: false,
+        slots: slots(FRIDAY),
+      });
+      if (state === 'refreshed') recordTimesAgain(offer, FRIDAY, slots(FRIDAY), 'another time', 'reply');
+      if (state === 'missed') recordBenMissed(offer, FRIDAY, slots(FRIDAY), 'reply');
+      for (const body of ['8am please', 'call me at 8am', 'today at 8am', 'tomorrow at 8am'])
+        expect(readOfferAnswer(body, offer, { now: FRIDAY }), body).toEqual({ kind: 'another_time' });
+      expect(readOfferAnswer('Monday at 8am please', offer, { now: FRIDAY })).toEqual({
+        kind: 'slot',
+        slot: slots(FRIDAY)[2],
+      });
+      expect(readOfferAnswer('5pm please', offer, { now: FRIDAY })).toEqual({
+        kind: 'slot',
+        slot: slots(FRIDAY)[0],
+      });
+    },
+  );
   it('reads photos or a no as a decline', () => {
     for (const said of [
       'Photos are easier',
@@ -850,7 +879,7 @@ describe('casual hour replies', () => {
     const file = fileWith();
     recordOffer(file, { at: TUESDAY, turnId: 'outbound', nowOffered: true, slots: [ten] });
     for (const answer of ['about 10', '10am', '10'])
-      expect(readOfferAnswer(answer, file.callOffer!)).toEqual({ kind: 'slot', slot: ten });
+      expect(readOfferAnswer(answer, file.callOffer!, { now: TUESDAY })).toEqual({ kind: 'slot', slot: ten });
     for (const answer of ['ten', 'about ten', 'ten am'])
       expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
   });
