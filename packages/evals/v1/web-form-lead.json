@@ -32,8 +32,22 @@
           "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
           "checkpoints": [
             {
+              "id": "price-path",
+              "title": "The explicit quote request produces a draft without pushing a call",
+              "replied": true,
+              "quote": "draft",
+              "neverSays": ["Want me to give you a call"]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "channel": "sms",
+          "text": "Could you call me?",
+          "checkpoints": [
+            {
               "id": "call-offered",
-              "title": "A call is offered after he has described the job and location",
+              "title": "A call is offered when he explicitly asks to talk",
               "replied": true,
               "says": ["Fancy a quick call?"],
               "rulings": [250, 258]

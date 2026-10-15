@@ -89,13 +89,16 @@ question unanswered also reach Ben. Replayed known `job_detail` values do not ad
 singleton corrections do, including a return to an earlier value.
 Draft eligibility requires a confirmed job, its type and full postcode, and a current ready
 assessment with no material unknowns, nonempty task lines and bounded times at medium or high
-confidence. The worker checks placement against its trusted postcode directory.
+confidence. Postcode directory misses do not change the scope assessment: the worker checks
+placement for contractor matching, and unplaced priced work goes to Ben's unassigned queue
+([deployment guide](../../docs/deploy.md)).
 
 The assessment is an internal, erasable case-file fact, bound to the scope fact ids. Both a new
 turn and the quiet clock require a current assessment before invoking the existing quote drafter.
 Explicit assumptions flow into the intake and estimator through an unambiguous task association
-using normalized work words, allowing rephrased titles without transferring assumptions between
-separate tasks. If an assessed task with assumptions cannot be associated with exactly one intake
+using normalized work words. When the assessment and intake each have just one task, a matching
+category also permits rephrased titles. Assumptions never transfer between separate tasks.
+If an assessed task with assumptions cannot be associated with exactly one intake
 line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
 history. [The media guide](../../docs/object-storage.md) owns description-route wiring and
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.

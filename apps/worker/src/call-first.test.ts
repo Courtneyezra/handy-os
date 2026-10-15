@@ -1,7 +1,13 @@
 /** Call-first with the production worker dependencies, fake models and fake voice only. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  boundedScope,
+  FakeModelClient,
+  composerWrites,
+  routerReading,
+  scopingReading,
+} from '@handy-os/agents/testing';
 import {
   beginInboundCall,
   onAssigneeAnswered,
@@ -84,10 +90,9 @@ const models = () =>
         ],
         answeredSubjects: ['job'],
         assessment: {
+          ...boundedScope,
           decision: 'ask_one_question',
-          reasons: ['A call can clarify the tap repair'],
-          lines: [],
-          unknowns: [{ key: 'tap-detail', detail: 'Where the tap is leaking', affects: ['duration'] }],
+          unknowns: [{ key: 'tap-type', detail: 'mixer or separate taps', affects: ['duration'] }],
         },
       }),
     composer: ({ n }) =>

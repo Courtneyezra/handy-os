@@ -81,7 +81,7 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   trust: "Fair question. I'll get you a proper answer and come back to you.\n\nThanks\nBen",
   dates_with_quote: 'Dates come with your quote.',
   move_to_whatsapp: "You can WhatsApp us on this number too, if that's easier.",
-  first_contact_ack: 'Hi, Ben here from Handy Services. Thanks for your message.',
+  first_contact_ack: 'Hi, Ben here from Handy Services.',
   callback_to_ben: "No problem, I'll give you a call back.",
   late_media_ack: 'Thanks for what you sent earlier, sorry for the slow reply.',
   lead_time: "We're usually able to get to you within a few days, depending on the job and where you are.",

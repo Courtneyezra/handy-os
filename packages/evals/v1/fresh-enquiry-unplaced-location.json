@@ -24,8 +24,8 @@
           "checkpoints": [
             {
               "id": "ben-location",
-              "title": "Ben gets the scoped work when the service area cannot be confirmed",
-              "quote": "none",
+              "title": "A directory gap allows pricing; Ben gets placement to confirm before any offer",
+              "quote": "draft",
               "forBen": true,
               "offerPackReady": false
             }
@@ -34,5 +34,5 @@
       ]
     }
   ],
-  "note": "Visible step 7 revision, 9 October 2026: an unconfirmed service area now reaches Ben before drafting, rather than after a draft."
+  "note": "15 October 2026: missing postcode placement is a data gap, not a scoping blocker. Supported work is priced; Ben confirms placement before matching can offer it."
 }

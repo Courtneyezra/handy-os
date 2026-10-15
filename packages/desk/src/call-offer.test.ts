@@ -26,17 +26,20 @@ import {
   offerTimes,
   offerableConversation,
   photosWaitForOffer,
+  priceBeforeCall,
   pickLineText,
   pickedSlot,
   readOfferAnswer,
   recordOffer,
   recordSlotBooked,
+  recordTimesAgain,
+  recordBenMissed,
   slotsInWords,
   type CallOfferDeps,
   type CallSlot,
   type OfferMoment,
 } from './call-offer';
-import type { CaseFile, Party, Turn } from './case-file';
+import { recordFact, type CaseFile, type Party, type Turn } from './case-file';
 
 // Tuesday 29 September 2026, 10:10 BST.
 const TUESDAY = new Date('2026-09-29T09:10:00.000Z');
@@ -291,6 +294,92 @@ describe('who is offered, and when', () => {
     expect(notTheMoment(fileWith(), party, turn(), { ...moment, busy: true })).toMatch(/something else/);
   });
 
+  it.each([
+    'Just need a price please',
+    'Price to remove a TV bracket please?',
+    'Can I get a quote for removing a TV bracket?',
+    'Could you quote me for this?',
+    'I only want an estimate',
+    'How much would this cost?',
+    'What would it cost to remove this bracket?',
+    'Quote please',
+    'Kitchen tap dripping, please quote.',
+  ])('lets a clear price request proceed without a call: %s', (body) => {
+    const file = fileWith();
+    const newest = turn({ body });
+    expect(priceBeforeCall(file, newest)).toBe(true);
+    expect(offerableConversation(file, party, newest)).toBe(false);
+    expect(photosWaitForOffer(file, party, newest)).toBe(false);
+  });
+
+  it('remembers a price request when the location or media follows on another turn', () => {
+    const file = fileWith();
+    file.turns[0]!.body = 'Price to remove a TV bracket please?';
+    file.job.location = null;
+    expect(priceBeforeCall(file, turn())).toBe(false);
+    file.job.location = 'NG3 3EG';
+    expect(priceBeforeCall(file, turn())).toBe(true);
+    expect(offerableConversation(file, party, turn())).toBe(false);
+    expect(photosWaitForOffer(file, party, turn())).toBe(false);
+    file.job.type = null;
+    expect(priceBeforeCall(file, turn())).toBe(false);
+    const photo = turn({
+      media: [
+        { id: 'photo', kind: 'image', mime: 'image/jpeg', path: 'test/photo', url: null, description: null },
+      ],
+    });
+    expect(priceBeforeCall(file, photo)).toBe(true);
+    expect(offerableConversation(file, party, photo)).toBe(false);
+  });
+
+  it('honours a later explicit call request through its acceptance, and can return to the price path', () => {
+    const file = fileWith();
+    file.turns[0]!.body = 'Just need a price please';
+    expect(priceBeforeCall(file, turn())).toBe(true);
+    file.turns.push(turn({ id: 'call-request', body: 'Could you call me?' }));
+    expect(priceBeforeCall(file, turn({ body: 'Now please' }))).toBe(false);
+    expect(priceBeforeCall(file, turn({ body: 'Actually, just need a price please' }))).toBe(true);
+  });
+
+  it.each([
+    'Just need a price, could you call me?',
+    'I want a quote. Can I speak to Ben?',
+    'I need a quote, water is pouring out',
+    'How much to repair this? My socket is sparking',
+  ])('keeps the call path for explicit talk requests and emergencies: %s', (body) => {
+    const newest = turn({ body });
+    expect(priceBeforeCall(fileWith(), newest)).toBe(false);
+    expect(offerableConversation(fileWith(), party, newest)).toBe(true);
+  });
+
+  it.each(['I already have a quote', "I don't need a price", 'How much space does the bracket need?'])(
+    'does not infer a price request from unrelated or negated words: %s',
+    (body) => {
+      expect(priceBeforeCall(fileWith(), turn({ body }))).toBe(false);
+    },
+  );
+
+  it('keeps the call path when the scope has an unresolved safety issue', () => {
+    const file = fileWith();
+    recordFact(file, {
+      key: 'scoping_assessment',
+      value: JSON.stringify({
+        assessment: {
+          decision: 'ask_one_question',
+          reasons: ['Safety is not established'],
+          lines: [],
+          unknowns: [{ key: 'electrical-safety', detail: 'whether wires are live', affects: ['safety'] }],
+        },
+        scopeFactIds: [],
+        evaluatedTurnId: 't1',
+      }),
+      source: { kind: 'thread', turnId: 't1' },
+      by: 'scoping',
+    });
+    expect(priceBeforeCall(file, turn({ body: 'Just need a price please' }))).toBe(false);
+    expect(offerableConversation(file, party, turn({ body: 'Just need a price please' }))).toBe(true);
+  });
+
   it('does not wait for Scoping to run out of questions: job details may remain, but basic where must be known', () => {
     // The job is described and the postcode is not on the file yet: the old rule waited here, and the offer never fired live.
     const noPostcode = fileWith({
@@ -383,6 +472,40 @@ describe('who is offered, and when', () => {
 
 describe('what an answer says', () => {
   const offer = { slots: slots(TUESDAY), nowOffered: true };
+  it('hands unseen ordinal choices to Ben, but can book a customer-nominated free time', () => {
+    const softOffer = { ...offer, slotMenuShown: false };
+    for (const body of ['second', 'the first one', 'third please'])
+      expect(readOfferAnswer(body, softOffer), body).toEqual({ kind: 'another_time' });
+    expect(readOfferAnswer('1', softOffer, { now: TUESDAY })).toEqual({ kind: 'another_time' });
+    expect(readOfferAnswer('11am please', softOffer, { now: TUESDAY })).toEqual({
+      kind: 'slot',
+      slot: offer.slots[1],
+    });
+  });
+  it.each(['initial', 'refreshed', 'missed'] as const)(
+    'requires a selected day for unseen future slots on a %s offer',
+    (state) => {
+      const file = fileWith();
+      const offer = recordOffer(file, {
+        at: FRIDAY,
+        turnId: 'invitation',
+        nowOffered: false,
+        slots: slots(FRIDAY),
+      });
+      if (state === 'refreshed') recordTimesAgain(offer, FRIDAY, slots(FRIDAY), 'another time', 'reply');
+      if (state === 'missed') recordBenMissed(offer, FRIDAY, slots(FRIDAY), 'reply');
+      for (const body of ['8am please', 'call me at 8am', 'today at 8am', 'tomorrow at 8am'])
+        expect(readOfferAnswer(body, offer, { now: FRIDAY }), body).toEqual({ kind: 'another_time' });
+      expect(readOfferAnswer('Monday at 8am please', offer, { now: FRIDAY })).toEqual({
+        kind: 'slot',
+        slot: slots(FRIDAY)[2],
+      });
+      expect(readOfferAnswer('5pm please', offer, { now: FRIDAY })).toEqual({
+        kind: 'slot',
+        slot: slots(FRIDAY)[0],
+      });
+    },
+  );
   it('reads photos or a no as a decline', () => {
     for (const said of [
       'Photos are easier',
@@ -760,7 +883,7 @@ describe('casual hour replies', () => {
     const file = fileWith();
     recordOffer(file, { at: TUESDAY, turnId: 'outbound', nowOffered: true, slots: [ten] });
     for (const answer of ['about 10', '10am', '10'])
-      expect(readOfferAnswer(answer, file.callOffer!)).toEqual({ kind: 'slot', slot: ten });
+      expect(readOfferAnswer(answer, file.callOffer!, { now: TUESDAY })).toEqual({ kind: 'slot', slot: ten });
     for (const answer of ['ten', 'about ten', 'ten am'])
       expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
   });

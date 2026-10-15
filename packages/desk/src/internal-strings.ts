@@ -162,7 +162,7 @@ export const CASE_FILE: Census<CaseFile> = {
   waits: { kind: 'nested', why: 'TURN_WAIT' },
   callOffer: {
     kind: 'minted',
-    why: "the call offer: its turn and bridge ids; its state, slots and times are values the offer says out loud, and its details are the desk's words, not read",
+    why: "the call offer: its turn and bridge ids; state, menu visibility, slots and times are values, and its details are the desk's words, not read",
     read: (o) => [o.offeredTurnId, o.bridgeId, ...o.history.map((h) => h.turnId)],
   },
 };

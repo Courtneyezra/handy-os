@@ -269,8 +269,8 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
 - **Shown.** The business name and the business number. Short bubbles, one question at a time. A light
   mention of a photo. A holding line while the quote is prepared. Then one quote link whose preview
   image is a mini quote: the price, the jobs, the handyman, and a line that she can pick a date.
-- **Actions.** She replies with text and photos. She can accept a call, pick a slot, or send photos
-  instead, under the [call-first rules](#notification-and-message-tone). She can say stop.
+- **Actions.** She replies with text and photos and can say stop. Calls follow the
+  [call-first rules](#notification-and-message-tone).
 - **Empty.** A new thread. If the enquiry does not identify the work, the first reply asks what
   it is and names no price and no date. An explicit call request or emergency follows the
   [call-first rules](#notification-and-message-tone). Known work is not asked again.
@@ -280,7 +280,8 @@ She is on her phone. The thread is WhatsApp or SMS. The page is one link she alr
   There is no fixed question limit: useful new evidence permits a follow-up; circular or repeatedly
   unanswered questions go to Ben. Photos or short video are invited early, once, and remain optional.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
-  where useful and never blocks a draft. Unsupported estimates or unplaced locations go to Ben.
+  where useful and never blocks a draft. Unsupported estimates go to Ben. Postcode placement
+  follows the [fresh-enquiry projection](packages/desk/README.md#fresh-enquiry-projection).
   Assumptions are recorded for quoting; the handyman chooses whether to accept and approve the work.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** A send failure is recovered by sending again. She is not shown an error code. A photo that
@@ -937,9 +938,13 @@ including its variables, retain their punctuation.
   where. Offer a call without a clock-slot menu. Text preference, a prior human call, an existing
   quote or booking, and the call-first switch suppress the offer. A ready quote proceeds without
   waiting for a call; for a simple job where the customer only wants a price, take the price path.
+  An explicit price or quote request suppresses the offer once a description or media and location
+  are known, including across later turns. Safety unknowns, emergencies and a request to talk
+  still allow the call path.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
-  callback queue. A confirmed booking can name its time.
+  callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
+  A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees; no call is offered on a bare greeting.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
@@ -951,7 +956,7 @@ including its variables, retain their punctuation.
   electrical danger, inability to secure the home, no water or the only toilet out of use are
   emergency categories (ruling 256); a denied hazard or ordinary rush stays in ordinary intake.
   No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
-  A missed Ben bridge retries once after five minutes, then asks when would suit her for a call.
+  A missed Ben bridge retries once after five minutes, then asks when a call would suit.
   An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry,
   even when no slots are available.
 - For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit

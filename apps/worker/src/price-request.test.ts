@@ -36,7 +36,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-async function journey(phone: string, coverage: boolean) {
+async function journey(phone: string, draftSucceeds: boolean) {
   const providers = createFakeProviders();
   const client = new FakeModelClient({
     router: () => routerReading({ turnKind: 'question' }),
@@ -87,7 +87,7 @@ async function journey(phone: string, coverage: boolean) {
     onError: (error) => errors.push(error),
     now: () => NOW,
     quietMs: 0,
-    locatePostcode: () => (coverage ? TEST_CENTRE : null),
+    locatePostcode: () => TEST_CENTRE,
     desk: {
       client,
       callOffer: {
@@ -97,8 +97,9 @@ async function journey(phone: string, coverage: boolean) {
       quoting: {
         jobIdOf: () => null,
         draft: {
-          draft: (input) =>
-            draftScopedQuote(
+          draft: (input) => {
+            if (!draftSucceeds) throw new Error('scripted draft failure');
+            return draftScopedQuote(
               t.db,
               seeded.first,
               { ...input, location: TEST_CENTRE },
@@ -111,7 +112,8 @@ async function journey(phone: string, coverage: boolean) {
                 }),
                 retryDelayMs: 0,
               },
-            ),
+            );
+          },
         },
       },
     },
@@ -157,7 +159,7 @@ it('produces a real draft and starts an eligible handyman offer without the soft
   expect(kept.file.callOffer).toBeUndefined();
 });
 
-it('keeps failed coverage visible with Ben across saves until resolved', async () => {
+it('keeps a failed draft visible with Ben across saves until resolved', async () => {
   const { kept, providers } = await journey('+447700900831', false);
   expect(kept.file.job.quoteRef).toBeNull();
   expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(/check.*Ben.*price/i);

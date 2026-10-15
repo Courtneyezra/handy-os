@@ -300,15 +300,6 @@ describe('reasoning-led scoping readiness', () => {
     expect(scopeFactIds(file)).not.toEqual(recordedScope(file)?.scopeFactIds);
   });
 
-  it('checks the trusted service area without trusting a model coverage claim', async () => {
-    const file = fixture();
-    const result = await scope(file, file.turns[0]!, file.parties[0]!, reading(assessment), {
-      serviceArea: () => false,
-    });
-    expect(result.proposal.ready).toBe(false);
-    expect(result.proposal.holds[0]?.match).toContain('trusted postcode directory');
-  });
-
   it('revokes an earlier ready verdict when a new assessment is refused by the fact path', async () => {
     const file = fixture();
     await scope(file, file.turns[0]!, file.parties[0]!, reading(assessment));
