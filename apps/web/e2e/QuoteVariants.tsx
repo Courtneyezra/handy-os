@@ -426,7 +426,9 @@ const css = `
 .q-pinned .q-ai{overflow:hidden;text-overflow:ellipsis}
 .q-pinned{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 18px 8px;border-top:1px solid var(--slate-800)}
 .q-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:22px}
-.q-empty{display:flex;align-items:center;justify-content:center;background:var(--slate-800);color:var(--slate-400);font-size:14px}
+.q-empty{display:flex;align-items:center;justify-content:center;background:var(--slate-800);color:var(--slate-500);font-size:14px}
+.q-empty svg{width:56px;height:56px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.q-emptyfill{position:absolute;inset:0;height:auto;border-radius:0;align-items:flex-start;padding-top:28%}
 .q-matrow{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;background:none;border:0;border-top:1px solid var(--slate-800);padding:6px 0 0;color:var(--white);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .q-matrow span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--slate-200)}
 .q-pen{flex:none;width:32px;height:32px;padding:6px;box-sizing:border-box;border-radius:50%;border:1px solid var(--slate-600);fill:none;stroke:var(--slate-300);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1026,8 +1028,16 @@ function PhotoStrip({
   const [full, setFull] = useState<number | null>(null);
   if (!items.length)
     return (
-      <div className="q-mosaic q-m1 q-empty" role="note">
-        No photos for this line
+      <div
+        className={`q-mosaic q-m1 q-empty${fill ? ' q-emptyfill' : ''}`}
+        role="img"
+        aria-label="No photos for this line"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+          <circle cx="12" cy="13" r="3.5" />
+          <path d="M3 3l18 18" />
+        </svg>
       </div>
     );
   return (
@@ -2389,13 +2399,15 @@ function B({ full }: { full?: boolean }) {
                         </li>
                       )}
                     </ul>
-                    <span className="q-guarantee">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" />
-                        <path d="M8.5 12l2.5 2.5 4.5-5" />
-                      </svg>
-                      Wrong? Covered by the Handy guarantee
-                    </span>
+                    {l.assumptions.length > 0 && (
+                      <span className="q-guarantee">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" />
+                          <path d="M8.5 12l2.5 2.5 4.5-5" />
+                        </svg>
+                        Wrong? Covered by the Handy guarantee
+                      </span>
+                    )}
                   </div>
                 </div>
               ) : (
