@@ -18,7 +18,7 @@ const bundle = (): PublishBundle => ({
   cases: [
     {
       id: 'C01',
-      output: { status: 'incomplete' },
+      output: { status: 'incomplete', at: '2026-10-16T10:00:00.000Z' },
       metadata: {
         synthetic_only: true,
         models: 'scripted',
@@ -71,7 +71,12 @@ it('publishes saved candidate rows, pins version, reads back output and retries 
       return Response.json({ id: 'exp', project_id: BRAINTRUST_TARGET.project, metadata: expMeta });
     }
     if (path === 'experiment/exp/insert') {
-      events.push(...body.events);
+      events.push(
+        ...body.events.map((row: Record<string, unknown>) => ({
+          ...row,
+          output: { ...(row.output as object), at: '2026-10-16T10:00:00Z' },
+        })),
+      );
       expWrites++;
       return Response.json({});
     }

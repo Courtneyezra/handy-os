@@ -1,0 +1,11 @@
+# Selected test finding: evidence reconciliation
+
+New targeted scripted verification: nine tests passed across `braintrust-publish.test.ts` and `comms-baseline.test.ts`. No full suite, linter, formatter or static analysis ran.
+
+New live API checks reverified all 15 candidate inputs/expectations in the fixed EU dataset and both saved experiment inputs/outputs. The strict baseline comparison initially failed: Braintrust returns zero-millisecond ISO timestamps without `.000`. The publisher now compares timestamp-equivalent output without changing saved evidence, stable row identity or bundle hashes. The focused publisher test exercises that server transformation.
+
+A new labelled synthetic smoke experiment `7040456d-f28e-4d38-895d-34e1376293a8` received a fixture-only annotation and score, explicitly not a human rating. The existing publisher retried the same saved payload: zero insert requests, the same experiment/row, and an unchanged read-back row including annotation and score. The first publication encountered HTTP 429 after experiment creation; paced continuation reused the saved payload and experiment. No existing candidate expectations, real reviews or pilot records were edited. The local payload, annotation, remote identifiers and before/after read-back are retained in `review-preservation-*.json` and `test-phase-verification.json`.
+
+Existing saved model evidence was inspected, not rerun: C01 has 17 metered provider attempts, captured postcode question, frozen branch 0 supplying `NG1 1AA.` through intake, actual tool spans, a draft version and linked pending `offer.start` queue work. This covers the narrow model-backed branch execution exercise. No additional paid replay was needed. It does not establish diversion handling, completed offer, native child-span import, transport delivery, or semantic quality. The pilot remains **incomplete**, `passed:false`, and unreviewed; human quote-continuity and scope review remain pending. No judge, model call, staging/customer data, transport, charge or production messaging change occurred in this phase.
+
+API contract consulted: [official OpenAPI specification](https://github.com/braintrustdata/braintrust-openapi), experiment insert/fetch and merge semantics.

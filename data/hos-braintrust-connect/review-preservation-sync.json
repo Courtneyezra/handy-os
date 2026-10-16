@@ -1,0 +1,36 @@
+{
+  "status": "verified",
+  "project": {
+    "id": "34438dea-264c-4340-85e8-303a40c812ee",
+    "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+    "name": "My Project",
+    "api": "https://api-eu.braintrust.dev"
+  },
+  "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+  "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+  "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+  "dataset_version": "1000198040850137266",
+  "dataset_readback_ids": [
+    "6574c4517b0d-C15",
+    "6574c4517b0d-C14",
+    "6574c4517b0d-C13",
+    "6574c4517b0d-C12",
+    "6574c4517b0d-C11",
+    "6574c4517b0d-C10",
+    "6574c4517b0d-C09",
+    "6574c4517b0d-C08",
+    "6574c4517b0d-C07",
+    "6574c4517b0d-C06",
+    "6574c4517b0d-C05",
+    "6574c4517b0d-C04",
+    "6574c4517b0d-C03",
+    "6574c4517b0d-C02",
+    "6574c4517b0d-C01"
+  ],
+  "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+  "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
+  "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
+  "experiment_readback_ids": [
+    "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"
+  ]
+}

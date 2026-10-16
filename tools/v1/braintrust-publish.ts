@@ -17,6 +17,19 @@ export const BRAINTRUST_TARGET = Object.freeze({
   org: 'f0f196a2-a624-4ae5-9f3b-8de8bf5d729b',
 });
 type Json = Record<string, unknown>;
+/** Braintrust normalizes ISO timestamps in JSON output, including zero milliseconds. */
+export function readbackHash(value: unknown): string {
+  const normalized = JSON.parse(
+    JSON.stringify(value, (_key, item: unknown) =>
+      typeof item === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(item) &&
+      Number.isFinite(Date.parse(item))
+        ? new Date(item).toISOString()
+        : item,
+    ),
+  );
+  return valueHash(normalized);
+}
 export class EvalBraintrust {
   constructor(
     private readonly key: string,
@@ -149,7 +162,7 @@ export class EvalBraintrust {
       const found = events.find((e) => e.id === row.id);
       if (
         !found ||
-        valueHash(found.output) !== valueHash(row.output) ||
+        readbackHash(found.output) !== readbackHash(row.output) ||
         valueHash(found.input) !== valueHash(row.input)
       )
         throw new Error('Experiment read-back mismatch; local evidence retained');
