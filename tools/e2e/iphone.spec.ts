@@ -1,5 +1,20 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 
+// The root test project has no DOM lib; describe only the browser APIs used here.
+interface BrowserElement {
+  getBoundingClientRect(): { x: number; y: number; width: number; height: number; bottom: number };
+  contains(node: BrowserElement | null): boolean;
+  ownerDocument: {
+    elementFromPoint(x: number, y: number): BrowserElement | null;
+    createElement(tag: 'video'): BrowserElement;
+  };
+  className: string;
+  controls: boolean;
+  setAttribute(name: string, value: string): void;
+  append(node: BrowserElement): void;
+  remove(): void;
+}
+
 interface Fixture {
   businessId: string;
   quote: { token: string; jobId: string };
@@ -215,10 +230,13 @@ test('quote job photos and fix review keep the real draft unsent', async ({ page
   const card = page.locator('.hq-slide:not([aria-hidden="true"]) .hq-card').first();
   const assertHit = async (target: Locator) => {
     expect(
-      await target.evaluate(`(node) => {
+      await target.evaluate((element) => {
+        const node = element as unknown as BrowserElement;
         const box = node.getBoundingClientRect();
-        return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-      }`),
+        return node.contains(
+          node.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+        );
+      }),
     ).toBe(true);
   };
   await assertHit(card.getByRole('button', { name: 'Next job photo' }));
@@ -228,24 +246,27 @@ test('quote job photos and fix review keep the real draft unsent', async ({ page
   await card.getByRole('button', { name: 'Previous job photo' }).tap();
   await assertHit(card.getByRole('button', { name: /^The fix:/ }));
   await assertHit(card.getByRole('button', { name: /Check assumption/ }).first());
-  await card.locator('.hq-media-viewport').evaluate(`(viewport) => {
-    const video = document.createElement('video');
+  await card.locator('.hq-media-viewport').evaluate((element) => {
+    const viewport = element as unknown as BrowserElement;
+    const video = viewport.ownerDocument.createElement('video');
     video.className = 'hq-photo';
     video.controls = true;
     video.setAttribute('aria-label', 'Playback layout fixture');
     viewport.append(video);
-  }`);
+  });
   const playback = card.getByLabel('Playback layout fixture');
   expect(
-    await playback.evaluate(`(video) => {
+    await playback.evaluate((element) => {
+      const video = element as unknown as BrowserElement;
       const box = video.getBoundingClientRect();
       return [0.1, 0.5, 0.9].every(
-        (fraction) => document.elementFromPoint(box.x + box.width * fraction, box.bottom - 16) === video,
+        (fraction) =>
+          video.ownerDocument.elementFromPoint(box.x + box.width * fraction, box.bottom - 16) === video,
       );
-    }`),
+    }),
   ).toBe(true);
   await assertHit(card.getByRole('button', { name: 'Next job photo' }));
-  await playback.evaluate('(video) => video.remove()');
+  await playback.evaluate((element) => (element as unknown as BrowserElement).remove());
   await shot(page, info, 'quote-real-job-media');
   await page.getByRole('button', { name: /^The fix:/ }).tap();
   await page.getByRole('button', { name: 'Other fix', exact: true }).tap();
