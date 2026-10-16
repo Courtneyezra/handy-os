@@ -40,12 +40,16 @@ offer and the quote lines) shows the **whole photo** (`object-fit: contain`) ove
 copy of itself filling the frame. Nothing is cropped and the strip keeps its size; full screen shows
 it large. Photo marks must be positioned against the image box, not the frame.
 
-**One portrait photo at a time on the quote lines (founder, 16 Oct 2026).** Customers' photos are
-mostly portrait, so the line page shows a single photo in a portrait frame (3:4), centred, sized by
-the screen's height (`clamp(170px, 24dvh, 340px)`: about 146 by 195 on an iPhone 13 mini height,
-larger on taller phones) so the page still fits. Tap the right or left half to move; bars across
-the top and "1 / 4" show where he is; full screen for detail. A landscape photo sits whole in the
-frame over the blurred fill.
+**The line is a Tinder card (founder, 16 Oct 2026).** The photo is the card: full width, filling
+the space between the top bar and the time controls (about 339 by 510 on an iPhone, a tall portrait
+like Tinder's). Photos show whole over a blurred fill, so portrait and landscape both work; tap the
+right or left half to move, bars across the top; full screen top left, remove top right. Over the
+bottom of the photo, on a dark fade: the job name (22px, bold), **one fix chip** (the chosen fix,
+"Likely" when it is the AI's first, a down arrow; a tap opens "Which fix?" with the alternatives and
+"Other fix"), the assumptions as small rows (camera = a photo shows it, tap jumps to it; amber dashed
+= no photo, tap asks for one), and "Wrong? Covered by the Handy guarantee". The page fits without
+scrolling. The trade-off: on a line with three assumptions the fade covers the lower half of the
+photo; full screen shows it clear.
 
 ## 2. Work tab
 

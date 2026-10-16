@@ -301,6 +301,23 @@ const css = `
 .q-strip.q-taps .q-strack{overflow-x:hidden;scroll-snap-type:none}
 .q-strip.q-taps{height:clamp(170px,24dvh,340px)!important;width:auto;align-self:center;aspect-ratio:3/4;border-radius:16px}
 .q-strip.q-taps .q-sdots{display:none}
+.q-content > .q-tcard{flex:1 1 auto;min-height:300px}
+.q-tcard{position:relative;border-radius:20px;overflow:hidden;background:var(--slate-800)}
+.q-strip.q-taps.q-fill{position:absolute;inset:0;height:100%!important;width:100%;margin:0;aspect-ratio:auto;border-radius:0;align-self:auto}
+.q-strip.q-fill .q-scount{display:none}
+.q-tbin{position:absolute;top:14px;right:10px;z-index:4;background:rgba(15,23,42,.8)}
+.q-tover{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;gap:8px;padding:56px 14px 12px;background:linear-gradient(to top,rgba(15,23,42,.97) 0%,rgba(15,23,42,.9) 60%,rgba(15,23,42,0) 100%);pointer-events:none}
+.q-tover button{pointer-events:auto}
+.q-ttitle{margin:0;font-size:22px;font-weight:800;line-height:1.15;text-shadow:0 1px 6px rgba(0,0,0,.5)}
+.q-tfix{align-self:flex-start;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px 0 14px;border:0;border-radius:999px;background:var(--white);color:var(--slate-900);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.q-tfix small{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:var(--amber-400)}
+.q-tfix svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.q-tchecks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.q-tchecks button{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:4px 10px;border:0;border-radius:10px;background:rgba(30,41,59,.85);color:var(--white);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+.q-tchecks button.none{background:rgba(251,191,36,.14);border:1px dashed var(--amber-400)}
+.q-tchecks svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--good-bg);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.q-tchecks button.none svg{stroke:var(--amber-400)}
+.q-tfix:focus-visible,.q-tchecks button:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-tapzone{position:absolute;top:0;bottom:0;width:50%;z-index:1;border:0;padding:0;background:none;cursor:pointer}
 .q-tapzone.left{left:0}.q-tapzone.right{right:0}
 .q-tapzone:disabled{cursor:default}
@@ -896,6 +913,7 @@ function PhotoStrip({
   said,
   focus,
   taps,
+  fill,
 }: {
   items: Media[];
   title: string;
@@ -906,6 +924,8 @@ function PhotoStrip({
   focus?: { i: number; n: number };
   /** Tap the left or right half to step through, with bars on top; the swipe is left for deciding. */
   taps?: boolean;
+  /** Fill its parent: the photo is the whole card. */
+  fill?: boolean;
 }) {
   const strack = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -921,7 +941,7 @@ function PhotoStrip({
       </div>
     );
   return (
-    <div className={`q-strip${tall ? ' q-tall' : ''}${taps ? ' q-taps' : ''}`}>
+    <div className={`q-strip${tall ? ' q-tall' : ''}${taps ? ' q-taps' : ''}${fill ? ' q-fill' : ''}`}>
       <div
         ref={strack}
         className="q-strack"
@@ -1998,6 +2018,7 @@ function B({ full }: { full?: boolean }) {
   // Prototype: ?lean=1 plays the leaner pages: contact in the top bar, one summary line per line.
   const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') !== '0');
   const [focus, setFocus] = useState<{ key: string; i: number; n: number } | null>(null);
+  const [fixFor, setFixFor] = useState<string | null>(null);
   // Lean: the line card is swiped to decide, Tinder-style. Right is Looks right, left is Not sure.
   const [dx, setDx] = useState(0);
   const drag = useRef<{ x: number; y: number; on: boolean; moved: boolean } | null>(null);
@@ -2163,22 +2184,17 @@ function B({ full }: { full?: boolean }) {
               </span>
             )}
             <div className="q-content">
-              <div className="q-row">
-                {lean ? (
-                  <p className="q-lt q-one" title={l.title}>
-                    {l.title}
-                  </p>
-                ) : (
-                  <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                    Line {i + 1} of {lines.length}
-                  </span>
-                )}
-                <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
-                  {!lean && l.redraftedFrom && <span className="q-pill">Redrafted</span>}
-                  <VerdictPill verdict={verdicts[l.key]} />
-                  <BenPill line={l} />
+              {lean ? (
+                <div className="q-tcard">
+                  <PhotoStrip
+                    items={MEDIA[l.key] ?? []}
+                    title={l.title}
+                    taps
+                    fill
+                    focus={focus?.key === l.key ? focus : undefined}
+                  />
                   <button
-                    className="q-bin"
+                    className="q-bin q-tbin"
                     onClick={() => remove(l.key)}
                     aria-label={`Not needed: remove ${l.title} from the quote`}
                   >
@@ -2186,80 +2202,55 @@ function B({ full }: { full?: boolean }) {
                       <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
                     </svg>
                   </button>
-                </span>
-              </div>
-              {!lean && (
-                <p className="q-lt q-one" title={l.title}>
-                  {l.title}
-                </p>
-              )}
-              <PhotoStrip
-                items={MEDIA[l.key] ?? []}
-                title={l.title}
-                tall={lean}
-                taps={lean}
-                focus={focus?.key === l.key ? focus : undefined}
-              />
-              {lean ? (
-                <>
-                  {fixesFor(l.key).length > 1 && (
-                    <div className="q-fixes" role="radiogroup" aria-label={`The fix for ${l.title}`}>
-                      {fixesFor(l.key).map((f, n) => (
-                        <button
-                          key={f.title}
-                          role="radio"
-                          aria-checked={l.title === f.title}
-                          onClick={() => l.title !== f.title && redraft(l.key, f)}
-                        >
-                          {FIX_WORDS[f.title] ?? f.title}
-                          {n === 0 && <small>Likely</small>}
-                        </button>
-                      ))}
+                  <div className="q-tover">
+                    <h2 className="q-ttitle">{l.title}</h2>
+                    {fixesFor(l.key).length > 1 && (
                       <button
-                        role="radio"
-                        aria-checked={verdicts[l.key]?.needs.includes('a different fix') ?? false}
-                        aria-label="Other fix: none of these. Ben's desk sorts it"
-                        onClick={() => judge(l.key, { kind: 'unsure', needs: ['a different fix'] })}
+                        className="q-tfix"
+                        onClick={() => setFixFor(l.key)}
+                        aria-label={`The fix: ${FIX_WORDS[l.title] ?? l.title}. Change it`}
                       >
-                        Other fix
+                        {FIX_WORDS[l.title] ?? l.title}
+                        {fixesFor(l.key)[0]?.title === l.title && <small>Likely</small>}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
                       </button>
-                    </div>
-                  )}
-                  <div className="q-checks">
-                    <ul aria-label="What this price assumes">
+                    )}
+                    <ul className="q-tchecks" aria-label="What this price assumes">
                       {l.assumptions.map((a) => {
                         const at = EVIDENCE[a];
+                        const seen = at !== undefined && (MEDIA[l.key]?.length ?? 0) > at;
                         return (
                           <li key={a}>
-                            {at !== undefined && (MEDIA[l.key]?.length ?? 0) > at ? (
-                              <button
-                                className="q-check-ok"
-                                onClick={() => setFocus({ key: l.key, i: at, n: Date.now() })}
-                                aria-label={`${a}. Show the photo of it`}
-                              >
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                  <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
-                                  <circle cx="12" cy="13" r="3.5" />
-                                </svg>
-                                <span>{a}</span>
-                              </button>
-                            ) : (
-                              <button
-                                className="q-check-none"
-                                onClick={() => {
+                            <button
+                              className={seen ? 'ok' : 'none'}
+                              onClick={() => {
+                                if (seen) setFocus({ key: l.key, i: at, n: Date.now() });
+                                else {
                                   setPicked(['a photo']);
                                   setUnsureFor(l.key);
-                                }}
-                                aria-label={`${a}. No photo of this. Ask for one`}
-                              >
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                  <circle cx="12" cy="12" r="9" />
-                                  <path d="M12 7v6M12 16.5v.5" />
-                                </svg>
-                                <span>{a}</span>
-                                <small>No photo</small>
-                              </button>
-                            )}
+                                }
+                              }}
+                              aria-label={
+                                seen ? `${a}. Show the photo of it` : `${a}. No photo of this. Ask for one`
+                              }
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                {seen ? (
+                                  <>
+                                    <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+                                    <circle cx="12" cy="13" r="3.5" />
+                                  </>
+                                ) : (
+                                  <>
+                                    <circle cx="12" cy="12" r="9" />
+                                    <path d="M12 7v6M12 16.5v.5" />
+                                  </>
+                                )}
+                              </svg>
+                              {a}
+                            </button>
                           </li>
                         );
                       })}
@@ -2272,9 +2263,32 @@ function B({ full }: { full?: boolean }) {
                       Wrong? Covered by the Handy guarantee
                     </span>
                   </div>
-                </>
+                </div>
               ) : (
                 <>
+                  <div className="q-row">
+                    <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                      Line {i + 1} of {lines.length}
+                    </span>
+                    <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
+                      {l.redraftedFrom && <span className="q-pill">Redrafted</span>}
+                      <VerdictPill verdict={verdicts[l.key]} />
+                      <BenPill line={l} />
+                      <button
+                        className="q-bin"
+                        onClick={() => remove(l.key)}
+                        aria-label={`Not needed: remove ${l.title} from the quote`}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+                        </svg>
+                      </button>
+                    </span>
+                  </div>
+                  <p className="q-lt q-one" title={l.title}>
+                    {l.title}
+                  </p>
+                  <PhotoStrip items={MEDIA[l.key] ?? []} title={l.title} />
                   <Why k={l.key} />
                   <Capped title="Steps" items={l.steps} max={4} ordered />
                   <Capped
@@ -2466,6 +2480,51 @@ function B({ full }: { full?: boolean }) {
           </nav>
         </div>
       )}
+      {fixFor &&
+        lines
+          .filter((x) => x.key === fixFor)
+          .map((x) => (
+            <div
+              key={x.key}
+              className="q-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`The fix for ${x.title}`}
+              onKeyDown={(e) => e.key === 'Escape' && setFixFor(null)}
+            >
+              <b style={{ fontSize: 17 }}>Which fix?</b>
+              <div className="q-fixes" role="radiogroup" aria-label={`The fix for ${x.title}`}>
+                {fixesFor(x.key).map((f, n) => (
+                  <button
+                    key={f.title}
+                    role="radio"
+                    aria-checked={x.title === f.title}
+                    onClick={() => {
+                      if (x.title !== f.title) redraft(x.key, f);
+                      setFixFor(null);
+                    }}
+                  >
+                    {FIX_WORDS[f.title] ?? f.title}
+                    {n === 0 && <small>Likely</small>}
+                  </button>
+                ))}
+                <button
+                  role="radio"
+                  aria-checked={false}
+                  aria-label="Other fix: none of these. Ben's desk sorts it"
+                  onClick={() => {
+                    setFixFor(null);
+                    judge(x.key, { kind: 'unsure', needs: ['a different fix'] });
+                  }}
+                >
+                  Other fix
+                </button>
+              </div>
+              <button className="q-link" autoFocus onClick={() => setFixFor(null)}>
+                Cancel
+              </button>
+            </div>
+          ))}
       {visitOpen && (
         <div
           className="q-sheet"
