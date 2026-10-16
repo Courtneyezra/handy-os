@@ -144,9 +144,10 @@
 }
 .hq-photo-step {
   position: absolute;
-  top: 60px;
-  bottom: 0;
-  width: 50%;
+  top: auto;
+  bottom: 4px;
+  height: 44px;
+  width: 44px;
   border: 0;
   background: none;
   padding: 0;
@@ -665,7 +666,7 @@
 }
 .hq-photos video {
   width: 100%;
-  height: 100%;
+  height: calc(100% - 52px);
   object-fit: contain;
 }
 .hq-full-photo video {

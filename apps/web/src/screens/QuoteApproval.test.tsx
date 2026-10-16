@@ -3,7 +3,7 @@
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { handymanQuote, meAs } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
@@ -30,6 +30,57 @@ const materials = async () => {
 };
 
 describe('checking a quote', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('restores edited time, unresolved scope and position only for the same identity and version', async () => {
+    const quote = handymanQuote(JOB);
+    const answers = {
+      ...ME,
+      ...answer('handymanQuote', quote, { jobId: JOB }),
+      ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+    };
+    const first = renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await userEvent.click(screen.getByRole('button', { name: /^The fix:/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Other fix' }));
+    first.unmount();
+    const reopened = renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    expect(await screen.findByRole('region', { name: 'Needs more information' })).toHaveTextContent(
+      'A different fix',
+    );
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeDisabled();
+    await waitFor(() =>
+      expect(
+        reopened.calls.some(
+          (call) => call.path.endsWith('/preview') && JSON.stringify(call.body).includes('minutes'),
+        ),
+      ).toBe(true),
+    );
+    reopened.unmount();
+    const next = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...answers,
+        ...answer(
+          'handymanQuote',
+          { ...quote, versionId: '00000000-0000-4000-8000-000000000888' },
+          { jobId: JOB },
+        ),
+      },
+    });
+    await screen.findByRole('button', { name: 'More time' });
+    expect(screen.queryByRole('region', { name: 'Needs more information' })).not.toBeInTheDocument();
+    next.unmount();
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...answers,
+        ...answer('me', { ...meAs('contractor'), partyId: '00000000-0000-4000-8000-000000000889' }),
+      },
+    });
+    await screen.findByRole('button', { name: 'More time' });
+    expect(screen.queryByRole('region', { name: 'Needs more information' })).not.toBeInTheDocument();
+  });
   it('shows stored assumptions on the line and stored exclusions on the quote document', async () => {
     const quote = handymanQuote(JOB);
     renderApp({

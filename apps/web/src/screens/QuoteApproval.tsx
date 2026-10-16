@@ -9,6 +9,7 @@ import { formatPence } from '@handy-os/domain';
 import { Avatar, Button, OutlineIcon, RoundButton, Sheet, Wordmark } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
+import { z } from 'zod';
 import { useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, workWords } from '../lib/format';
 import { Empty, Failed, Loading } from '../ui/states';
@@ -45,6 +46,56 @@ interface DraftLine {
   allowedHighMinutes: number | null;
   materials: DraftMaterial[];
   concern?: string;
+  reviewed?: boolean;
+}
+
+const savedReviewSchema = z.object({
+  drafts: z.array(
+    z.object({
+      lineKey: z.string(),
+      description: z.string(),
+      assumptions: z.array(z.string()),
+      notIncluded: z.array(z.string()),
+      minutes: z.number().int().positive().max(MAX_MINUTES),
+      aiMinutes: z.number().nullable(),
+      stepMinutes: z.number().nullable(),
+      allowedLowMinutes: z.number().nullable(),
+      allowedHighMinutes: z.number().nullable(),
+      concern: z.string().optional(),
+      reviewed: z.boolean().optional(),
+      materials: z.array(
+        z.object({
+          key: z.string(),
+          skuCode: z.string().nullable(),
+          name: z.string(),
+          quantity: z.number().positive(),
+          receipt: z.boolean(),
+          receiptDocumentId: z.string().optional(),
+          receiptUnitPence: z.number().optional(),
+        }),
+      ),
+    }),
+  ),
+  removedDrafts: z.array(z.unknown()),
+  page: z.number().int().nonnegative(),
+});
+
+function readReview(key: string, view: HandymanQuoteView) {
+  try {
+    const saved = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
+    const removedDrafts = z.array(savedReviewSchema.shape.drafts.element).parse(saved.removedDrafts);
+    const keys = [...saved.drafts, ...removedDrafts].map((line) => line.lineKey);
+    if (
+      keys.length !== view.lines.length ||
+      new Set(keys).size !== keys.length ||
+      view.lines.some((line) => !keys.includes(line.lineKey)) ||
+      saved.page > saved.drafts.length
+    )
+      return null;
+    return { ...saved, removedDrafts };
+  } catch {
+    return null;
+  }
 }
 
 const materialLabel = (material: DraftMaterial): string =>
@@ -339,17 +390,19 @@ function LineEditor({
             </button>
             <button
               type="button"
+              aria-label="Other fix"
               onClick={() => {
                 setFixOpen(false);
                 onUnsure('A different fix');
               }}
             >
               Other fix
+              <span>Redrafting unavailable · mark for review only</span>
             </button>
           </div>
           <p>
-            A different fix needs a new draft from Ben. This check stays in this open review; it has not been
-            sent.
+            Alternative fixes are unavailable. This only saves a concern on this device; no redraft or request
+            is sent.
           </p>
         </Sheet>
       )}
@@ -538,11 +591,13 @@ function LineEditor({
  * Check one editable quote. `view` is what the API sent; the drafts are his changes to it. His pay
  * is the engine's own figure for the draft, asked for a moment after he stops changing it.
  */
-export function QuoteCheck({
+function PersistedQuoteCheck({
+  storageKey,
   jobId,
   view,
   onReload,
 }: {
+  storageKey: string;
   jobId: string;
   view: HandymanQuoteView;
   onReload?: () => Promise<void>;
@@ -559,21 +614,32 @@ export function QuoteCheck({
   const decide = usePost('handymanQuoteDecision', { jobId }, ['handymanQuote', 'handymanWork']);
   const preview = usePost('handymanQuotePreview', { jobId }, []);
   const upload = useJobFileUpload(jobId);
-  const [page, setPage] = useState(0);
-  const track = useRef<HTMLDivElement>(null);
   const [forVersion, setForVersion] = useState(view.versionId);
-  const [drafts, setDrafts] = useState<DraftLine[]>(() => view.lines.map(toDraft));
-  const [removedDrafts, setRemovedDrafts] = useState<DraftLine[]>([]);
+  const [saved] = useState(() => readReview(storageKey, view));
+  const [page, setPage] = useState(saved?.page ?? 0);
+  const track = useRef<HTMLDivElement>(null);
+  const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? view.lines.map(toDraft));
+  const [removedDrafts, setRemovedDrafts] = useState<DraftLine[]>(saved?.removedDrafts ?? []);
   const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean; forBody: string } | null>(
     null,
   );
   const [updating, setUpdating] = useState(false);
-  if (view.versionId !== forVersion && !decide.isPending && decide.data == null) {
+  if (view.versionId !== forVersion && !decide.isPending && !decide.data) {
+    const restored = readReview(storageKey, view);
     setForVersion(view.versionId);
-    setPage(0);
-    setDrafts(view.lines.map(toDraft));
-    setRemovedDrafts([]);
+    setDrafts(restored?.drafts ?? view.lines.map(toDraft));
+    setRemovedDrafts(restored?.removedDrafts ?? []);
+    setPage(restored?.page ?? 0);
   }
+  useEffect(() => {
+    if (view.versionId !== forVersion) return;
+    try {
+      if (decide.data || !view.editable) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, JSON.stringify({ drafts, removedDrafts, page }));
+    } catch {
+      return;
+    }
+  }, [storageKey, drafts, removedDrafts, page, decide.data, view.editable, view.versionId, forVersion]);
 
   useLayoutEffect(() => {
     const node = track.current;
@@ -622,12 +688,18 @@ export function QuoteCheck({
   const submit = (request: Record<string, unknown>) => {
     if (locked || drafts.length === 0 || drafts.some((line) => line.concern)) return;
     decide.mutate(request, {
-      onSuccess: (result) =>
+      onSuccess: (result) => {
         setNotice({
           jobId,
           result,
           ...(customerName ? { customerName } : {}),
-        }),
+        });
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          return;
+        }
+      },
     });
   };
   const askBen = (line: DraftLine) => {
@@ -661,7 +733,9 @@ export function QuoteCheck({
   const markConcern = (reason: string) => {
     if (!active || locked) return;
     setDrafts((current) =>
-      current.map((line) => (line.lineKey === active.lineKey ? { ...line, concern: reason } : line)),
+      current.map((line) =>
+        line.lineKey === active.lineKey ? { ...line, concern: reason, reviewed: false } : line,
+      ),
     );
     setUnsureOpen(false);
     go(Math.min(page + 1, drafts.length));
@@ -787,7 +861,7 @@ export function QuoteCheck({
               onReady={() => {
                 setDrafts((current) =>
                   current.map((item) =>
-                    item.lineKey === line.lineKey ? { ...item, concern: undefined } : item,
+                    item.lineKey === line.lineKey ? { ...item, concern: undefined, reviewed: true } : item,
                   ),
                 );
                 go(index + 1);
@@ -823,8 +897,8 @@ export function QuoteCheck({
                 </button>
               ))}
               <p>
-                Keep this quote unsent until you are happy with every line. These checks are kept for this
-                open review only.
+                Keep this quote unsent until you are happy with every line. These checks are saved on this
+                device for this quote version.
               </p>
             </section>
           )}
@@ -1010,7 +1084,7 @@ export function QuoteCheck({
             onClick={() => {
               setDrafts((current) =>
                 current.map((line) =>
-                  line.lineKey === active.lineKey ? { ...line, concern: undefined } : line,
+                  line.lineKey === active.lineKey ? { ...line, concern: undefined, reviewed: true } : line,
                 ),
               );
               go(page + 1);
@@ -1031,8 +1105,8 @@ export function QuoteCheck({
             </Button>
           ))}
           <p>
-            This keeps your quote unsent during this review. Return to the line when you are ready; checks are
-            not saved when you leave.
+            This saves a concern on this device and keeps your quote unsent. Information requests and
+            alternative fixes are unavailable; nothing is sent to Ben or the customer.
           </p>
         </Sheet>
       )}
@@ -1042,6 +1116,30 @@ export function QuoteCheck({
         </Sheet>
       )}
     </div>
+  );
+}
+
+export function QuoteCheck(props: {
+  jobId: string;
+  view: HandymanQuoteView;
+  onReload?: () => Promise<void>;
+}) {
+  const me = useRoute('me');
+  if (me.isPending) return <Loading label="Loading your review" />;
+  if (!me.data) return <Failed what="your identity" onRetry={() => void me.refetch()} />;
+  const storageKey = JSON.stringify([
+    'quote-review',
+    me.data.businessId,
+    me.data.partyId,
+    props.jobId,
+    props.view.versionId,
+  ]);
+  return (
+    <PersistedQuoteCheck
+      key={JSON.stringify([me.data.businessId, me.data.partyId, props.jobId])}
+      storageKey={storageKey}
+      {...props}
+    />
   );
 }
 

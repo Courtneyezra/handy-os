@@ -61,14 +61,18 @@ export function QuotePhotos({
               aria-label="Previous job photo"
               disabled={at === 0}
               onClick={() => setAt(at - 1)}
-            />
+            >
+              ‹
+            </button>
             <button
               type="button"
               className="hq-photo-step next"
               aria-label="Next job photo"
               disabled={at >= photos.length - 1}
               onClick={() => setAt(at + 1)}
-            />
+            >
+              ›
+            </button>
             <span className="hq-photo-bars" aria-hidden="true">
               {photos.map((item, i) => (
                 <i key={item.url} className={i <= at ? 'on' : ''} />
