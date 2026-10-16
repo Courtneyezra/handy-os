@@ -119,8 +119,11 @@ insertion. An unpriced job stops the offer chain without matching or escalation.
 API reports `pricing_required` in that case. Offer API pay is required and uses `payOf`, the same
 calculation as the handyman's quote check; an offer whose pay cannot be loaded is omitted.
 
-On approval, by the handyman or by Ben from his queue, the quote link is sent to the customer through
-the outbound gate (`deliverApprovedQuote`).
+On approval, by the handyman or by Ben from his queue, `deliverApprovedQuote` attempts to send the
+quote link through the outbound gate. A failed or blocked send leaves the approval intact.
+`quoteLinkWasSent` reads the gate's `sent` or `delivered` record for that version's link;
+approval alone is not evidence of a send. For the resulting review messages and Work groups, see
+[the web app README](../../apps/web/README.md).
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.
 
 The floor and the ceiling the engine held each line to are stored on the line, so the price can be
