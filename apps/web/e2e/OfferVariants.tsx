@@ -82,7 +82,8 @@ const css = `
 .v-full{width:100%;height:100dvh;border:0;border-radius:0}
 .v-swipe{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 .v-slide{position:relative;flex:none;width:100%;height:100%;scroll-snap-align:start;border:0;padding:0;background:var(--slate-800);cursor:pointer}
-.v-slide img,.v-slide video{width:100%;height:100%;object-fit:cover;display:block}
+.v-slide img,.v-slide video{position:relative;width:100%;height:100%;object-fit:contain;display:block}
+.v-slide .v-blur{position:absolute;inset:0;object-fit:cover;filter:blur(18px) brightness(.5);transform:scale(1.15)}
 .v-open{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;padding:0;cursor:zoom-in}
 .v-open:focus-visible{outline:3px solid var(--amber-400);outline-offset:-3px}
 .v-vidbtn{position:absolute;right:12px;bottom:14px;z-index:2;min-width:64px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:0;background:var(--slate-900);color:var(--white);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
@@ -809,6 +810,7 @@ function C(s: S) {
           >
             {MEDIA.map((m, i) => (
               <div key={m.src} role="listitem" className="v-slide">
+                <img className="v-blur" src={m.src} alt="" aria-hidden="true" />
                 {m.clip ? (
                   <AutoVideo clip={m.clip} poster={m.src} label={m.alt} />
                 ) : (

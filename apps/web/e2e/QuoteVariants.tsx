@@ -528,7 +528,8 @@ const css = `
 .q-strip{position:relative;height:180px;flex:none;border-radius:var(--radius-inset);overflow:hidden;background:var(--slate-800)}
 .q-strack{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
 .q-sslide{position:relative;flex:none;width:100%;height:100%;scroll-snap-align:start}
-.q-sslide img,.q-sslide video{width:100%;height:100%;object-fit:cover;display:block}
+.q-sslide img,.q-sslide video{position:relative;width:100%;height:100%;object-fit:contain;display:block}
+.q-sslide .q-blur{position:absolute;inset:0;object-fit:cover;filter:blur(18px) brightness(.5);transform:scale(1.15)}
 .q-scount{position:absolute;right:10px;top:10px;font-size:12px;font-weight:700;padding:2px 9px;border-radius:var(--radius-pill);background:var(--slate-900);color:var(--white)}
 .q-sdots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:5px;pointer-events:none}
 .q-sdots i{width:7px;height:7px;border-radius:50%;background:var(--white);opacity:.45}
@@ -924,6 +925,7 @@ function PhotoStrip({
       >
         {items.map((m, i) => (
           <div key={i} role="listitem" className="q-sslide">
+            <img className="q-blur" src={m.src} alt="" aria-hidden="true" />
             {m.clip ? (
               <AutoVideo clip={m.clip} poster={m.src} label={m.alt} />
             ) : (

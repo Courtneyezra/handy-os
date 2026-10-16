@@ -34,6 +34,12 @@ Key: **UI** = screen work only, the data exists. **Data** = an existing route mu
 | Bottom tab bar: Work (need-you count), Today, Messages (unread count)            | Top navigation from the shell                      | **UI**; the counts are **Data** (see Work and Messages)                                                                                                                                                                            |
 | His avatar top left opens an account sheet: My work, Profile and picks, Sign out | Sign out exists through the auth seam              | **UI**                                                                                                                                                                                                                             |
 
+**Photos of any shape (founder, 16 Oct 2026).** Customers send portrait phone photos; a cropped
+landscape strip cuts off the top and bottom, which may be the part he needs. Every photo strip (the
+offer and the quote lines) shows the **whole photo** (`object-fit: contain`) over a blurred, darkened
+copy of itself filling the frame. Nothing is cropped and the strip keeps its size; full screen shows
+it large. Photo marks must be positioned against the image box, not the frame.
+
 ## 2. Work tab
 
 | Prototype                                                                                                   | Real today (`HandymanWorkView`)                                                                                   | Work                                                                                                                                                      |
