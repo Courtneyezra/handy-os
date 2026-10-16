@@ -35,8 +35,16 @@ Preserve `offerRespond`, the existing `/jobs/:id` state-driven quote destination
 server expiry/refusal handling, scoped permissions and contractor pay-only views.
 No Today, Messages, desk, pricing, financial, assignment or matching behavior changes.
 No customer prices, made-up drive minutes, mark coordinates, guarantee promises or
-profile picks are introduced. Sign-up picks need a separate profile/matching flow;
-there is no existing offer-flow equivalent to wire up here.
+profile picks are introduced.
+
+Approved scope decision (review R1): Firstmate relayed the user's instruction,
+“Finish the visual parity now”, in response to deferring persisted work preferences
+and matching. The user approved excluding sign-up preference setup/storage and
+preference-based pick badges from this change. Complete variant C parity for
+supported data and behavior, including the acceptance transition, without inventing
+matches or adding profile/matching state. This supersedes the original intent's
+requirement for pick badges and sign-up picks; it is an approved exclusion, not
+an implementation claim or an unapproved deferral.
 
 Shared-file reconciliation: offer lane owns JobOffer, JobPage acceptance and
 OfferAccepted; MediaStrip changes are opt-in for the offer. Shared UI CSS additions
@@ -67,7 +75,8 @@ synthetic door artwork, stored only in the loopback test object store.
 - [x] Existing `/jobs/:id` quote state and API behavior preserved.
 - [x] Missing media has no substitute hero; loading/retry, paused, expired, closed
       and failed responses remain available and tested.
-- [ ] Pick badges and sign-up picks: no persisted profile picks/fit contract exists.
+- Approved exclusion (R1): preference-based pick badges and sign-up preference
+  setup/storage; no profile/matching state or invented matches are added.
 - [ ] Photo marks and duration labels: no mark geometry/video duration contract exists.
 
 Evidence files (all 393 × 852 CSS pixels, Chromium mobile/touch emulation):
@@ -112,6 +121,14 @@ using the normal font, token, component and global stylesheet imports from that
 commit's e2e entry. No preview routes or prototype data ship in this change.
 
 ## Validation
+
+Review R1 is resolved by the user-approved scope decision above. Validation is
+against supported offer variant C visuals and behavior and the acceptance-to-quote
+transition; it does not claim to validate sign-up preferences or preference-based
+matching. Existing code, API behavior, quote-lane ownership and visual evidence are
+preserved by this documentation-only resolution. The outer no-mistakes executor
+still owns the remaining validation, push, PR and CI phases; this decision skips
+none of them.
 
 - Job-page unit/integration tests: 27 passed, covering accept/decline, same-job quote destination,
   guide pay and returned material costs, no private address/customer identity,
