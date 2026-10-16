@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "smoke",
+    "status": "local_readback_check_failed",
+    "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+    "error": "Candidate dataset read-back differs; preserve human edits and publish a new labelled version",
+    "model_calls": 0
+  },
+  {
+    "kind": "smoke-retry",
+    "status": "verified",
+    "experiment_id": "30946707-7673-4c1b-8b31-c164739d2bdf",
+    "model_calls": 0
+  },
+  {
+    "kind": "baseline-preflight",
+    "status": "refused_before_network",
+    "error": "Refusing unknown, non-synthetic or reviewed-as-gold evidence",
+    "cause": "Run ID allowlist omitted the ISO-millisecond dot",
+    "model_calls": 0
+  },
+  {
+    "kind": "baseline-publish-retry",
+    "status": "verified",
+    "experiment_id": "7253e109-9643-4265-90c7-4e356e7d3b2b",
+    "model_calls": 0
+  }
+]

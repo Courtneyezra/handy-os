@@ -1,0 +1,9 @@
+{
+  "status": "incomplete",
+  "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+  "experiment_id": null,
+  "error": "Candidate dataset read-back differs; preserve human edits and publish a new labelled version",
+  "cause": "Local JSON hashing was order-sensitive; fixed with canonical object-key ordering. No remote row edited on retry.",
+  "cost_pence": 0,
+  "sequence": "first publication attempt, before corrected hash retry"
+}

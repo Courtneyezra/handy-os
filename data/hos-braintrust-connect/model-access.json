@@ -1,0 +1,19 @@
+{
+  "at": "2026-10-16T04:04:47.018Z",
+  "route": "direct (COMMS_MODEL_GATEWAY not enabled)",
+  "requests": [
+    {
+      "model": "claude-haiku-4-5",
+      "status": 200,
+      "id": "claude-haiku-4-5-20251001",
+      "display_name": "Claude Haiku 4.5"
+    },
+    {
+      "model": "claude-sonnet-5",
+      "status": 200,
+      "id": "claude-sonnet-5",
+      "display_name": "Claude Sonnet 5"
+    }
+  ],
+  "no_model_generation": true
+}

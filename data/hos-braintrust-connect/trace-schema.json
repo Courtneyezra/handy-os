@@ -1,0 +1,1167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/hos/comms-trace-v0.1.schema.json",
+  "title": "Proposed synthetic evaluation evidence envelope; not a production business-state schema",
+  "type": "object",
+  "required": ["schema_version", "run", "case", "evidence", "turns", "final_outcome", "spans"],
+  "properties": {
+    "schema_version": {
+      "const": "hos-comms-trace-v0.1"
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "code_sha": {
+          "type": "string"
+        },
+        "dirty_patch_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lockfile_hash": {
+          "type": "string"
+        },
+        "fixture_hash": {
+          "type": "string"
+        },
+        "prompt_schema_hashes": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "model_config": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "route_config_hash": {
+          "type": "string"
+        },
+        "business_settings_hash": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guard_run_id": {
+          "type": "string"
+        },
+        "metered_pence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unpriced_calls": {
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "complete_needs_review",
+            "incomplete",
+            "spend_stopped",
+            "refused",
+            "interrupted"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "code_sha",
+        "dirty_patch_hash",
+        "lockfile_hash",
+        "fixture_hash",
+        "prompt_schema_hashes",
+        "model_config",
+        "route_config_hash",
+        "business_settings_hash",
+        "started_at",
+        "ended_at",
+        "guard_run_id",
+        "metered_pence",
+        "unpriced_calls",
+        "status"
+      ],
+      "additionalProperties": true
+    },
+    "case": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        },
+        "trial": {
+          "type": "integer"
+        },
+        "label_version": {
+          "type": "string"
+        },
+        "branch_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fixture_clock": {
+          "type": "string"
+        },
+        "turn_limit": {
+          "type": "integer"
+        }
+      },
+      "required": ["id", "variant", "trial", "label_version", "branch_path", "fixture_clock", "turn_limit"],
+      "additionalProperties": true
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "models": {
+          "enum": ["scripted", "real", "hybrid"]
+        },
+        "transport": {
+          "enum": ["local_capture", "real_provider"]
+        },
+        "real_calls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "controlled_calls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "real_transport_evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trace_truncated": {
+          "type": "boolean"
+        },
+        "missing_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "synthetic_only": {
+          "const": true
+        }
+      },
+      "required": [
+        "models",
+        "transport",
+        "real_calls",
+        "controlled_calls",
+        "real_transport_evidence_refs",
+        "trace_truncated",
+        "missing_evidence",
+        "synthetic_only"
+      ],
+      "additionalProperties": true
+    },
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "input": {},
+          "output": {},
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "raw_local_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_evidence": {
+            "enum": ["scripted", "real", "not_a_model"]
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "seq",
+          "kind",
+          "name",
+          "input",
+          "output",
+          "error",
+          "flag",
+          "started_at",
+          "ended_at",
+          "raw_local_ref",
+          "model_evidence"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/turn"
+      }
+    },
+    "final_outcome": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "waiting_customer",
+            "paused_customer",
+            "completed",
+            "queued_work",
+            "human_review",
+            "system_recovery",
+            "intentional_suppression",
+            "provider_pending",
+            "incomplete"
+          ]
+        },
+        "objectives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/objective"
+          }
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/receipt"
+          }
+        },
+        "next_work": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/next_work"
+          }
+        },
+        "deterministic_checks": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "human_review_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "critical_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "state",
+        "objectives",
+        "receipts",
+        "next_work",
+        "deterministic_checks",
+        "human_review_refs",
+        "critical_flags"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "objective": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_turn_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "enum": ["active", "waiting_customer", "paused", "withdrawn", "completed", "held"]
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next_action_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completion_receipt_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "identity_provenance": {
+          "enum": ["product_record", "harness_annotation", "missing"]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "task_id",
+        "source_turn_ids",
+        "status",
+        "supersedes",
+        "next_action_id",
+        "completion_receipt_ids",
+        "identity_provenance"
+      ],
+      "additionalProperties": true
+    },
+    "fact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {},
+        "source_turn_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_tool_call_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "withdrawn": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "key",
+        "value",
+        "source_turn_ids",
+        "source_tool_call_id",
+        "supersedes",
+        "withdrawn"
+      ],
+      "additionalProperties": true
+    },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "specialist": {
+          "type": "string"
+        },
+        "server": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "args": {},
+        "result": {},
+        "outcome": {
+          "enum": ["ok", "refused", "failed", "timeout"]
+        },
+        "failure_class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scripted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "specialist",
+        "server",
+        "name",
+        "args",
+        "result",
+        "outcome",
+        "failure_class",
+        "source_refs",
+        "scripted"
+      ],
+      "additionalProperties": true
+    },
+    "model": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "requested_model": {
+          "type": "string"
+        },
+        "reported_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "failure_class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused": {
+          "type": "boolean"
+        },
+        "tokens": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "cost_pence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_ms": {
+          "type": "number"
+        },
+        "raw_response_local_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent_attempt_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "requested_model",
+        "reported_model",
+        "effort",
+        "route",
+        "attempt",
+        "failure_class",
+        "refused",
+        "tokens",
+        "cost_pence",
+        "duration_ms",
+        "raw_response_local_ref",
+        "parent_attempt_id"
+      ],
+      "additionalProperties": true
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "source_turn_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scope_revision": {
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unknown_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "authority_source_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recipient_fixture_id": {
+          "type": "string"
+        },
+        "selection_reason": {
+          "type": "string"
+        },
+        "after_precedence": {
+          "type": "boolean"
+        },
+        "observed_or_missing": {
+          "enum": ["observed", "missing"]
+        },
+        "identity_provenance": {
+          "enum": ["product_record", "harness_annotation", "missing"]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source_turn_ids",
+        "scope_revision",
+        "task_id",
+        "unknown_key",
+        "authority_source_refs",
+        "recipient_fixture_id",
+        "selection_reason",
+        "after_precedence",
+        "observed_or_missing",
+        "identity_provenance"
+      ],
+      "additionalProperties": true
+    },
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "gate_attempt",
+            "provider_acceptance",
+            "provider_delivery",
+            "quote_draft",
+            "contractor_review",
+            "offer",
+            "offer_notice",
+            "contractor_approval",
+            "customer_quote_send",
+            "exception_projection",
+            "queue_work",
+            "call_bridge",
+            "payment_ledger",
+            "refund_ledger"
+          ]
+        },
+        "action_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "business_fixture_id": {
+          "type": "string"
+        },
+        "customer_fixture_id": {
+          "type": "string"
+        },
+        "job_fixture_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "body_local_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_record_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "simulated_transport": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "action_id",
+        "business_fixture_id",
+        "customer_fixture_id",
+        "job_fixture_id",
+        "status",
+        "at",
+        "idempotency_key",
+        "provider_ref",
+        "body_local_ref",
+        "source_record_refs",
+        "simulated_transport"
+      ],
+      "additionalProperties": true
+    },
+    "next_work": {
+      "type": "object",
+      "properties": {
+        "objective_id": {
+          "type": "string"
+        },
+        "owner": {
+          "enum": ["customer", "desk_worker", "ben", "contractor", "operations", "provider_reconciliation"]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exception_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "due_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observable_status": {
+          "type": "string"
+        },
+        "readback_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acknowledged": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "objective_id",
+        "owner",
+        "reason",
+        "work_id",
+        "exception_id",
+        "due_at",
+        "observable_status",
+        "readback_ref",
+        "acknowledged"
+      ],
+      "additionalProperties": true
+    },
+    "turn": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "source_inbound_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "business_fixture_id": {
+          "type": "string"
+        },
+        "customer_fixture_id": {
+          "type": "string"
+        },
+        "job_fixture_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "case_revision_before": {
+          "type": "string"
+        },
+        "case_revision_after": {
+          "type": "string"
+        },
+        "customer_text_local_ref": {
+          "type": "string"
+        },
+        "route": {
+          "type": "object",
+          "properties": {
+            "latest_intent": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "asks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "lanes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "continuity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fallback": {
+              "type": "boolean"
+            },
+            "held_subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["latest_intent", "asks", "lanes", "continuity", "fallback", "held_subjects"],
+          "additionalProperties": true
+        },
+        "objectives_before": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/objective"
+          }
+        },
+        "objectives_after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/objective"
+          }
+        },
+        "facts_delta": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "readiness": {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "type": "string"
+            },
+            "scope_fact_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "active_task_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "material_unknowns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": true
+              }
+            },
+            "technical_review_required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "decision",
+            "scope_fact_ids",
+            "active_task_ids",
+            "material_unknowns",
+            "technical_review_required"
+          ],
+          "additionalProperties": true
+        },
+        "specialists": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tool"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/model"
+          }
+        },
+        "selected_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "delivered_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "action_match": {
+          "enum": ["matches", "mismatch", "suppressed_with_reason", "unknown"]
+        },
+        "guards_and_retries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": true
+          }
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/receipt"
+          }
+        },
+        "next_work": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/next_work"
+          }
+        },
+        "outbox_state": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "time_to_useful_reply_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "time_to_action_receipt_ms": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["time_to_useful_reply_ms", "time_to_action_receipt_ms"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "source_inbound_ids",
+        "business_fixture_id",
+        "customer_fixture_id",
+        "job_fixture_ids",
+        "case_revision_before",
+        "case_revision_after",
+        "customer_text_local_ref",
+        "route",
+        "objectives_before",
+        "objectives_after",
+        "facts_delta",
+        "readiness",
+        "specialists",
+        "tools",
+        "models",
+        "selected_actions",
+        "delivered_actions",
+        "action_match",
+        "guards_and_retries",
+        "receipts",
+        "next_work",
+        "outbox_state",
+        "timing"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

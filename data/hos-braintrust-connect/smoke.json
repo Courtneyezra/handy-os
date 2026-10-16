@@ -1,0 +1,29 @@
+{
+  "schema_version": "hos-synthetic-publish-v1",
+  "origin": "handy-os-local-synthetic",
+  "dataset_sha256": "6574c4517b0db3b487b6a7ff00c23ccf50e429debbf4541e3bc4ce89330340a9",
+  "run_id": "connection-20261016-v1",
+  "kind": "smoke",
+  "run": {
+    "models": "scripted",
+    "transport": "local_capture",
+    "provider_calls": 0,
+    "cost_pence": 0,
+    "purpose": "Synthetic publisher write/read-back only; no product or quality claim"
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "output": {
+        "status": "synthetic_publisher_smoke",
+        "message": "This tests saved-record publishing only. No conversation executed."
+      },
+      "metadata": {
+        "synthetic_only": true,
+        "models": "scripted",
+        "transport": "local_capture",
+        "review_status": "awaiting_human_review"
+      }
+    }
+  ]
+}

@@ -117,3 +117,74 @@ report all-25 quality as passed until all 25 completed, outliers were reviewed a
 references are supplied or their exclusion is explicitly accepted.
 
 Tone cases 26–30 cover STOP, complaint, emergency, an expired WhatsApp window and account handoff. They process one inbound turn; case 29 advances the worker clock 25 hours after intake without reopening the window. Every delivered messaging response is retained in the observation and messages-<id>.json, including partial runs. These cases require human tone review, including intentional silence.
+
+## Synthetic branched comms baseline and Braintrust
+
+`pnpm evals:comms:baseline --only C01 --credentials /private/model.env` runs a small,
+explicit synthetic pilot through the existing intake, worker, model layer and quote services.
+The credential loader accepts only model keys and the existing gateway switch from a mode-0600
+file. It never loads database or channel credentials. Existing `beginGuard` and `guardedClient`
+own the shared lock, £20 rolling day limit, US$5/£3.90 run cap and attempt accounting. There are
+no cap/model/parallel overrides. The conservative pilot projection reserves 300p per case:
+8 turns × 6 calls × 5p plus 60p estimator/retry margin; this is an estimate, not a token bound.
+Consequently select one case per guarded pilot; a larger projected run is refused before execution.
+No paid media route is configured.
+
+The [candidate corpus](../../data/hos-braintrust-connect/dataset-draft.json) contains all 15
+branched cases and their explicit variants, with **draft/unreviewed** expectations. It is separate
+from the signed journeys. This pilot supports fresh WhatsApp text fixtures, sequential opening
+turns and up to eight customer turns. C04 media, C08/C09 multi-job seeds, C12 fault injection and
+C15 restart/ambiguous-delivery fixtures are explicitly unexecuted by this driver. Named variants,
+other channels and clock/control continuations remain untested. Unsupported product lanes keep
+their actual missing tools; this adds no Service/Diary tools or production behaviour.
+
+C01 has a narrow frozen reply bank driven by actual captured questions. A different case may use
+`--branch-plan path.json`, an object keyed by case ID, each value a list of
+`{ "afterCustomerTurn": 1, "branch": 0, "deliveredPattern": "full postcode" }`.
+`branch` is the zero-based candidate branch index. Matching is an explicit evaluator annotation,
+not proof of semantic quality; freeze/review the plan before running. It chooses only an unused
+listed reply. Unrecognised action, silence or exhausted bank stops incomplete for review, with
+no invented customer answer. Supplied opening turns are delivered in order through separate
+worker passes. No automatic customer model or AI judge is used.
+
+`eval-results/<run>/bundle.json` persists the entire transcript, case file, real tool/local span
+outputs, current quote versions, offers, public exceptions, outbound turn receipts, business queue
+and outbox after each turn. `calls.json` retains every metered provider response and final model
+result, including failures. Model/source/lockfile/branch hashes and route are pinned. Trace string
+truncation is flagged; missing stable objective identities, action matches and human ratings stay
+missing. Queue/outbox reads are business-wide and include synthetic seed plumbing: only linked
+rows can establish ownership. An internal hold alone never becomes a public handoff. Recipient,
+STOP and call failures are separate critical flags; subjective safety/claim/tool relevance requires
+human inspection of the saved evidence. Fake provider acceptance proves no handset delivery.
+Exit 1 means incomplete/review needed; 3 means spend refusal/stop. Neither means quality passed.
+
+Execution never contacts Braintrust, even if a key is present. After inspecting saved synthetic
+records, publish explicitly:
+
+```sh
+pnpm evals:braintrust:publish --publish-eval-only eval-results/<run>/bundle.json /private/braintrust.env
+```
+
+The minimal REST adapter fixes the intended EU host, project and organisation from the scout,
+checks read-only project access before writes, and refuses mismatch/denial. It creates only
+labelled synthetic datasets/experiments, never projects, production logs, remote evals or judges.
+The current [official API reference](https://www.braintrust.dev/docs/api-reference) and
+[official OpenAPI specification](https://github.com/braintrustdata/braintrust-openapi) define the
+request/response contract. REST keeps this explicit publisher small and avoids SDK project
+creation/global logger hooks. Saved span trees remain in the case output with their original
+local parent IDs; this slice does not claim native Braintrust child-span import.
+
+All 15 dataset rows retain candidate alternatives/forbidden outcomes, source hash and review status.
+Experiments link exact dataset version/record IDs. Human score fields stay absent. Stable row and
+experiment identities let a retry publish saved evidence without model calls; existing reviewed
+rows are never overwritten. Read-back compares inputs/expectations/outputs semantically, ignoring
+JSON object-key order, and records server-returned dataset/experiment URLs. A failed sync remains
+incomplete with local evidence retained. Auth/headers/secret values are removed from saved errors
+and uploads. Only the synthetic origin/schema/case allowlist and drama/`.invalid` contacts are
+accepted; there is no customer/staging export path.
+
+Use the [scorecard](../../data/hos-braintrust-connect/human-review-scorecard.md) and blank CSV for
+label review before rating outputs, then two independent whole-conversation reviews. C02/C04/C06/C07
+also need competent contractor sign-off. Critical flags veto acceptance separately from any
+platform average. The [connection report](../../data/hos-braintrust-connect/report.md) owns verified
+URLs, exact attempted baseline evidence, costs and per-case status. AI judging remains unimplemented.
