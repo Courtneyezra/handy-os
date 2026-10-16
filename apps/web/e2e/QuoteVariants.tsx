@@ -298,10 +298,8 @@ const css = `
 .q-stamp{position:absolute;top:70px;z-index:5;padding:6px 14px;border-radius:10px;border:3px solid;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;pointer-events:none}
 .q-stamp.ok{left:20px;color:#4ade80;border-color:#4ade80;transform:rotate(-12deg)}
 .q-stamp.unsure{right:20px;color:var(--amber-400);border-color:var(--amber-400);transform:rotate(12deg)}
-.q-strip.q-taps .q-strack{overflow-x:hidden;scroll-snap-type:none;gap:8px;height:auto}
-.q-strip.q-taps .q-strack::after{content:"";flex:none;width:44%}
-.q-strip.q-taps{height:auto!important;background:none;border-radius:0;overflow:visible}
-.q-strip.q-taps .q-sslide{width:56%;height:auto;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:var(--slate-800)}
+.q-strip.q-taps .q-strack{overflow-x:hidden;scroll-snap-type:none}
+.q-strip.q-taps{height:clamp(170px,24dvh,340px)!important;width:auto;align-self:center;aspect-ratio:3/4;border-radius:16px}
 .q-strip.q-taps .q-sdots{display:none}
 .q-tapzone{position:absolute;top:0;bottom:0;width:50%;z-index:1;border:0;padding:0;background:none;cursor:pointer}
 .q-tapzone.left{left:0}.q-tapzone.right{right:0}

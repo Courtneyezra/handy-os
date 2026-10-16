@@ -40,13 +40,12 @@ offer and the quote lines) shows the **whole photo** (`object-fit: contain`) ove
 copy of itself filling the frame. Nothing is cropped and the strip keeps its size; full screen shows
 it large. Photo marks must be positioned against the image box, not the frame.
 
-**A portrait slider on the quote lines (founder, 16 Oct 2026).** Customers' photos are mostly
-portrait, so the line page shows them as portrait cards (3:4, 56% of the width, about 190 by 253 on
-an iPhone) with the next card peeking at the right, so it is plain there are more. Tap the right or
-left half to move; bars across the top and "1 / 4" show where he is; full screen per card. A
-landscape photo sits whole in its card over the blurred fill. The trade-off: on lines with three
-assumptions the middle of the page scrolls a little (the time, materials and decision buttons stay
-pinned at the bottom).
+**One portrait photo at a time on the quote lines (founder, 16 Oct 2026).** Customers' photos are
+mostly portrait, so the line page shows a single photo in a portrait frame (3:4), centred, sized by
+the screen's height (`clamp(170px, 24dvh, 340px)`: about 146 by 195 on an iPhone 13 mini height,
+larger on taller phones) so the page still fits. Tap the right or left half to move; bars across
+the top and "1 / 4" show where he is; full screen for detail. A landscape photo sits whole in the
+frame over the blurred fill.
 
 ## 2. Work tab
 
