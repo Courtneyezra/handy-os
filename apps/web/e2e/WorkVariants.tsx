@@ -68,6 +68,10 @@ export const css = `
 .w-menu{display:flex;flex-direction:column;gap:6px}
 .w-menu a{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;border-radius:var(--radius-inset);background:var(--slate-900);color:var(--white);font-weight:700;text-decoration:none}
 .w-menu svg{color:var(--amber-400)}
+.w-toast{display:flex;align-items:center;gap:8px;margin:0 14px 8px;padding:10px 12px;border-radius:12px;background:var(--good-bg);color:var(--good);font-size:14px;font-weight:700;animation:w-in .3s ease-out both}
+.w-toast svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@keyframes w-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.w-toast{animation:none}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;
 
@@ -227,6 +231,14 @@ export function WorkVariants() {
         </button>
         <h1>My work</h1>
       </header>
+      {new URLSearchParams(window.location.search).get('sent') === '1' && (
+        <p className="w-toast" role="status">
+          <Icon>
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </Icon>
+          Quote sent to Alex · now under With the customer
+        </p>
+      )}
       <p className="w-glance">
         {needYou ? (
           <>

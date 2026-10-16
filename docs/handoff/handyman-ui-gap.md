@@ -108,6 +108,15 @@ supplied; a two-day job. Walking them found and fixed three rules the real build
 | Last page with unsure lines: the drafted message, Send message                                                                                              | none                                                                          | **Backend**: the ask template and its send (see Conversation)                                                                                                                                                                    |
 | Flag: something they asked for is not on the quote, "+ Add it" / "Leave it out"                                                                             | none                                                                          | **Backend**: requests read from the thread and matched to lines                                                                                                                                                                  |
 
+**Send quote (founder, 16 Oct 2026).** Tapping Send quote plays a short confirmation, then takes him
+home: the screen goes dark, an amber circle pops in with a paper plane that flies off up and to the
+right, a tick draws in its place, "Quote sent to Alex" and "About £63 for you once Alex books. We'll
+tell you." rise in, with "Back to my work". After about three seconds (or on the button) he lands
+on the Work tab, which shows a green note "Quote sent to Alex · now under With the customer" and the
+job in that group. When a time is outside his steps it reads "Sent to Ben to check" instead. Reduced
+motion: no animation, same words. **UI** over `handymanQuoteDecision`; the Work tab's note is the
+result of that call.
+
 ## 5. Conversation
 
 | Prototype                                                                                                                             | Real today (`HandymanThreadView`)                                                | Work                                                                                                                           |

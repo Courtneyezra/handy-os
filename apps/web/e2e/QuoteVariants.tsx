@@ -627,6 +627,21 @@ const css = `
 .q-event.warn{color:var(--amber-400)}
 .q-guarantee{display:flex;align-items:center;gap:6px;padding-left:2px;font-size:12px;font-weight:700;color:var(--good-bg)}
 .q-guarantee svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.q-sent{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:var(--slate-900);animation:q-sentbg .35s ease-out both}
+.q-sentdoc{width:96px;height:96px;border-radius:50%;background:var(--amber-400);color:var(--slate-900);display:flex;align-items:center;justify-content:center;animation:q-pop .4s .1s cubic-bezier(.2,1.4,.4,1) both}
+.q-sentdoc{position:relative}
+.q-senttick{position:absolute;inset:0;margin:auto;stroke-dasharray:60;stroke-dashoffset:60;animation:q-draw .35s 1.45s ease-out forwards!important}
+@keyframes q-draw{to{stroke-dashoffset:0}}
+.q-sentdoc svg{width:52px;height:52px;fill:none;stroke:currentColor;stroke-width:4;stroke-linejoin:round;stroke-linecap:round;animation:q-fly .9s .6s ease-in both}
+.q-senth{font-size:26px;font-weight:800;animation:q-up .4s .45s ease-out both}
+.q-sents{max-width:280px;font-size:15px;color:var(--slate-300);animation:q-up .4s .55s ease-out both}
+.q-sentback{margin-top:10px;min-height:52px;padding:0 24px;border-radius:999px;border:1px solid var(--slate-500);background:none;color:var(--white);font:inherit;font-size:16px;font-weight:700;cursor:pointer;animation:q-up .4s .7s ease-out both}
+.q-sentback:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
+@keyframes q-sentbg{from{opacity:0}to{opacity:1}}
+@keyframes q-pop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+@keyframes q-fly{0%{transform:none}35%{transform:translate(-4px,4px)}100%{transform:translate(70px,-70px) rotate(8deg);opacity:0}}
+@keyframes q-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.q-sent,.q-sent *{animation:none!important}}
 .q-xbtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--slate-700);color:var(--white);cursor:pointer}
 .q-xbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .q-xbtn:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
@@ -714,12 +729,12 @@ function Head({ pay, busy, delta, job }: { pay: number; busy: boolean; delta: nu
   );
 }
 
-function Foot({ lines, pay }: { lines: Line[]; pay?: ReactNode }) {
+function Foot({ lines, pay, onSend }: { lines: Line[]; pay?: ReactNode; onSend?: (toBen: boolean) => void }) {
   const ben = lines.some(toBen);
   return (
     <div className="q-foot q-split">
       {pay}
-      <Button variant="amber" size="lg">
+      <Button variant="amber" size="lg" onClick={() => onSend?.(ben)}>
         {ben ? 'Send to Ben first' : 'Send quote'}
       </Button>
     </div>
@@ -920,6 +935,37 @@ function FullView({ items, start, close }: { items: Media[]; start: number; clos
       <p style={{ margin: 0, padding: '8px 16px 16px', fontSize: 14, color: 'var(--slate-300)' }}>
         {items[at]?.alt}
       </p>
+    </div>
+  );
+}
+
+const WORK_URL = '/__variants?s=work&sent=1';
+/** After Send quote: the quote flies off, then he is back on his Work tab. */
+function QuoteSent({ to, pay }: { to: 'alex' | 'ben'; pay: number }) {
+  useEffect(() => {
+    const t = setTimeout(() => location.assign(WORK_URL), 2800);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="q-sent" role="status" aria-live="polite">
+      <span className="q-sentdoc" aria-hidden="true">
+        <svg viewBox="0 0 64 64">
+          <path d="M8 30L56 8 44 56 32 38z" />
+          <path d="M32 38L56 8" />
+        </svg>
+        <svg className="q-senttick" viewBox="0 0 64 64">
+          <path d="M18 33l9 9 19-20" />
+        </svg>
+      </span>
+      <b className="q-senth">{to === 'alex' ? 'Quote sent to Alex' : 'Sent to Ben to check'}</b>
+      <span className="q-sents">
+        {to === 'alex'
+          ? `About ${pounds(pay)} for you once Alex books. We'll tell you.`
+          : 'A time is outside your steps. Ben looks first, then it goes to Alex.'}
+      </span>
+      <button className="q-sentback" autoFocus onClick={() => location.assign(WORK_URL)}>
+        Back to my work
+      </button>
     </div>
   );
 }
@@ -2042,6 +2088,7 @@ function B({ full }: { full?: boolean }) {
   const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') !== '0');
   const [focus, setFocus] = useState<{ key: string; i: number; n: number } | null>(null);
   const [fixFor, setFixFor] = useState<string | null>(null);
+  const [sentQuote, setSentQuote] = useState<'alex' | 'ben' | null>(null);
   const [allChecks, setAllChecks] = useState<string | null>(null);
   // Lean: the line card is swiped to decide, Tinder-style. Right is Looks right, left is Not sure.
   const [dx, setDx] = useState(0);
@@ -2128,6 +2175,7 @@ function B({ full }: { full?: boolean }) {
       : {};
   return (
     <div className={`q-phone${full ? ' q-full' : ''}`}>
+      {sentQuote && <QuoteSent to={sentQuote} pay={pay} />}
       <div className={`q-topbar${lean ? ' q-topbar-lean' : ''}`}>
         {lean ? (
           <span className="q-whorow">
@@ -2753,7 +2801,7 @@ function B({ full }: { full?: boolean }) {
           )}
         </div>
       ) : at >= last ? (
-        <Foot lines={lines} />
+        <Foot lines={lines} onSend={(b) => setSentQuote(b ? 'ben' : 'alex')} />
       ) : lean ? (
         <div className="q-foot q-roundbar">
           <button
