@@ -7,7 +7,12 @@
 import type { AssignedJobCard, HandymanWorkView, JobStage, OfferCard } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { offerClockAt, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
-import { loadCurrentQuoteVersions, loadPricingSettings } from '@handy-os/quoting';
+import {
+  loadCurrentQuoteVersions,
+  listHeldQuoteVersions,
+  quoteLinkWasSent,
+  loadPricingSettings,
+} from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
@@ -136,13 +141,26 @@ export async function handymanWork(
       const stage = records.get(jobId)?.card.stage;
       return stage !== undefined && LIST_OF[stage] === 'toApprove';
     });
+  const preBooking = held
+    .map((assignment) => assignment.jobId)
+    .filter((jobId) => {
+      const stage = records.get(jobId)?.card.stage;
+      return stage !== undefined && ['enquiry', 'scoping', 'quoted'].includes(stage);
+    });
   const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 
   const { settings } = open.length ? await loadPricingSettings(scope) : { settings: null };
-  const versions = await loadCurrentQuoteVersions(
-    scope,
-    open.map((offer) => offer.jobId),
-  );
+  const versions = await loadCurrentQuoteVersions(scope, [
+    ...open.map((offer) => offer.jobId),
+    ...preBooking,
+  ]);
+  const heldJobs = new Set((await listHeldQuoteVersions(scope)).map((version) => version.jobId));
+  const sentVersions = new Set<string>();
+  for (const jobId of preBooking) {
+    const version = versions.get(jobId);
+    if (version?.status === 'approved' && (await quoteLinkWasSent(scope, version.id)))
+      sentVersions.add(version.id);
+  }
   const view: HandymanWorkView = {
     offers: [],
     toApprove: [],
@@ -150,6 +168,7 @@ export async function handymanWork(
     booked: [],
     verifying: [],
     completed: [],
+    withDesk: [],
   };
   for (const offer of open) {
     const record = records.get(offer.jobId);
@@ -193,11 +212,24 @@ export async function handymanWork(
   const bookingByJob = new Map(confirmed.map((booking) => [booking.jobId, booking]));
   for (const assignment of held) {
     const record = records.get(assignment.jobId);
-    const list = record && LIST_OF[record.card.stage];
-    if (!record || !list || (list === 'toApprove' && !drafted.has(assignment.jobId))) continue;
+    let list: 'toApprove' | 'quoted' | 'booked' | 'completed' | 'withDesk' | undefined =
+      record && LIST_OF[record.card.stage];
+    if (!record || !list) continue;
+    const version = versions.get(assignment.jobId);
+    let quoteAttention: AssignedJobCard['quoteAttention'];
+    if (preBooking.includes(assignment.jobId)) {
+      if (heldJobs.has(assignment.jobId)) {
+        list = 'withDesk';
+        quoteAttention = 'held';
+      } else if (version?.status === 'approved') {
+        list = sentVersions.has(version.id) ? 'quoted' : 'withDesk';
+        if (list === 'withDesk') quoteAttention = 'approved_not_sent';
+      } else if (list === 'toApprove' && !drafted.has(assignment.jobId)) continue;
+    }
     const card: AssignedJobCard = {
       ...record.card,
       customerName: record.customerName,
+      ...(quoteAttention ? { quoteAttention } : {}),
       assignedAt: assignment.assignedAt.toISOString(),
       pay: pay.get(assignment.jobId),
       ...(bookingByJob.has(assignment.jobId)

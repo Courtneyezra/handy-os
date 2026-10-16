@@ -32,7 +32,7 @@ function withoutBlocked(body: string, explanations: readonly string[]): string {
   return next.replace(/\s+/g, ' ').trim();
 }
 
-export function JobMessages({ jobId }: { jobId: string }) {
+export function JobMessages({ jobId, embedded = false }: { jobId: string; embedded?: boolean }) {
   const fromInbox = new URLSearchParams(useSearch()).get('from') === 'messages';
   const thread = useRoute('handymanThread', { jobId });
   const send = usePost('handymanMessage', { jobId }, ['handymanThread', 'handymanInbox']);
@@ -51,7 +51,7 @@ export function JobMessages({ jobId }: { jobId: string }) {
   if (thread.isError)
     return (
       <div className="hs-stack">
-        {back}
+        {!embedded && back}
         {refusalOf(thread.error) === 'not_found' ? (
           <p>This job has no message thread, or it is not yours.</p>
         ) : (
@@ -86,11 +86,13 @@ export function JobMessages({ jobId }: { jobId: string }) {
 
   return (
     <div className="hs-stack">
-      {back}
-      <header className="hs-stack">
-        <h1 className="hs-big">Messages</h1>
-        <p>{view.customerName}</p>
-      </header>
+      {!embedded && back}
+      {!embedded && (
+        <header className="hs-stack">
+          <h1 className="hs-big">Messages</h1>
+          <p>{view.customerName}</p>
+        </header>
+      )}
       <Card>
         <p>{view.banner}</p>
       </Card>

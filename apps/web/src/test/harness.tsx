@@ -76,7 +76,7 @@ export function fakeApi(answers: Answers): { fetch: typeof fetch; calls: Call[] 
       headers: { ...(init?.headers as Record<string, string>) },
       ...(raw === undefined ? {} : { body: raw }),
     });
-    const found = answers[method === 'GET' ? path : `${method} ${path}`] ?? answers[path];
+    const found = await (answers[method === 'GET' ? path : `${method} ${path}`] ?? answers[path]);
     if (found instanceof Response) return found.clone();
     // A PUT is the signed upload, not an API route. An unlisted one succeeds empty.
     if (found === undefined && method === 'PUT') return new Response(null, { status: 204 });

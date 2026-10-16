@@ -19,6 +19,10 @@ const review = async () => {
 const linePage = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
 };
+const sendQuote = async () => {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send quote' })).toBeEnabled());
+  await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+};
 const materials = async () => {
   await userEvent.click(
     await screen.findByRole('button', { name: 'Edit materials for Replace the tap cartridge' }),
@@ -36,7 +40,9 @@ describe('checking a quote', () => {
       },
     });
     await linePage();
-    expect(screen.getByText('The isolation valve works')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Assumptions' })).getByText('The isolation valve works'),
+    ).toBeInTheDocument();
     await review();
     expect(screen.getByRole('region', { name: 'Not included' })).toHaveTextContent('A new tap');
   });
@@ -64,7 +70,7 @@ describe('checking a quote', () => {
     expect(screen.queryByRole('region', { name: 'Not included' })).not.toBeInTheDocument();
   });
 
-  it('returns the visible track to the first line when sending refreshes the version', async () => {
+  it('keeps the confirmed send outcome when sending refreshes the version', async () => {
     const quote = handymanQuote(JOB);
     const answers = {
       ...ME,
@@ -86,12 +92,9 @@ describe('checking a quote', () => {
         { jobId: JOB },
       ),
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
-    await waitFor(() => expect(track.scrollLeft).toBe(0));
-    expect(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' })).toHaveAttribute(
-      'aria-current',
-      'step',
-    );
+    await sendQuote();
+    expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send quote' })).not.toBeInTheDocument();
   });
 
   it('removes a line through the existing decision route, and can undo before sending', async () => {
@@ -124,7 +127,7 @@ describe('checking a quote', () => {
       screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
     );
     await review();
-    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+    await sendQuote();
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     expect(
       calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`)?.body,
@@ -166,7 +169,7 @@ describe('checking a quote', () => {
     await linePage();
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 1h' })).toBeInTheDocument();
     await review();
-    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+    await sendQuote();
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     expect(
       calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`)?.body,
@@ -202,7 +205,7 @@ describe('checking a quote', () => {
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
     await review();
-    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+    await sendQuote();
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
     const posted = calls.find((call) => call.method === 'POST');
     expect(posted?.path).toBe(`/v1/jobs/${JOB}/quote`);
@@ -230,7 +233,7 @@ describe('checking a quote', () => {
     expect(
       await screen.findByText('Sent to Ben to check. The customer does not have it yet.'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Ben will check this time.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sent to Ben to check' })).toBeInTheDocument();
     const posted = calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`);
     expect(posted?.body).toEqual({
       versionId: quote.versionId,
@@ -246,6 +249,7 @@ describe('checking a quote', () => {
         ...ME,
         ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
         ...answer('handymanQuote', quote, { jobId: JOB }),
+        ...answer('handymanQuotePreview', { payPence: 7950, needsBen: false }, { jobId: JOB }),
         ...answer(
           'handymanQuoteDecision',
           { status: 'approved', payPence: 7950, sent: true },
@@ -284,17 +288,20 @@ describe('checking a quote', () => {
     const file = new File([Uint8Array.from([1, 2, 3, 4])], 'receipt.jpg', { type: 'image/jpeg' });
     await userEvent.upload(screen.getByLabelText('Receipt photo'), file);
     await userEvent.click(screen.getByRole('button', { name: 'Add the receipt' }));
-    expect(await screen.findByText('Shop tape × 2 · £4.50 each · £9.00 receipt photo')).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('dialog', { name: 'Materials' })).findByText(
+        'Shop tape × 2 · £4.50 each · £9.00 receipt photo',
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(
-      screen.getByRole('button', { name: 'Edit materials for Replace the tap cartridge' }),
-    ).toHaveTextContent('£4.50 each · £9.00');
+      screen.getByRole('button', { name: 'Shop tape × 2 · £4.50 each · £9.00 receipt photo' }),
+    ).toBeInTheDocument();
     await review();
     expect(screen.getByLabelText('Your quote')).toHaveTextContent('£4.50 each · £9.00');
-    await userEvent.click(screen.getByRole('button', { name: 'Send quote' }));
+    await sendQuote();
     expect(await screen.findByText('Approved. The customer has the link.')).toBeInTheDocument();
-    await linePage();
-    expect(screen.getByRole('region', { name: /Line 1 of 1/ })).toHaveTextContent('£4.50 each · £9.00');
+    expect(screen.queryByRole('button', { name: 'More time' })).not.toBeInTheDocument();
     const posted = calls.find((call) => call.method === 'POST' && call.path.endsWith('/quote'));
     expect(posted?.body).toEqual({
       versionId: quote.versionId,
@@ -314,7 +321,7 @@ describe('checking a quote', () => {
         },
       ],
     });
-    await userEvent.click(screen.getByRole('link', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to my work' }));
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(path()).toBe('/work');
   });
@@ -397,7 +404,7 @@ describe('checking a quote', () => {
     expect(await screen.findByText('Goes to Ben.')).toBeInTheDocument();
     await review();
     expect(screen.getByText(/It goes to Ben first/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Ben first' })).toBeInTheDocument();
   });
 
   it('keeps the receipt fields reachable once the disclosure is open', async () => {
@@ -412,5 +419,142 @@ describe('checking a quote', () => {
     await userEvent.click(summary);
     expect(disclosure).toHaveAttribute('open');
     expect(screen.getByLabelText('What you paid for each, in pounds')).toBeInTheDocument();
+  });
+  it('keeps Other fix unsent until the handyman resolves that line', async () => {
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /^The fix:/ }));
+    const picker = screen.getByRole('dialog', { name: 'Which fix?' });
+    expect(within(picker).getByText('Current draft')).toBeInTheDocument();
+    await userEvent.click(within(picker).getByRole('button', { name: 'Other fix' }));
+    expect(screen.getByRole('region', { name: 'Needs more information' })).toHaveTextContent(
+      'A different fix',
+    );
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeDisabled();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await linePage();
+    await userEvent.click(screen.getByRole('button', { name: 'Looks right: Replace the tap cartridge' }));
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeEnabled();
+  });
+
+  it('caps long assumptions and shows every note on request without inventing photo evidence', async () => {
+    const quote = handymanQuote(JOB);
+    quote.lines[0]!.assumptions = ['First check', 'Second check', 'Third check', 'Fourth check'];
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }) },
+    });
+    await screen.findByRole('button', { name: 'First check. Check assumption' });
+    expect(screen.queryByRole('button', { name: 'Third check. Check assumption' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '+2 more' }));
+    expect(
+      within(screen.getByRole('dialog', { name: 'Assumptions to check' })).getByText('Fourth check'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/guarantee|Show the photo of it/)).not.toBeInTheDocument();
+  });
+
+  it('does not celebrate or permit another decision while send is pending, then returns to Work', async () => {
+    let finish!: (result: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const { calls, path } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
+        ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+        [`POST /v1/jobs/${JOB}/quote`]: pending,
+      },
+    });
+    await linePage();
+    await review();
+    await sendQuote();
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'Quote decision' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
+    expect(screen.getByRole('button', { name: 'More time' })).toBeDisabled();
+    finish({ status: 'approved', payPence: 7500, sent: true });
+    expect(await screen.findByRole('heading', { name: 'Quote sent to the customer' })).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    await waitFor(() => expect(path()).toBe('/work'), { timeout: 5000 });
+    expect(screen.getByRole('status')).toHaveTextContent('Quote sent to the customer');
+  });
+
+  it('keeps a refused send editable and makes delivery failure distinct from send success', async () => {
+    const answers = {
+      ...ME,
+      ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
+      [`POST /v1/jobs/${JOB}/quote`]: refusal(500, 'internal'),
+    };
+    const { path } = renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await linePage();
+    await review();
+    await sendQuote();
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not confirm that change');
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeEnabled();
+    Object.assign(
+      answers,
+      answer('handymanQuoteDecision', { status: 'approved', payPence: 7500, sent: false }, { jobId: JOB }),
+    );
+    await sendQuote();
+    expect(
+      await screen.findByRole('heading', { name: 'Approved · customer link not sent' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The link could not be sent');
+    expect(screen.queryByRole('heading', { name: 'Quote sent to the customer' })).not.toBeInTheDocument();
+    expect(path()).toBe(`/jobs/${JOB}/quote`);
+  });
+  it('uses a counter for seven long lines and day words for a two-day line', async () => {
+    const quote = handymanQuote(JOB);
+    const base = quote.lines[0]!;
+    quote.lines = Array.from({ length: 7 }, (_, i) => ({
+      ...base,
+      lineKey: `line_${i + 1}`,
+      description: `Long synthetic task ${i + 1}`,
+      minutes: 960,
+      aiMinutes: 960,
+      stepMinutes: 240,
+      allowedLowMinutes: 720,
+      allowedHighMinutes: 1200,
+    }));
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }) },
+    });
+    expect(await screen.findByText('1 / 7')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Long synthetic task 1: 16h' })).toHaveTextContent('2 days');
+    await userEvent.click(screen.getByRole('button', { name: 'Looks right: Long synthetic task 1' }));
+    expect(screen.getByText('2 / 7')).toBeInTheDocument();
+    await review();
+    expect(screen.getByRole('navigation', { name: 'Quote pages' })).toHaveTextContent('Quote');
+  });
+  it('can reload delivery truth after an unconfirmed reply without sending the quote again', async () => {
+    const quote = handymanQuote(JOB);
+    const answers = {
+      ...ME,
+      ...answer('handymanQuote', quote, { jobId: JOB }),
+      [`POST /v1/jobs/${JOB}/quote`]: refusal(500, 'internal'),
+    };
+    const { calls } = renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await linePage();
+    await review();
+    await sendQuote();
+    await screen.findByRole('alert');
+    Object.assign(
+      answers,
+      answer(
+        'handymanQuote',
+        { ...quote, editable: false, status: 'approved', linkSent: true },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Reload quote status' }));
+    expect(await screen.findByText('This quote has gone to the customer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send quote' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 });

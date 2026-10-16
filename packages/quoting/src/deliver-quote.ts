@@ -8,8 +8,8 @@
  * here does not undo the approval.
  */
 import { quoteLinkPath, systemActor } from '@handy-os/contracts';
-import { sendMessage, type Providers } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { sendMessage, sendStatuses, type Providers } from '@handy-os/comms';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
@@ -123,4 +123,14 @@ export async function deliverApprovedQuote(
   } catch {
     return false;
   }
+}
+
+/** Delivery truth for the current quote version, read through the outbound gate's own record. */
+export async function quoteLinkWasSent(scope: BusinessScope, versionId: string): Promise<boolean> {
+  const statuses = await sendStatuses(scope, [
+    `quote.link:${versionId}`,
+    `quote.link:${versionId}:template`,
+    `quote.link:${versionId}:email`,
+  ]);
+  return statuses.some((status) => status === 'sent' || status === 'delivered');
 }

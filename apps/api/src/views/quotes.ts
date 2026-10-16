@@ -8,7 +8,13 @@
 import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
-import { payOf, loadPricingSettings, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
+import {
+  payOf,
+  quoteLinkWasSent,
+  loadPricingSettings,
+  loadQuoteForJob,
+  loadQuoteVersion,
+} from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DraftQuoteSource } from './handyman';
 
@@ -76,6 +82,7 @@ export async function quoteForHandyman(
     status: current.status,
     editable: current.status === 'draft',
     pendingDecision: quote.held !== null,
+    linkSent: current.status === 'approved' && (await quoteLinkWasSent(scope, current.id)),
     payPence: payOf(current, settings.handymanLabourSharePercent),
     maxSteps: settings.handymanMaxSteps,
     lines: current.lines.map((line) => {

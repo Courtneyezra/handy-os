@@ -1,4 +1,5 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
+import { seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -63,6 +64,12 @@ const payments = {
   },
 };
 const providers = createFakeProviders();
+const photos = memoryObjectStore();
+await seedQuoteReviewFixtures(database.db, business, {
+  offeredJobId: dashboard.jobs.doors,
+  draftJobId: draft.jobId,
+  photos,
+});
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
 const photos = memoryObjectStore();

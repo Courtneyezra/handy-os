@@ -1791,7 +1791,16 @@ describe('the handyman’s quote', () => {
     const result = await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId });
     expect(result).toEqual({ status: 'approved', payPence: 8_800, sent: false });
     const quote = await read('handymanQuote', { as: 'handyman', jobId });
-    expect(quote).toMatchObject({ versionId, status: 'approved', editable: false, payPence: 8_800 });
+    expect(quote).toMatchObject({
+      versionId,
+      status: 'approved',
+      editable: false,
+      payPence: 8_800,
+      linkSent: false,
+    });
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.withDesk?.find((card) => card.jobId === jobId)?.quoteAttention).toBe('approved_not_sent');
+    expect([...work.quoted, ...work.toApprove].some((card) => card.jobId === jobId)).toBe(false);
     expect(JSON.stringify(result)).not.toMatch(PRICE_LEAK);
   });
 
@@ -1808,6 +1817,18 @@ describe('the handyman’s quote', () => {
       },
     );
     expect(result).toMatchObject({ status: 'approved', sent: true });
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.quoted.some((card) => card.jobId === jobId)).toBe(true);
+    expect(work.toApprove.some((card) => card.jobId === jobId)).toBe(false);
+    expect(work.withDesk?.some((card) => card.jobId === jobId)).toBe(false);
+    expect(await read('handymanQuote', { as: 'handyman', jobId })).toMatchObject({ linkSent: true });
+    const repeat = await ask(pathOf('handymanQuoteDecision', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId },
+      deliver: { providers },
+    });
+    expect(repeat.status).toBe(400);
     expect(providers.messaging.sent).toHaveLength(1);
     expect(providers.email.sent).toHaveLength(0);
     const [link] = await withBusiness(t.db, seeded.first, (scope) =>
@@ -1851,6 +1872,9 @@ describe('the handyman’s quote', () => {
       { as: 'handyman', jobId: heldJob },
     );
     expect(held).toMatchObject({ status: 'held', sent: false });
+    const heldWork = await read('handymanWork', { as: 'handyman' });
+    expect(heldWork.withDesk?.find((card) => card.jobId === heldJob)?.quoteAttention).toBe('held');
+    expect(heldWork.toApprove.some((card) => card.jobId === heldJob)).toBe(false);
     const unknown = await ask(pathOf('handymanQuoteDecision', heldJob), {
       as: 'handyman',
       method: 'POST',
