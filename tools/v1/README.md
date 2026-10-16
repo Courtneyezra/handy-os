@@ -171,8 +171,9 @@ labelled synthetic datasets/experiments, never projects, production logs, remote
 The current [official API reference](https://www.braintrust.dev/docs/api-reference) and
 [official OpenAPI specification](https://github.com/braintrustdata/braintrust-openapi) define the
 request/response contract. REST keeps this explicit publisher small and avoids SDK project
-creation/global logger hooks. Saved span trees remain in the case output with their original
-local parent IDs; this slice does not claim native Braintrust child-span import.
+creation/global logger hooks. This baseline publisher retains saved span trees in the case output
+with their original local parent IDs. For native child spans in a separate presentation, use the
+[saved C01 readable publisher](#readable-presentation-of-the-saved-c01-pilot).
 
 All 15 dataset rows retain candidate alternatives/forbidden outcomes, source hash and review status.
 Experiments link exact dataset version/record IDs. Human score fields stay absent. Stable row and
