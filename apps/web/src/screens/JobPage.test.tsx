@@ -4,7 +4,7 @@ import type { JobSheet } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assigned, handymanQuote, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
@@ -12,6 +12,8 @@ const ME = answer('me', meAs('contractor', 'Test Handyman'));
 const OFFER = offerCard(1, { job: job(1, { title: 'Hang three internal doors' }), payPence: 9600 });
 const JOB = OFFER.job.jobId;
 const at = `/jobs/${JOB}`;
+
+beforeEach(() => localStorage.clear());
 
 const work = (over: Record<string, unknown> = {}) =>
   answer('handymanWork', { offers: [OFFER], toApprove: [], quoted: [], booked: [], ...over });
@@ -296,7 +298,7 @@ describe('the job page, with an open offer', () => {
     expect(accepted).toHaveTextContent('Hang three internal doors');
     expect(accepted).toHaveTextContent('Next: check the quote');
     expect(within(accepted).queryByRole('button')).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }, { timeout: 5_000 }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
@@ -432,7 +434,7 @@ describe('the job page, once the job is his', () => {
         ...answer('jobSheet', sheet(), { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }, { timeout: 5_000 }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
@@ -471,7 +473,7 @@ describe('the job page, once the job is his', () => {
       at: `${at}/quote`,
       answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }, { timeout: 5_000 }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 });

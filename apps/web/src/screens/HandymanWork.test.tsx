@@ -342,4 +342,27 @@ describe('the handyman’s work', () => {
     ).toBeInTheDocument();
     cleanup();
   });
+  it('keeps held and undelivered quotes with Handy without counting them as needing the handyman', async () => {
+    renderApp({
+      at: '/work',
+      answers: {
+        ...ME,
+        ...work({
+          withDesk: [
+            assigned(8, { title: 'Synthetic held quote', quoteAttention: 'held' }),
+            assigned(9, { title: 'Synthetic undelivered quote', quoteAttention: 'approved_not_sent' }),
+          ],
+        }),
+      },
+    });
+    const group = await screen.findByRole('region', { name: 'With Handy' });
+    expect(group).toHaveTextContent('Ben is checking a change. The customer does not have it yet.');
+    expect(group).toHaveTextContent('Approved · customer link not sent. Handy needs to send the link.');
+    expect(
+      within(group)
+        .getAllByRole('link')
+        .every((link) => link.getAttribute('href')?.endsWith('/quote')),
+    ).toBe(true);
+    expect(screen.getByText('No offers waiting.')).toBeInTheDocument();
+  });
 });

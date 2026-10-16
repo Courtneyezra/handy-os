@@ -5,7 +5,10 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
-  check, jobs with the customer, booked jobs, done work being checked before payment, and finished work.
+  check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
+  and finished work. Approved current quotes appear **With the customer** only after a recorded outbound
+  send, even while the job remains in scoping. Held changes and approved quotes whose link has not
+  been sent appear **With Handy**, open quote review, and do not count as needing the handyman.
   The glance line combines the open-offer and quote-check count with a job booked today, when present,
   even when nothing needs his response. Today uses actual booked days in UK time, including later days
   of a multi-day booking without treating gaps as booked days. Booked cards are ordered by first booked
@@ -15,7 +18,7 @@ tracker and the web form:
   and the time left in words (or when the paused clock resumes). Assigned cards identify returned
   material costs separately; customer-waiting and booked cards show approved pay when available,
   and booked, verifying and finished cards show owed and paid amounts. No customer price or drive-time
-  estimate is shown on Work cards. Every card opens the **job page**
+  estimate is shown on Work cards. Other cards open the **job page**
   (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
   available. Acceptance succeeds before the success animation and transition to quote check.
@@ -24,19 +27,32 @@ tracker and the web form:
   2.6-second confirmation before the existing quote check on the same job route.
   On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
   unit cost and line total when the quantity is known; materials without a cost have no money figure.
-  On the quote check he pages through one line at a time using tappable dots, adjusts time,
-  and changes materials in a modal sheet,
-  and reviews his quote document with live pay before sending it; removal and undo preserve
-  the edited line and its position. Stored assumptions appear on each line; stored exclusions from
+  On quote check he reviews photo cards one line at a time using page controls, round judgement
+  buttons or swipes, adjusts time, changes materials in a sheet, and reviews the finished quote
+  with live pay before sending. Job photos retain whole-photo framing over blurred fill; media
+  navigation, native video controls and scope controls occupy separate areas. Photos and videos
+  open full screen. They are job media, with no line or assumption association. Removal and undo
+  preserve the edited line and its position. Stored assumptions appear on each line; stored exclusions from
   the remaining lines appear under **Not included** on the review document. Empty notes are hidden.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
-  pay is shown as unavailable and not final. Quote navigation records no per-line verdict.
+  pay is shown as unavailable and not final. Unfinished edits, removed lines, verdicts, concerns and
+  review position persist in local storage on this device, scoped to business, authenticated contractor,
+  job and quote version. They restore only while the quote is editable; confirmed decisions clear
+  the saved review, and becoming noneditable clears rendered edits even without a version change.
+  These local checks make no commercial changes until the existing decision command succeeds.
+  **Other fix** and **Not sure** can record concerns that block Send; alternative-fix redrafting
+  and missing-information requests are explicitly unavailable and deferred, so full scenario parity
+  is incomplete. No redraft or request is sent by those controls.
+  Send locks controls while pending and animates only after a successful decision. Held, sent,
+  approved-but-unsent and unconfirmed outcomes have distinct messages; an unconfirmed outcome can
+  reload actual quote status. Confirmed send returns to Work. Reduced motion skips the animation.
+  The immersive review hides bottom tabs; its conversation modal returns to the same draft.
   The job sheet shows returned intake assumptions and exclusions under
   **Check before sending**, grouped by scope line. Lines without either are omitted; when no
   notes are returned, the section is hidden. These are notes to verify, with no recorded acknowledgement.
-  With a returned live visit, the quote-check header shows the customer and area when known,
+  The quote-check header shows the customer from the job visit or thread and the area when known,
   with call and conversation controls. Call uses the existing assigned-handyman route.
   Offer photos swipe full width and open into a larger viewer. Customer videos on the job
   sheet open from thumbnails into a larger viewer.

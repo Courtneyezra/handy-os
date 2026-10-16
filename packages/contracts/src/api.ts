@@ -164,6 +164,8 @@ export const ManualPayoutRequest = z.object({
 export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
 
 export const AssignedJobCard = JobCard.extend({
+  /** Why this quote is with Handy rather than the customer. */
+  quoteAttention: z.enum(['held', 'approved_not_sent']).optional(),
   customerName: z.string(),
   assignedAt: at,
   pay: JobPayView.optional(),
@@ -188,6 +190,8 @@ export const HandymanWorkView = z.object({
   /** Jobs whose work is done and is being checked before payment. */
   verifying: z.array(AssignedJobCard).optional(),
   completed: z.array(AssignedJobCard).optional(),
+  /** Held amendments and approved quotes whose link has not left the outbound gate. */
+  withDesk: z.array(AssignedJobCard).optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 
@@ -1234,6 +1238,8 @@ export type HandymanQuoteLine = z.infer<typeof HandymanQuoteLine>;
  * version is the one a decision names; a held version, when there is one, is `pendingDecision`.
  */
 export const HandymanQuoteView = z.object({
+  /** A successful outbound-gate send for this standing version. Approval alone is not a send. */
+  linkSent: z.boolean().optional(),
   jobId: id,
   quoteId: id,
   versionId: id,

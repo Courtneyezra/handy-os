@@ -14,6 +14,7 @@ import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { ukDayOf } from '../quote/format';
 import { secondsLeft } from './JobOffer';
+import { QuoteWorkNotice } from './QuoteSent';
 
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
 const todayUK = (): string => ukDayOf(new Date());
@@ -73,14 +74,14 @@ export function AssignedRow({
   job: AssignedJobCard;
   actions?: ReactNode;
   href?: string;
-  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed';
+  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
 }) {
   const today = todayUK();
   const isToday = job.bookingDays?.includes(today) ?? false;
   const displayDay = isToday ? today : job.bookingDay;
   return (
     <li className="hs-stack">
-      <Link href={href} className="hs-work-link">
+      <Link href={state === 'desk' ? `/jobs/${job.jobId}/quote` : href} className="hs-work-link">
         <WorkCard>
           {state === 'booked' && displayDay ? (
             <span className={`hs-work-date${isToday ? ' today' : ''}`} aria-label={displayDay}>
@@ -98,6 +99,13 @@ export function AssignedRow({
           ) : null}
           <div className="hs-work-main">
             <h3 className="hs-work-title">{job.title}</h3>
+            {state === 'desk' && (
+              <p className="hs-tiny hs-mut">
+                {job.quoteAttention === 'held'
+                  ? 'Ben is checking a change. The customer does not have it yet.'
+                  : 'Approved · customer link not sent. Handy needs to send the link.'}
+              </p>
+            )}
             {state === 'check' && <p className="hs-tiny hs-mut">Ready for your check</p>}
             {state === 'customer' &&
               (job.pay?.approvedPayPence !== null && job.pay?.approvedPayPence !== undefined ? (
@@ -156,7 +164,7 @@ function AssignedList({
   about: string;
   none: string;
   jobs: AssignedJobCard[];
-  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed';
+  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
 }) {
   return (
     <WorkGroup title={title} count={jobs.length} hot={title === 'Quotes to check'}>
@@ -179,7 +187,7 @@ export function HandymanWork() {
 
   if (work.isPending) return <Loading label="Loading your work" />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
-  const { offers, toApprove, quoted, booked, verifying = [], completed = [] } = work.data;
+  const { offers, toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
   const open = offers.filter((offer) => new Date(offer.expiresAt).getTime() > now.getTime());
   const expired = offers.length > open.length;
   const sortedBooked = [...booked].sort((a, b) =>
@@ -193,7 +201,8 @@ export function HandymanWork() {
     !quoted.length &&
     !booked.length &&
     !verifying.length &&
-    !completed.length;
+    !completed.length &&
+    !withDesk.length;
 
   return (
     <div className="hs-stack">
@@ -203,6 +212,7 @@ export function HandymanWork() {
           needYou ? `${needYou} need you` : expired ? 'That offer has moved on.' : 'No offers waiting.'
         }${todayBooking ? ` · today, ${todayBooking.title.toLowerCase()}` : ''}`}
       />
+      <QuoteWorkNotice quotedJobIds={quoted.map((job) => job.jobId)} />
       {expired && <p role="status">This has gone to the next handyman.</p>}
       {nothing ? (
         <Empty title="Nothing waiting">
@@ -236,6 +246,15 @@ export function HandymanWork() {
               none=""
               jobs={quoted}
               state="customer"
+            />
+          )}
+          {withDesk.length > 0 && (
+            <AssignedList
+              title="With Handy"
+              about="The desk checks or sends these quotes"
+              none=""
+              jobs={withDesk}
+              state="desk"
             />
           )}
           <AssignedList

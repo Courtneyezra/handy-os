@@ -6,16 +6,20 @@
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { Avatar, Button, OutlineIcon, RoundButton, Sheet, TimeStepper, Wordmark } from '@handy-os/ui';
+import { Avatar, Button, OutlineIcon, RoundButton, Sheet, Wordmark } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
+import { z } from 'zod';
 import { useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, workWords } from '../lib/format';
-import { Muted } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { JobMessages } from './JobMessages';
 import { CallButton } from './CallButton';
 import { materialRequest, ReceiptForm } from './ReceiptForm';
-import { ScopeChecks } from './ScopeChecks';
+import { QuoteTime } from './QuoteTime';
+import { QuotePhotos } from './QuotePhotos';
+import { QuoteSent, useQuoteSendNotice } from './QuoteSent';
+import './quote-review.css';
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
@@ -41,6 +45,58 @@ interface DraftLine {
   allowedLowMinutes: number | null;
   allowedHighMinutes: number | null;
   materials: DraftMaterial[];
+  concern?: string;
+  reviewed?: boolean;
+}
+
+const savedReviewSchema = z.object({
+  drafts: z.array(
+    z.object({
+      lineKey: z.string(),
+      description: z.string(),
+      assumptions: z.array(z.string()),
+      notIncluded: z.array(z.string()),
+      minutes: z.number().int().positive().max(MAX_MINUTES),
+      aiMinutes: z.number().nullable(),
+      stepMinutes: z.number().nullable(),
+      allowedLowMinutes: z.number().nullable(),
+      allowedHighMinutes: z.number().nullable(),
+      concern: z.string().optional(),
+      reviewed: z.boolean().optional(),
+      materials: z.array(
+        z.object({
+          key: z.string(),
+          skuCode: z.string().nullable(),
+          name: z.string(),
+          quantity: z.number().positive(),
+          receipt: z.boolean(),
+          receiptDocumentId: z.string().optional(),
+          receiptUnitPence: z.number().optional(),
+        }),
+      ),
+    }),
+  ),
+  removedDrafts: z.array(z.unknown()),
+  page: z.number().int().nonnegative(),
+});
+
+function readReview(key: string, view: HandymanQuoteView) {
+  if (!view.editable) return null;
+  try {
+    const saved = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
+    const removedDrafts = z.array(savedReviewSchema.shape.drafts.element).parse(saved.removedDrafts);
+    const keys = [...saved.drafts, ...removedDrafts].map((line) => line.lineKey);
+    if (
+      keys.length !== view.lines.length ||
+      new Set(keys).size !== keys.length ||
+      view.lines.some((line) => !keys.includes(line.lineKey)) ||
+      saved.page > saved.drafts.length
+    )
+      return null;
+    return { ...saved, removedDrafts };
+  } catch {
+    return null;
+  }
 }
 
 const materialLabel = (material: DraftMaterial): string =>
@@ -147,6 +203,10 @@ function LineEditor({
   onChange,
   onUpload,
   onRemove,
+  photos,
+  onUnsure,
+  onReady,
+  onNeedInfo,
 }: {
   line: DraftLine;
   position: number;
@@ -156,12 +216,20 @@ function LineEditor({
   onChange: (line: DraftLine) => void;
   onUpload: (file: File) => Promise<{ documentId: string }>;
   onRemove: () => void;
+  photos: { url: string; label: string; kind: 'photo' | 'video' }[];
+  onUnsure: (reason: string) => void;
+  onReady: () => void;
+  onNeedInfo: () => void;
 }) {
+  const [dx, setDx] = useState(0);
+  const gesture = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const moved = useRef(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [fixOpen, setFixOpen] = useState(false);
+  const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [browse, setBrowse] = useState(false);
   const step = line.stepMinutes;
-  const ai = line.aiMinutes;
   const needle = query.trim().toLowerCase();
   const onLine = line.materials.filter((material) => !material.receipt && material.skuCode !== null);
   const receipts = line.materials.filter((material) => material.receipt);
@@ -209,12 +277,63 @@ function LineEditor({
       className="hs-stack hs-line hs-quote-line"
       aria-label={`Line ${position} of ${of}: ${line.description}`}
     >
-      <div className="hs-quote-head">
-        <p className="hs-ey hs-line-no">
-          Line {position} of {of}
-        </p>
+      <div
+        className="hq-card"
+        style={{
+          transform: dx ? `translateX(${dx}px) rotate(${dx / 25}deg)` : undefined,
+          touchAction: 'pan-y',
+        }}
+        onPointerDown={(event) => {
+          moved.current = false;
+          if (
+            locked ||
+            (event.target as HTMLElement).closest('.hq-bin, .hq-expand, .hq-fix, .hq-assumptions, video')
+          )
+            return;
+          gesture.current = { x: event.clientX, y: event.clientY, moved: false };
+        }}
+        onPointerMove={(event) => {
+          const start = gesture.current;
+          if (!start) return;
+          const x = event.clientX - start.x;
+          const y = event.clientY - start.y;
+          if (!start.moved && Math.abs(x) > 12 && Math.abs(x) > Math.abs(y)) {
+            start.moved = true;
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+          if (start.moved) {
+            moved.current = true;
+            setDx(x);
+          }
+        }}
+        onPointerUp={() => {
+          const swiped = gesture.current?.moved;
+          gesture.current = null;
+          setDx(0);
+          if (locked || !swiped) return;
+          if (dx > 90) onReady();
+          else if (dx < -90) onNeedInfo();
+        }}
+        onPointerCancel={() => {
+          gesture.current = null;
+          setDx(0);
+        }}
+        onClickCapture={(event) => {
+          if (moved.current) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {dx !== 0 && (
+          <span className={`hq-stamp${dx < 0 ? ' unsure' : ''}`} aria-hidden="true">
+            {dx > 0 ? 'Looks right' : 'Not sure'}
+          </span>
+        )}
+        <QuotePhotos photos={photos} />
         {!locked && (
           <RoundButton
+            className="hq-bin"
             aria-label={`Not needed: remove ${line.description} from the quote`}
             onClick={onRemove}
           >
@@ -223,39 +342,104 @@ function LineEditor({
             </OutlineIcon>
           </RoundButton>
         )}
+        <div className="hq-overlay">
+          <h2 title={line.description}>{line.description}</h2>
+          <button
+            type="button"
+            className="hq-fix"
+            disabled={locked}
+            onClick={() => setFixOpen(true)}
+            aria-label={`The fix: ${line.description}. Change it`}
+          >
+            <span>{line.description}</span>
+            <OutlineIcon>
+              <path d="M6 9l6 6 6-6" />
+            </OutlineIcon>
+          </button>
+          {line.assumptions.length > 0 && (
+            <section className="hq-assumptions" aria-label="Assumptions">
+              <ul>
+                {line.assumptions.slice(0, 2).map((assumption) => (
+                  <li key={assumption}>
+                    <button
+                      type="button"
+                      onClick={() => setAssumptionsOpen(true)}
+                      aria-label={`${assumption}. Check assumption`}
+                    >
+                      <span aria-hidden="true">?</span>
+                      <span className="hq-assumption-text">{assumption}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {line.assumptions.length > 2 && (
+                <button type="button" className="hq-more" onClick={() => setAssumptionsOpen(true)}>
+                  +{line.assumptions.length - 2} more
+                </button>
+              )}
+            </section>
+          )}
+          {line.concern && <p className="hq-concern">Needs review · {line.concern}</p>}
+        </div>
       </div>
-      <h2 title={line.description}>{line.description}</h2>
-      {line.assumptions.length > 0 && (
-        <section className="hs-quote-notes" aria-label="Assumptions">
-          <h3 className="hs-ey hs-mut">Assumes</h3>
-          <ul>
+      {fixOpen && (
+        <Sheet title="Which fix?" onClose={() => setFixOpen(false)}>
+          <div className="hq-fixes" role="group" aria-label={`The fix for ${line.description}`}>
+            <button type="button" onClick={() => setFixOpen(false)}>
+              <b>{line.description}</b>
+              <span>Current draft</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Other fix"
+              onClick={() => {
+                setFixOpen(false);
+                onUnsure('A different fix');
+              }}
+            >
+              Other fix
+              <span>Redrafting unavailable · mark for review only</span>
+            </button>
+          </div>
+          <p>
+            Alternative fixes are unavailable. This only saves a concern on this device; no redraft or request
+            is sent.
+          </p>
+        </Sheet>
+      )}
+      {assumptionsOpen && (
+        <Sheet title="Assumptions to check" onClose={() => setAssumptionsOpen(false)}>
+          <ul className="hq-check-list">
             {line.assumptions.map((assumption) => (
               <li key={assumption}>{assumption}</li>
             ))}
           </ul>
-        </section>
+          <p>Check these assumptions before sending. Job photos are available from the card.</p>
+          {!locked && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setAssumptionsOpen(false);
+                onUnsure('An assumption to check');
+              }}
+            >
+              Not sure
+            </Button>
+          )}
+          <Button onClick={() => setAssumptionsOpen(false)}>Done</Button>
+        </Sheet>
       )}
       <div className="hs-quote-time">
-        {!locked && step != null && ai != null ? (
-          <TimeStepper
-            title={line.description}
-            aiMinutes={ai}
-            minutes={line.minutes}
-            step={step}
-            min={line.allowedLowMinutes ?? undefined}
-            max={line.allowedHighMinutes ?? undefined}
-            onChange={(minutes) =>
-              onChange({ ...line, minutes: Math.min(MAX_MINUTES, Math.max(1, minutes)) })
-            }
-          >
-            {flag}
-          </TimeStepper>
-        ) : (
-          <div>
-            <p>{minutesLabel(line.minutes)}</p>
-            {flag}
-          </div>
-        )}
+        <QuoteTime
+          title={line.description}
+          minutes={line.minutes}
+          step={step}
+          low={line.allowedLowMinutes}
+          high={line.allowedHighMinutes}
+          locked={locked}
+          onChange={(minutes) => onChange({ ...line, minutes })}
+        />
+        {flag}
       </div>
       {locked ? (
         line.materials.length > 0 && (
@@ -270,20 +454,28 @@ function LineEditor({
         )
       ) : (
         <>
-          <button
-            className="hs-material-row"
-            type="button"
-            onClick={() => setMaterialsOpen(true)}
-            aria-label={`Edit materials for ${line.description}`}
-          >
-            <b>Materials</b>
-            <span>
-              {line.materials.length ? line.materials.map(materialLabel).join(', ') : 'No materials yet'}
-            </span>
-            <OutlineIcon>
-              <path d="M5 15L15 5l4 4L9 19H5zM13 7l4 4" />
-            </OutlineIcon>
-          </button>
+          <div className="hq-materials">
+            <span className="hq-ey">Materials</span>
+            <div className="hq-material-pills" aria-label={`Materials for ${line.description}`}>
+              {line.materials.length ? (
+                line.materials.map((material) => (
+                  <button type="button" key={material.key} onClick={() => setMaterialsOpen(true)}>
+                    {materialLabel(material)}
+                  </button>
+                ))
+              ) : (
+                <span className="hs-mut">None yet</span>
+              )}
+            </div>
+            <RoundButton
+              aria-label={`Edit materials for ${line.description}`}
+              onClick={() => setMaterialsOpen(true)}
+            >
+              <OutlineIcon>
+                <path d="M12 5v14M5 12h14" />
+              </OutlineIcon>
+            </RoundButton>
+          </div>
           {materialsOpen && (
             <Sheet title="Materials" onClose={() => setMaterialsOpen(false)}>
               <div className="hs-mat">
@@ -308,6 +500,7 @@ function LineEditor({
                           <Button
                             variant="ghost"
                             block={false}
+                            disabled={material.quantity >= 500}
                             onClick={() => setQuantity(material.skuCode!, material.quantity + 1)}
                           >
                             <span aria-hidden="true">+</span>
@@ -399,37 +592,74 @@ function LineEditor({
  * Check one editable quote. `view` is what the API sent; the drafts are his changes to it. His pay
  * is the engine's own figure for the draft, asked for a moment after he stops changing it.
  */
-export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuoteView }) {
+function PersistedQuoteCheck({
+  storageKey,
+  jobId,
+  view,
+  onReload,
+}: {
+  storageKey: string;
+  jobId: string;
+  view: HandymanQuoteView;
+  onReload?: () => Promise<void>;
+}) {
   const me = useRoute('me');
+  const thread = useRoute('handymanThread', { jobId });
+  const { setNotice } = useQuoteSendNotice();
+  const [checking, setChecking] = useState(false);
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const [unsureOpen, setUnsureOpen] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const sheet = useRoute('jobSheet', { jobId });
+  const customerName = sheet.data?.visit?.customerName ?? thread.data?.customerName;
   const decide = usePost('handymanQuoteDecision', { jobId }, ['handymanQuote', 'handymanWork']);
   const preview = usePost('handymanQuotePreview', { jobId }, []);
   const upload = useJobFileUpload(jobId);
-  const [page, setPage] = useState(0);
-  const track = useRef<HTMLDivElement>(null);
   const [forVersion, setForVersion] = useState(view.versionId);
-  const [drafts, setDrafts] = useState<DraftLine[]>(() => view.lines.map(toDraft));
-  const [removedDrafts, setRemovedDrafts] = useState<DraftLine[]>([]);
-  const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean } | null>(null);
+  const [forEditable, setForEditable] = useState(view.editable);
+  const [saved] = useState(() => readReview(storageKey, view));
+  const [page, setPage] = useState(saved?.page ?? 0);
+  const track = useRef<HTMLDivElement>(null);
+  const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? view.lines.map(toDraft));
+  const [removedDrafts, setRemovedDrafts] = useState<DraftLine[]>(saved?.removedDrafts ?? []);
+  const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean; forBody: string } | null>(
+    null,
+  );
   const [updating, setUpdating] = useState(false);
-  if (view.versionId !== forVersion) {
+  if (view.editable !== forEditable || (view.versionId !== forVersion && !decide.isPending && !decide.data)) {
+    const restored = readReview(storageKey, view);
     setForVersion(view.versionId);
-    setPage(0);
-    setDrafts(view.lines.map(toDraft));
-    setRemovedDrafts([]);
+    setForEditable(view.editable);
+    setPreviewed(null);
+    setUpdating(false);
+    setUnsureOpen(false);
+    setConversationOpen(false);
+    setDrafts(restored?.drafts ?? view.lines.map(toDraft));
+    setRemovedDrafts(restored?.removedDrafts ?? []);
+    setPage(restored?.page ?? 0);
   }
+  useEffect(() => {
+    if (view.versionId !== forVersion) return;
+    try {
+      if (decide.data || !view.editable) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, JSON.stringify({ drafts, removedDrafts, page }));
+    } catch {
+      return;
+    }
+  }, [storageKey, drafts, removedDrafts, page, decide.data, view.editable, view.versionId, forVersion]);
 
   useLayoutEffect(() => {
     const node = track.current;
     if (node) node.scrollLeft = page * node.clientWidth;
   }, [page, view.versionId, drafts.length]);
 
-  const locked = !view.editable || decide.data != null;
+  const locked = !view.editable || checking || decide.isPending || decide.data != null;
   const body = useMemo(() => decisionBody(view, drafts), [view, drafts]);
   const changed = 'lines' in body;
   const ask = preview.mutateAsync;
 
   useEffect(() => {
+    if (decide.isPending) return undefined;
     if (locked || !changed) {
       setPreviewed(null);
       setUpdating(false);
@@ -442,7 +672,7 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
       ask(body).then(
         (priced) => {
           if (!current) return;
-          setPreviewed(priced);
+          setPreviewed({ ...priced, forBody: JSON.stringify(body) });
           setUpdating(false);
         },
         () => {
@@ -456,28 +686,29 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
       current = false;
       clearTimeout(timer);
     };
-  }, [body, changed, locked, ask]);
+  }, [body, changed, locked, ask, previewAttempt, decide.isPending]);
 
-  const outside = drafts.some(needsBen) || previewed?.needsBen === true;
+  const currentPreview = previewed?.forBody === JSON.stringify(body) ? previewed : null;
+  const outside = drafts.some(needsBen) || currentPreview?.needsBen === true;
   const capped = drafts.find((line) => !needsBen(line) && atMost(line));
-  const pay = decide.data?.payPence ?? (changed ? previewed?.payPence : view.payPence);
-  let outcome: ReactNode = null;
-  if (decide.data?.status === 'approved') {
-    outcome = (
-      <p role="status">
-        {decide.data.sent
-          ? 'Approved. The customer has the link.'
-          : 'Approved. The link could not be sent just now.'}
-      </p>
-    );
-  } else if (decide.data?.status === 'held') {
-    outcome = (
-      <p role="status" style={{ color: 'var(--amber-700)' }}>
-        Sent to Ben to check. The customer does not have it yet.
-      </p>
-    );
-  }
-
+  const pay = decide.data?.payPence ?? (changed ? currentPreview?.payPence : view.payPence);
+  const submit = (request: Record<string, unknown>) => {
+    if (locked || drafts.length === 0 || drafts.some((line) => line.concern)) return;
+    decide.mutate(request, {
+      onSuccess: (result) => {
+        setNotice({
+          jobId,
+          result,
+          ...(customerName ? { customerName } : {}),
+        });
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          return;
+        }
+      },
+    });
+  };
   const askBen = (line: DraftLine) => {
     if (decide.isPending || line.stepMinutes == null) return;
     const asked = drafts.map((item) =>
@@ -486,59 +717,136 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
         : item,
     );
     setDrafts(asked);
-    decide.mutate(decisionBody(view, asked));
+    submit(decisionBody(view, asked));
   };
 
   const go = (next: number) => {
     setPage(next);
   };
   const review = page >= drafts.length;
-  return (
-    <div className="hs-stack">
-      <div className="hs-quote-head">
-        {back}
-        <p className="hs-ey">
-          {sheet.data?.visit
-            ? `${sheet.data.visit.customerName}${sheet.data.job.area ? ` · ${sheet.data.job.area}` : ''}`
-            : 'Check the quote'}
-        </p>
-        {sheet.data?.visit && (
-          <Link href={`/jobs/${jobId}/messages`} className="hs-round" aria-label="Message">
-            <OutlineIcon>
-              <path d="M4 5h16v11H9l-5 4z" />
-            </OutlineIcon>
-          </Link>
-        )}
-        {sheet.data?.visit && <CallButton jobId={jobId} hint={false} round />}
+  const active = drafts[page];
+  const unresolved = drafts.filter((line) => line.concern);
+  const photos = (sheet.data?.photos ?? []).flatMap((photo, index) =>
+    photo.url && (photo.kind === 'customer_photo' || photo.kind === 'customer_video')
+      ? [
+          {
+            url: photo.url,
+            label: `Job ${photo.kind === 'customer_video' ? 'video' : 'photo'} ${index + 1}`,
+            kind: photo.kind === 'customer_video' ? ('video' as const) : ('photo' as const),
+          },
+        ]
+      : [],
+  );
+  const markConcern = (reason: string) => {
+    if (!active || locked) return;
+    setDrafts((current) =>
+      current.map((line) =>
+        line.lineKey === active.lineKey ? { ...line, concern: reason, reviewed: false } : line,
+      ),
+    );
+    setUnsureOpen(false);
+    go(Math.min(page + 1, drafts.length));
+  };
+  if (decide.data)
+    return (
+      <div className="hq-review">
+        <QuoteSent
+          notice={{
+            jobId,
+            result: decide.data,
+            ...(customerName ? { customerName } : {}),
+          }}
+        />
       </div>
-      <nav className="hs-page-dots" aria-label="Quote pages">
-        {drafts.map((line, index) => (
+    );
+  return (
+    <div className="hq-review">
+      <header className="hq-top">
+        <span className="hq-who">
+          {customerName ?? 'Check the quote'}
+          {sheet.data?.job.area ? ` · ${sheet.data.job.area}` : ''}
+        </span>
+        <nav className={`hs-page-dots${drafts.length > 4 ? ' hq-many' : ''}`} aria-label="Quote pages">
+          {drafts.length > 4 && (
+            <span className="hq-page-count" aria-live="polite">
+              {review ? 'Quote' : `${page + 1} / ${drafts.length}`}
+            </span>
+          )}
+          {drafts.map((line, index) => (
+            <button
+              key={line.lineKey}
+              type="button"
+              aria-label={`Line ${index + 1}: ${line.description}`}
+              aria-current={page === index ? 'step' : undefined}
+              onClick={() => go(index)}
+            >
+              <i className={line.concern ? 'hq-unsure-dot' : undefined} />
+            </button>
+          ))}
           <button
-            key={line.lineKey}
             type="button"
-            aria-label={`Line ${index + 1}: ${line.description}`}
-            aria-current={page === index ? 'step' : undefined}
-            onClick={() => go(index)}
+            aria-label="Quote review page"
+            aria-current={review ? 'step' : undefined}
+            onClick={() => go(drafts.length)}
           >
             <i />
           </button>
-        ))}
-        <button
-          type="button"
-          aria-label="Quote review page"
-          aria-current={review ? 'step' : undefined}
-          onClick={() => go(drafts.length)}
-        >
-          <i />
-        </button>
-      </nav>
-      {view.pendingDecision && <p style={{ color: 'var(--amber-400)' }}>Ben is checking a change.</p>}
-      {!view.editable && <Muted>This quote has gone to the customer.</Muted>}
-      {decide.isError && <p role="alert">That change was not saved. Reload and try again.</p>}
-      {outcome}
-      <ScopeChecks lines={sheet.data?.scope.lines} />
+        </nav>
+        <div className="hq-contact">
+          {thread.data && (
+            <RoundButton aria-label="Conversation" onClick={() => setConversationOpen(true)}>
+              <OutlineIcon>
+                <path d="M4 5h16v11H9l-5 4z" />
+              </OutlineIcon>
+            </RoundButton>
+          )}
+          {thread.data && <CallButton jobId={jobId} hint={false} round />}
+          <Link href="/work" className="hs-round" aria-label="Back to my work">
+            <OutlineIcon>
+              <path d="M9 6l-6 6 6 6M3 12h18" />
+            </OutlineIcon>
+          </Link>
+        </div>
+      </header>
+      {view.pendingDecision && (
+        <p className="hq-banner" role="status">
+          Ben is checking a change.
+        </p>
+      )}
+      {!view.editable && (
+        <p className="hq-banner">
+          {view.linkSent === false
+            ? 'Approved. The customer link has not been sent.'
+            : 'This quote has gone to the customer.'}
+        </p>
+      )}
+      {decide.isError && (
+        <div className="hq-banner">
+          <p role="alert">
+            We could not confirm that change. Your draft is still here. Check the quote status before
+            retrying.
+          </p>
+          {onReload && (
+            <Button
+              variant="ghost"
+              busy={checking}
+              onClick={() => {
+                setChecking(true);
+                void onReload()
+                  .then(
+                    () => decide.reset(),
+                    () => undefined,
+                  )
+                  .finally(() => setChecking(false));
+              }}
+            >
+              Reload quote status
+            </Button>
+          )}
+        </div>
+      )}
       <div
-        className="hs-quote-track"
+        className="hs-quote-track hq-track"
         ref={track}
         onScroll={(event) => {
           const node = event.currentTarget;
@@ -547,13 +855,24 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
       >
         {drafts.map((line, index) => (
           <div
-            className="hs-quote-slide"
-            key={line.lineKey}
+            className="hs-quote-slide hq-slide"
+            key={`${line.lineKey}:${view.editable}`}
             aria-hidden={page !== index}
             {...(page !== index ? { inert: '' } : {})}
           >
             <LineEditor
               line={line}
+              photos={photos}
+              onUnsure={markConcern}
+              onNeedInfo={() => setUnsureOpen(true)}
+              onReady={() => {
+                setDrafts((current) =>
+                  current.map((item) =>
+                    item.lineKey === line.lineKey ? { ...item, concern: undefined, reviewed: true } : item,
+                  ),
+                );
+                go(index + 1);
+              }}
               position={index + 1}
               of={drafts.length}
               catalogue={view.catalogue}
@@ -568,12 +887,28 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
               }}
               onUpload={(file) => upload(file, 'receipt')}
             />
-            <Button size="lg" onClick={() => go(index + 1)}>
-              {index === drafts.length - 1 ? 'Review quote' : 'Next line'}
-            </Button>
           </div>
         ))}
-        <div className="hs-quote-slide hs-stack" aria-hidden={!review} {...(!review ? { inert: '' } : {})}>
+        <div
+          className="hs-quote-slide hq-finished hs-stack"
+          aria-hidden={!review}
+          {...(!review ? { inert: '' } : {})}
+        >
+          {unresolved.length > 0 && (
+            <section className="hq-review-flags" aria-label="Needs more information">
+              <h2>Needs more information</h2>
+              {unresolved.map((line) => (
+                <button type="button" key={line.lineKey} onClick={() => go(drafts.indexOf(line))}>
+                  {line.description}
+                  <span>{line.concern}</span>
+                </button>
+              ))}
+              <p>
+                Keep this quote unsent until you are happy with every line. These checks are saved on this
+                device for this quote version.
+              </p>
+            </section>
+          )}
           <div className="hs-quote-paper" aria-label="Your quote">
             <header className="hs-paper-head">
               <Wordmark />
@@ -582,6 +917,7 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
             {me.data && (
               <div className="hs-row">
                 <Avatar
+                  size={48}
                   initials={me.data.displayName
                     .split(/\s+/)
                     .map((part) => part[0])
@@ -594,28 +930,35 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
                 </div>
               </div>
             )}
-            {sheet.data?.visit && (
+            {customerName && (
               <p>
-                For {sheet.data.visit.customerName}
-                {sheet.data.job.area && ` · ${sheet.data.job.area}`}
+                For {customerName}
+                {sheet.data?.job.area && ` · ${sheet.data.job.area}`}
               </p>
             )}
             {drafts.length ? (
               drafts.map((line, index) => (
-                <button
-                  type="button"
-                  className="hs-material-row"
-                  key={line.lineKey}
-                  onClick={() => go(index)}
-                >
-                  <span>
-                    {line.description}
-                    {line.materials.length > 0 && (
-                      <small>{line.materials.map(materialLabel).join(', ')}</small>
-                    )}
-                  </span>
-                  <b>{minutesLabel(line.minutes)}</b>
-                </button>
+                <div className="hq-paper-line" key={line.lineKey}>
+                  <button type="button" className="hs-material-row" onClick={() => go(index)}>
+                    <span>
+                      {line.description}
+                      {line.materials.length > 0 && (
+                        <small>{line.materials.map(materialLabel).join(', ')}</small>
+                      )}
+                    </span>
+                    <b>{minutesLabel(line.minutes)}</b>
+                  </button>
+                  {line.assumptions.length > 0 && (
+                    <details>
+                      <summary>Assumptions</summary>
+                      <ul>
+                        {line.assumptions.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
               ))
             ) : (
               <Empty title="Nothing on this quote" />
@@ -624,11 +967,9 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
               <section className="hs-quote-notes" aria-label="Not included">
                 <h3>Not included</h3>
                 <ul>
-                  {drafts
-                    .flatMap((line) => line.notIncluded)
-                    .map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
+                  {[...new Set(drafts.flatMap((line) => line.notIncluded))].map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
                 </ul>
               </section>
             )}
@@ -661,7 +1002,8 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
                   )}
                 </div>
               ))}
-            <header className="hs-pay-card hs-stack">
+            <header className="hs-pay-card hs-stack hq-earnings">
+              <p className="hq-ey">Your earnings · only you see this</p>
               <h1 className="hs-pay">
                 <span className="hs-pay-lab">Your pay</span>{' '}
                 <span className="hs-pay-amt">{pay == null ? 'Unavailable' : formatPence(pay)}</span>
@@ -674,11 +1016,11 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
                   ? 'Updating'
                   : pay == null
                     ? 'Current pay is unavailable. Pay is not final.'
-                    : 'Materials you buy are paid back against a receipt. Paid after sign-off.'}
+                    : 'Only you see your pay.'}
               </p>
             </header>
           </div>
-          {!locked && (
+          {view.editable && (
             <div className="hs-actions">
               {outside ? (
                 <p className="hs-tiny">
@@ -694,13 +1036,27 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
               )}
               <Button
                 size="lg"
-                disabled={decide.isPending || drafts.length === 0}
-                onClick={() => decide.mutate(body)}
+                busy={decide.isPending || checking}
+                disabled={
+                  drafts.length === 0 ||
+                  unresolved.length > 0 ||
+                  (changed && (updating || currentPreview == null))
+                }
+                onClick={() => submit(body)}
               >
-                Send quote
+                {outside ? 'Send to Ben first' : 'Send quote'}
               </Button>
+              {changed && !updating && currentPreview == null && (
+                <Button variant="ghost" onClick={() => setPreviewAttempt((attempt) => attempt + 1)}>
+                  Retry pay preview
+                </Button>
+              )}
               {capped && (
-                <Button variant="ghost" disabled={decide.isPending} onClick={() => askBen(capped)}>
+                <Button
+                  variant="ghost"
+                  disabled={decide.isPending || unresolved.length > 0}
+                  onClick={() => askBen(capped)}
+                >
                   Ask Ben
                 </Button>
               )}
@@ -708,7 +1064,89 @@ export function QuoteCheck({ jobId, view }: { jobId: string; view: HandymanQuote
           )}
         </div>
       </div>
+      {!review && active && (
+        <footer className="hq-roundbar">
+          <RoundButton
+            className="hq-judge unsure"
+            aria-label={`Not sure: need more info on ${active.description}`}
+            disabled={locked}
+            onClick={() => setUnsureOpen(true)}
+          >
+            <span aria-hidden="true">?</span>
+          </RoundButton>
+          <RoundButton
+            className="hq-judge undo"
+            aria-label="Undo: back one line"
+            disabled={page === 0}
+            onClick={() => go(page - 1)}
+          >
+            <OutlineIcon>
+              <path d="M9 7l-5 5 5 5M4 12h11a5 5 0 0 1 0 10h-2" />
+            </OutlineIcon>
+          </RoundButton>
+          <RoundButton
+            className="hq-judge ok"
+            aria-label={`Looks right: ${active.description}`}
+            disabled={locked}
+            onClick={() => {
+              setDrafts((current) =>
+                current.map((line) =>
+                  line.lineKey === active.lineKey ? { ...line, concern: undefined, reviewed: true } : line,
+                ),
+              );
+              go(page + 1);
+            }}
+          >
+            <OutlineIcon>
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </OutlineIcon>
+          </RoundButton>
+        </footer>
+      )}
+      {unsureOpen && (
+        <Sheet title="What needs checking?" onClose={() => setUnsureOpen(false)}>
+          <p>{active?.description}</p>
+          {['More information', 'A different fix', 'An assumption to check'].map((reason) => (
+            <Button key={reason} variant="ghost" onClick={() => markConcern(reason)}>
+              {reason}
+            </Button>
+          ))}
+          <p>
+            This saves a concern on this device and keeps your quote unsent. Information requests and
+            alternative fixes are unavailable; nothing is sent to Ben or the customer.
+          </p>
+        </Sheet>
+      )}
+      {conversationOpen && (
+        <Sheet title="Conversation" onClose={() => setConversationOpen(false)}>
+          <JobMessages jobId={jobId} embedded />
+        </Sheet>
+      )}
     </div>
+  );
+}
+
+export function QuoteCheck(props: {
+  jobId: string;
+  view: HandymanQuoteView;
+  onReload?: () => Promise<void>;
+}) {
+  const me = useRoute('me');
+  if (me.isPending) return <Loading label="Loading your review" />;
+  if (!me.data) return <Failed what="your identity" onRetry={() => void me.refetch()} />;
+  const storageKey = JSON.stringify([
+    'quote-review',
+    me.data.businessId,
+    me.data.partyId,
+    props.jobId,
+    props.view.versionId,
+  ]);
+  return (
+    <PersistedQuoteCheck
+      key={JSON.stringify([me.data.businessId, me.data.partyId, props.jobId])}
+      storageKey={storageKey}
+      {...props}
+    />
   );
 }
 
@@ -732,5 +1170,14 @@ export function QuoteApproval({ jobId, fallback }: { jobId: string; fallback?: R
         <Failed what="the quote" onRetry={() => void quote.refetch()} />
       </div>
     );
-  return <QuoteCheck jobId={jobId} view={quote.data} />;
+  return (
+    <QuoteCheck
+      jobId={jobId}
+      view={quote.data}
+      onReload={async () => {
+        const result = await quote.refetch();
+        if (result.isError) throw result.error;
+      }}
+    />
+  );
 }

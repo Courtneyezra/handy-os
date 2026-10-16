@@ -1,10 +1,25 @@
-import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+
+// The root test project has no DOM lib; describe only the browser APIs used here.
+interface BrowserElement {
+  getBoundingClientRect(): { x: number; y: number; width: number; height: number; bottom: number };
+  contains(node: BrowserElement | null): boolean;
+  ownerDocument: {
+    elementFromPoint(x: number, y: number): BrowserElement | null;
+    createElement(tag: 'video'): BrowserElement;
+  };
+  className: string;
+  controls: boolean;
+  setAttribute(name: string, value: string): void;
+  append(node: BrowserElement): void;
+  remove(): void;
+}
 
 interface Fixture {
   businessId: string;
   quote: { token: string; jobId: string };
   draft: { jobId: string };
-  dashboard: { jobs: { worktop: string } };
+  dashboard: { jobs: { worktop: string; doors: string } };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -123,7 +138,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '13-customer-book-again');
 });
 
-test('handyman accepts an offer and approves a quote', async ({ page, request }, info) => {
+test('handyman accepts, reviews and sends the same quote through the real API', async ({
+  page,
+  request,
+}, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await person(page, 'handyman');
   await page.goto('/work');
@@ -139,51 +157,128 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await expect(page.getByRole('navigation', { name: 'Quote pages' })).toBeVisible();
   await expect(page).toHaveURL(offerUrl);
   await shot(page, info, 'handyman-offer-real-quote-destination');
-  await page.goto(`/jobs/${fixture.draft.jobId}`);
-  await expect(page.getByRole('heading', { name: /Your pay/ })).toHaveCount(0);
-  await expect(
-    page.getByRole('navigation', { name: 'Your app' }).getByRole('link', { name: /Messages/ }),
-  ).toBeVisible();
-  await expect(page.locator(`a[href='/jobs/${fixture.draft.jobId}/messages']`)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Not sure|Visit/ })).toHaveCount(0);
+  await shot(page, info, 'quote-accepted-same-job');
+  await expect(page.getByText('No job photos yet').first()).toBeVisible();
+  await page.getByRole('button', { name: '+1 more' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Assumptions to check' })).toContainText(
+    'No changes to the openings.',
+  );
+  await page.getByRole('button', { name: 'Done', exact: true }).tap();
   await page.getByRole('button', { name: 'More time', exact: true }).tap();
   await page.getByRole('button', { name: 'Less time', exact: true }).tap();
-  const material = page.getByRole('button', { name: /^Edit materials for/ });
-  await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toContainText(
-    'The isolation valve works.',
+  await page.getByRole('button', { name: 'Edit materials for Hang three internal doors' }).tap();
+  await page.getByRole('button', { name: 'Browse the list' }).tap();
+  await page.getByRole('button', { name: 'Add 75mm butt hinges, pair', exact: true }).tap();
+  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  await page.getByRole('button', { name: 'Looks right: Hang three internal doors' }).tap();
+  await page.getByRole('button', { name: 'Looks right: Fit handles and latches' }).tap();
+  const send = page.getByRole('button', { name: 'Send quote', exact: true });
+  await expect(send).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Not included' })).toContainText('Painting the doors.');
+  await shot(page, info, 'quote-finished-review');
+  const decisionUrl = `**/v1/jobs/${fixture.dashboard.jobs.doors}/quote`;
+  await page.route(decisionUrl, (route) =>
+    route.request().method() === 'POST' ? route.abort('failed') : route.continue(),
   );
-  await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toHaveCSS(
-    'color',
-    'rgb(203, 213, 225)',
+  await send.tap();
+  await expect(page.getByRole('alert')).toContainText('We could not confirm that change');
+  await expect(send).toBeEnabled();
+  await shot(page, info, 'quote-send-refused');
+  await page.unroute(decisionUrl);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(decisionUrl, async (route) => {
+    if (route.request().method() === 'POST') await gate;
+    await route.continue();
+  });
+  await send.tap();
+  await expect(send).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Quote decision' })).toHaveCount(0);
+  await shot(page, info, 'quote-send-pending');
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith(`/v1/jobs/${fixture.dashboard.jobs.doors}/quote`) && r.request().method() === 'POST',
   );
-  const firstMaterialY = (await material.boundingBox())!.y;
-  await material.tap();
-  const materialsSheet = page.getByRole('dialog', { name: 'Materials' });
-  await expect(materialsSheet).toBeVisible();
-  await expect(materialsSheet.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
-  await shot(page, info, 'handyman-materials-sheet');
-  await materialsSheet.getByRole('button', { name: 'Done', exact: true }).tap();
-  await expect(material).toBeFocused();
-  await shot(page, info, 'handyman-quote-line');
-  while (await page.getByRole('button', { name: 'Next line', exact: true }).isVisible()) {
-    await page.getByRole('button', { name: 'Next line', exact: true }).tap();
-    await expect(material).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Assumptions', exact: true })).toHaveCount(0);
-    expect(Math.abs((await material.boundingBox())!.y - firstMaterialY)).toBeLessThan(2);
-  }
-  await page.getByRole('button', { name: 'Review quote', exact: true }).tap();
-  await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Not included', exact: true })).toContainText(
-    'Making good the tiles.',
-  );
-  await expect(page.getByRole('region', { name: 'Not included', exact: true })).toHaveCSS(
-    'color',
-    'rgb(71, 85, 105)',
-  );
-  await shot(page, info, 'handyman-check-quote');
-  await page.getByRole('button', { name: 'Send quote', exact: true }).tap();
-  await expect(page.getByText(/Approved\. The customer has the link/)).toBeVisible();
-  await shot(page, info, 'handyman-quote-approved');
+  release();
+  expect(await (await response).json()).toMatchObject({ status: 'approved', sent: true });
+  await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
+  await shot(page, info, 'quote-confirmed-send');
+  await expect(page).toHaveURL('/work');
+  await expect(page.getByRole('status')).toContainText('now under With the customer');
+  await expect(
+    page
+      .getByRole('region', { name: /With the customer/ })
+      .getByRole('link', { name: /Hang three internal doors/ }),
+  ).toBeVisible();
+  await shot(page, info, 'quote-work-destination');
+});
+
+test('quote job photos and fix review keep the real draft unsent', async ({ page, request }, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await person(page, 'handyman');
+  await page.goto(`/jobs/${fixture.draft.jobId}/quote`);
+  await expect(page.getByRole('img', { name: 'Job photo 1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Full screen: Job photo 1' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Job photo 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).tap();
+  await page.getByRole('button', { name: 'Next job photo' }).tap();
+  await expect(page.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous job photo' }).tap();
+  await page.setViewportSize({ width: 393, height: 852 });
+  const card = page.locator('.hq-slide:not([aria-hidden="true"]) .hq-card').first();
+  const assertHit = async (target: Locator) => {
+    expect(
+      await target.evaluate((element) => {
+        const node = element as unknown as BrowserElement;
+        const box = node.getBoundingClientRect();
+        return node.contains(
+          node.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+        );
+      }),
+    ).toBe(true);
+  };
+  await assertHit(card.getByRole('button', { name: 'Next job photo' }));
+  await card.getByRole('button', { name: 'Next job photo' }).tap();
+  await expect(card.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
+  await assertHit(card.getByRole('button', { name: 'Previous job photo' }));
+  await card.getByRole('button', { name: 'Previous job photo' }).tap();
+  await assertHit(card.getByRole('button', { name: /^The fix:/ }));
+  await assertHit(card.getByRole('button', { name: /Check assumption/ }).first());
+  await card.locator('.hq-media-viewport').evaluate((element) => {
+    const viewport = element as unknown as BrowserElement;
+    const video = viewport.ownerDocument.createElement('video');
+    video.className = 'hq-photo';
+    video.controls = true;
+    video.setAttribute('aria-label', 'Playback layout fixture');
+    viewport.append(video);
+  });
+  const playback = card.getByLabel('Playback layout fixture');
+  expect(
+    await playback.evaluate((element) => {
+      const video = element as unknown as BrowserElement;
+      const box = video.getBoundingClientRect();
+      return [0.1, 0.5, 0.9].every(
+        (fraction) =>
+          video.ownerDocument.elementFromPoint(box.x + box.width * fraction, box.bottom - 16) === video,
+      );
+    }),
+  ).toBe(true);
+  await assertHit(card.getByRole('button', { name: 'Next job photo' }));
+  await playback.evaluate((element) => (element as unknown as BrowserElement).remove());
+  await shot(page, info, 'quote-real-job-media');
+  await page.getByRole('button', { name: /^The fix:/ }).tap();
+  await page.getByRole('button', { name: 'Other fix', exact: true }).tap();
+  await page.getByRole('button', { name: 'Quote review page' }).tap();
+  await expect(page.getByRole('region', { name: 'Needs more information' })).toContainText('A different fix');
+  await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeDisabled();
+  await shot(page, info, 'quote-unsupported-fix-stays-unsent');
+  await page.getByRole('button', { name: 'Conversation', exact: true }).tap();
+  await expect(page.getByRole('dialog', { name: 'Conversation' })).toBeVisible();
+  await shot(page, info, 'quote-real-conversation');
+  await page.getByRole('button', { name: 'Close', exact: true }).tap();
+  await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeDisabled();
 });
 
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {
