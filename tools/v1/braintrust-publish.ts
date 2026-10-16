@@ -37,7 +37,7 @@ export class EvalBraintrust {
   ) {
     if (!key) throw new Error('Missing Braintrust evaluation key');
   }
-  private async request(path: string, body?: unknown): Promise<Json> {
+  protected async request(path: string, body?: unknown): Promise<Json> {
     let response: Response;
     try {
       response = await this.http(`${BRAINTRUST_TARGET.api}/v1/${path}`, {
