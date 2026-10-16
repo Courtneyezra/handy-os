@@ -4,7 +4,7 @@ import type { JobSheet } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assigned, handymanQuote, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
@@ -12,6 +12,8 @@ const ME = answer('me', meAs('contractor', 'Test Handyman'));
 const OFFER = offerCard(1, { job: job(1, { title: 'Hang three internal doors' }), payPence: 9600 });
 const JOB = OFFER.job.jobId;
 const at = `/jobs/${JOB}`;
+
+beforeEach(() => localStorage.clear());
 
 const work = (over: Record<string, unknown> = {}) =>
   answer('handymanWork', { offers: [OFFER], toApprove: [], quoted: [], booked: [], ...over });
