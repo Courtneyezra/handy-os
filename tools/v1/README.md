@@ -178,7 +178,8 @@ All 15 dataset rows retain candidate alternatives/forbidden outcomes, source has
 Experiments link exact dataset version/record IDs. Human score fields stay absent. Stable row and
 experiment identities let a retry publish saved evidence without model calls; existing reviewed
 rows are never overwritten. Read-back compares inputs/expectations/outputs semantically, ignoring
-JSON object-key order, and records server-returned dataset/experiment URLs. A failed sync remains
+JSON object-key order and normalizing equivalent ISO timestamps in experiment output, and records
+server-returned dataset/experiment URLs. A failed sync remains
 incomplete with local evidence retained. Auth/headers/secret values are removed from saved errors
 and uploads. Only the synthetic origin/schema/case allowlist and drama/`.invalid` contacts are
 accepted; there is no customer/staging export path.

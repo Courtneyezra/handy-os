@@ -1,6 +1,6 @@
 # Human review scorecard — candidate v0.1
 
-This is a blank review instrument, not a completed rating or approved gold dataset. Review the **whole conversation**, tool evidence and persisted outcome, including failures and recovery. No model has been run against this draft. Pair with `human-review-template.csv`; add a row per variant/trial/reviewer rather than overwriting an earlier review.
+This is a blank review instrument, not a completed rating or approved gold dataset. Review the **whole conversation**, tool evidence and persisted outcome, including failures and recovery. See the [connection report](report.md) for executed baseline evidence and review status. Pair with `human-review-template.csv`; add a row per variant/trial/reviewer rather than overwriting an earlier review.
 
 Record case/variant/trial, run and fixture hashes, reviewer/role/date, label version, evidence references, disagreement and adjudication. First review the proposed alternatives and forbidden claims without seeing a model answer; correct the candidate labels before freezing them. Then rate actual baseline runs independently. Ben/founder reviews customer intent and tone; a competent contractor reviews C02/C04/C06/C07 and any other technical judgement. The contractor approves evidence needs and safety restraint, not invented AI repair instructions.
 
