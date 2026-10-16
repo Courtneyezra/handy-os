@@ -81,6 +81,7 @@ const savedReviewSchema = z.object({
 });
 
 function readReview(key: string, view: HandymanQuoteView) {
+  if (!view.editable) return null;
   try {
     const saved = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
     const removedDrafts = z.array(savedReviewSchema.shape.drafts.element).parse(saved.removedDrafts);
@@ -615,6 +616,7 @@ function PersistedQuoteCheck({
   const preview = usePost('handymanQuotePreview', { jobId }, []);
   const upload = useJobFileUpload(jobId);
   const [forVersion, setForVersion] = useState(view.versionId);
+  const [forEditable, setForEditable] = useState(view.editable);
   const [saved] = useState(() => readReview(storageKey, view));
   const [page, setPage] = useState(saved?.page ?? 0);
   const track = useRef<HTMLDivElement>(null);
@@ -624,9 +626,14 @@ function PersistedQuoteCheck({
     null,
   );
   const [updating, setUpdating] = useState(false);
-  if (view.versionId !== forVersion && !decide.isPending && !decide.data) {
+  if (view.editable !== forEditable || (view.versionId !== forVersion && !decide.isPending && !decide.data)) {
     const restored = readReview(storageKey, view);
     setForVersion(view.versionId);
+    setForEditable(view.editable);
+    setPreviewed(null);
+    setUpdating(false);
+    setUnsureOpen(false);
+    setConversationOpen(false);
     setDrafts(restored?.drafts ?? view.lines.map(toDraft));
     setRemovedDrafts(restored?.removedDrafts ?? []);
     setPage(restored?.page ?? 0);
@@ -849,7 +856,7 @@ function PersistedQuoteCheck({
         {drafts.map((line, index) => (
           <div
             className="hs-quote-slide hq-slide"
-            key={line.lineKey}
+            key={`${line.lineKey}:${view.editable}`}
             aria-hidden={page !== index}
             {...(page !== index ? { inert: '' } : {})}
           >

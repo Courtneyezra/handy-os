@@ -81,6 +81,73 @@ describe('checking a quote', () => {
     await screen.findByRole('button', { name: 'More time' });
     expect(screen.queryByRole('region', { name: 'Needs more information' })).not.toBeInTheDocument();
   });
+  it('discards device-local review edits when reopening a quote approved unchanged elsewhere', async () => {
+    const quote = handymanQuote(JOB);
+    const answers = { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }) };
+    const first = renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Not needed: remove Replace the tap cartridge from the quote' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Undo removal of Replace the tap cartridge' }),
+    ).toBeInTheDocument();
+    first.unmount();
+    Object.assign(
+      answers,
+      answer(
+        'handymanQuote',
+        { ...quote, editable: false, status: 'approved', linkSent: true },
+        { jobId: JOB },
+      ),
+    );
+    renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await screen.findByText('This quote has gone to the customer.');
+    await review();
+    expect(
+      screen.queryByRole('button', { name: 'Undo removal of Replace the tap cartridge' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Your quote')).toHaveTextContent('Replace the tap cartridge');
+    expect(screen.getByLabelText('Your quote')).toHaveTextContent('45 min');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('discards active edits on a same-version approval refetch', async () => {
+    const quote = handymanQuote(JOB);
+    const answers = {
+      ...ME,
+      ...answer('handymanQuote', quote, { jobId: JOB }),
+      ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+      [`POST /v1/jobs/${JOB}/quote`]: refusal(500, 'internal'),
+    };
+    const { calls } = renderApp({ at: `/jobs/${JOB}/quote`, answers });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await review();
+    await sendQuote();
+    await screen.findByRole('alert');
+    await linePage();
+    await userEvent.click(screen.getByRole('button', { name: /^The fix:/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Other fix' }));
+    expect(screen.getByRole('region', { name: 'Needs more information' })).toBeInTheDocument();
+    Object.assign(
+      answers,
+      answer(
+        'handymanQuote',
+        { ...quote, editable: false, status: 'approved', linkSent: true },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Reload quote status' }));
+    await screen.findByText('This quote has gone to the customer.');
+    await review();
+    expect(screen.queryByRole('region', { name: 'Needs more information' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Your quote')).toHaveTextContent('45 min');
+    expect(localStorage.length).toBe(0);
+    expect(
+      calls.filter((call) => call.path === `/v1/jobs/${JOB}/quote` && call.method === 'POST'),
+    ).toHaveLength(1);
+  });
+
   it('shows stored assumptions on the line and stored exclusions on the quote document', async () => {
     const quote = handymanQuote(JOB);
     renderApp({
