@@ -406,6 +406,13 @@ const css = `
 .q-matrow{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;background:none;border:0;border-top:1px solid var(--slate-800);padding:6px 0 0;color:var(--white);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .q-matrow span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--slate-200)}
 .q-pen{flex:none;width:32px;height:32px;padding:6px;box-sizing:border-box;border-radius:50%;border:1px solid var(--slate-600);fill:none;stroke:var(--slate-300);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.q-matbar{width:100%;display:flex;align-items:center;gap:10px;padding-top:6px;border-top:1px solid var(--slate-800)}
+.q-matbar > .q-sub{flex:none}
+.q-matpills{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;overscroll-behavior-x:contain;padding:2px 24px 2px 0;-webkit-mask-image:linear-gradient(to right,#000 85%,transparent);mask-image:linear-gradient(to right,#000 85%,transparent)}
+.q-matpill{flex:none;min-height:40px;display:flex;align-items:center;gap:4px;padding:0 12px;border-radius:999px;border:1px solid var(--slate-600);background:var(--slate-800);color:var(--slate-100,#f1f5f9);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}
+.q-matpill b{color:var(--amber-400)}
+.q-matpill.add{border-style:dashed;color:var(--slate-300);font-weight:700}
+.q-matpill:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-matrow:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-dots i.unsure{background:var(--amber-100)}
 .q-group{display:flex;flex-direction:column;gap:6px}
@@ -2061,6 +2068,8 @@ function B({ full }: { full?: boolean }) {
     lean && i === at
       ? {
           onPointerDown: (e: React.PointerEvent) => {
+            // The materials pills scroll sideways themselves; a drag there is not a decision.
+            if ((e.target as HTMLElement).closest('.q-matpills')) return;
             drag.current = { x: e.clientX, y: e.clientY, on: false, moved: false };
           },
           onPointerMove: (e: React.PointerEvent) => {
@@ -2302,23 +2311,51 @@ function B({ full }: { full?: boolean }) {
             </div>
             <div className="q-pinned">
               <Stepper line={l} set={(m) => setMinutes(l.key, m)} />
-              <button
-                className="q-matrow"
-                onClick={() => setAdding(l.key)}
-                aria-label={`Materials for ${l.title}: ${l.materials.length}. Change them`}
-              >
-                <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
-                  Materials
-                </span>
-                <span>
-                  {l.materials.length
-                    ? l.materials.map((m) => `${m.qty} × ${m.name}`).join(', ')
-                    : 'None yet'}
-                </span>
-                <svg className="q-pen" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
-                </svg>
-              </button>
+              {lean ? (
+                <div className="q-matbar">
+                  <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                    Materials
+                  </span>
+                  <div className="q-matpills" role="list" aria-label={`Materials for ${l.title}`}>
+                    {l.materials.map((m) => (
+                      <button
+                        key={m.name}
+                        role="listitem"
+                        className="q-matpill"
+                        onClick={() => setAdding(l.key)}
+                        aria-label={`${m.qty} × ${m.name}. Change materials`}
+                      >
+                        <b>{m.qty} ×</b> {m.name}
+                      </button>
+                    ))}
+                    <button
+                      className="q-matpill add"
+                      onClick={() => setAdding(l.key)}
+                      aria-label="Add a material"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  className="q-matrow"
+                  onClick={() => setAdding(l.key)}
+                  aria-label={`Materials for ${l.title}: ${l.materials.length}. Change them`}
+                >
+                  <span className="q-sub" style={{ color: 'var(--slate-400)' }}>
+                    Materials
+                  </span>
+                  <span>
+                    {l.materials.length
+                      ? l.materials.map((m) => `${m.qty} × ${m.name}`).join(', ')
+                      : 'None yet'}
+                  </span>
+                  <svg className="q-pen" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+                  </svg>
+                </button>
+              )}
             </div>
           </section>
         ))}
