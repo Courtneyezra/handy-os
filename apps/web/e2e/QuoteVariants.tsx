@@ -8,8 +8,10 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import tapPhoto from './media/dripping-tap.jpg';
 import mouldPhoto from './media/mould-on-grout.jpg';
 import groutPan from './media/grout-pan.mp4';
-import { AutoVideo, workWords } from './OfferVariants';
+import { AutoVideo, sizeWords, workWords } from './OfferVariants';
 import holePhoto from './media/hole-in-wall.png';
+import tapTall from './media/tap-tall.jpg';
+import tapWide from './media/tap-wide.jpg';
 
 interface Line {
   key: string;
@@ -308,7 +310,7 @@ const css = `
 .q-tbin{position:absolute;top:14px;right:10px;z-index:4;background:rgba(15,23,42,.8)}
 .q-tover{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;gap:8px;padding:56px 14px 12px;background:linear-gradient(to top,rgba(15,23,42,.97) 0%,rgba(15,23,42,.9) 60%,rgba(15,23,42,0) 100%);pointer-events:none}
 .q-tover button{pointer-events:auto}
-.q-ttitle{margin:0;font-size:22px;font-weight:800;line-height:1.15;text-shadow:0 1px 6px rgba(0,0,0,.5)}
+.q-ttitle{margin:0;font-size:22px;font-weight:800;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 6px rgba(0,0,0,.5)}
 .q-tfix{align-self:stretch;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px 0 14px;border:0;border-radius:999px;background:var(--white);color:var(--slate-900);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
 .q-tfix small{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:var(--amber-400)}
 .q-tfix svg{margin-left:auto;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
@@ -316,6 +318,7 @@ const css = `
 .q-tchecks button{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:4px 10px;border:0;border-radius:10px;background:rgba(30,41,59,.85);color:var(--white);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
 .q-tchecks button.none{background:rgba(251,191,36,.14);border:1px dashed var(--amber-400)}
 .q-tchecks svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--good-bg);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.q-tchecks button.more{justify-content:center;min-height:32px;background:none;color:var(--slate-300);font-weight:700}
 .q-tchecks button.none svg{stroke:var(--amber-400)}
 .q-tfix:focus-visible,.q-tchecks button:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-tapzone{position:absolute;top:0;bottom:0;width:50%;z-index:1;border:0;padding:0;background:none;cursor:pointer}
@@ -478,6 +481,7 @@ const css = `
 .q-rassume{background:var(--amber-100);border-radius:10px;padding:8px 12px;margin-bottom:6px}
 .q-rassume .q-sub{color:var(--amber-800)}
 .q-rassume ul{margin:4px 0 0;padding-left:18px;list-style:disc;font-size:14px;color:var(--amber-800);display:flex;flex-direction:column;gap:2px}
+.q-pagecount{justify-self:center;padding:3px 10px;border-radius:999px;background:var(--slate-800);font-size:12px;font-weight:800;color:var(--slate-200)}
 .q-topbar-lean{grid-template-columns:1fr auto 1fr;gap:6px}
 .q-who{font-size:13px;font-weight:700;color:var(--slate-300);white-space:nowrap}
 .q-whorow{display:flex;align-items:center;gap:6px;min-width:0}
@@ -660,10 +664,21 @@ function Stepper({ line, set }: { line: Line; set: (m: number) => void }) {
         </svg>
       </button>
       <div>
-        <div className="q-time" aria-live="polite" aria-label={`About ${quarterHours(line.minutes)}`}>
-          <span className="q-aboutsm">About</span>
-          {quarterHours(line.minutes)}
-        </div>
+        {line.minutes >= 240 ? (
+          <div
+            className="q-time"
+            aria-live="polite"
+            aria-label={`${sizeWords(line.minutes)}, ${quarterHours(line.minutes)}`}
+          >
+            <span className="q-aboutsm">{quarterHours(line.minutes)}</span>
+            {sizeWords(line.minutes)}
+          </div>
+        ) : (
+          <div className="q-time" aria-live="polite" aria-label={`About ${quarterHours(line.minutes)}`}>
+            <span className="q-aboutsm">About</span>
+            {quarterHours(line.minutes)}
+          </div>
+        )}
       </div>
       <button aria-label={`More time on ${line.title}`} onClick={() => set(line.minutes + line.step)}>
         <svg className="q-paceicon" viewBox="0 0 24 24" aria-hidden="true">
@@ -2026,6 +2041,7 @@ function B({ full }: { full?: boolean }) {
   const [lean] = useState(() => new URLSearchParams(window.location.search).get('lean') !== '0');
   const [focus, setFocus] = useState<{ key: string; i: number; n: number } | null>(null);
   const [fixFor, setFixFor] = useState<string | null>(null);
+  const [allChecks, setAllChecks] = useState<string | null>(null);
   // Lean: the line card is swiped to decide, Tinder-style. Right is Looks right, left is Not sure.
   const [dx, setDx] = useState(0);
   const drag = useRef<{ x: number; y: number; on: boolean; moved: boolean } | null>(null);
@@ -2126,28 +2142,34 @@ function B({ full }: { full?: boolean }) {
         ) : (
           <span />
         )}
-        <div className="q-dots" aria-hidden={!lean}>
-          {[...lines, null].map((l, i) =>
-            lean ? (
-              <button
-                key={i}
-                className="q-dotbtn"
-                aria-label={l ? `Go to line ${i + 1}: ${l.title}` : 'Go to the quote'}
-                aria-current={i === at ? 'step' : undefined}
-                onClick={() => go(i)}
-              >
+        {lean && lines.length > 4 ? (
+          <span className="q-pagecount" aria-live="polite">
+            {at < lines.length ? `${at + 1} / ${lines.length}` : 'Quote'}
+          </span>
+        ) : (
+          <div className="q-dots" aria-hidden={!lean}>
+            {[...lines, null].map((l, i) =>
+              lean ? (
+                <button
+                  key={i}
+                  className="q-dotbtn"
+                  aria-label={l ? `Go to line ${i + 1}: ${l.title}` : 'Go to the quote'}
+                  aria-current={i === at ? 'step' : undefined}
+                  onClick={() => go(i)}
+                >
+                  <i
+                    className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
+                  />
+                </button>
+              ) : (
                 <i
+                  key={i}
                   className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
                 />
-              </button>
-            ) : (
-              <i
-                key={i}
-                className={`${i === at ? 'on' : ''}${l && verdicts[l.key]?.kind === 'unsure' ? ' unsure' : ''}`}
-              />
-            ),
-          )}
-        </div>
+              ),
+            )}
+          </div>
+        )}
         {lean ? (
           <span className="q-topicons" role="group" aria-label="Contact Alex">
             {ROUTES.map((r) => (
@@ -2227,42 +2249,56 @@ function B({ full }: { full?: boolean }) {
                       </button>
                     )}
                     <ul className="q-tchecks" aria-label="What this price assumes">
-                      {l.assumptions.map((a) => {
-                        const at = EVIDENCE[a];
-                        const seen = at !== undefined && (MEDIA[l.key]?.length ?? 0) > at;
-                        return (
-                          <li key={a}>
-                            <button
-                              className={seen ? 'ok' : 'none'}
-                              onClick={() => {
-                                if (seen) setFocus({ key: l.key, i: at, n: Date.now() });
-                                else {
-                                  setPicked(['a photo']);
-                                  setUnsureFor(l.key);
+                      {[...l.assumptions]
+                        .sort((a, b) => Number(EVIDENCE[a] !== undefined) - Number(EVIDENCE[b] !== undefined))
+                        .slice(0, allChecks === l.key ? undefined : 2)
+                        .map((a) => {
+                          const at = EVIDENCE[a];
+                          const seen = at !== undefined && (MEDIA[l.key]?.length ?? 0) > at;
+                          return (
+                            <li key={a}>
+                              <button
+                                className={seen ? 'ok' : 'none'}
+                                onClick={() => {
+                                  if (seen) setFocus({ key: l.key, i: at, n: Date.now() });
+                                  else {
+                                    setPicked(['a photo']);
+                                    setUnsureFor(l.key);
+                                  }
+                                }}
+                                aria-label={
+                                  seen ? `${a}. Show the photo of it` : `${a}. No photo of this. Ask for one`
                                 }
-                              }}
-                              aria-label={
-                                seen ? `${a}. Show the photo of it` : `${a}. No photo of this. Ask for one`
-                              }
-                            >
-                              <svg viewBox="0 0 24 24" aria-hidden="true">
-                                {seen ? (
-                                  <>
-                                    <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
-                                    <circle cx="12" cy="13" r="3.5" />
-                                  </>
-                                ) : (
-                                  <>
-                                    <circle cx="12" cy="12" r="9" />
-                                    <path d="M12 7v6M12 16.5v.5" />
-                                  </>
-                                )}
-                              </svg>
-                              {a}
-                            </button>
-                          </li>
-                        );
-                      })}
+                              >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  {seen ? (
+                                    <>
+                                      <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+                                      <circle cx="12" cy="13" r="3.5" />
+                                    </>
+                                  ) : (
+                                    <>
+                                      <circle cx="12" cy="12" r="9" />
+                                      <path d="M12 7v6M12 16.5v.5" />
+                                    </>
+                                  )}
+                                </svg>
+                                {a}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      {l.assumptions.length > 2 && (
+                        <li>
+                          <button
+                            className="more"
+                            aria-expanded={allChecks === l.key}
+                            onClick={() => setAllChecks(allChecks === l.key ? null : l.key)}
+                          >
+                            {allChecks === l.key ? 'Show fewer' : `+${l.assumptions.length - 2} more`}
+                          </button>
+                        </li>
+                      )}
                     </ul>
                     <span className="q-guarantee">
                       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -2889,5 +2925,303 @@ export function QuoteVariants() {
         Catalogue for "Add work": {CATALOGUE.join(', ')}.
       </p>
     </main>
+  );
+}
+
+// ---------------------------------------------------------------- test scenarios (preview only)
+
+/**
+ * Invented jobs that stress the line pages in different combinations, so it can be seen where
+ * everything sits: photo count and shape, long words, many materials, many lines, no photos, no
+ * other fixes, an install, a multi-day job. `?s=quote&v=b&sc=<id>` plays one; `?s=scenarios` lists
+ * them. Nothing here is a real person or job.
+ */
+interface Scenario {
+  id: string;
+  name: string;
+  tests: string;
+  lines: Line[];
+  media: Record<string, Media[]>;
+  alts?: Record<string, Alt[]>;
+  fixWords?: Record<string, string>;
+  evidence?: Record<string, number>;
+  asks?: { text: string; line: string | null; msg: number }[];
+}
+const line = (l: Partial<Line> & Pick<Line, 'key' | 'title'>): Line => ({
+  ai: 60,
+  step: 15,
+  minutes: l.ai ?? 60,
+  materials: [],
+  included: [],
+  steps: ['Look at it', 'Do the work', 'Tidy up'],
+  assumptions: [],
+  excluded: [],
+  peers: null,
+  ...l,
+});
+const ph = (src: string, alt: string): Media => ({ src, alt });
+
+export const SCENARIOS: Scenario[] = [
+  {
+    id: 'one',
+    name: 'One small line',
+    tests: 'One line, one photo, one assumption, one material, no other fix to choose',
+    lines: [
+      line({
+        key: 'hinge',
+        title: 'Tighten a loose cupboard hinge',
+        ai: 30,
+        assumptions: ['The hinge is not cracked'],
+        materials: [{ name: 'Hinge screws, pack of 8', qty: 1 }],
+      }),
+    ],
+    media: { hinge: [ph(holePhoto, 'The cupboard door')] },
+    evidence: { 'The hinge is not cracked': 0 },
+  },
+  {
+    id: 'nophoto',
+    name: 'No photos at all',
+    tests: 'A line with no photos: the empty card, and every assumption amber',
+    lines: [
+      line({
+        key: 'gate',
+        title: 'Fix the back gate latch',
+        ai: 45,
+        assumptions: [
+          'The latch fits the gate post',
+          'The gate is not dropped on its hinges',
+          'A standard thumb latch',
+        ],
+        materials: [{ name: 'Thumb latch, galvanised', qty: 1 }],
+      }),
+    ],
+    media: { gate: [] },
+  },
+  {
+    id: 'shapes',
+    name: 'Photos of every shape',
+    tests: 'Portrait, very wide, square and landscape photos, and a video, on one line',
+    lines: [
+      line({
+        key: 'tap',
+        title: 'Fix the dripping kitchen tap',
+        assumptions: ['Isolation valve under the sink works', 'Takes a standard 35mm cartridge'],
+        materials: [{ name: '35mm ceramic tap cartridge', qty: 1 }],
+      }),
+    ],
+    media: {
+      tap: [
+        ph(tapTall, 'Portrait: the tap from above'),
+        ph(tapWide, 'Very wide: the worktop'),
+        ph(tapPhoto, 'Nearly square: the tap'),
+        ph(holePhoto, 'Landscape: the wall'),
+        { src: mouldPhoto, alt: 'Video under the sink, 6 seconds', clip: groutPan, length: '0:06' },
+      ],
+    },
+    evidence: { 'Isolation valve under the sink works': 4, 'Takes a standard 35mm cartridge': 0 },
+  },
+  {
+    id: 'many',
+    name: 'Seven photos and two videos',
+    tests: 'The bars across the top with many photos, stepping through by taps',
+    lines: [
+      line({
+        key: 'bath',
+        title: 'Regrout the bath surround',
+        ai: 180,
+        step: 30,
+        assumptions: ['Tiles are sound, none loose', 'No mould behind the tiles'],
+        materials: [{ name: 'Grout, white, 5kg', qty: 1 }],
+      }),
+    ],
+    media: {
+      bath: [
+        ph(mouldPhoto, 'The grout by the taps'),
+        { src: mouldPhoto, alt: 'Video along the bath, 6 seconds', clip: groutPan, length: '0:06' },
+        ph(tapTall, 'The corner'),
+        ph(holePhoto, 'The end wall'),
+        ph(tapWide, 'The whole bath'),
+        { src: mouldPhoto, alt: 'Video of the shower end, 6 seconds', clip: groutPan, length: '0:06' },
+        ph(mouldPhoto, 'Close up'),
+      ],
+    },
+    evidence: { 'Tiles are sound, none loose': 0 },
+  },
+  {
+    id: 'long',
+    name: 'Long words everywhere',
+    tests: 'A two-line title, four long assumptions, six materials with quantities',
+    lines: [
+      line({
+        key: 'kitchen',
+        title: 'Refit the kitchen wall cupboards and re-hang the doors so they close flush',
+        ai: 240,
+        step: 30,
+        assumptions: [
+          'The wall behind the cupboards is solid brick, not plasterboard on studs',
+          'The existing cupboard rails are level and can be reused',
+          'No pipes or cables run where the new fixings go',
+          'All six doors and their hinges are on site and undamaged',
+        ],
+        materials: [
+          { name: 'Heavy-duty wall plugs and screws, pack of 50', qty: 2 },
+          { name: 'Soft-close hinges', qty: 12 },
+          { name: 'Cupboard hanging rail, 1.2m', qty: 2 },
+          { name: 'Shims, assorted', qty: 1 },
+          { name: 'Wood filler, 250ml', qty: 1 },
+          { name: 'Sealant, white', qty: 1 },
+        ],
+      }),
+    ],
+    media: { kitchen: [ph(tapWide, 'The cupboards'), ph(holePhoto, 'Where the rail was')] },
+    evidence: { 'The existing cupboard rails are level and can be reused': 1 },
+  },
+  {
+    id: 'oddjobs',
+    name: 'An odd-jobs list',
+    tests: 'Seven short lines: the page dots, swiping through many, the quote at the end',
+    lines: [
+      line({ key: 'p1', title: 'Hang two pictures', ai: 30, assumptions: ['Plasterboard wall'] }),
+      line({ key: 'p2', title: 'Put up a curtain pole', ai: 45, assumptions: ['Pole and brackets on site'] }),
+      line({ key: 'p3', title: 'Ease a sticking bathroom door', ai: 30 }),
+      line({
+        key: 'p4',
+        title: 'Reseal round the bath',
+        ai: 60,
+        materials: [{ name: 'Sanitary sealant', qty: 1 }],
+      }),
+      line({ key: 'p5', title: 'Tighten a wobbly banister', ai: 30 }),
+      line({
+        key: 'p6',
+        title: 'Stop the overflow dripping',
+        ai: 45,
+        materials: [{ name: 'Ballcock valve', qty: 1 }],
+      }),
+      line({ key: 'p7', title: 'Fix the loft hatch catch', ai: 15 }),
+    ],
+    media: {
+      p1: [ph(holePhoto, 'The wall')],
+      p2: [ph(tapWide, 'The window')],
+      p3: [ph(tapTall, 'The door')],
+      p4: [ph(mouldPhoto, 'The bath')],
+      p5: [ph(tapPhoto, 'The banister')],
+      p6: [ph(tapPhoto, 'The cistern')],
+      p7: [],
+    },
+    evidence: { 'Plasterboard wall': 0, 'Pole and brackets on site': 0 },
+    asks: [{ text: 'Look at the outside light that flickers', line: null, msg: 0 }],
+  },
+  {
+    id: 'install',
+    name: 'An install, customer supplies the item',
+    tests: 'No materials to buy, an item assumption, install alternatives',
+    lines: [
+      line({
+        key: 'tv',
+        title: 'Mount a 55-inch TV on the wall',
+        ai: 90,
+        assumptions: [
+          'TV and bracket are there on the day',
+          'Chimney breast is brick',
+          'A socket within a metre',
+        ],
+        materials: [],
+      }),
+    ],
+    media: { tv: [ph(tapWide, 'The chimney breast'), ph(holePhoto, 'The bracket box')] },
+    alts: {
+      tv: [
+        {
+          title: 'Mount the TV and hide the cables in trunking',
+          ai: 120,
+          step: 15,
+          steps: ['Mount', 'Fit trunking', 'Tidy'],
+          assumptions: ['TV and bracket are there on the day', 'Chimney breast is brick'],
+          materials: [{ name: 'Cable trunking, white, 2m', qty: 1 }],
+          excluded: ['Moving the socket'],
+          included: [],
+        },
+      ],
+    },
+    fixWords: {
+      'Mount a 55-inch TV on the wall': 'Mount only',
+      'Mount the TV and hide the cables in trunking': 'Mount + trunking',
+    },
+    evidence: { 'Chimney breast is brick': 0, 'TV and bracket are there on the day': 1 },
+  },
+  {
+    id: 'multiday',
+    name: 'A two-day job',
+    tests: 'Lines measured in days and half days, big time steps',
+    lines: [
+      line({
+        key: 'strip',
+        title: 'Strip the old worktop',
+        ai: 240,
+        step: 60,
+        assumptions: ['The sink comes out cleanly'],
+        materials: [],
+      }),
+      line({
+        key: 'fit',
+        title: 'Cut, fit and join the new worktop',
+        ai: 480,
+        step: 60,
+        assumptions: ['Worktop delivered before day one', 'Cabinets are level'],
+        materials: [
+          { name: 'Worktop joining bolts', qty: 3 },
+          { name: 'Silicone, clear', qty: 2 },
+        ],
+      }),
+    ],
+    media: { strip: [ph(tapWide, 'The old worktop')], fit: [ph(tapPhoto, 'The corner')] },
+    evidence: { 'The sink comes out cleanly': 0 },
+  },
+];
+
+/** The scenario this page is playing, swapped in before the first render. */
+const playing = SCENARIOS.find((x) => x.id === new URLSearchParams(window.location.search).get('sc'));
+if (playing) {
+  START.splice(0, START.length, ...playing.lines);
+  for (const k of Object.keys(MEDIA)) delete MEDIA[k];
+  Object.assign(MEDIA, playing.media);
+  for (const k of Object.keys(ALTS)) delete ALTS[k];
+  Object.assign(ALTS, playing.alts ?? {});
+  Object.assign(FIX_WORDS, playing.fixWords ?? {});
+  Object.assign(EVIDENCE, playing.evidence ?? {});
+  ASKS.splice(0, ASKS.length, ...(playing.asks ?? []));
+}
+
+/** Every test scenario, one tap each. `?s=scenarios`. */
+export function ScenarioIndex() {
+  return (
+    <div className="q-phone q-full" style={{ overflowY: 'auto' }}>
+      <style>{css}</style>
+      <div className="q-content" style={{ gap: 8 }}>
+        <h1 style={{ margin: '4px 0', fontSize: 24, fontWeight: 800 }}>Test scenarios</h1>
+        <p className="q-rsub" style={{ fontSize: 14 }}>
+          Invented jobs that stress the quote pages. Each opens the same screens with its own lines.
+        </p>
+        <a
+          className="q-gl"
+          href="/__variants?s=quote&v=b"
+          style={{ textDecoration: 'none', color: 'inherit' }}
+        >
+          <b>The usual: tap and wall</b>
+          <span className="q-needs">Two lines, a video, a request not on the quote</span>
+        </a>
+        {SCENARIOS.map((x) => (
+          <a
+            key={x.id}
+            className="q-gl"
+            href={`/__variants?s=quote&v=b&sc=${x.id}`}
+            style={{ textDecoration: 'none', color: 'inherit' }}
+          >
+            <b>{x.name}</b>
+            <span className="q-needs">{x.tests}</span>
+          </a>
+        ))}
+      </div>
+    </div>
   );
 }

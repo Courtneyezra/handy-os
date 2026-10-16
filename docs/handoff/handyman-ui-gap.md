@@ -54,6 +54,18 @@ cartridge", then the next, then "+ Add"), fading at the right edge so it is plai
 a tap on any pill opens the materials sheet. A drag on the pills scrolls them and never counts as a
 swipe of the card.
 
+**Test scenarios (16 Oct 2026).** `/__variants?s=scenarios` lists invented jobs that stress the
+line pages; each opens the quote with `&sc=<id>`: one small line; no photos; photos of every shape
+(portrait, very wide, square, landscape, video); seven photos and two videos; long words (a long
+title, four long assumptions, six materials); a seven-line odd-jobs list; an install with the item
+supplied; a two-day job. Walking them found and fixed three rules the real build must keep:
+
+- **Many lines:** above four lines the page dots become a counter ("1 / 7", then "Quote").
+- **Long text over the photo:** the title stops at two lines; at most two assumptions show (those
+  with no photo first), then "+2 more" opens the rest.
+- **Long lines:** from half a day up, the time reads in day words with the hours above ("4 hours ·
+  Half a day", "8 hours · A full day"), per the units scale.
+
 ## 2. Work tab
 
 | Prototype                                                                                                   | Real today (`HandymanWorkView`)                                                                                   | Work                                                                                                                                                      |

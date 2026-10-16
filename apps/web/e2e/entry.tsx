@@ -13,7 +13,7 @@ import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 import { OfferVariants, PicksSetup } from './OfferVariants';
-import { QuoteVariants } from './QuoteVariants';
+import { QuoteVariants, ScenarioIndex } from './QuoteVariants';
 import { WorkVariants } from './WorkVariants';
 import { TodayVariants } from './TodayVariants';
 import { MessagesVariants } from './MessagesVariants';
@@ -29,6 +29,9 @@ createRoot(document.getElementById('root')!).render(
     ) : location.pathname === '/__variants' &&
       new URLSearchParams(location.search).get('s') === 'messages' ? (
       <MessagesVariants />
+    ) : location.pathname === '/__variants' &&
+      new URLSearchParams(location.search).get('s') === 'scenarios' ? (
+      <ScenarioIndex />
     ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'desk' ? (
       <DeskVariants />
     ) : location.pathname === '/__variants' && new URLSearchParams(location.search).get('s') === 'today' ? (
