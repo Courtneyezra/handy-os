@@ -960,3 +960,223 @@
   border-radius: 50%;
   background: var(--amber-400);
 }
+
+/* Pinned OfferVariants C, 2efe8633: the offer occupies the phone, above the real flow. */
+.hs-handyman:has(.hs-offer) > :is(.hs-handyman-top, .hs-handyman-tabs) {
+  display: none;
+}
+.hs-handyman:has(.hs-offer) > .hs-body {
+  padding: 0;
+  gap: 0;
+}
+.hs-offer {
+  position: relative;
+  min-height: 100dvh;
+  gap: 0;
+}
+.hs-offer-back {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--slate-900);
+  color: var(--white);
+  font-size: 32px;
+  text-decoration: none;
+}
+.hs-offer-hero {
+  position: relative;
+  margin: 0;
+}
+.hs-offer-paused {
+  position: absolute;
+  top: 12px;
+  left: 64px;
+}
+.hs-offer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 66px 18px 0;
+}
+.hs-offer:has(.hs-offer-hero) .hs-offer-content {
+  padding-top: 18px;
+}
+.hs-offer-price > div:first-child {
+  min-width: 0;
+}
+.hs-offer .hs-pay {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.hs-offer .hs-pay-amt {
+  overflow-wrap: anywhere;
+}
+.hs-offer .hs-work-words {
+  line-height: 1.4;
+}
+.hs-offer-where {
+  margin-top: -8px !important;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--slate-300);
+}
+.hs-handyman .hs-offer-summary {
+  padding: 12px 14px;
+  border: 0;
+}
+.hs-offer-ai {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber-400);
+}
+.hs-offer-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--slate-700);
+}
+.hs-offer-lines li:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+.hs-offer-lines span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.hs-offer-lines em {
+  flex: none;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--slate-300);
+}
+.hs-offer-more summary,
+.hs-offer-materials summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--slate-300);
+  font-size: 13px;
+}
+.hs-offer-more[open] .hs-offer-lines span {
+  white-space: normal;
+}
+.hs-offer-materials li {
+  padding: 6px 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.hs-offer-foot {
+  margin-top: auto;
+  padding: 12px 18px max(16px, env(safe-area-inset-bottom));
+}
+.hs-offer-foot [role='alert'] {
+  margin-bottom: 12px;
+}
+.hs-offer-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.hs-offer-actions > .hs-btn {
+  width: 100%;
+  min-height: 64px;
+}
+.hs-offer-actions > .hs-linkbtn {
+  min-width: 88px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+.hs-offer .hs-media-whole .hs-media-t,
+.hs-offer .hs-media-whole video {
+  background: transparent;
+}
+.hs-offer .hs-media-whole :is(.hs-media-t img, video) {
+  object-fit: contain;
+}
+.hs-offer .hs-media-whole .hs-media-blur {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(18px) brightness(0.5);
+  transform: scale(1.15);
+  pointer-events: none;
+}
+.hs-offer .hs-media-whole li {
+  overflow: hidden;
+  background: var(--slate-800);
+}
+.hs-offer .hs-media-t {
+  position: relative;
+}
+.hs-offer .hs-media-t:focus-visible {
+  outline-offset: -3px;
+}
+.hs-offer-accepted .hs-outline circle {
+  stroke-dasharray: 57;
+  stroke-dashoffset: 57;
+  animation: hs-offer-draw 0.5s 0.35s ease-out forwards;
+}
+.hs-offer-accepted .hs-outline path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: hs-offer-draw 0.3s 0.75s ease-out forwards;
+}
+.hs-offer-accepted b,
+.hs-offer-accepted-job,
+.hs-offer-accepted-next {
+  opacity: 0;
+  animation: hs-offer-rise 0.35s 0.9s ease-out forwards;
+}
+.hs-offer-accepted-job {
+  animation-delay: 1.05s;
+}
+.hs-offer-accepted .hs-offer-accepted-next {
+  font-size: 13px;
+  animation-delay: 1.2s;
+}
+@keyframes hs-offer-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes hs-offer-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-offer-accepted :is(.hs-outline circle, .hs-outline path, b, span) {
+    animation: none;
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}

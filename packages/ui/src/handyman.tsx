@@ -107,19 +107,20 @@ export function ProgressBar({ steps, current }: { steps: string[]; current: numb
 }
 
 /** Success is shown only after the offer response succeeds; the parent then opens its real quote. */
-export function OfferAccepted({ onContinue }: { onContinue: () => void }) {
+export function OfferAccepted({ onContinue, jobTitle }: { onContinue: () => void; jobTitle?: string }) {
   useEffect(() => {
-    const timer = window.setTimeout(onContinue, 900);
+    const timer = window.setTimeout(onContinue, 2600);
     return () => window.clearTimeout(timer);
   }, [onContinue]);
   return (
-    <div className="hs-offer-accepted" role="status">
+    <div className="hs-offer-accepted" role="status" aria-live="polite">
       <OutlineIcon>
         <circle cx="12" cy="12" r="9" />
         <path d="M7 12l3 3 7-7" />
       </OutlineIcon>
       <b>It's yours</b>
-      <span>Check your quote</span>
+      {jobTitle && <span className="hs-offer-accepted-job">{jobTitle}</span>}
+      <span className="hs-offer-accepted-next">Next: check the quote</span>
     </div>
   );
 }

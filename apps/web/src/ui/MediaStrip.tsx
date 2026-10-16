@@ -115,7 +115,16 @@ function Viewer({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   );
 }
 
-export function MediaStrip({ items, hero = false }: { items: MediaItem[]; hero?: boolean }) {
+export function MediaStrip({
+  items,
+  hero = false,
+  wholePhoto = false,
+}: {
+  items: MediaItem[];
+  hero?: boolean;
+  /** Offer variant C: preserve the whole photo over a blurred copy. Opt-in for other screens. */
+  wholePhoto?: boolean;
+}) {
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -139,7 +148,7 @@ export function MediaStrip({ items, hero = false }: { items: MediaItem[]; hero?:
   if (!items.length) return null;
   return (
     <>
-      <div className={hero ? 'hs-media-hero' : undefined}>
+      <div className={hero ? `hs-media-hero${wholePhoto ? ' hs-media-whole' : ''}` : undefined}>
         <ul
           className={hero ? 'hs-media hs-media-swipe' : 'hs-media'}
           onScroll={(event) => {
@@ -148,6 +157,9 @@ export function MediaStrip({ items, hero = false }: { items: MediaItem[]; hero?:
         >
           {items.map((entry, index) => (
             <li key={entry.url}>
+              {hero && wholePhoto && entry.kind === 'photo' && (
+                <img className="hs-media-blur" src={entry.url} alt="" aria-hidden="true" />
+              )}
               {hero && entry.kind === 'video' && <AutoVideo item={entry} />}
               <button
                 type="button"
