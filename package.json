@@ -20,7 +20,9 @@
     "e2e:iphone": "playwright test --project=iphone-webkit",
     "e2e:iphone:local": "playwright test --project=iphone-chromium",
     "evals:quality": "tsx tools/v1/quality-live.ts",
-    "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2"
+    "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",
+    "evals:comms:baseline": "tsx tools/v1/comms-baseline.ts",
+    "evals:braintrust:publish": "tsx tools/v1/braintrust-publish.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",

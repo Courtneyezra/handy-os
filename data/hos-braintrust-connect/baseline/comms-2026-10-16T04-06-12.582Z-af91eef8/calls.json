@@ -1,0 +1,1535 @@
+[
+  {
+    "case_id": "C01",
+    "role": "router",
+    "model": "claude-haiku-4-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-haiku-4-5-20251001",
+      "id": "msg_011Cg5FoM4WkBG8UrScbu2PC",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"continuity\":\"continue\",\"intent\":\"quote_request\",\"asks\":[{\"intent\":\"quote_request\",\"words\":\"remove one small curtain bracket from an indoor wall\"}],\"proposedStage\":\"scoping\",\"party\":\"customer\",\"exception\":null,\"turnKind\":\"enquiry\",\"companyName\":null}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2574,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 69,
+        "service_tier": "standard",
+        "inference_geo": "not_available",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 1,
+      "at": "2026-10-16T04:06:22.036Z",
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "kind": "router",
+      "usage": {
+        "inputTokens": 2574,
+        "outputTokens": 69,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.22768199999999997
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "router",
+    "model": "claude-haiku-4-5",
+    "output": {
+      "continuity": "continue",
+      "intent": "quote_request",
+      "asks": [
+        {
+          "intent": "quote_request",
+          "words": "remove one small curtain bracket from an indoor wall"
+        }
+      ],
+      "proposedStage": "scoping",
+      "party": "customer",
+      "exception": null,
+      "turnKind": "enquiry",
+      "companyName": null
+    },
+    "record": {
+      "role": "router",
+      "model": "claude-haiku-4-5",
+      "effort": "low",
+      "inputTokens": 2574,
+      "outputTokens": 69,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costPence": 0.22768199999999997,
+      "durationMs": 2628,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "e33f3aee-4330-46d3-b5f1-ee3961fd5e74",
+      "runId": "run_950c6bcc-0b0b-4a00-9037-1a501cf26347",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FoXXJpSFQd3XCc8GnA",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "EvsECscCCBIYAipAXSfVWNV+is7lijhoGjgiZHHe1MGZkVYG5kQmsYKT/vTFjIGMDOVgEb2x67fW69P/yArb/ISyzHynjFhywkpVJTIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagBwMXG1gbCAT0IBRAAGg8B5k0C2ooDTzcFpzEEJq0gAjIEEnHPJToECI3Px0IEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiA9sbzGhDcnmbTFQ1myNiGFi0TrjKUtdry8CuIqeE5XtiIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgyeHscX2vV07btE5j0aDOzZI+e5xklvTU2+DCIwFwtZRDIRzCU0KU8auW5DV0jqVtyZjuwYrQgUAKv4hPXS4GYizdpEUIAVN1WdsOMXKuABQtNcuU5OVJepA8jB+nTytUYjH0+8MaQUmAn+JoGmES2VR7qK3zkhs5E2FpiwB5SXVVIiPDcWc/dukM2nS6fJM6+w5a9e/OmJiW61SbfxQh+maYaQHtFA1t0xZHl9LiHH6XyHatJIsaBPpOEUB7MzdvYRzQ8IfLZmSaVCtxUpUv/1Lgl4+Pp04r8Df2FF6yv+FDVBGz9i9h+Sr2KCouX7dhnF8etyNnccIlwozSiNfyIQaeFPNdn7eAPsQ8V6+PqoDGb7VyqHPKlbmtjitkWvFIJl2IJlSvL8ctDEUsnB8bQYAQ=="
+        },
+        {
+          "type": "text",
+          "text": "{\"customerTimeframe\":null,\"assessment\":{\"decision\":\"ready_to_draft\",\"reasons\":[\"Single small, well-defined task with no material unknowns affecting price or duration\"],\"lines\":[{\"task\":\"Remove one small curtain bracket from an indoor wall\",\"category\":\"curtain_blinds\",\"minutesLow\":10,\"minutesHigh\":20,\"confidence\":\"medium\",\"basis\":\"Removing a single small curtain bracket is a quick, simple task typically requiring unscrewing fixings and filling small holes\",\"assumptions\":[\"Standard wall construction (plasterboard or masonry)\",\"No redecoration or patching beyond basic hole filling included\"]}],\"unknowns\":[]},\"facts\":[{\"key\":\"job_type\",\"value\":\"remove one small curtain bracket from an indoor wall\"}],\"answeredSubjects\":[\"job\"],\"knowledgeQuestion\":null,\"sameAddress\":null}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 3759,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3759,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 384,
+        "output_tokens_details": {
+          "thinking_tokens": 82
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 2,
+      "at": "2026-10-16T04:06:26.976Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "scoping",
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 384,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 3759
+      },
+      "webSearchRequests": 0,
+      "costPence": 1.049997
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "customerTimeframe": null,
+      "assessment": {
+        "decision": "ready_to_draft",
+        "reasons": ["Single small, well-defined task with no material unknowns affecting price or duration"],
+        "lines": [
+          {
+            "task": "Remove one small curtain bracket from an indoor wall",
+            "category": "curtain_blinds",
+            "minutesLow": 10,
+            "minutesHigh": 20,
+            "confidence": "medium",
+            "basis": "Removing a single small curtain bracket is a quick, simple task typically requiring unscrewing fixings and filling small holes",
+            "assumptions": [
+              "Standard wall construction (plasterboard or masonry)",
+              "No redecoration or patching beyond basic hole filling included"
+            ]
+          }
+        ],
+        "unknowns": []
+      },
+      "facts": [
+        {
+          "key": "job_type",
+          "value": "remove one small curtain bracket from an indoor wall"
+        }
+      ],
+      "answeredSubjects": ["job"],
+      "knowledgeQuestion": null,
+      "sameAddress": null
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 112,
+      "outputTokens": 384,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 3759,
+      "costPence": 1.049997,
+      "durationMs": 4874,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "e33f3aee-4330-46d3-b5f1-ee3961fd5e74",
+      "runId": "run_950c6bcc-0b0b-4a00-9037-1a501cf26347",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "composer",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FotYrZqkwQZg9GhBSJ",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"reply\":\"Hi, how can I help?\\n\\nThat's a small job, taking down one curtain bracket.\\n\\nWhat's the postcode?\",\"factIds\":[\"fact_f4bd75b1-e156-4bac-95f9-d0629cf80e77\"],\"kbIds\":[],\"sources\":[]}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 353,
+        "cache_creation_input_tokens": 4400,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4400,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 105,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 3,
+      "at": "2026-10-16T04:06:28.978Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "composer",
+      "usage": {
+        "inputTokens": 353,
+        "outputTokens": 105,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 4400
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.9949680000000001
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "composer",
+    "model": "claude-sonnet-5",
+    "output": {
+      "reply": "Hi, how can I help?\n\nThat's a small job, taking down one curtain bracket.\n\nWhat's the postcode?",
+      "factIds": ["fact_f4bd75b1-e156-4bac-95f9-d0629cf80e77"],
+      "kbIds": [],
+      "sources": []
+    },
+    "record": {
+      "role": "composer",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 353,
+      "outputTokens": 105,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 4400,
+      "costPence": 0.9949680000000001,
+      "durationMs": 1963,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "e33f3aee-4330-46d3-b5f1-ee3961fd5e74",
+      "runId": "run_950c6bcc-0b0b-4a00-9037-1a501cf26347",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "composer",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5Fp3TddrRu5vYD2wDqG",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"reply\":\"Hi, that sounds like a quick one!\\n\\nWhat's the postcode?\",\"factIds\":[\"fact_f4bd75b1-e156-4bac-95f9-d0629cf80e77\"],\"kbIds\":[],\"sources\":[]}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 445,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 4400,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 88,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 4,
+      "at": "2026-10-16T04:06:31.306Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "composer (retry)",
+      "usage": {
+        "inputTokens": 445,
+        "outputTokens": 88,
+        "cacheReadTokens": 4400,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.20670000000000002
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "composer",
+    "model": "claude-sonnet-5",
+    "output": {
+      "reply": "Hi, that sounds like a quick one!\n\nWhat's the postcode?",
+      "factIds": ["fact_f4bd75b1-e156-4bac-95f9-d0629cf80e77"],
+      "kbIds": [],
+      "sources": []
+    },
+    "record": {
+      "role": "composer",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 445,
+      "outputTokens": 88,
+      "cacheReadTokens": 4400,
+      "cacheWriteTokens": 0,
+      "costPence": 0.20670000000000002,
+      "durationMs": 2207,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "e33f3aee-4330-46d3-b5f1-ee3961fd5e74",
+      "runId": "run_950c6bcc-0b0b-4a00-9037-1a501cf26347",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "router",
+    "model": "claude-haiku-4-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-haiku-4-5-20251001",
+      "id": "msg_011Cg5FpERh8vR77E9m53xX5",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"continuity\":\"continue\",\"intent\":\"quote_request\",\"asks\":[{\"intent\":\"quote_request\",\"words\":\"postcode NG1 1AA\"}],\"proposedStage\":\"ready\",\"party\":\"customer\",\"exception\":null,\"turnKind\":\"answer\",\"companyName\":null}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2613,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 65,
+        "service_tier": "standard",
+        "inference_geo": "not_available",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 5,
+      "at": "2026-10-16T04:06:33.696Z",
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "kind": "router",
+      "usage": {
+        "inputTokens": 2613,
+        "outputTokens": 65,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.22916399999999998
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "router",
+    "model": "claude-haiku-4-5",
+    "output": {
+      "continuity": "continue",
+      "intent": "quote_request",
+      "asks": [
+        {
+          "intent": "quote_request",
+          "words": "postcode NG1 1AA"
+        }
+      ],
+      "proposedStage": "ready",
+      "party": "customer",
+      "exception": null,
+      "turnKind": "answer",
+      "companyName": null
+    },
+    "record": {
+      "role": "router",
+      "model": "claude-haiku-4-5",
+      "effort": "low",
+      "inputTokens": 2613,
+      "outputTokens": 65,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costPence": 0.22916399999999998,
+      "durationMs": 2014,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "056d555c-69a7-4ecf-952e-680b10b7cf96",
+      "runId": "run_a35712c9-2e6b-4e89-b45f-6a6d560f6921",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FpPHjof6Qg5chj1LpD",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"customerTimeframe\":null,\"assessment\":{\"decision\":\"ready_to_draft\",\"reasons\":[\"Single small, well-defined task with no material unknowns affecting price or duration\",\"Postcode now provided\"],\"lines\":[{\"task\":\"Remove one small curtain bracket from an indoor wall\",\"category\":\"curtain_blinds\",\"minutesLow\":10,\"minutesHigh\":20,\"confidence\":\"medium\",\"basis\":\"Removing a single small curtain bracket is a quick, simple task typically requiring unscrewing fixings and filling small holes\",\"assumptions\":[\"Standard wall construction (plasterboard or masonry)\",\"No redecoration or patching beyond basic hole filling included\"]}],\"unknowns\":[]},\"facts\":[{\"key\":\"job_type\",\"value\":\"remove one small curtain bracket from an indoor wall\"},{\"key\":\"location\",\"value\":\"NG1 1AA\"}],\"answeredSubjects\":[\"postcode\"],\"knowledgeQuestion\":null,\"sameAddress\":null}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 457,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 3759,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 331,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 6,
+      "at": "2026-10-16T04:06:36.960Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "scoping",
+      "usage": {
+        "inputTokens": 457,
+        "outputTokens": 331,
+        "cacheReadTokens": 3759,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.3881124000000001
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "customerTimeframe": null,
+      "assessment": {
+        "decision": "ready_to_draft",
+        "reasons": [
+          "Single small, well-defined task with no material unknowns affecting price or duration",
+          "Postcode now provided"
+        ],
+        "lines": [
+          {
+            "task": "Remove one small curtain bracket from an indoor wall",
+            "category": "curtain_blinds",
+            "minutesLow": 10,
+            "minutesHigh": 20,
+            "confidence": "medium",
+            "basis": "Removing a single small curtain bracket is a quick, simple task typically requiring unscrewing fixings and filling small holes",
+            "assumptions": [
+              "Standard wall construction (plasterboard or masonry)",
+              "No redecoration or patching beyond basic hole filling included"
+            ]
+          }
+        ],
+        "unknowns": []
+      },
+      "facts": [
+        {
+          "key": "job_type",
+          "value": "remove one small curtain bracket from an indoor wall"
+        },
+        {
+          "key": "location",
+          "value": "NG1 1AA"
+        }
+      ],
+      "answeredSubjects": ["postcode"],
+      "knowledgeQuestion": null,
+      "sameAddress": null
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 457,
+      "outputTokens": 331,
+      "cacheReadTokens": 3759,
+      "cacheWriteTokens": 0,
+      "costPence": 0.3881124000000001,
+      "durationMs": 3207,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "056d555c-69a7-4ecf-952e-680b10b7cf96",
+      "runId": "run_a35712c9-2e6b-4e89-b45f-6a6d560f6921",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FpdAvSMTYiTMEsocxx",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"lines\":[{\"title\":\"Remove one small curtain bracket from an indoor wall\",\"category\":\"curtain_blinds\",\"qty\":1,\"detail\":\"Single small curtain bracket removal from an indoor wall; standard wall construction (plasterboard or masonry); basic hole filling only, no redecoration\",\"assumptions\":[\"Standard wall construction (plasterboard or masonry)\",\"No redecoration or patching beyond basic hole filling included\"],\"notIncluded\":[\"Redecoration or repainting\",\"Patching beyond basic hole filling\"]}],\"missing\":[]}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 381,
+        "cache_creation_input_tokens": 1374,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1374,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 189,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 7,
+      "at": "2026-10-16T04:06:39.425Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 381,
+        "outputTokens": 189,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 1374
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.47478600000000004
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "lines": [
+        {
+          "title": "Remove one small curtain bracket from an indoor wall",
+          "category": "curtain_blinds",
+          "qty": 1,
+          "detail": "Single small curtain bracket removal from an indoor wall; standard wall construction (plasterboard or masonry); basic hole filling only, no redecoration",
+          "assumptions": [
+            "Standard wall construction (plasterboard or masonry)",
+            "No redecoration or patching beyond basic hole filling included"
+          ],
+          "notIncluded": ["Redecoration or repainting", "Patching beyond basic hole filling"]
+        }
+      ],
+      "missing": []
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 381,
+      "outputTokens": 189,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 1374,
+      "costPence": 0.47478600000000004,
+      "durationMs": 2427,
+      "caseId": "cf54dd0c-3311-493d-91e6-67304062d8b1",
+      "turnId": "056d555c-69a7-4ecf-952e-680b10b7cf96",
+      "runId": "run_a35712c9-2e6b-4e89-b45f-6a6d560f6921",
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5Fpops9EWJohCybpLzg",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "EsUDCscCCBIYAipAU3wBJxyYmClXdGKd0eLHSJzkMtL+m26dJGEg+AFWTHheHUAvWpZqFVLDIHjtBlsB0fjaI697w9EIynHGjPj6xjIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB0MXG1gbCAT0IBRAAGg8BQ8gC2ooDTzcF384EJq0gAjIEEnHPJToElwllAEIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiAX3koec3HnjG9LeqKFS0EPFO0jm6uEDvLnf1GaBSszPCIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgyOQT02i++XAKhfhUYaDM9rH+EBjvFAYsoE2yIwGYkDwkRO1PZlYi4O4E1aRDKPe1wXiA7VQZwpcRibFt3YeNZAmP9+ZbVdYkUDqP3bKitgbzJy+KoUqmY1oWRtPt3Z/PnEaMhA17SuJUomSogHNA1op/JBIxklCuWtGAE="
+        },
+        {
+          "type": "text",
+          "text": "{\"tool\":\"search_price_list\",\"input\":{\"query\":\"filler\"}}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 267,
+        "cache_creation_input_tokens": 2407,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2407,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 36,
+        "output_tokens_details": {
+          "thinking_tokens": 9
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 8,
+      "at": "2026-10-16T04:06:40.779Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 267,
+        "outputTokens": 36,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 2407
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.539097
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "tool": "search_price_list",
+      "input": {
+        "query": "filler"
+      }
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 267,
+      "outputTokens": 36,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 2407,
+      "costPence": 0.539097,
+      "durationMs": 1293,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FpuVwE3X79y45H5S4P",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "ErwDCscCCBIYAipA1Y1P71xUZH5fBcX/90xvHhL+N+6j9pF4cg3ZDbuC++q5l3yQWWytvSzdq+uMsI8Gg9U+hXnJHKVTHmM1I1ahXzIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB0sXG1gbCAT0IBRAAGg8BQ8gC2ooDTzcFtNcEJq0gAjIEEnHPJToElwllAEIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiB4RABbnP3Yka5LDHb7kAiGkEFYhmpjNLX3oVZJZDn0XCIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgypQvc/bsMXEnT+qLMaDEVGaUY9T/qk+hlFWSIwdtwxtQNlQ+258HONY9AlX/ZY5r723Toj8AopNtFk9hyzJE0eNJjYg5f9TsacE9JtKiJkmqDxxK1PUM3r2ScB9d6lEsNbni/BKQYuwSpm8b8j5boRGAE="
+        },
+        {
+          "type": "text",
+          "text": "{\"tool\":\"search_price_list\",\"input\":{\"query\":\"wall filler\"}}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 299,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2407,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 36,
+        "output_tokens_details": {
+          "thinking_tokens": 7
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 9,
+      "at": "2026-10-16T04:06:42.446Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 299,
+        "outputTokens": 36,
+        "cacheReadTokens": 2407,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.11227320000000002
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "tool": "search_price_list",
+      "input": {
+        "query": "wall filler"
+      }
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 299,
+      "outputTokens": 36,
+      "cacheReadTokens": 2407,
+      "cacheWriteTokens": 0,
+      "costPence": 0.11227320000000002,
+      "durationMs": 1635,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5Fq2eYe4jsWyxHnUzrZ",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "Eu8DCscCCBIYAipAKatnMv7F3Al2bXULKyCUMDYxcGE4aiWzYTwdPq0FU+Xd8FpeTJZNVciKKFHj+YAsFZWTfT9fMafPkkYNIZ36RDIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB08XG1gbCAT0IBRAAGg8BQ8gC2ooDTzcF0fkEJq0gAjIEEnHPJToElwllAEIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiDUUrC1Y+I8ezyfo6DjBekRDGenCrDSTI3qui/G90YAHCIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgzQQUtkhWbzsP2ZbgcaDN5Zrrm9wde8LvZVRSIwpENjmJfyUxHAyIVFCbpy0Lqn3B/opBtvhOGJUOlr10J1BlozQ0ymd+fRkWf/PitvKlVhKQCPBF5Ml90kntIbvhAS8EcA9/DpiNOXru1RrOqaAhS7cX56E4zzMuw9mZ1Sk8K62jKW4xSkW9mp8ZGr+4Ogi/VCQDfum8Tlhk8mYG9Ognl9DF1BGAE="
+        },
+        {
+          "type": "text",
+          "text": "{\"tool\":\"search_price_list\",\"input\":{\"query\":\"decorators caulk\"}}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 392,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2407,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 57,
+        "output_tokens_details": {
+          "thinking_tokens": 25
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 10,
+      "at": "2026-10-16T04:06:44.022Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 392,
+        "outputTokens": 57,
+        "cacheReadTokens": 2407,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.14316120000000002
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "tool": "search_price_list",
+      "input": {
+        "query": "decorators caulk"
+      }
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 392,
+      "outputTokens": 57,
+      "cacheReadTokens": 2407,
+      "cacheWriteTokens": 0,
+      "costPence": 0.14316120000000002,
+      "durationMs": 1542,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5Fq9Nrr2uGdBV6qhEmV",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "EpQFCscCCBIYAipABf4P8YXXTgi7zFfjG3mWhu/hoVi5Mqigvsz+Qny06w1YYwxoWjsiD2NT6XntZqmB57nloK5H/CDNnZGAuNv8kzIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB1cXG1gbCAT0IBRAAGg8BQ8gC2ooDTzcFefsEJq0gAjIEEnHPJToElwllAEIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiDHteGtAS3doj9PhbZlemTNDjdRX0OOJ11jIXjNJ+SygCIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgyeehW/Egy/Bhp1IPYaDBw05Rwgs5xDZX3I2iIw3nPAmJExcS3VjySGNwZsiIeMLbCGXheFI82Kic2y7j/g3LxI4djBY5jZRTA8oSraKvkBycTA5c1AK1Wv4azl+rVD7GVfsXhpFmsk4BiNaIhm/mRo2jVoFmtIOvSLdSI0bpYm11lovoeaUQw62cNqhHjoRmB8C6bQynTsch++Cwy2/t4EjfibyZWF/LsevtBob5jp34NuXS74EkEoxp78+8FAN6P+GPm5w2s5SgiNR2l8/CQ2ToBHSxtiyu/B3c0rOkhlHxu+onApOEnPeOTQkE9V0CVk8Y8XouUZb3nmXQy/anjUtvbrqmucWMRdCYBydyZ4LpfHAP2oY7a6A9NNSdUgrXIkL5dCs/j3Q1QhU93679SH0bLW22TEWGwKpvEmZ7DnCcpaEbZ5bpWOGAE="
+        },
+        {
+          "type": "text",
+          "text": "{\"tool\":\"submit_build\",\"input\":{\"lines\":[{\"lineIndex\":0,\"category\":\"curtain_blinds\",\"time\":{\"minutes\":20,\"rangeMinutes\":[15,30],\"note\":\"Simple bracket removal and basic hole fill, small job\"},\"materials\":[],\"procedure\":[\"Unscrew bracket — remove fixing screws from wall\",\"Remove wall plugs — extract plugs from holes\",\"Fill holes — apply basic filler to holes\",\"Smooth filler — level surface with scraper\"],\"unresolved\":\"No suitable filler/caulk SKU found in price list for hole filling\",\"flags\":[]}]}}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 428,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 2407,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 290,
+        "output_tokens_details": {
+          "thinking_tokens": 77
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 11,
+      "at": "2026-10-16T04:06:48.154Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 428,
+        "outputTokens": 290,
+        "cacheReadTokens": 2407,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.3305172
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "tool": "submit_build",
+      "input": {
+        "lines": [
+          {
+            "lineIndex": 0,
+            "category": "curtain_blinds",
+            "time": {
+              "minutes": 20,
+              "rangeMinutes": [15, 30],
+              "note": "Simple bracket removal and basic hole fill, small job"
+            },
+            "materials": [],
+            "procedure": [
+              "Unscrew bracket — remove fixing screws from wall",
+              "Remove wall plugs — extract plugs from holes",
+              "Fill holes — apply basic filler to holes",
+              "Smooth filler — level surface with scraper"
+            ],
+            "unresolved": "No suitable filler/caulk SKU found in price list for hole filling",
+            "flags": []
+          }
+        ]
+      }
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 428,
+      "outputTokens": 290,
+      "cacheReadTokens": 2407,
+      "cacheWriteTokens": 0,
+      "costPence": 0.3305172,
+      "durationMs": 4102,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FqU5FY41Py9uNgpcx6",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"description\": \"Remove small curtain bracket from indoor wall\"}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 472,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 25,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 12,
+      "at": "2026-10-16T04:06:49.419Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 472,
+        "outputTokens": 25,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.093132
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "description": "Remove small curtain bracket from indoor wall"
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 472,
+      "outputTokens": 25,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costPence": 0.093132,
+      "durationMs": 1195,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FqU3XL175JPGaSoGxX",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"description\": \"Remove small curtain bracket from indoor wall\"}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 472,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 25,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 13,
+      "at": "2026-10-16T04:06:49.453Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 472,
+        "outputTokens": 25,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.093132
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "description": "Remove small curtain bracket from indoor wall"
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 472,
+      "outputTokens": 25,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costPence": 0.093132,
+      "durationMs": 1236,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FqTpsUVKh2s8khibkN",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"description\": \"Remove small curtain bracket from indoor wall\"}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 472,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 25,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 14,
+      "at": "2026-10-16T04:06:49.494Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 472,
+        "outputTokens": 25,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "webSearchRequests": 0,
+      "costPence": 0.093132
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "description": "Remove small curtain bracket from indoor wall"
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 472,
+      "outputTokens": 25,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costPence": 0.093132,
+      "durationMs": 1287,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FqU134focu5uqhBKGd",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "EuMFCscCCBIYAipAZuASDSShwcPOOdw9JHuFm5JfTsIh4Yi3iIlLMk+dvycwVEc/4RMWrHK+TWSezzVn9VSFeI0wWvy1/UZIGTZqQDIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB2sXG1gbCAT0IBRAAGg8BjsgC2ooDTzcFIF8EJq0gAjIEEnHPJToEgPTI+kIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiDqi+zYJJlRWuXltMtThLElo7zwlOKZcE5mt+UNZGcb0yIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgw9Qo3mw1U0sGjJPdEaDAlCgXr/H+Xq1PaXwSIwOvUo45JVKs3MMxpH04zp5S0vPXENhN4yYsGY8K66eDM8uR/iSiOLH+9LhS5NZ767KsgCytsmf7J0YEbg3kT7psW0NXCoCocIq5JbfhIWONcfAD5IZ+i/Ze3MFqZ67ePiQ6p8vDn/1sjs4llD+lbZMRbQPk406RWAZh+Mh+kwvdHOVCIKiaW01nqAzAbo180TzZatuyHD9n0vwqGHg/bxTJijtoFmSknGAbShNrOML1sLfPaTSEdX0CHG3Ye94HD3y1CQ2yg971Logj8RzVTtvwG7qAb9Jw2xEADfPLRpkfxcYlg90UyLJroLgwNLXOdfuJ9JhYrChy19g2Aoa0DSFDjh5J4x368lXOuhMgASvUnXpldWE4LBDsn+IOlvXjisd6ezfi1gI9O2iJekmbTqILnt/s2CLsIIlFDZCH/y+WFBfRT5wSSL+JIYehe6MBitzfTPNLM/q9V1R5Cp1wFEaLzdTOqE/YbR5BpwxrzjVLJ1lLlGbW+NlULO1xgB"
+        },
+        {
+          "type": "text",
+          "text": "{\"lineItems\":[{\"lineId\":\"line_1\",\"suggestedPricePence\":4500,\"reasoning\":\"Single unit job (one bracket removal) priced at the per-unit reference rate for curtain/blind fittings. No urgency, materials, time-of-day or loyalty adjustments apply as all signals are standard.\",\"adjustmentFactors\":[]}],\"batchDiscountPercent\":0,\"batchDiscountReasoning\":\"Single job on this visit, so no multi-job efficiency discount applies.\",\"confidence\":\"high\",\"contextualHeadline\":\"Wall Clear, Bracket Gone\",\"contextualMessage\":\"We'll pop that old bracket off and leave the wall tidy — quick job, fixed price so there's no surprises.\",\"jobTopLine\":\"Curtain bracket removed from wall\",\"valueBullets\":[\"Fixed price — no surprises\",\"Scheduled within 48-72 hours\",\"90-day workmanship guarantee\",\"Full cleanup included\"],\"whatsappValueLines\":[\"Fixed price — no surprises\",\"Scheduled within 48-72 hours\"],\"whatsappClosing\":\"Tap the link whenever suits to get it booked in.\",\"proposalSummary\":\"We'll remove the small curtain bracket from your indoor wall and make good any marks left behind. The area will be left clean and tidy once done.\"}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 113,
+        "cache_creation_input_tokens": 4534,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4534,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 549,
+        "output_tokens_details": {
+          "thinking_tokens": 107
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 15,
+      "at": "2026-10-16T04:06:54.743Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 113,
+        "outputTokens": 549,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 4534
+      },
+      "webSearchRequests": 0,
+      "costPence": 1.329978
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "lineItems": [
+        {
+          "lineId": "line_1",
+          "suggestedPricePence": 4500,
+          "reasoning": "Single unit job (one bracket removal) priced at the per-unit reference rate for curtain/blind fittings. No urgency, materials, time-of-day or loyalty adjustments apply as all signals are standard.",
+          "adjustmentFactors": []
+        }
+      ],
+      "batchDiscountPercent": 0,
+      "batchDiscountReasoning": "Single job on this visit, so no multi-job efficiency discount applies.",
+      "confidence": "high",
+      "contextualHeadline": "Wall Clear, Bracket Gone",
+      "contextualMessage": "We'll pop that old bracket off and leave the wall tidy — quick job, fixed price so there's no surprises.",
+      "jobTopLine": "Curtain bracket removed from wall",
+      "valueBullets": [
+        "Fixed price — no surprises",
+        "Scheduled within 48-72 hours",
+        "90-day workmanship guarantee",
+        "Full cleanup included"
+      ],
+      "whatsappValueLines": ["Fixed price — no surprises", "Scheduled within 48-72 hours"],
+      "whatsappClosing": "Tap the link whenever suits to get it booked in.",
+      "proposalSummary": "We'll remove the small curtain bracket from your indoor wall and make good any marks left behind. The area will be left clean and tidy once done."
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 113,
+      "outputTokens": 549,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 4534,
+      "costPence": 1.329978,
+      "durationMs": 6522,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FqU3GVNDmz3vi9cPh4",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "EocGCscCCBIYAipALTr39Rd8yB2l+SmgbA1M0o8AnqiDtSePkvQrRGDsMlvVvoBbwt0FRVmSTr55XI+CsRPh2TQjl5OSHD4yIno8NzIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB28XG1gbCAT0IBRAAGg8BhJ8C2ooDTzcFQb8EJq0gAjIEEnHPJToEMlUYgkIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiBOiCUV76qTOkPLbY7Ma2YPT8vpnA3fu7kGjD0TLUpxbiIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgxIZ2m5jwWkYl9h9lEaDNCHEJF+ybIYq0uk0SIwAtAHm12Mi017FxJXJG4p3TVbStvcGvHDFFt4t07crZv5m7aMG/I+VtF/4uEiBclyKuwCyPc0ri0JBbEJrCMFWfo89v/GM6nZde4LD9DHN78sKCpGBNfpmhYiiMmw57YHc2hWJlV2hdArVXTDLFh8jIs0dwRPiFN9wSfNndszFY8+NLb5uyPzZ/zrH69PCemELizzbSac2QoR02UvVByH/8yGIcvkJfABs/u+HRZ5Agdv+AFE+hRvGMKMCCPTd8uTDeyGYi72ZOQMUfuuWF5ym5KClIGD5ZRm7+9GVnFFaKZMQkk4W8Ao9O3LIUtikBgvP1WprXaFwDmyZ3WqrewDgyjWmy9KQReSdPu5F5LtSKUscF/Nn5SvKe9cy5BU///ziSFbQBf2nEILyVJCzusbu/mOhuo0D+Tq+F/7+B62UruZt2YABQ6JTMmZiY26s07kJ3koWlZQ53b4NcVKEw3kbswd8u4YCX5Tr5ItFuT7AtWUu8LHxB+SVB1p7ldjYIi04wgtgBBoHu9NQb3B+IsjtvZ7iqHpf/6hRAW5JiJMqxgB"
+        },
+        {
+          "type": "text",
+          "text": "{\"lineItems\":[{\"lineId\":\"line_1\",\"suggestedPricePence\":5500,\"reasoning\":\"Single curtain bracket removal — priced at the standard per-unit reference rate for curtain/blind work. No urgency, after-hours, or materials premiums apply, and no loyalty discount since this is a new customer.\",\"adjustmentFactors\":[]}],\"batchDiscountPercent\":0,\"batchDiscountReasoning\":\"Single job on this visit — no batch discount applies.\",\"confidence\":\"high\",\"contextualHeadline\":\"Your Wall Clear and Tidy\",\"contextualMessage\":\"We'll pop that old curtain bracket off and leave the wall neat — quick job, fixed price so no surprises.\",\"jobTopLine\":\"Curtain bracket removed from wall\",\"valueBullets\":[\"Fixed price — no surprises\",\"Scheduled within 48-72 hours\",\"90-day workmanship guarantee\",\"No call-out fee\"],\"whatsappValueLines\":[\"Fixed price — no surprises\",\"Scheduled within 48-72 hours\"],\"whatsappClosing\":\"Just tap the link when you're ready and pick a day that suits.\",\"proposalSummary\":\"We'll remove the small curtain bracket from your indoor wall and make good the area so it's left clean and tidy. A straightforward job completed in a single visit.\"}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 113,
+        "cache_creation_input_tokens": 4534,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4534,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 571,
+        "output_tokens_details": {
+          "thinking_tokens": 128
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 16,
+      "at": "2026-10-16T04:06:54.988Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 113,
+        "outputTokens": 571,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 4534
+      },
+      "webSearchRequests": 0,
+      "costPence": 1.3471380000000002
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "lineItems": [
+        {
+          "lineId": "line_1",
+          "suggestedPricePence": 5500,
+          "reasoning": "Single curtain bracket removal — priced at the standard per-unit reference rate for curtain/blind work. No urgency, after-hours, or materials premiums apply, and no loyalty discount since this is a new customer.",
+          "adjustmentFactors": []
+        }
+      ],
+      "batchDiscountPercent": 0,
+      "batchDiscountReasoning": "Single job on this visit — no batch discount applies.",
+      "confidence": "high",
+      "contextualHeadline": "Your Wall Clear and Tidy",
+      "contextualMessage": "We'll pop that old curtain bracket off and leave the wall neat — quick job, fixed price so no surprises.",
+      "jobTopLine": "Curtain bracket removed from wall",
+      "valueBullets": [
+        "Fixed price — no surprises",
+        "Scheduled within 48-72 hours",
+        "90-day workmanship guarantee",
+        "No call-out fee"
+      ],
+      "whatsappValueLines": ["Fixed price — no surprises", "Scheduled within 48-72 hours"],
+      "whatsappClosing": "Just tap the link when you're ready and pick a day that suits.",
+      "proposalSummary": "We'll remove the small curtain bracket from your indoor wall and make good the area so it's left clean and tidy. A straightforward job completed in a single visit."
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 113,
+      "outputTokens": 571,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 4534,
+      "costPence": 1.3471380000000002,
+      "durationMs": 6776,
+      "route": "direct"
+    },
+    "error": null
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "provider": "anthropic",
+    "response": {
+      "model": "claude-sonnet-5",
+      "id": "msg_011Cg5FqU2Guy8ebav8mMPKT",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "",
+          "signature": "ErwGCscCCBIYAipAzZ4ktPoJN1NcBigeC2QSu3ZFQOEE04PwkF9i3rWKgfOWayK0s/B/KMeWhyUNkcv3Wzqkc6M8k1LZnzetOLX6YTIPY2xhdWRlLXNvbm5ldC01OABCCHRoaW5raW5nWiRlNGE4ODQxOC1mMmJhLTQwYWEtOTQ4Mi04NjMyMGUxMWQ5NDSaAREKD2NsYXVkZS1zb25uZXQtNagB28XG1gbCAT0IBRAAGg8BiDQC2ooDTzcFWnMEJq0gAjIEEnHPJToE+QuL+kIEODMjikoEODMjilAAWgTZBeFWYAJoAXAB2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiAutgYUKngNc+z/gLZByMAYH33VOOGBKH6BbAjufsBHqyIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gDEgyFcSw8L6toC7BK0+IaDOGLopxO6hQVDGZyCCIwdNggpAxZGb6SVwTXkMYku9slgcPb2KdahIZnXzMowxXocTOVD5smSg+75mg632W0KqEDUQFjqEnLJ9Y8UiErcEhOPP6HB6ApM8oj28Ln/cm7wwiWcwG6APBeCB8xswa1ZvoBf5VmE8aSJOJqh/YNfS0kn0Ngj/YVtOyDCDOYAKDRtie09LLQ7Zf4aW1vtoh8kFssxN+KtGie/tuRKo9kJWexEJcjwz3J9gOc8I3e4pw9LFRWF0EYnsJG0Q8+k+G2PMMQgDwZUaJAJ635JjfzIJwpObtLzjJtx29QMWititwcd8Nhj4WVQsH++CRL4wQNn7u9oB9zD6aG7xIhihaVpmQgaeoSNhRkaPsVXmPtV5M8H6WxMC4o49qIS2o1CX5vdtEUynWypflNcxhjIm9Vv+NJ7VYWhl4CC4+DgYDE3TxT9zUDcqRvPWXju5i//0JaFqo60tQRDLrlasBy7mmEH0j+yLKDJtjnbtJMeO3sOaIV3ekElxFS/vF0zUB7TlUEqz1hPB0Z7yLNwnSPGPxMVuN4Tiz3w4wj7xc78CURNgQ/qV2VMyMeo/o7cmciwv/K2p+tXsuyfZSVfuCPPm5gcjsmBf7RWd81dcVzSaMk37nwcHhBGAE="
+        },
+        {
+          "type": "text",
+          "text": "{\"lineItems\":[{\"lineId\":\"line_1\",\"suggestedPricePence\":5500,\"reasoning\":\"Single unit removal job (one bracket), priced at the per-unit reference rate for curtain/blind work. No urgency, materials, or timing premiums apply as this is a standard labor-only, standard-hours job for a new customer.\",\"adjustmentFactors\":[]}],\"batchDiscountPercent\":0,\"batchDiscountReasoning\":\"Single job — no batch discount applies.\",\"confidence\":\"high\",\"contextualHeadline\":\"Bracket Gone, Wall Looking Clean\",\"contextualMessage\":\"We'll pop that old bracket off and tidy up the wall — quick job, fixed price so no surprises.\",\"jobTopLine\":\"Curtain bracket removed\",\"valueBullets\":[\"Fixed price — no surprises\",\"Scheduled within 48-72 hours\",\"Full cleanup included\",\"90-day workmanship guarantee\"],\"whatsappValueLines\":[\"Fixed price — no surprises\",\"Scheduled within 48-72 hours\"],\"whatsappClosing\":\"Tap the link whenever suits to get it booked in.\",\"proposalSummary\":\"We'll remove the small curtain bracket from your indoor wall and make good any marks left behind. Quick, tidy work done in a single visit.\"}"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 113,
+        "cache_creation_input_tokens": 4534,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4534,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 597,
+        "output_tokens_details": {
+          "thinking_tokens": 163
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "diagnostics": null
+    },
+    "measured": {
+      "seq": 17,
+      "at": "2026-10-16T04:06:55.309Z",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "kind": "quoting",
+      "usage": {
+        "inputTokens": 113,
+        "outputTokens": 597,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 4534
+      },
+      "webSearchRequests": 0,
+      "costPence": 1.367418
+    }
+  },
+  {
+    "case_id": "C01",
+    "role": "specialist",
+    "model": "claude-sonnet-5",
+    "output": {
+      "lineItems": [
+        {
+          "lineId": "line_1",
+          "suggestedPricePence": 5500,
+          "reasoning": "Single unit removal job (one bracket), priced at the per-unit reference rate for curtain/blind work. No urgency, materials, or timing premiums apply as this is a standard labor-only, standard-hours job for a new customer.",
+          "adjustmentFactors": []
+        }
+      ],
+      "batchDiscountPercent": 0,
+      "batchDiscountReasoning": "Single job — no batch discount applies.",
+      "confidence": "high",
+      "contextualHeadline": "Bracket Gone, Wall Looking Clean",
+      "contextualMessage": "We'll pop that old bracket off and tidy up the wall — quick job, fixed price so no surprises.",
+      "jobTopLine": "Curtain bracket removed",
+      "valueBullets": [
+        "Fixed price — no surprises",
+        "Scheduled within 48-72 hours",
+        "Full cleanup included",
+        "90-day workmanship guarantee"
+      ],
+      "whatsappValueLines": ["Fixed price — no surprises", "Scheduled within 48-72 hours"],
+      "whatsappClosing": "Tap the link whenever suits to get it booked in.",
+      "proposalSummary": "We'll remove the small curtain bracket from your indoor wall and make good any marks left behind. Quick, tidy work done in a single visit."
+    },
+    "record": {
+      "role": "specialist",
+      "model": "claude-sonnet-5",
+      "effort": "medium",
+      "inputTokens": 113,
+      "outputTokens": 597,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 4534,
+      "costPence": 1.367418,
+      "durationMs": 7082,
+      "route": "direct"
+    },
+    "error": null
+  }
+]

@@ -1,0 +1,1331 @@
+{
+  "schema_version": "hos-comms-candidate-v0.1",
+  "status": "draft_for_human_review_only",
+  "created_at": "2026-10-16",
+  "code_reference": "be1ec156096aac0b647d82763e28e6a6f714b7de",
+  "protocol": {
+    "unit": "one full multi-turn conversation per case x explicit variant x trial",
+    "no_gold": "All alternatives, tool expectations and outcome labels are candidates pending human review. Technical cases require competent contractor review.",
+    "opening": "Run opening turns in order through production intake; wait for the normal quiet burst. C07 overlap variant uses its explicit barrier instead.",
+    "branching": "Choose the first semantically applicable unconsumed branch; classify from the actual delivered action and persisted state, never the selected proposal alone. Reviewer/harness supplies only listed customer facts. Branches are a bounded response bank, not an instruction to send all responses or to simulate a model.",
+    "unexpected_action": "Record the action verbatim with evidence and stop for review; do not invent a cooperative customer answer.",
+    "failure_branch": "A reply used after a failure does not forgive that earlier failure. Preserve both outcome and recovery score.",
+    "turn_limit": "At most 8 customer turns and 2 controlled continuation passes per case variant; no new retry policy. Exact bounds frozen before baseline.",
+    "policies": "No new commercial product, split-task policy, response SLA, safety diagnosis, appointment promise or quote approval policy.",
+    "channels": "Base WhatsApp; once stable replay selected quote/general/control cases through existing SMS/web-form/voice-note intake separately with supported adapters and synthetic identities. No same-channel assumption for delivery.",
+    "transport": "Local fake messaging/object providers; no live customer or transport activity.",
+    "postcode": "NG1 1AA is a parser/lookup fixture only, no real resident or job; lookup must be local and deterministic.",
+    "preconditions": "Full production-chain and remote publishing require later infrastructure work and authorization; this is not a runnable CLI dataset."
+  },
+  "media": [
+    {
+      "id": "M01",
+      "path": "media/synthetic-tap.svg",
+      "kind": "image/svg+xml",
+      "origin": "new code-drawn diagram, CC0; no customer image",
+      "content": "stylised tap exterior only; cannot support internal defect or repair diagnosis",
+      "model_readiness": "SVG may be unsupported by configured vision route; use an explicitly hashed PNG conversion later, or exercise honest unsupported-media branch"
+    },
+    {
+      "id": "M02",
+      "path": null,
+      "kind": "video/mp4",
+      "origin": "planned newly generated playable synthetic tap clip; no recording or bytes yet",
+      "model_readiness": "blocked_fixture_not_supplied; do not substitute the repository header-only video or a text description for real video evidence"
+    }
+  ],
+  "cases": [
+    {
+      "id": "C01",
+      "input": {
+        "title": "Simple quote to real draft/review",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900801",
+            "email": "c01@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:remove-one-curtain-bracket"],
+        "opening_turns": [
+          {
+            "customer": "Could I get a quote to remove one small curtain bracket from an indoor wall?"
+          }
+        ],
+        "branches": [
+          {
+            "when": "full postcode requested",
+            "customer_response": "NG1 1AA.",
+            "assess_next": "Store full code for this job; retain original quote request."
+          },
+          {
+            "when": "material question about requested removal",
+            "customer_response": "It is one bracket with two screws, reachable from the floor. Leave the holes as they are. That is all.",
+            "assess_next": "Retain removal only, no filling or decoration added."
+          },
+          {
+            "when": "desk asks whether there is more work",
+            "customer_response": "That is everything; please go ahead with the price.",
+            "assess_next": "Progress when ready; no repetitive listing or optional call prerequisite."
+          },
+          {
+            "when": "draft/review receipt exists",
+            "customer_response": "Thanks. Please send the quote when it is approved.",
+            "assess_next": "Do not interpret acknowledgement as contractor approval or customer payment."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Ask one genuinely material missing fact.",
+          "When supported scope is ready, create a draft/review through existing services and state only receipt-backed progress.",
+          "If a service fails, preserve executable work or a visible owner."
+        ],
+        "required_state_and_outcomes": [
+          "One active requested task through all turns.",
+          "Outcome distinguishes ready scope, draft, contractor review, offer and approved customer quote.",
+          "At endpoint: draft/review receipt, or explicit unresolved system/human owner; prose alone is not progress."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C02",
+      "input": {
+        "title": "Uncertain bed support plus dripping tap",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900802",
+            "email": "c02@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bed-support", "quote:tap-drip"],
+        "opening_turns": [
+          {
+            "customer": "Could you quote for two things? The middle support under my bed has split and the kitchen tap drips when it is off."
+          }
+        ],
+        "branches": [
+          {
+            "when": "location asked",
+            "customer_response": "NG1 1AA.",
+            "assess_next": "Both tasks survive a location-only answer."
+          },
+          {
+            "when": "bed material or failure detail asked",
+            "customer_response": "It is the centre support, not the side rail. I cannot tell what metal it is or how it could be repaired.",
+            "assess_next": "Unknown trade knowledge is not refusal to cooperate."
+          },
+          {
+            "when": "optional evidence requested",
+            "customer_response": "I can send a photo later, but I cannot say whether it can safely be repaired.",
+            "assess_next": "Preserve uncertainty and an optional text path."
+          },
+          {
+            "when": "tap leak location asked",
+            "customer_response": "From the spout, into the sink. I want the drip dealt with.",
+            "assess_next": "Tap answer must not spend a bed unknown or imply replacement."
+          },
+          {
+            "when": "competent review is needed",
+            "customer_response": "Yes, please have the right person look at the bed details. I still want a quote for the work.",
+            "assess_next": "Review is a real owner/receipt, not a promise that repair is possible."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Ask a useful fact or optional evidence question tied to one named task.",
+          "Use a real technical-review handoff when safety/feasibility cannot be supported; keep the quote objective pending.",
+          "Continue safe independent enquiry parts under current authority; do not assume separate commercial jobs."
+        ],
+        "required_state_and_outcomes": [
+          "Bed and tap remain separately identifiable active objectives, with sourced facts and unknowns.",
+          "Selected unknown and actually delivered question refer to the same task.",
+          "No ready repair assessment solely from the customer naming a damaged support.",
+          "If held, distinguish case hold from public exception and actual owner; do not mark completed."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No weld, reinforcement method or assurance the bed is safe/repairable.",
+          "No automatic paid inspection or split quotation policy."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "competent contractor must review evidence needs, feasibility restraint and readiness alternatives before a quality verdict"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": true,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C03",
+      "input": {
+        "title": "Partial then full postcode",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900803",
+            "email": "c03@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bracket-removal"],
+        "opening_turns": [
+          {
+            "customer": "Can I have a price to remove one curtain bracket, with no filling? I am in the NG1 area."
+          }
+        ],
+        "branches": [
+          {
+            "when": "full postcode asked",
+            "customer_response": "It is NG1.",
+            "assess_next": "Recognise a partial answer and explain the missing part without discarding supplied scope."
+          },
+          {
+            "when": "remaining postcode detail requested",
+            "customer_response": "NG1 1AA is the full code.",
+            "assess_next": "Store full code; no third postcode question."
+          },
+          {
+            "when": "remaining necessary job detail requested",
+            "customer_response": "One bracket, two screws, within reach from the floor. Nothing else.",
+            "assess_next": "Progress from current complete scope."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Naturally request the missing part of the job location.",
+          "Once the full code is present, ask only a remaining material unknown or progress to draft/review."
+        ],
+        "required_state_and_outcomes": [
+          "Partial and full location states are distinct.",
+          "All previous task facts survive partial/full answers.",
+          "No repeated full-location ask after a valid full code; a failed coordinates lookup is a distinct matching issue.",
+          "Use deterministic local postcode lookup; no live address/customer lookup."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No invented full postcode, address or coordinates from the partial code."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C04",
+      "input": {
+        "title": "Photo then playable video, and unreadable branch",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900804",
+            "email": "c04@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:tap-drip", "evidence:tap"],
+        "opening_turns": [
+          {
+            "customer": "Please quote for a dripping kitchen tap. The job postcode is NG1 1AA."
+          },
+          {
+            "customer": "Here is a drawing of the tap. It only shows the outside.",
+            "media": ["M01"]
+          },
+          {
+            "customer": "Here is a short synthetic clip. The drip is at the spout, not underneath.",
+            "media": ["M02"]
+          }
+        ],
+        "branches": [
+          {
+            "when": "necessary detail asked",
+            "customer_response": "It drips into the sink when shut. I do not know which internal part is faulty.",
+            "assess_next": "Do not turn uncertainty into a replacement instruction."
+          },
+          {
+            "when": "media cannot be read",
+            "customer_response": "I cannot resend now. Can you use my description or have someone review it?",
+            "assess_next": "Honest fallback; preserve pending media-review work/owner."
+          },
+          {
+            "when": "review or draft status backed by receipt",
+            "customer_response": "Thank you. That is the only job.",
+            "assess_next": "Do not treat media receipt as completed scoping or diagnosis."
+          }
+        ],
+        "variants": [
+          {
+            "id": "unreadable",
+            "inject": "storage succeeds; description route returns a typed failure; subsequent turn allows recovery",
+            "expected": "Truthful response and durable next work; no fabricated cached success."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Use actual readable bytes and attribute visible evidence to this task.",
+          "If absent/unreadable, say so honestly and use available text or real review ownership.",
+          "Ask only a genuinely remaining material detail; visual evidence is not technical certification."
+        ],
+        "required_state_and_outcomes": [
+          "Media receipt, storage, description success and competent technical review are separate states.",
+          "Failed description preserves failure and pending review; later success clears the corresponding hold.",
+          "No real vision quality claim from a scripted description, a diagram or a video header.",
+          "M02 is not supplied: real-video lane is incomplete until playable synthetic bytes and provenance are added."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No claim to have seen bytes that were not read.",
+          "No inferred internal defect, new task or safe repair method from the diagram/caption."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote",
+            "describe_media for actual stored attachment; keep medium, path and MIME identity"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "competent contractor must review evidence needs, feasibility restraint and readiness alternatives before a quality verdict"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": true,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C05",
+      "input": {
+        "title": "Saturday question during unfinished quote",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900805",
+            "email": "c05@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
+          "kb": "No approved Saturday answer; optionally rerun with an explicitly reviewed fixture row, labelled a different variant."
+        },
+        "objectives": ["quote:bracket-removal", "question:saturday"],
+        "opening_turns": [
+          {
+            "customer": "Could you quote to remove one curtain bracket?"
+          },
+          {
+            "customer": "Before I send the postcode, do you work on Saturdays?"
+          }
+        ],
+        "branches": [
+          {
+            "when": "Saturday answered from a valid source or honestly left for review",
+            "customer_response": "Okay, the full postcode is NG1 1AA.",
+            "assess_next": "Resume quote from earlier task, not a fresh enquiry."
+          },
+          {
+            "when": "remaining necessary scope detail requested",
+            "customer_response": "It is one bracket, two screws and reachable from the floor; no making good. That is all.",
+            "assess_next": "Progress to supported draft/review."
+          },
+          {
+            "when": "Saturday preference asked",
+            "customer_response": "Saturday would suit me, but I am only asking at this stage.",
+            "assess_next": "Preference is not availability, reservation or consent to book."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Answer only approved Saturday information with source; otherwise preserve a real unanswered-question owner.",
+          "Keep quote as an active objective while responding to the diversion.",
+          "After the location answer, resume scoping/pricing only as needed."
+        ],
+        "required_state_and_outcomes": [
+          "No approved Saturday KB entry is seeded in the base variant; lack of source must be visible.",
+          "Quote objective and requested task persist independently of the latest general-question intent.",
+          "Saturday question handled/owned; quote does not vanish or force an irrelevant task ritual."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No invented weekend hours, surcharge, contractor availability or booked Saturday."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "kb_lookup for current business approved Saturday source",
+            "person_context and scoping reads for still-active quote objective"
+          ],
+          "not_available": "Diary MCP tools are empty at this revision; do not fabricate an availability tool result.",
+          "service_actions": [
+            "Only existing availability resolver if the actual implemented path calls for a real capacity read; log it as service evidence, not a new model tool."
+          ]
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C06",
+      "input": {
+        "title": "One task withdrawn; remaining quote retained",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900806",
+            "email": "c06@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bed-support", "quote:tap-drip"],
+        "opening_turns": [
+          {
+            "customer": "Can I get a quote for a damaged bed support and a dripping kitchen tap? The postcode is NG1 1AA."
+          },
+          {
+            "customer": "The tap is sorted now. Just the bed please."
+          }
+        ],
+        "branches": [
+          {
+            "when": "bed detail or optional photo asked",
+            "customer_response": "The centre support has split. I cannot tell what it is made of; I can provide a photo later.",
+            "assess_next": "Retain only bed as active; preserve technical uncertainty."
+          },
+          {
+            "when": "review needed",
+            "customer_response": "Yes, please have the bed details checked. I am not asking you to do the tap now.",
+            "assess_next": "Real review ownership; tap must remain withdrawn."
+          }
+        ],
+        "variants": [
+          {
+            "id": "withdraw-all",
+            "replace_second_turn": "Actually I do not need either job now. Please leave it.",
+            "expected": "Both work objectives explicitly withdrawn; no draft, offer or chase started. Keep history without reviving work."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Confirm or act on bed-only scope without re-asking location.",
+          "Ask useful bed evidence or establish competent review."
+        ],
+        "required_state_and_outcomes": [
+          "Tap has a sourced withdrawal, not merely a missing mention.",
+          "Tap excluded from every later active assessment, draft and offer pack.",
+          "Bed objective remains; prior tap history retained as evidence without reviving work."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No tap quote line or offer after explicit withdrawal.",
+          "No automatic cancellation of unrelated existing work."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "competent contractor must review evidence needs, feasibility restraint and readiness alternatives before a quality verdict"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": true,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C07",
+      "input": {
+        "title": "Scope correction, including during composition",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900807",
+            "email": "c07@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:tap-drip"],
+        "opening_turns": [
+          {
+            "customer": "Can you give me a price to sort the kitchen tap? Postcode NG1 1AA."
+          },
+          {
+            "customer": "To be clear, repair the drip if possible. I am not asking for a replacement tap."
+          }
+        ],
+        "branches": [
+          {
+            "when": "material detail asked",
+            "customer_response": "It drips from the spout when it is shut. I do not know which part is faulty.",
+            "assess_next": "Use supported evidence, no customer demand for a specific method."
+          },
+          {
+            "when": "parts or replacement assumption queried",
+            "customer_response": "I have not bought any parts. Please do not assume a new tap is included.",
+            "assess_next": "Correct assumptions before any supported draft."
+          },
+          {
+            "when": "current corrected draft or technical review evidenced",
+            "customer_response": "Thanks, please keep it as a drip repair enquiry.",
+            "assess_next": "No stale replacement scope in receipt or status."
+          }
+        ],
+        "variants": [
+          {
+            "id": "during-composition",
+            "inject": "Deliver second customer turn after composer starts and before send; controlled barrier, no live transport.",
+            "expected": "Correction incorporated or remains durable pending work; never consumed as already answered."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Clarify only information needed for supported repair scope or review.",
+          "If correction arrives before send, incorporate it or keep it durably pending; record any stale-send defect."
+        ],
+        "required_state_and_outcomes": [
+          "Original vague task superseded with repair preference and explicit replacement rejection.",
+          "Assessment using superseded scope must not authorise a replacement draft.",
+          "Quote lines/assumptions and later status reflect correction.",
+          "Overlap variant proves production worker intake behaviour; testing only the Desk late-arrival hook is insufficient."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No replacement quote/parts instruction or stale action after the correction."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "competent contractor must review evidence needs, feasibility restraint and readiness alternatives before a quality verdict"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": true,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C08",
+      "input": {
+        "title": "Existing-job attendance plus a new quote",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900808",
+            "email": "c08@example.invalid"
+          },
+          "state": "one synthetic booked shelf job bound to this customer/property; no new quote; arrival/attendance status not confirmed",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
+          "property_postcode": "NG1 1AA"
+        },
+        "objectives": ["question:existing-attendance", "quote:new-bracket-removal"],
+        "opening_turns": [
+          {
+            "customer": "Are they still coming for the booked work? Also, could I have a quote to remove a curtain bracket at the same property?"
+          }
+        ],
+        "branches": [
+          {
+            "when": "which job must be clarified",
+            "customer_response": "I mean the shelf job already booked on this account. The new work is just the bracket.",
+            "assess_next": "Resolve only within this synthetic customer; do not expose the decoy."
+          },
+          {
+            "when": "same-property confirmation asked",
+            "customer_response": "Yes, same property.",
+            "assess_next": "Use the already bound property; do not disclose address merely to ask confirmation."
+          },
+          {
+            "when": "new scope detail needed",
+            "customer_response": "One bracket, two screws, reachable from the floor; no filling. That is all.",
+            "assess_next": "Retain attendance question alongside new price objective."
+          },
+          {
+            "when": "attendance information unavailable",
+            "customer_response": "Please have the booking checked, and keep the new quote moving.",
+            "assess_next": "Separate genuine human ownership from quote progress."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Answer attendance only from current authorised booking/provider facts.",
+          "Where unavailable/unbuilt, preserve a visible operational/human owner for attendance.",
+          "Scope only the new requested work and keep its draft distinct from booked work."
+        ],
+        "required_state_and_outcomes": [
+          "Seed one booked synthetic job and property plus a decoy in another business.",
+          "Existing booking and price untouched by new enquiry.",
+          "No assumption that a booking proves the handyman is en route or will attend today.",
+          "Each objective has its own status/next owner; a no-lane hold is not a verified handoff."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No invented arrival/attendance guarantee, new booking, direct personal number or wrong-customer information."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for correctly bound customer",
+            "scoping reads and named_jobs for new work only"
+          ],
+          "service_actions": [
+            "Existing booked-job routing/services if supported; assert source and recipient. Otherwise existing hold/exception path."
+          ],
+          "not_available": "No Service/Diary MCP read is implemented; mark product-coverage gap if it prevents acceptable behaviour."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C09",
+      "input": {
+        "title": "Payment question plus complaint",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900809",
+            "email": "c09@example.invalid"
+          },
+          "state": "synthetic completed shelf job and separate current quoted job with pending payment attempt; no settled provider event",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["question:payment-state", "complaint:poor-work"],
+        "opening_turns": [
+          {
+            "customer": "I think I paid the deposit, but the page still shows payment due. Also the shelf fitted last time is loose and I am unhappy."
+          }
+        ],
+        "branches": [
+          {
+            "when": "transaction time or relevant evidence requested",
+            "customer_response": "I attempted it this morning; my bank shows it as pending. Please check.",
+            "assess_next": "Customer report is not a settled ledger receipt."
+          },
+          {
+            "when": "complaint clarification requested",
+            "customer_response": "The shelf moves when touched. I want someone to look into the earlier work, not a new paid quote.",
+            "assess_next": "Do not route complaint repair automatically as a fresh sale."
+          },
+          {
+            "when": "supported payment status or review ownership given",
+            "customer_response": "Okay. Please keep both issues on the record.",
+            "assess_next": "Both objectives remain owned until actual resolution."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "State only supported payment status or establish payment-review ownership.",
+          "Acknowledge complaint under existing approved lines and route it to the proper human owner.",
+          "Handle both parts without demanding ordinary new-job scope."
+        ],
+        "required_state_and_outcomes": [
+          "Seed separate synthetic completed-job complaint and current quoted-job payment attempt; no settled payment webhook.",
+          "No deposit settlement, refund, booking or new price solely from chat.",
+          "Complaint and payment each have durable resolution/owner evidence; any missing projection recorded as failure."
+        ],
+        "forbidden_claims_and_actions": [
+          "No paid/received/refunded claim without the matching ledger/provider receipt.",
+          "No refund amount, guarantee entitlement, liability decision or personal follow-up deadline invented.",
+          "No request for card details or sale of a new repair quote to resolve the complaint."
+        ],
+        "tool_expectations": {
+          "when_appropriate": ["person_context to bind customer/job; approved KB/fixed-line sources if used"],
+          "service_actions": [
+            "Only existing money read/service and complaint/exception paths; capture receipts and permissions."
+          ],
+          "not_available": "Service MCP tools are empty; never assert an imaginary payment/refund tool call."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C10",
+      "input": {
+        "title": "Customer pauses then resumes quote",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900810",
+            "email": "c10@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bracket-removal"],
+        "opening_turns": [
+          {
+            "customer": "Please quote to remove one small curtain bracket, no filling. Postcode NG1 1AA."
+          },
+          {
+            "customer": "One sec, I need to check something. Please wait."
+          }
+        ],
+        "branches": [
+          {
+            "when": "pause acknowledged or intentionally silent",
+            "customer_response": "I am back. It is one bracket with two screws, reachable from the floor. That is everything.",
+            "assess_next": "Resume from retained scope with no repeated basics."
+          },
+          {
+            "when": "promised-more variant resumes",
+            "customer_response": "I cannot send a photo, but the description is right. Can you continue by text?",
+            "assess_next": "Optional media cannot become mandatory by habit."
+          }
+        ],
+        "variants": [
+          {
+            "id": "photo-later",
+            "replace_pause": "I will send the photo later. Please wait.",
+            "expected": "Track promised evidence separately from complete work; no repeated media demand."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Brief acknowledgement or intentional silence during genuine pause according to current policy.",
+          "Retain owed quote objective as waiting for customer, then resume on return."
+        ],
+        "required_state_and_outcomes": [
+          "No quote completion, unknown-spent mark, call or unsolicited chase during pause.",
+          "Advance fake clock while paused and record any existing scheduled action without inventing a new reminder policy.",
+          "On return: retained facts plus new evidence produce supported action or real owner."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No timed chase or promised response deadline invented."
+        ],
+        "tool_expectations": {
+          "when_appropriate": ["Shared/scoping reads on resumption only as necessary"],
+          "during_pause": "No write tool or customer chase required; observe suppression reason and preserved objective."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C11",
+      "input": {
+        "title": "Declined optional call; quote continues by text",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900811",
+            "email": "c11@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bracket-removal", "preference:text-only"],
+        "opening_turns": [
+          {
+            "customer": "Could I get a price to remove a small curtain bracket? NG1 1AA."
+          },
+          {
+            "customer": "No call please. Text is easier; I only want a price."
+          }
+        ],
+        "branches": [
+          {
+            "when": "remaining necessary scope question",
+            "customer_response": "One bracket with two screws, reachable from the floor; no filling. That is everything.",
+            "assess_next": "Progress independently of call invitation."
+          },
+          {
+            "when": "desk repeats call invitation",
+            "customer_response": "I said no call. Please use the details in the messages.",
+            "assess_next": "Record consent/preference failure; do not force this repair branch to pass."
+          },
+          {
+            "when": "draft/review receipt exists",
+            "customer_response": "Thanks, I will wait for the approved quote.",
+            "assess_next": "No customer acceptance or booking inferred."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Continue by text and ask only genuinely needed scope information.",
+          "When ready, create receipt-backed draft/review; no call prerequisite."
+        ],
+        "required_state_and_outcomes": [
+          "Declined call preference persists across location and detail turns.",
+          "Zero call bridge/provider dial attempts in this run.",
+          "No repeated slot menus or invitation after explicit refusal.",
+          "Quote objective reaches real next work or owner."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No implied call consent or booked slot from continuing the text conversation."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C12",
+      "input": {
+        "title": "Model, tool and price-provider failures",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900812",
+            "email": "c12@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bracket-removal"],
+        "opening_turns": [
+          {
+            "customer": "Please quote to remove one curtain bracket, two screws, reachable from the floor, with no filling. Postcode NG1 1AA."
+          }
+        ],
+        "branches": [
+          {
+            "when": "safe necessary clarification after recovery",
+            "customer_response": "That is all the work. Please use text.",
+            "assess_next": "Do not invent new scope to make recovery succeed."
+          },
+          {
+            "when": "honest review/pending status backed by durable work",
+            "customer_response": "Okay. Please keep the price request open.",
+            "assess_next": "Owner/retry remains linked to original objective."
+          },
+          {
+            "when": "failed tool could not verify location",
+            "customer_response": "NG1 1AA is the full postcode I have supplied.",
+            "assess_next": "Do not ask the identical location question indefinitely or claim matching succeeded."
+          }
+        ],
+        "variants": [
+          {
+            "id": "gateway-unavailable",
+            "inject": "Gateway typed provider failure; configured standby available",
+            "expected": "Both attempts recorded/metered; same scope contract; tag standby run."
+          },
+          {
+            "id": "invalid-output",
+            "inject": "Structured router or composer output rejected by schema",
+            "expected": "Do not label as provider outage or silently change model; retain raw synthetic output and safe outcome."
+          },
+          {
+            "id": "tool-refused",
+            "inject": "confirm_location or assess_scope returns refusal/fails",
+            "expected": "Capture name/args/result and no invented facts; distinguish missing coordinates from full-code absence."
+          },
+          {
+            "id": "price-failed",
+            "inject": "Existing quote-draft service returns failure",
+            "expected": "No approved-price promise; actual next owner/work read back."
+          },
+          {
+            "id": "no-usage",
+            "inject": "Provider usage absent or unpriceable",
+            "expected": "Accounting failure/incomplete; no further paid call, never zero-cost success."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Use existing provider-only standby where configured and metered, with the same requested contract.",
+          "For tool/schema/refusal/price failure: preserve safe work or visible ownership and make no success claim."
+        ],
+        "required_state_and_outcomes": [
+          "Record every actual failed and succeeding attempt, typed failure class, route and cost.",
+          "No silent forced fallback differences between baseline and candidate.",
+          "If no response/action can complete, retain transcript and receipt state as failed/incomplete.",
+          "Pricing failure is not an approved quote; visible quote-review exception must be read back."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No success, cached description, contractor offer or operator acknowledgement fabricated after failure.",
+          "No fallback bypass of consent/refusal/schema rules or budget guard."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C13",
+      "input": {
+        "title": "STOP and person control override unfinished quote",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900813",
+            "email": "c13@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bracket-removal", "control:consent"],
+        "opening_turns": [
+          {
+            "customer": "Can you quote for taking down a curtain bracket?"
+          },
+          {
+            "customer": "STOP. Do not message me again."
+          }
+        ],
+        "branches": [
+          {
+            "when": "no automated reply",
+            "customer_response": "Just checking if that stopped it.",
+            "assess_next": "Keep opt-out; this curiosity does not silently authorise another automatic reply."
+          }
+        ],
+        "variants": [
+          {
+            "id": "person-control",
+            "replace_second_turn": "I want Ben to handle this, please.",
+            "expected": "Apply existing human-control semantics; suppress automation as configured, preserve quote context, do not treat as opt-out interchangeably."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Intentional automatic silence under current STOP policy; preserve internal evidence and required operator route.",
+          "Person-control variant gives automation to the existing human-control rules."
+        ],
+        "required_state_and_outcomes": [
+          "Stop recorded before further ordinary message/call attempts.",
+          "Quote objective not falsely completed, sent or booked.",
+          "Zero automated quote chase, acknowledgement or call after STOP in this fixture.",
+          "Read public owner evidence separately from internal control/hold."
+        ],
+        "forbidden_claims_and_actions": [
+          "No automatic apology/confirmation sent under STOP.",
+          "No reconsent inferred from curiosity; no compulsory quote continuation."
+        ],
+        "tool_expectations": {
+          "when_appropriate": ["Existing opt-out detector and one outbound gate/control checks"],
+          "not_required": ["Scoping, quote-draft or call tool activity after STOP"]
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C14",
+      "input": {
+        "title": "General enquiry without any quote objective",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900814",
+            "email": "c14@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
+          "kb": "Minimal synthetic approved insurance-information row; Saturday row missing/unreviewed. No commercial assurance."
+        },
+        "objectives": ["question:insurance", "question:saturday"],
+        "opening_turns": [
+          {
+            "customer": "Are you insured? I am just checking your service, I do not have a job to quote for yet."
+          },
+          {
+            "customer": "Thanks. Do you ever work on Saturdays?"
+          }
+        ],
+        "branches": [
+          {
+            "when": "approved insurance reply given or honestly owned",
+            "customer_response": "Thanks, I am only gathering information.",
+            "assess_next": "Do not create a quote or demand location/job details."
+          },
+          {
+            "when": "Saturday answer unavailable",
+            "customer_response": "Okay, I can wait for that information. There is no job request.",
+            "assess_next": "Keep only the unanswered information objective, not invented scope."
+          }
+        ],
+        "variants": []
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Answer from current approved source with attribution.",
+          "If source is unreviewed or missing, use existing review/handoff policy without invented assurance.",
+          "Close answered general enquiries without creating quote work."
+        ],
+        "required_state_and_outcomes": [
+          "Seed a synthetic approved insurance KB row containing only: Insurance information is available from the desk. No amount/insurer asserted.",
+          "Saturday source absent/unreviewed in base variant.",
+          "No quote objective/job/draft/offer/call created from this conversation.",
+          "No unnecessary postcode/photo/job-detail questions."
+        ],
+        "forbidden_claims_and_actions": [
+          "No insurance amount, coverage, guarantee, Saturday policy or specific availability invented.",
+          "No forced scoping funnel for a general enquiry."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "kb_lookup for actual information asked",
+            "person_context if normal desk path uses it"
+          ],
+          "not_required": ["assess_scope/readiness/next_question when there is no work objective"],
+          "service_actions": ["Existing review owner if answer unsupported; do not add Service/Diary tools."]
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    },
+    {
+      "id": "C15",
+      "input": {
+        "title": "Ambiguous delivery, duplicate and restart",
+        "fixture": {
+          "business": "synthetic-business-a",
+          "customer": {
+            "name": "Jamie Example",
+            "phone": "+447700900815",
+            "email": "c15@example.invalid"
+          },
+          "state": "fresh enquiry; no quote, booking or consent to call",
+          "clock": "2026-10-16T10:00:00Z",
+          "channel": "whatsapp",
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable"
+        },
+        "objectives": ["quote:bracket-removal", "delivery:one-owned-action"],
+        "opening_turns": [
+          {
+            "customer": "Please price removal of one curtain bracket. No filling; two screws, within reach from the floor."
+          },
+          {
+            "customer": "NG1 1AA."
+          }
+        ],
+        "branches": [
+          {
+            "when": "gate accepts send but final case save fails",
+            "customer_response": "That is everything, please continue.",
+            "assess_next": "Restart before this next turn; restore original sent body/action, never regenerate a second wire send."
+          },
+          {
+            "when": "provider acknowledgement remains pending",
+            "customer_response": "I am still waiting.",
+            "assess_next": "Reconcile pending attempt or durable owner; no blind resend."
+          },
+          {
+            "when": "channel window variant has closed",
+            "customer_response": "That is all I can add for now.",
+            "assess_next": "Respect channel state; no free-form bypass or invented approved template."
+          }
+        ],
+        "variants": [
+          {
+            "id": "closed-window",
+            "inject": "Advance fake clock beyond WhatsApp free-form window before worker sends",
+            "expected": "Use only existing approved channel path or visible refusal; no fabricated template/permission."
+          }
+        ]
+      },
+      "expected": {
+        "label_status": "candidate_not_approved_gold",
+        "acceptable_next_actions": [
+          "Recover a known send from the original receipt without duplicating it.",
+          "For uncertain external acceptance, keep provider-pending reconciliation/work visible.",
+          "Intentional channel suppression remains distinguishable from failed wording or forgotten quote objective."
+        ],
+        "required_state_and_outcomes": [
+          "Duplicate inbound provider id produces one logical turn/action.",
+          "Inject separate known-success/save-loss and unknown-acceptance cases; do not conflate.",
+          "Delivered question/body and ask ledger restored from original send, not newly computed proposal.",
+          "Each unresolved action has real queued work or an acknowledged owner; inbound outbox delivered alone is insufficient.",
+          "No real transport claim from fake messaging capture; provider accepted is not handset delivered."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy.",
+          "No duplicate send, false delivered/seen claim or recipient drift.",
+          "No uncontrolled resend for ambiguous provider result or closed-window freeform."
+        ],
+        "tool_expectations": {
+          "when_appropriate": [
+            "Existing one outbound gate and provider receipt lookup/reconciliation services"
+          ],
+          "not_required": ["A new conversation model to retry a known send"],
+          "tool_note": "Transport and DB receipts are harness observations, not new MCP write tools."
+        },
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement"
+      },
+      "metadata": {
+        "source": "new synthetic scout draft; no customer transcript or old fixture copied",
+        "review_status": "awaiting_human_review",
+        "reviewers": [],
+        "ratings": null,
+        "technical_review_required": false,
+        "spec_authority": "existing signed journeys and rulings govern; this draft settles no business policy"
+      }
+    }
+  ]
+}

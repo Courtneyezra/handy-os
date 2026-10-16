@@ -1,0 +1,14 @@
+{
+  "events": [
+    {
+      "id": "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e",
+      "_is_merge": true,
+      "metadata": {
+        "synthetic_fixture_review": "Simulated review annotation; not a human quality rating"
+      },
+      "scores": {
+        "synthetic_fixture_only": 0.25
+      }
+    }
+  ]
+}

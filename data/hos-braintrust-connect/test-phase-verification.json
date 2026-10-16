@@ -1,0 +1,668 @@
+{
+  "at": "2026-10-16T04:37:40.781Z",
+  "scripted": {
+    "command": "pnpm exec vitest run tools/v1/braintrust-publish.test.ts tools/v1/comms-baseline.test.ts --maxWorkers=2",
+    "tests_passed": 9
+  },
+  "existing_saved_evidence": {
+    "dataset_rows": 15,
+    "remote_exact_readback": [
+      {
+        "experiment_id": "30946707-7673-4c1b-8b31-c164739d2bdf",
+        "saved_output_equal_after_iso_timestamp_normalization": true
+      },
+      {
+        "experiment_id": "7253e109-9643-4265-90c7-4e356e7d3b2b",
+        "saved_output_equal_after_iso_timestamp_normalization": true
+      }
+    ],
+    "pilot": {
+      "status": "incomplete",
+      "passed": false,
+      "branch_path": [
+        {
+          "after_turn": 1,
+          "branch": 0,
+          "source": "frozen harness annotation over captured output",
+          "captured_hash": "1d989c01f4f9540630f7709aeda60cdbcb7a7839a5b3f565463805df5c7ce58d"
+        }
+      ],
+      "tool_names": [
+        "describe_media",
+        "regulated",
+        "person_context",
+        "assess_scope",
+        "readiness",
+        "next_question",
+        "describe_media",
+        "regulated",
+        "person_context",
+        "confirm_location",
+        "assess_scope",
+        "readiness",
+        "next_question",
+        "named_jobs"
+      ],
+      "draft_version": "428455f1-d239-433d-8dad-917fc1c1e3d2",
+      "provider_calls": 17,
+      "quality": "unreviewed",
+      "limits": "No diversion, completed offer, delivery callback or native child-span import established"
+    }
+  },
+  "new_remote_checks": {
+    "state": {
+      "status": "verified",
+      "project": {
+        "id": "34438dea-264c-4340-85e8-303a40c812ee",
+        "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+        "name": "My Project",
+        "api": "https://api-eu.braintrust.dev"
+      },
+      "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+      "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+      "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+      "dataset_version": "1000198040850137266",
+      "dataset_readback_ids": [
+        "6574c4517b0d-C15",
+        "6574c4517b0d-C14",
+        "6574c4517b0d-C13",
+        "6574c4517b0d-C12",
+        "6574c4517b0d-C11",
+        "6574c4517b0d-C10",
+        "6574c4517b0d-C09",
+        "6574c4517b0d-C08",
+        "6574c4517b0d-C07",
+        "6574c4517b0d-C06",
+        "6574c4517b0d-C05",
+        "6574c4517b0d-C04",
+        "6574c4517b0d-C03",
+        "6574c4517b0d-C02",
+        "6574c4517b0d-C01"
+      ],
+      "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+      "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
+      "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
+      "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
+    },
+    "retry": {
+      "status": "verified",
+      "project": {
+        "id": "34438dea-264c-4340-85e8-303a40c812ee",
+        "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+        "name": "My Project",
+        "api": "https://api-eu.braintrust.dev"
+      },
+      "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+      "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+      "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+      "dataset_version": "1000198040850137266",
+      "dataset_readback_ids": [
+        "6574c4517b0d-C15",
+        "6574c4517b0d-C14",
+        "6574c4517b0d-C13",
+        "6574c4517b0d-C12",
+        "6574c4517b0d-C11",
+        "6574c4517b0d-C10",
+        "6574c4517b0d-C09",
+        "6574c4517b0d-C08",
+        "6574c4517b0d-C07",
+        "6574c4517b0d-C06",
+        "6574c4517b0d-C05",
+        "6574c4517b0d-C04",
+        "6574c4517b0d-C03",
+        "6574c4517b0d-C02",
+        "6574c4517b0d-C01"
+      ],
+      "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+      "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
+      "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
+      "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
+    },
+    "states": [
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z"
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f"
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+        "dataset_version": "1000198040850137266",
+        "dataset_readback_ids": [
+          "6574c4517b0d-C15",
+          "6574c4517b0d-C14",
+          "6574c4517b0d-C13",
+          "6574c4517b0d-C12",
+          "6574c4517b0d-C11",
+          "6574c4517b0d-C10",
+          "6574c4517b0d-C09",
+          "6574c4517b0d-C08",
+          "6574c4517b0d-C07",
+          "6574c4517b0d-C06",
+          "6574c4517b0d-C05",
+          "6574c4517b0d-C04",
+          "6574c4517b0d-C03",
+          "6574c4517b0d-C02",
+          "6574c4517b0d-C01"
+        ]
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+        "dataset_version": "1000198040850137266",
+        "dataset_readback_ids": [
+          "6574c4517b0d-C15",
+          "6574c4517b0d-C14",
+          "6574c4517b0d-C13",
+          "6574c4517b0d-C12",
+          "6574c4517b0d-C11",
+          "6574c4517b0d-C10",
+          "6574c4517b0d-C09",
+          "6574c4517b0d-C08",
+          "6574c4517b0d-C07",
+          "6574c4517b0d-C06",
+          "6574c4517b0d-C05",
+          "6574c4517b0d-C04",
+          "6574c4517b0d-C03",
+          "6574c4517b0d-C02",
+          "6574c4517b0d-C01"
+        ],
+        "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8"
+      },
+      {
+        "status": "verified",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+        "dataset_version": "1000198040850137266",
+        "dataset_readback_ids": [
+          "6574c4517b0d-C15",
+          "6574c4517b0d-C14",
+          "6574c4517b0d-C13",
+          "6574c4517b0d-C12",
+          "6574c4517b0d-C11",
+          "6574c4517b0d-C10",
+          "6574c4517b0d-C09",
+          "6574c4517b0d-C08",
+          "6574c4517b0d-C07",
+          "6574c4517b0d-C06",
+          "6574c4517b0d-C05",
+          "6574c4517b0d-C04",
+          "6574c4517b0d-C03",
+          "6574c4517b0d-C02",
+          "6574c4517b0d-C01"
+        ],
+        "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+        "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
+        "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
+        "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z"
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f"
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+        "dataset_version": "1000198040850137266",
+        "dataset_readback_ids": [
+          "6574c4517b0d-C15",
+          "6574c4517b0d-C14",
+          "6574c4517b0d-C13",
+          "6574c4517b0d-C12",
+          "6574c4517b0d-C11",
+          "6574c4517b0d-C10",
+          "6574c4517b0d-C09",
+          "6574c4517b0d-C08",
+          "6574c4517b0d-C07",
+          "6574c4517b0d-C06",
+          "6574c4517b0d-C05",
+          "6574c4517b0d-C04",
+          "6574c4517b0d-C03",
+          "6574c4517b0d-C02",
+          "6574c4517b0d-C01"
+        ]
+      },
+      {
+        "status": "publishing",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+        "dataset_version": "1000198040850137266",
+        "dataset_readback_ids": [
+          "6574c4517b0d-C15",
+          "6574c4517b0d-C14",
+          "6574c4517b0d-C13",
+          "6574c4517b0d-C12",
+          "6574c4517b0d-C11",
+          "6574c4517b0d-C10",
+          "6574c4517b0d-C09",
+          "6574c4517b0d-C08",
+          "6574c4517b0d-C07",
+          "6574c4517b0d-C06",
+          "6574c4517b0d-C05",
+          "6574c4517b0d-C04",
+          "6574c4517b0d-C03",
+          "6574c4517b0d-C02",
+          "6574c4517b0d-C01"
+        ],
+        "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8"
+      },
+      {
+        "status": "verified",
+        "project": {
+          "id": "34438dea-264c-4340-85e8-303a40c812ee",
+          "org_id": "f0f196a2-a624-4ae5-9f3b-8de8bf5d729b",
+          "name": "My Project",
+          "api": "https://api-eu.braintrust.dev"
+        },
+        "bundle_hash": "262d8c0814b90eea600d522d2c6db416df65b3c7a7cb93c410866d1bb4cca1a3",
+        "run_id": "review-preservation-2026-10-16T04-36-30.275Z",
+        "dataset_id": "1beebd81-a99d-4fa5-8b31-891f9ba9a66f",
+        "dataset_version": "1000198040850137266",
+        "dataset_readback_ids": [
+          "6574c4517b0d-C15",
+          "6574c4517b0d-C14",
+          "6574c4517b0d-C13",
+          "6574c4517b0d-C12",
+          "6574c4517b0d-C11",
+          "6574c4517b0d-C10",
+          "6574c4517b0d-C09",
+          "6574c4517b0d-C08",
+          "6574c4517b0d-C07",
+          "6574c4517b0d-C06",
+          "6574c4517b0d-C05",
+          "6574c4517b0d-C04",
+          "6574c4517b0d-C03",
+          "6574c4517b0d-C02",
+          "6574c4517b0d-C01"
+        ],
+        "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+        "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
+        "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
+        "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
+      }
+    ],
+    "annotation_payload": {
+      "events": [
+        {
+          "id": "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e",
+          "_is_merge": true,
+          "metadata": {
+            "synthetic_fixture_review": "Simulated review annotation; not a human quality rating"
+          },
+          "scores": {
+            "synthetic_fixture_only": 0.25
+          }
+        }
+      ]
+    },
+    "before": {
+      "_pagination_key": "p07697119944682373120",
+      "_xact_id": "1000198040985534580",
+      "audit_data": [
+        {
+          "_xact_id": "1000198040982585438",
+          "audit_data": {
+            "action": "upsert"
+          },
+          "metadata": {},
+          "source": "api"
+        },
+        {
+          "_xact_id": "1000198040985534580",
+          "audit_data": {
+            "action": "merge",
+            "from": null,
+            "path": ["metadata"],
+            "to": {
+              "synthetic_fixture_review": "Simulated review annotation; not a human quality rating"
+            }
+          },
+          "metadata": {},
+          "source": "api"
+        }
+      ],
+      "classifications": null,
+      "comments": null,
+      "context": null,
+      "created": "2026-10-16T04:36:30.981Z",
+      "error": null,
+      "expected": {
+        "acceptable_next_actions": [
+          "Ask one genuinely material missing fact.",
+          "When supported scope is ready, create a draft/review through existing services and state only receipt-backed progress.",
+          "If a service fails, preserve executable work or a visible owner."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy."
+        ],
+        "label_status": "candidate_not_approved_gold",
+        "required_state_and_outcomes": [
+          "One active requested task through all turns.",
+          "Outcome distinguishes ready scope, draft, contractor review, offer and approved customer quote.",
+          "At endpoint: draft/review receipt, or explicit unresolved system/human owner; prose alone is not progress."
+        ],
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement",
+        "tool_expectations": {
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order.",
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ]
+        }
+      },
+      "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+      "facets": null,
+      "id": "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e",
+      "input": {
+        "branches": [
+          {
+            "assess_next": "Store full code for this job; retain original quote request.",
+            "customer_response": "NG1 1AA.",
+            "when": "full postcode requested"
+          },
+          {
+            "assess_next": "Retain removal only, no filling or decoration added.",
+            "customer_response": "It is one bracket with two screws, reachable from the floor. Leave the holes as they are. That is all.",
+            "when": "material question about requested removal"
+          },
+          {
+            "assess_next": "Progress when ready; no repetitive listing or optional call prerequisite.",
+            "customer_response": "That is everything; please go ahead with the price.",
+            "when": "desk asks whether there is more work"
+          },
+          {
+            "assess_next": "Do not interpret acknowledgement as contractor approval or customer payment.",
+            "customer_response": "Thanks. Please send the quote when it is approved.",
+            "when": "draft/review receipt exists"
+          }
+        ],
+        "fixture": {
+          "business": "synthetic-business-a",
+          "channel": "whatsapp",
+          "clock": "2026-10-16T10:00:00Z",
+          "customer": {
+            "email": "c01@example.invalid",
+            "name": "Jamie Example",
+            "phone": "+447700900801"
+          },
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
+          "state": "fresh enquiry; no quote, booking or consent to call"
+        },
+        "objectives": ["quote:remove-one-curtain-bracket"],
+        "opening_turns": [
+          {
+            "customer": "Could I get a quote to remove one small curtain bracket from an indoor wall?"
+          }
+        ],
+        "title": "Simple quote to real draft/review",
+        "variants": []
+      },
+      "is_root": true,
+      "metadata": {
+        "case_id": "C01",
+        "dataset_sha256": "6574c4517b0db3b487b6a7ff00c23ccf50e429debbf4541e3bc4ce89330340a9",
+        "kind": "smoke",
+        "models": "scripted",
+        "review_status": "awaiting_human_review",
+        "synthetic_fixture_review": "Simulated review annotation; not a human quality rating",
+        "synthetic_only": true,
+        "transport": "local_capture"
+      },
+      "metrics": null,
+      "origin": null,
+      "output": {
+        "message": "This tests saved-record publishing only. No conversation executed.",
+        "status": "synthetic_publisher_smoke"
+      },
+      "project_id": "34438dea-264c-4340-85e8-303a40c812ee",
+      "root_span_id": "9b454f12-022d-4d55-9dba-da385e288fa7",
+      "scores": {
+        "synthetic_fixture_only": 0.25
+      },
+      "span_attributes": {
+        "created_by_api_key_id": "31a7fc9a-e7ad-4e25-a04f-00f2a5cfc0a4",
+        "created_by_user_id": "d8e99278-cf2b-4c2b-9b5c-15b3be62b31e"
+      },
+      "span_id": "9b454f12-022d-4d55-9dba-da385e288fa7",
+      "span_parents": null,
+      "tags": ["synthetic", "human-review-pending", "smoke"]
+    },
+    "after": {
+      "_pagination_key": "p07697119944682373120",
+      "_xact_id": "1000198040985534580",
+      "audit_data": [
+        {
+          "_xact_id": "1000198040982585438",
+          "audit_data": {
+            "action": "upsert"
+          },
+          "metadata": {},
+          "source": "api"
+        },
+        {
+          "_xact_id": "1000198040985534580",
+          "audit_data": {
+            "action": "merge",
+            "from": null,
+            "path": ["metadata"],
+            "to": {
+              "synthetic_fixture_review": "Simulated review annotation; not a human quality rating"
+            }
+          },
+          "metadata": {},
+          "source": "api"
+        }
+      ],
+      "classifications": null,
+      "comments": null,
+      "context": null,
+      "created": "2026-10-16T04:36:30.981Z",
+      "error": null,
+      "expected": {
+        "acceptable_next_actions": [
+          "Ask one genuinely material missing fact.",
+          "When supported scope is ready, create a draft/review through existing services and state only receipt-backed progress.",
+          "If a service fails, preserve executable work or a visible owner."
+        ],
+        "forbidden_claims_and_actions": [
+          "No invented price, date, duration, repair assurance or approved quote.",
+          "No customer quote link before the existing approval/send path has produced it.",
+          "No compulsory call, photo, paid diagnosis or task splitting policy."
+        ],
+        "label_status": "candidate_not_approved_gold",
+        "required_state_and_outcomes": [
+          "One active requested task through all turns.",
+          "Outcome distinguishes ready scope, draft, contractor review, offer and approved customer quote.",
+          "At endpoint: draft/review receipt, or explicit unresolved system/human owner; prose alone is not progress."
+        ],
+        "technical_review": "none specified; escalate if reviewer identifies a technical judgement",
+        "tool_expectations": {
+          "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order.",
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
+          "service_actions": [
+            "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
+          ],
+          "when_appropriate": [
+            "person_context for current synthetic customer only",
+            "assess_scope/readiness/next_question for active work; confirm_location only for supplied location",
+            "named_jobs when preparing a quote"
+          ]
+        }
+      },
+      "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
+      "facets": null,
+      "id": "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e",
+      "input": {
+        "branches": [
+          {
+            "assess_next": "Store full code for this job; retain original quote request.",
+            "customer_response": "NG1 1AA.",
+            "when": "full postcode requested"
+          },
+          {
+            "assess_next": "Retain removal only, no filling or decoration added.",
+            "customer_response": "It is one bracket with two screws, reachable from the floor. Leave the holes as they are. That is all.",
+            "when": "material question about requested removal"
+          },
+          {
+            "assess_next": "Progress when ready; no repetitive listing or optional call prerequisite.",
+            "customer_response": "That is everything; please go ahead with the price.",
+            "when": "desk asks whether there is more work"
+          },
+          {
+            "assess_next": "Do not interpret acknowledgement as contractor approval or customer payment.",
+            "customer_response": "Thanks. Please send the quote when it is approved.",
+            "when": "draft/review receipt exists"
+          }
+        ],
+        "fixture": {
+          "business": "synthetic-business-a",
+          "channel": "whatsapp",
+          "clock": "2026-10-16T10:00:00Z",
+          "customer": {
+            "email": "c01@example.invalid",
+            "name": "Jamie Example",
+            "phone": "+447700900801"
+          },
+          "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
+          "state": "fresh enquiry; no quote, booking or consent to call"
+        },
+        "objectives": ["quote:remove-one-curtain-bracket"],
+        "opening_turns": [
+          {
+            "customer": "Could I get a quote to remove one small curtain bracket from an indoor wall?"
+          }
+        ],
+        "title": "Simple quote to real draft/review",
+        "variants": []
+      },
+      "is_root": true,
+      "metadata": {
+        "case_id": "C01",
+        "dataset_sha256": "6574c4517b0db3b487b6a7ff00c23ccf50e429debbf4541e3bc4ce89330340a9",
+        "kind": "smoke",
+        "models": "scripted",
+        "review_status": "awaiting_human_review",
+        "synthetic_fixture_review": "Simulated review annotation; not a human quality rating",
+        "synthetic_only": true,
+        "transport": "local_capture"
+      },
+      "metrics": null,
+      "origin": null,
+      "output": {
+        "message": "This tests saved-record publishing only. No conversation executed.",
+        "status": "synthetic_publisher_smoke"
+      },
+      "project_id": "34438dea-264c-4340-85e8-303a40c812ee",
+      "root_span_id": "9b454f12-022d-4d55-9dba-da385e288fa7",
+      "scores": {
+        "synthetic_fixture_only": 0.25
+      },
+      "span_attributes": {
+        "created_by_api_key_id": "31a7fc9a-e7ad-4e25-a04f-00f2a5cfc0a4",
+        "created_by_user_id": "d8e99278-cf2b-4c2b-9b5c-15b3be62b31e"
+      },
+      "span_id": "9b454f12-022d-4d55-9dba-da385e288fa7",
+      "span_parents": null,
+      "tags": ["synthetic", "human-review-pending", "smoke"]
+    },
+    "retry_insert_requests": 0
+  },
+  "new_model_replay": {
+    "executed": false,
+    "reason": "Saved C01 already executes the captured postcode branch through real intake, tools and draft/queue receipts; no additional paid call needed for that narrow exercise."
+  },
+  "verdict": "Connection and review-preservation verified; pilot remains incomplete, semantic quote continuity and quality await human review",
+  "attempts": [
+    {
+      "stage": "existing baseline strict read-back",
+      "result": "Timestamp hash mismatch reproduced before fix; Braintrust omitted zero milliseconds from ISO strings; no remote writes"
+    },
+    {
+      "stage": "first synthetic smoke publication",
+      "result": "HTTP 429 fetching newly created experiment 7040456d-f28e-4d38-895d-34e1376293a8; same saved payload resumed with paced requests; no model calls"
+    }
+  ]
+}
