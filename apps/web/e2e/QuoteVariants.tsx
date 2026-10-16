@@ -309,9 +309,9 @@ const css = `
 .q-tover{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;gap:8px;padding:56px 14px 12px;background:linear-gradient(to top,rgba(15,23,42,.97) 0%,rgba(15,23,42,.9) 60%,rgba(15,23,42,0) 100%);pointer-events:none}
 .q-tover button{pointer-events:auto}
 .q-ttitle{margin:0;font-size:22px;font-weight:800;line-height:1.15;text-shadow:0 1px 6px rgba(0,0,0,.5)}
-.q-tfix{align-self:flex-start;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px 0 14px;border:0;border-radius:999px;background:var(--white);color:var(--slate-900);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.q-tfix{align-self:stretch;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px 0 14px;border:0;border-radius:999px;background:var(--white);color:var(--slate-900);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
 .q-tfix small{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:var(--amber-400)}
-.q-tfix svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.q-tfix svg{margin-left:auto;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .q-tchecks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .q-tchecks button{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:4px 10px;border:0;border-radius:10px;background:rgba(30,41,59,.85);color:var(--white);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
 .q-tchecks button.none{background:rgba(251,191,36,.14);border:1px dashed var(--amber-400)}
