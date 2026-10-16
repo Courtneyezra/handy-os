@@ -130,9 +130,15 @@ test('handyman accepts an offer and approves a quote', async ({ page, request },
   await page.getByRole('region', { name: 'New offers' }).getByRole('link').first().tap();
   await expect(page.getByRole('region', { name: 'New job offer' })).toBeVisible();
   await shot(page, info, 'handyman-offer');
+  const offerUrl = page.url();
   await page.getByRole('button', { name: 'Accept job' }).tap();
   await expect(page.getByRole('button', { name: 'Accept job' })).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText("It's yours");
+  await expect(page.getByRole('status').getByRole('button')).toHaveCount(0);
   await shot(page, info, 'handyman-offer-accepted');
+  await expect(page.getByRole('navigation', { name: 'Quote pages' })).toBeVisible();
+  await expect(page).toHaveURL(offerUrl);
+  await shot(page, info, 'handyman-offer-real-quote-destination');
   await page.goto(`/jobs/${fixture.draft.jobId}`);
   await expect(page.getByRole('heading', { name: /Your pay/ })).toHaveCount(0);
   await expect(

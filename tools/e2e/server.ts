@@ -6,8 +6,9 @@ import { seedDashboardFixtures, seedFixtureHandyman, seedQuoteFixture } from '@h
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { and, eq } from 'drizzle-orm';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   completeJob as presentBalance,
@@ -64,13 +65,34 @@ const payments = {
 const providers = createFakeProviders();
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
+const photos = memoryObjectStore();
+// Optional visual-proof fixture. No customer assets and no network/model calls.
+if (process.env.HANDY_E2E_OFFER_PARITY === '1') {
+  await withBusiness(database.db, business, async (scope) => {
+    const pictures = await scope.tx
+      .select()
+      .from(schema.documents)
+      .where(
+        and(
+          eq(schema.documents.businessId, scope.businessId),
+          eq(schema.documents.jobId, dashboard.jobs.doors),
+        ),
+      );
+    for (const [index, picture] of pictures.entries()) {
+      const width = index === 0 ? 470 : 790;
+      const height = index === 0 ? 867 : 330;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 470 867"><rect width="470" height="867" fill="#cbd5e1"/><path fill="#e2e8f0" stroke="#475569" stroke-width="12" d="M90 90h290v700H90z"/><path fill="none" stroke="#94a3b8" stroke-width="8" d="M125 130h220v250H125zM125 425h220v320H125z"/><circle cx="330" cy="405" r="12" fill="#b45309"/><text x="235" y="825" text-anchor="middle" font-size="23" fill="#0f172a">Synthetic fixture · doors</text></svg>`;
+      await photos.put(picture.storageKey, new TextEncoder().encode(svg), 'image/svg+xml');
+    }
+  });
+}
 const app = createApp({
   auth: { db: database.db, provider, clerkWebhookSigningSecret: null, now },
   providers,
   notices: { providers, now },
   delivery: { providers, now, publicSiteOrigin: origin },
   payments,
-  photos: memoryObjectStore(),
+  photos,
   quotePage: {
     payments,
     documents,

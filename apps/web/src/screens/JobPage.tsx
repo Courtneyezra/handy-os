@@ -35,15 +35,15 @@ export function JobPage({
   const now = useNow(1_000);
   // Held here, not read off the work: the offer drops out of his work the moment it is answered.
   const [accepted, setAccepted] = useState(false);
-  const [celebrating, setCelebrating] = useState(false);
+  const [celebrating, setCelebrating] = useState<string | null>(null);
   const finishAcceptance = useCallback(() => {
-    setCelebrating(false);
+    setCelebrating(null);
     setAccepted(true);
   }, []);
   const [closed, setClosed] = useState(false);
 
   if (!handyman) return sheet;
-  if (celebrating) return <OfferAccepted onContinue={finishAcceptance} />;
+  if (celebrating !== null) return <OfferAccepted jobTitle={celebrating} onContinue={finishAcceptance} />;
   if (accepted) return <QuoteApproval jobId={jobId} fallback={sheet} />;
   if (closed)
     return (
@@ -73,7 +73,7 @@ export function JobPage({
         key={offer.offerId}
         offer={offer}
         now={now}
-        onAccepted={() => setCelebrating(true)}
+        onAccepted={() => setCelebrating(offer.job.title)}
         onDeclined={() => navigate('/work')}
         onClosed={() => setClosed(true)}
       />

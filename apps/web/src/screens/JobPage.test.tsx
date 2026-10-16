@@ -74,7 +74,7 @@ describe('the job page, with an open offer', () => {
     renderApp({ at, answers: offerAnswers(customerPhotos) });
     const panel = await screen.findByRole('region', { name: 'New job offer' });
     const headings = within(panel).getAllByRole('heading');
-    expect(headings[0]).toHaveAccessibleName('About £96.00');
+    expect(headings[0]).toHaveAccessibleName('About £96');
     expect(headings[0]?.tagName).toBe('H1');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(panel.querySelector('.hs-pay-amt')).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe('the job page, with an open offer', () => {
     );
   });
 
-  it('lists what the job is as short points, from the scope or else the tasks', async () => {
+  it('uses task rows for the compact summary without repeating the scope paragraph', async () => {
     renderApp({
       at,
       answers: offerAnswers({
@@ -107,11 +107,9 @@ describe('the job page, with an open offer', () => {
       }),
     });
     const scope = await screen.findByRole('region', { name: 'The job' });
-    expect(
-      within(scope)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Rake out the old grout.', 'Re-grout and seal.', 'Clear up after.']);
+    expect(within(scope).getAllByRole('listitem')).toHaveLength(2);
+    expect(scope).toHaveTextContent('Rake out the old groutAbout 1½ hours');
+    expect(scope).not.toHaveTextContent('Clear up after.');
   });
 
   it('shows the size of every returned task', async () => {
@@ -125,6 +123,7 @@ describe('the job page, with an open offer', () => {
       },
     ];
     renderApp({ at, answers: offerAnswers({ tasks }) });
+    await userEvent.click(await screen.findByText('+1 more'));
     const title = await screen.findByText('Clear up');
     expect(title.closest('li')).toHaveTextContent('Clear upUnder an hour');
     expect(screen.getByText('AI summary · 3 jobs')).toBeInTheDocument();
@@ -137,7 +136,7 @@ describe('the job page, with an open offer', () => {
       within(scope)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rake out the old grout', 'Re-grout and seal']);
+    ).toEqual(['Rake out the old groutAbout 1½ hours', 'Re-grout and sealAbout 2 hours']);
   });
 
   it('never shows the street, even when the sheet carries a visit', async () => {
@@ -193,6 +192,65 @@ describe('the job page, with an open offer', () => {
     ).toEqual(['Enlarge photo 1 of 2', 'Enlarge video 2 of 2']);
   });
 
+  it('does not substitute artwork for missing media', async () => {
+    renderApp({ at, answers: offerAnswers({ photos: [] }) });
+    await screen.findByRole('region', { name: 'The job' });
+    expect(screen.queryByRole('region', { name: 'From the customer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Enlarge/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept job' })).toBeEnabled();
+  });
+
+  it('contains the whole customer photo over a decorative copy, with one accessible opener', async () => {
+    renderApp({ at, answers: offerAnswers(customerPhotos) });
+    const hero = await screen.findByRole('region', { name: 'From the customer' });
+    expect(hero.querySelector('.hs-media-whole')).toBeInTheDocument();
+    expect(hero.querySelector('.hs-media-blur')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(hero).getAllByRole('button', { name: /Enlarge photo/ })).toHaveLength(1);
+  });
+
+  it('uses scope points when the API returns no tasks', async () => {
+    renderApp({
+      at,
+      answers: offerAnswers({
+        tasks: [],
+        scope: {
+          summary: 'Rake out the old grout. Re-grout and seal.',
+          version: 1,
+        },
+      }),
+    });
+    const scope = await screen.findByRole('region', { name: 'The job' });
+    expect(
+      within(scope)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual(['Rake out the old grout.', 'Re-grout and seal.']);
+  });
+
+  it('names the details loading state without substituting scope or photos', async () => {
+    let complete!: ReadableStreamDefaultController<Uint8Array>;
+    const pending = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          complete = controller;
+        },
+      }),
+    );
+    renderApp({ at, answers: { ...offerAnswers(), [`/v1/jobs/${JOB}`]: pending } });
+    expect(await screen.findByText('Loading the job details')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('region', { name: 'The job' })).not.toBeInTheDocument();
+    complete.enqueue(new TextEncoder().encode(JSON.stringify(sheet({ viewer: 'offered' }))));
+    complete.close();
+    expect(await screen.findByRole('region', { name: 'The job' })).toBeInTheDocument();
+  });
+
+  it('reports a details failure and offers a retry without inventing scope', async () => {
+    renderApp({ at, answers: { ...offerAnswers(), [`/v1/jobs/${JOB}`]: refusal(503, 'unavailable') } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the job details.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'The job' })).not.toBeInTheDocument();
+  });
+
   it('enlarges a photo in a modal that takes focus, closes on Escape, and gives focus back', async () => {
     renderApp({ at, answers: offerAnswers(customerPhotos) });
     const thumb = await screen.findByRole('button', { name: 'Enlarge photo 1 of 2' });
@@ -233,7 +291,12 @@ describe('the job page, with an open offer', () => {
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
+    const accepted = await screen.findByRole('status');
+    expect(accepted).toHaveTextContent("It's yours");
+    expect(accepted).toHaveTextContent('Hang three internal doors');
+    expect(accepted).toHaveTextContent('Next: check the quote');
+    expect(within(accepted).queryByRole('button')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }, { timeout: 5_000 }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
@@ -257,7 +320,7 @@ describe('the job page, with an open offer', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Hang three internal doors' }),
+      await screen.findByRole('heading', { level: 1, name: 'Hang three internal doors' }, { timeout: 5_000 }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'New job offer' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Could not load the quote/)).not.toBeInTheDocument();
@@ -291,6 +354,34 @@ describe('the job page, with an open offer', () => {
     expect(declined.calls.find((call) => call.method === 'POST')?.body).toEqual({ response: 'declined' });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(declined.path()).toBe('/work');
+  });
+
+  it('disables both answers while the server records the choice, without celebrating early', async () => {
+    let complete!: ReadableStreamDefaultController<Uint8Array>;
+    const pending = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          complete = controller;
+        },
+      }),
+    );
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...offerAnswers(),
+        [`POST /v1/offers/${OFFER.offerId}/respond`]: pending,
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept job' }));
+    expect(screen.getByRole('button', { name: 'Accept job' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeDisabled();
+    expect(screen.queryByText("It's yours")).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    complete.enqueue(
+      new TextEncoder().encode(JSON.stringify({ response: 'accepted', changed: true, jobId: JOB })),
+    );
+    complete.close();
+    expect(await screen.findByText("It's yours")).toBeInTheDocument();
   });
 
   it('keeps both buttons, and says so, when the answer does not go through', async () => {
@@ -341,7 +432,7 @@ describe('the job page, once the job is his', () => {
         ...answer('jobSheet', sheet(), { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }, { timeout: 5_000 }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
@@ -380,7 +471,7 @@ describe('the job page, once the job is his', () => {
       at: `${at}/quote`,
       answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Review quote' }, { timeout: 5_000 }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 });

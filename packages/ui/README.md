@@ -18,7 +18,8 @@ headings. Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `Ro
 ## What a screen is
 
 A reference screen is `Screen`, then `TopBar`, then `Body`, then cards. The handyman shell uses
-its account header in place of `TopBar`. `layout="column"` centres one column.
+its account header in place of `TopBar`; the full-screen offer hides that header and
+the tabs, with a Back to my work control over the media. `layout="column"` centres one column.
 `layout="wide"` flows cards into columns from 900px. Desk and founder navigation stays a row of
 links in the app shell. The handyman shell uses
 `HandymanTabs` containing router links; `TabBar` remains the reference's button bar.

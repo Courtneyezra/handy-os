@@ -19,8 +19,10 @@ tracker and the web form:
   (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
   available. Acceptance succeeds before the success animation and transition to quote check.
-  The offer summary shows all returned task sizes and no proposed booking date.
-  On the offer and the assigned handyman's job sheet, returned material costs appear as a
+  The offer uses variant C: full-width media, guide pay and a compact summary of two task sizes,
+  with further tasks behind a count disclosure and no proposed booking date. Accept plays the
+  2.6-second confirmation before the existing quote check on the same job route.
+  On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
   unit cost and line total when the quantity is known; materials without a cost have no money figure.
   On the quote check he pages through one line at a time using tappable dots, adjusts time,
   and changes materials in a modal sheet,
