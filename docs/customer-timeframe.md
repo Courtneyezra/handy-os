@@ -8,6 +8,6 @@ The shared writer records each successfully processed fact once, including an eq
 
 Urgent work ranks the earliest available handyman first, preserving the existing order for ties. By-date preferences rank handymen available by that date and suggested days within it first, without excluding later handymen or hiding later dates. Flexible work uses the existing day packing. Other preferences retain the existing ordering.
 
-The API exposes the preference through `JobCard.customerTimeframe`, including `job.customerTimeframe` on the offer and job sheet, with no root-level alias. An absent preference is omitted. This backend change adds no display to `apps/web` screens. For pricing and offer pay, see [the quoting handoff](../packages/quoting/README.md#from-a-scoped-job-to-an-approved-quote).
+The API exposes the preference through `JobCard.customerTimeframe`, including `job.customerTimeframe` on the offer and job sheet, with no root-level alias. An absent preference is omitted. For screen display, see [the web app README](../apps/web/README.md). For pricing and offer pay, see [the quoting handoff](../packages/quoting/README.md#from-a-scoped-job-to-an-approved-quote).
 
 Evidence: `packages/evals/v1/lead-to-handyman-approved-quote.json` captures a volunteered preference before the offer; fake specialist, durable-store, matcher, day-planning, offer-chain and API tests cover optional asking, retries, deadlines and price gating. For the signed journey catalogue, see [the evals guide](../packages/evals/README.md#v1-coverage-and-remaining-gaps).
