@@ -298,7 +298,10 @@ const css = `
 .q-stamp{position:absolute;top:70px;z-index:5;padding:6px 14px;border-radius:10px;border:3px solid;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;pointer-events:none}
 .q-stamp.ok{left:20px;color:#4ade80;border-color:#4ade80;transform:rotate(-12deg)}
 .q-stamp.unsure{right:20px;color:var(--amber-400);border-color:var(--amber-400);transform:rotate(12deg)}
-.q-strip.q-taps .q-strack{overflow-x:hidden;scroll-snap-type:none}
+.q-strip.q-taps .q-strack{overflow-x:hidden;scroll-snap-type:none;gap:8px;height:auto}
+.q-strip.q-taps .q-strack::after{content:"";flex:none;width:44%}
+.q-strip.q-taps{height:auto!important;background:none;border-radius:0;overflow:visible}
+.q-strip.q-taps .q-sslide{width:56%;height:auto;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:var(--slate-800)}
 .q-strip.q-taps .q-sdots{display:none}
 .q-tapzone{position:absolute;top:0;bottom:0;width:50%;z-index:1;border:0;padding:0;background:none;cursor:pointer}
 .q-tapzone.left{left:0}.q-tapzone.right{right:0}
@@ -883,6 +886,11 @@ function FullView({ items, start, close }: { items: Media[]; start: number; clos
   );
 }
 
+/** One photo's step in a strip: a full width, or a portrait card and its gap when cards peek. */
+const stepOf = (el: HTMLElement) => {
+  const first = el.firstElementChild as HTMLElement | null;
+  return first && first.offsetWidth < el.clientWidth ? first.offsetWidth + 8 : el.clientWidth;
+};
 function PhotoStrip({
   items,
   title,
@@ -904,7 +912,7 @@ function PhotoStrip({
   const strack = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = strack.current;
-    if (focus && el) el.scrollTo({ left: focus.i * el.clientWidth, behavior: 'smooth' });
+    if (focus && el) el.scrollTo({ left: focus.i * stepOf(el), behavior: 'smooth' });
   }, [focus]);
   const [at, setAt] = useState(0);
   const [full, setFull] = useState<number | null>(null);
@@ -921,7 +929,7 @@ function PhotoStrip({
         className="q-strack"
         role="list"
         aria-label={`${items.length} customer photos and videos of ${title}, swipe to see them`}
-        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / stepOf(e.currentTarget)))}
       >
         {items.map((m, i) => (
           <div key={i} role="listitem" className="q-sslide">
@@ -960,13 +968,13 @@ function PhotoStrip({
             className="q-tapzone left"
             aria-label="Previous photo"
             disabled={at === 0}
-            onClick={() => strack.current?.scrollTo({ left: (at - 1) * strack.current.clientWidth })}
+            onClick={() => strack.current?.scrollTo({ left: (at - 1) * stepOf(strack.current) })}
           />
           <button
             className="q-tapzone right"
             aria-label="Next photo"
             disabled={at === items.length - 1}
-            onClick={() => strack.current?.scrollTo({ left: (at + 1) * strack.current.clientWidth })}
+            onClick={() => strack.current?.scrollTo({ left: (at + 1) * stepOf(strack.current) })}
           />
           <span className="q-sbars" aria-hidden="true">
             {items.map((_, i) => (
