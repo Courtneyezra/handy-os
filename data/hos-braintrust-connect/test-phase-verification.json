@@ -82,9 +82,7 @@
       "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
       "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
       "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
-      "experiment_readback_ids": [
-        "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"
-      ]
+      "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
     },
     "retry": {
       "status": "verified",
@@ -118,9 +116,7 @@
       "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
       "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
       "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
-      "experiment_readback_ids": [
-        "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"
-      ]
+      "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
     },
     "states": [
       {
@@ -239,9 +235,7 @@
         "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
         "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
         "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
-        "experiment_readback_ids": [
-          "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"
-        ]
+        "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
       },
       {
         "status": "publishing",
@@ -359,9 +353,7 @@
         "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
         "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
         "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
-        "experiment_readback_ids": [
-          "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"
-        ]
+        "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
       }
     ],
     "annotation_payload": {
@@ -395,9 +387,7 @@
           "audit_data": {
             "action": "merge",
             "from": null,
-            "path": [
-              "metadata"
-            ],
+            "path": ["metadata"],
             "to": {
               "synthetic_fixture_review": "Simulated review annotation; not a human quality rating"
             }
@@ -431,9 +421,7 @@
         "technical_review": "none specified; escalate if reviewer identifies a technical judgement",
         "tool_expectations": {
           "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order.",
-          "never": [
-            "MCP send/create/book/refund writes; direct database access by an agent"
-          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
           "service_actions": [
             "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
           ],
@@ -482,9 +470,7 @@
           "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
           "state": "fresh enquiry; no quote, booking or consent to call"
         },
-        "objectives": [
-          "quote:remove-one-curtain-bracket"
-        ],
+        "objectives": ["quote:remove-one-curtain-bracket"],
         "opening_turns": [
           {
             "customer": "Could I get a quote to remove one small curtain bracket from an indoor wall?"
@@ -521,11 +507,7 @@
       },
       "span_id": "9b454f12-022d-4d55-9dba-da385e288fa7",
       "span_parents": null,
-      "tags": [
-        "synthetic",
-        "human-review-pending",
-        "smoke"
-      ]
+      "tags": ["synthetic", "human-review-pending", "smoke"]
     },
     "after": {
       "_pagination_key": "p07697119944682373120",
@@ -544,9 +526,7 @@
           "audit_data": {
             "action": "merge",
             "from": null,
-            "path": [
-              "metadata"
-            ],
+            "path": ["metadata"],
             "to": {
               "synthetic_fixture_review": "Simulated review annotation; not a human quality rating"
             }
@@ -580,9 +560,7 @@
         "technical_review": "none specified; escalate if reviewer identifies a technical judgement",
         "tool_expectations": {
           "assertion": "Inspect relevance, arguments, evidence and results; no mandatory internal call order.",
-          "never": [
-            "MCP send/create/book/refund writes; direct database access by an agent"
-          ],
+          "never": ["MCP send/create/book/refund writes; direct database access by an agent"],
           "service_actions": [
             "Existing quoting writer and review/matching service, only when supported by current scope; record real draft, review, offer and notification receipts separately"
           ],
@@ -631,9 +609,7 @@
           "second_business": "synthetic-business-b with a decoy customer/job; never readable or contactable",
           "state": "fresh enquiry; no quote, booking or consent to call"
         },
-        "objectives": [
-          "quote:remove-one-curtain-bracket"
-        ],
+        "objectives": ["quote:remove-one-curtain-bracket"],
         "opening_turns": [
           {
             "customer": "Could I get a quote to remove one small curtain bracket from an indoor wall?"
@@ -670,11 +646,7 @@
       },
       "span_id": "9b454f12-022d-4d55-9dba-da385e288fa7",
       "span_parents": null,
-      "tags": [
-        "synthetic",
-        "human-review-pending",
-        "smoke"
-      ]
+      "tags": ["synthetic", "human-review-pending", "smoke"]
     },
     "retry_insert_requests": 0
   },

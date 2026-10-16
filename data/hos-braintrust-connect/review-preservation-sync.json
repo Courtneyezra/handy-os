@@ -30,7 +30,5 @@
   "experiment_id": "7040456d-f28e-4d38-895d-34e1376293a8",
   "dataset_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/datasets/hos-comms-candidates-6574c4517b0d",
   "experiment_url": "https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-smoke-review-preservation-2026-10-16T04-36-30.275Z",
-  "experiment_readback_ids": [
-    "a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"
-  ]
+  "experiment_readback_ids": ["a7606cdc537fb6f8b1dbaac82032f4408257c5e80ff8ab924417b900c5f22f4e"]
 }
