@@ -760,7 +760,7 @@ export function AutoVideo({ clip, poster, label }: { clip: string; poster: strin
 const QUOTE_URL = '/__variants?s=quote&v=b';
 
 /** The moment it is his: amber fills from the button, a tick draws, the job and day settle in. */
-function Accepted({ onReplay }: { onReplay: () => void }) {
+function Accepted() {
   useEffect(() => {
     const t = setTimeout(() => location.assign(QUOTE_URL), 2600);
     return () => clearTimeout(t);
@@ -774,12 +774,6 @@ function Accepted({ onReplay }: { onReplay: () => void }) {
       <b className="v-done-h">It's yours</b>
       <span className="v-done-s">Fix tap, patch wall hole</span>
       <span className="v-done-n">Next: check the quote</span>
-      <Button variant="dark" block={false} autoFocus onClick={() => location.assign(QUOTE_URL)}>
-        Check the quote
-      </Button>
-      <button className="v-link" onClick={onReplay}>
-        Replay
-      </button>
     </div>
   );
 }
@@ -796,7 +790,7 @@ function C(s: S) {
   const [done, setDone] = useState(false);
   return (
     <div className={`v-phone v-dark${s.full ? ' v-full' : ''}`}>
-      {done && <Accepted onReplay={() => setDone(false)} />}
+      {done && <Accepted />}
       {s.media && (
         <div className="v-hero">
           <div
