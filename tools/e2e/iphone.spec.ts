@@ -1,4 +1,4 @@
-import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 interface Fixture {
   businessId: string;
@@ -213,7 +213,7 @@ test('quote job photos and fix review keep the real draft unsent', async ({ page
   await page.getByRole('button', { name: 'Previous job photo' }).tap();
   await page.setViewportSize({ width: 393, height: 852 });
   const card = page.locator('.hq-slide:not([aria-hidden="true"]) .hq-card').first();
-  const assertHit = async (target: import('@playwright/test').Locator) => {
+  const assertHit = async (target: Locator) => {
     expect(
       await target.evaluate((node) => {
         const box = node.getBoundingClientRect();
