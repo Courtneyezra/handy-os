@@ -91,6 +91,8 @@
   border: 0;
 }
 .hq-card {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 240px;
   position: relative;
@@ -99,8 +101,14 @@
   background: var(--slate-800);
 }
 .hq-photos {
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+  overflow: hidden;
+}
+.hq-media-viewport {
   position: absolute;
-  inset: 0;
+  inset: 60px 0 52px;
   overflow: hidden;
 }
 .hq-photos img {
@@ -181,14 +189,12 @@
   background: var(--white);
 }
 .hq-overlay {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 56px 14px 14px;
+  padding: 14px;
   background: linear-gradient(to top, rgb(15 23 42 / 0.97), rgb(15 23 42 / 0.9) 60%, transparent);
   pointer-events: none;
 }
@@ -598,6 +604,8 @@
     overflow-y: auto;
   }
   .hq-card {
+    display: flex;
+    flex-direction: column;
     min-height: 260px;
   }
 }
@@ -666,7 +674,7 @@
 }
 .hq-photos video {
   width: 100%;
-  height: calc(100% - 52px);
+  height: 100%;
   object-fit: contain;
 }
 .hq-full-photo video {

@@ -15,33 +15,35 @@ export function QuotePhotos({
   return (
     <>
       <div className="hq-photos">
-        {photo && !unavailable && (
-          <>
-            {photo.kind === 'video' ? (
-              <video
-                className="hq-photo"
-                src={photo.url}
-                controls
-                muted
-                playsInline
-                preload="metadata"
-                aria-label={photo.label}
-                onError={() => setFailed((current) => [...current, photo.url])}
-              />
-            ) : (
-              <>
-                <img className="hq-blur" src={photo.url} alt="" aria-hidden="true" />
-                <img
+        <div className="hq-media-viewport">
+          {photo && !unavailable && (
+            <>
+              {photo.kind === 'video' ? (
+                <video
                   className="hq-photo"
                   src={photo.url}
-                  alt={photo.label}
+                  controls
+                  muted
+                  playsInline
+                  preload="metadata"
+                  aria-label={photo.label}
                   onError={() => setFailed((current) => [...current, photo.url])}
                 />
-              </>
-            )}
-          </>
-        )}
-        {unavailable && <p className="hq-no-photo">{photo ? 'Photo unavailable' : 'No job photos yet'}</p>}
+              ) : (
+                <>
+                  <img className="hq-blur" src={photo.url} alt="" aria-hidden="true" />
+                  <img
+                    className="hq-photo"
+                    src={photo.url}
+                    alt={photo.label}
+                    onError={() => setFailed((current) => [...current, photo.url])}
+                  />
+                </>
+              )}
+            </>
+          )}
+          {unavailable && <p className="hq-no-photo">{photo ? 'Photo unavailable' : 'No job photos yet'}</p>}
+        </div>
         {photo && !unavailable && (
           <RoundButton
             className="hq-expand"
