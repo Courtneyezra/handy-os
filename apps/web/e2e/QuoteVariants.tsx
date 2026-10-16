@@ -69,6 +69,24 @@ const START: Line[] = [
     excluded: ['Painting'],
     peers: null,
   },
+  {
+    key: 'fan',
+    title: 'Quieten the bathroom extractor fan',
+    ai: 45,
+    step: 15,
+    minutes: 45,
+    materials: [],
+    included: ['Clean the fan and its grille, check it runs freely'],
+    steps: [
+      'Power off at the isolator',
+      'Take off the grille',
+      'Clean the impeller and vent',
+      'Refit and test',
+    ],
+    assumptions: ['A standard 100mm fan with an isolator', 'No wiring change needed'],
+    excluded: ['Rewiring or moving the fan'],
+    peers: null,
+  },
 ];
 interface Media {
   src: string;
@@ -148,7 +166,7 @@ const THREAD_EVENTS: {
 const ASKS: { text: string; line: string | null; msg: number }[] = [
   { text: 'Fix the dripping kitchen tap', line: 'tap', msg: 0 },
   { text: 'Patch the hole in the hallway wall', line: 'wall', msg: 3 },
-  { text: 'The bathroom fan is really noisy', line: null, msg: 5 },
+  { text: 'The bathroom fan is really noisy', line: 'fan', msg: 5 },
 ];
 const WHY: Record<
   string,
@@ -202,6 +220,8 @@ const MEDIA: Record<string, Media[]> = {
     { src: tapPhoto, alt: 'The tap from the side' },
   ],
   wall: [{ src: holePhoto, alt: 'The hole in the hallway wall' }],
+  // Alex mentioned the fan but sent no photo of it.
+  fan: [],
 };
 const BASE = 6250; // 2h 30m at a £200, 8-hour day
 const QUICK: Record<string, string[]> = {
@@ -211,6 +231,7 @@ const QUICK: Record<string, string[]> = {
 /** What each material is paid back at: the list cost, never the customer's marked-up price. */
 const COST: Record<string, number> = {
   'Standard kitchen mixer tap': 6500,
+  'Extractor fan, 100mm, with timer': 3200,
   'Silicone sealant': 600,
   'Plasterboard sheet, 12.5mm': 1200,
   '35mm ceramic tap cartridge': 1250,
@@ -1148,6 +1169,23 @@ type Alt = Pick<
   'title' | 'ai' | 'step' | 'steps' | 'assumptions' | 'materials' | 'excluded' | 'included'
 >;
 const ALTS: Record<string, Alt[]> = {
+  fan: [
+    {
+      title: 'Replace the fan unit like for like',
+      ai: 75,
+      step: 15,
+      steps: [
+        'Power off at the isolator',
+        'Take out the old unit',
+        'Fit the new unit to the same wiring',
+        'Test',
+      ],
+      assumptions: ['A standard 100mm fan with an isolator', 'No wiring change needed'],
+      materials: [{ name: 'Extractor fan, 100mm, with timer', qty: 1 }],
+      excluded: ['Rewiring or moving the fan'],
+      included: ['Swap the fan for a quiet one on the same wiring'],
+    },
+  ],
   tap: [
     {
       title: 'Replace the kitchen tap',
@@ -1200,6 +1238,8 @@ const FIX_WORDS: Record<string, string> = {
   'Reseal round the tap base': 'Reseal base',
   'Patch hallway wall hole': 'Patch',
   'Replace the damaged plasterboard section': 'New board section',
+  'Quieten the bathroom extractor fan': 'Clean the fan',
+  'Replace the fan unit like for like': 'Replace fan',
 };
 const fixesFor = (key: string): Alt[] => {
   const first = START.find((l) => l.key === key);
@@ -1568,7 +1608,7 @@ function ReadyReview({
   const materials = materialsOf(lines);
   return (
     <>
-      <Flags lines={lines} openThread={openThread} jump={jump} quiet />
+      {contact && <Flags lines={lines} openThread={openThread} jump={jump} quiet />}
       {
         <div className="q-paper q-doc">
           <div className="q-dochead">
@@ -2457,7 +2497,7 @@ function B({ full }: { full?: boolean }) {
             />
           ) : (
             <>
-              <Flags lines={lines} openThread={(h) => setThreadAt(h)} jump={go} />
+              {!lean && <Flags lines={lines} openThread={(h) => setThreadAt(h)} jump={go} />}
               <div className="q-group">
                 <span className="q-sub q-ok">Ready to quote · {ready.length}</span>
                 {ready.length === 0 && <span className="q-none">Nothing yet</span>}
@@ -3160,7 +3200,6 @@ export const SCENARIOS: Scenario[] = [
       p7: [],
     },
     evidence: { 'Plasterboard wall': 0, 'Pole and brackets on site': 0 },
-    asks: [{ text: 'Look at the outside light that flickers', line: null, msg: 0 }],
   },
   {
     id: 'install',

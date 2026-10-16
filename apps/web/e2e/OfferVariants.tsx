@@ -14,7 +14,7 @@ const MEDIA = [
   { src: mould, alt: 'Customer video: the shower grout, 6 seconds', video: '0:06', clip: groutPan },
   { src: hole, alt: 'Customer photo: the hole in the wall', video: null, clip: null },
 ];
-const JOB = 'Fix tap, patch wall hole';
+const JOB = 'Fix tap, patch wall, quieten fan';
 /** The AI's marks on each photo: where the finding is (per cent of the picture) and a short label. Invented. */
 const MARKS: { x: number; y: number; r: number; label: string; line: string }[][] = [
   [
@@ -374,6 +374,11 @@ const LINES = [
     title: 'Patch hallway wall hole',
     note: 'Fist-sized hole in plasterboard, ready for paint',
     time: sizeWords(90),
+  },
+  {
+    title: 'Quieten the bathroom extractor fan',
+    note: 'Noisy fan; no photo yet',
+    time: sizeWords(45),
   },
 ];
 function Summary({ lines = LINES, title }: { lines?: { title: string; time: string }[]; title?: string }) {
@@ -772,7 +777,7 @@ function Accepted() {
         <path d="M19 33l9 9 17-19" />
       </svg>
       <b className="v-done-h">It's yours</b>
-      <span className="v-done-s">Fix tap, patch wall hole</span>
+      <span className="v-done-s">Fix tap, patch wall, quieten fan</span>
       <span className="v-done-n">Next: check the quote</span>
     </div>
   );
@@ -867,13 +872,13 @@ function C(s: S) {
         <div className="v-pricerow">
           <div
             className="v-priceunit"
-            aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£63'} for ${workWords((s.days ?? 1) > 1 ? 960 : 150)}.`}
+            aria-label={`About ${(s.days ?? 1) > 1 ? '£400' : '£81'} for ${workWords((s.days ?? 1) > 1 ? 960 : 195)}.`}
           >
             <span className="v-priceline" aria-hidden="true">
               <span className="v-about">About</span>
-              <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£63'}</b>
+              <b className="v-pricebig">{(s.days ?? 1) > 1 ? '£400' : '£81'}</b>
             </span>
-            <span className="v-unitbig">for {workWords((s.days ?? 1) > 1 ? 960 : 150)}</span>
+            <span className="v-unitbig">for {workWords((s.days ?? 1) > 1 ? 960 : 195)}</span>
           </div>
           {s.media && !s.paused && (
             <div className="v-clockbox">
@@ -922,7 +927,7 @@ function HeadsUp({ icons }: { icons: boolean }) {
           </span>
         </div>
         <div className="v-row">
-          <b style={{ fontSize: 17 }}>Fix tap, patch wall hole</b>
+          <b style={{ fontSize: 17 }}>Fix tap, patch wall, quieten fan</b>
           <b style={{ fontSize: 28, color: 'var(--amber-400)' }}>£96</b>
         </div>
         <span className="hs-tiny">{icons ? '⟶ ' : ''}12 min after this job · ~½ day · This week</span>
