@@ -72,7 +72,6 @@ await seedQuoteReviewFixtures(database.db, business, {
 });
 const documents = createFakeDocumentStore();
 let balance: { invoiceId: string; providerReference: string | null } | null = null;
-const photos = memoryObjectStore();
 // Optional visual-proof fixture. No customer assets and no network/model calls.
 if (process.env.HANDY_E2E_OFFER_PARITY === '1') {
   await withBusiness(database.db, business, async (scope) => {

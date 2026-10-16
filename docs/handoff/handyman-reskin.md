@@ -16,9 +16,11 @@ are owned by [the UI package README](../../packages/ui/README.md).
 
 For Picks/profile scope, see the offer parity handoff above. Other omissions pending
 the gap document's Data, Backend or Ruling work: photo marks, line-photo mapping, evidence, steps, alternative fixes,
-per-line verdicts and asks, arrival checks and fallbacks, ETA templates, held-window messages,
+server-side per-line verdicts and asks, arrival checks and fallbacks, ETA templates, held-window messages,
 rate comparisons and payout dates. For material cost availability by screen, see
 [the web app README](../../apps/web/README.md).
+For the subsequent quote-review source and comparison evidence, see
+[the quote-review handoff](quote-review-parity.md); current behavior remains owned by the web app README.
 The subsequent Messages inbox delivery is described in [the web app README](../../apps/web/README.md).
 The original re-skin made no API, database, money or comms implementation changes.
 

@@ -32,21 +32,14 @@ They are fixture job photos, not evidence for a particular assumption. No protot
 insurance claims, prices or photos were added to live data. The prototype's illustrative photo labels
 are not carried over as real evidence.
 
-## Parity checklist
+## Implementation status
 
-| Reference behavior                             | Implementation and evidence                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tall photo card; whole photo over blurred fill | Real signed job media uses contain over blurred fill; tap halves, bars and full-screen modal. Missing photos have an explicit empty state; broken media has an unavailable state. Photos and videos use their actual URLs.                                                                                                                                       |
-| Title and assumptions remain bounded           | Title stops at two lines. First two assumptions show, with remaining notes in the assumptions sheet. Seven-line reviews use a counter. Unit tests cover long assumptions, seven lines and two-day wording.                                                                                                                                                       |
-| Fix picker                                     | Shows the current drafted fix. Other fix marks the line as needing review and disables Send until the handyman resolves it. It does not invent a replacement fix or contact Ben.                                                                                                                                                                                 |
-| Rabbit/tortoise time controls                  | Use the server's step and bounds; day words appear from half a day. Changed pay is obtained from `handymanQuotePreview`; outdated previews cannot enable Send. Failed previews can be retried.                                                                                                                                                                   |
-| Materials pills and sheet                      | Pills scroll separately from card swipes. Price-list quantities and receipt uploads use existing operations. The API-backed journey adds a real catalogue item. No selling-price inputs or catalogue costs are exposed.                                                                                                                                          |
-| Round judgement and swipe                      | Looks right advances; Not sure opens checks; Undo returns a line. Card swipes use those same operations and exclude material scrolling and interactive controls. Review edits, removals, verdicts, concerns and position persist on this device, scoped to business, authenticated contractor, job and quote version. Confirmed decisions clear the saved draft. |
-| Finished quote                                 | Stored lines, assumptions, exclusions, contractor identity and engine pay. Lines remain editable through the card. Removal and undo preserve edited drafts and submit through the existing decision route. No fabricated procedure, rating, insurance or earnings comparison.                                                                                    |
-| Send truth                                     | Controls lock while pending. No flight/check animation before the decision succeeds. Held, approved/sent, approved/undelivered and unconfirmed replies have different words. An unconfirmed reply can reload the quote's actual status without another send.                                                                                                     |
-| Work destination                               | Sent current versions appear under With the customer, including jobs whose stage remains scoping. Held and approved-but-undelivered versions stay visible under With Handy and do not count as needing the handyman. This is a read projection over quote status and the outbound gate's recorded send statuses, not a new job-stage transition.                 |
-| Relevant conversation                          | The existing thread opens in a modal and returns to the same draft. Existing message guards, quick replies, window restrictions, events and failure states remain in force. Call uses the existing call command.                                                                                                                                                 |
-| Shell and motion                               | Existing account and navigation are retained. The immersive quote hides tabs until return to Work, as in reference B. Reduced motion removes send animation and retains confirmed words and destination.                                                                                                                                                         |
+Current review controls, device-local persistence, send outcomes and Work grouping are owned by
+[the web app README](../../apps/web/README.md). The screenshots above record the initial visual
+comparison; they predate the separate media-control layout and explicit workflow-unavailable wording.
+Behavioral coverage is in `apps/web/src/screens/QuoteApproval.test.tsx`,
+`apps/web/src/screens/QuotePhotos.test.tsx` and `tools/e2e/iphone.spec.ts`, including same-version
+approval invalidating a saved review and rendered media-control hit targets at 393 × 852.
 
 ## Backend and commercial gaps retained explicitly
 
@@ -70,7 +63,7 @@ materials, finished review, a transport refusal, a pending request, successful s
 and automatic return to the correct Work group. A second journey exercises actual signed media,
 full-screen focus, the fix picker, disabled send while unresolved, and the real conversation modal.
 
-Result: **157 tests passed across six files; two API-backed iPhone Chromium journeys passed.** Workspace type checking, the production web build, changed-file ESLint and Prettier checks passed. A native Chrome DevTools AXI drag also advanced the real card from line one to line two without stepping its photos.
+Initial validation result (before subsequent review fixes): **157 tests passed across six files; two API-backed iPhone Chromium journeys passed.** Workspace type checking, the production web build, changed-file ESLint and Prettier checks passed. A native Chrome DevTools AXI drag also advanced the real card from line one to line two without stepping its photos.
 
 Commands used (two workers maximum):
 
