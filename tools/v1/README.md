@@ -171,8 +171,9 @@ labelled synthetic datasets/experiments, never projects, production logs, remote
 The current [official API reference](https://www.braintrust.dev/docs/api-reference) and
 [official OpenAPI specification](https://github.com/braintrustdata/braintrust-openapi) define the
 request/response contract. REST keeps this explicit publisher small and avoids SDK project
-creation/global logger hooks. Saved span trees remain in the case output with their original
-local parent IDs; this slice does not claim native Braintrust child-span import.
+creation/global logger hooks. This baseline publisher retains saved span trees in the case output
+with their original local parent IDs. For native child spans in a separate presentation, use the
+[saved C01 readable publisher](#readable-presentation-of-the-saved-c01-pilot).
 
 All 15 dataset rows retain candidate alternatives/forbidden outcomes, source hash and review status.
 Experiments link exact dataset version/record IDs. Human score fields stay absent. Stable row and
@@ -189,3 +190,31 @@ label review before rating outputs, then two independent whole-conversation revi
 also need competent contractor sign-off. Critical flags veto acceptance separately from any
 platform average. The [connection report](../../data/hos-braintrust-connect/report.md) owns verified
 URLs, exact attempted baseline evidence, costs and per-case status. AI judging remains unimplemented.
+
+### Readable presentation of the saved C01 pilot
+
+`pnpm exec tsx tools/v1/braintrust-readable.ts --publish-readable-eval-only <saved-bundle.json> <saved-calls.json> <private-credential.env> <output-directory>`
+uses the existing EU publisher transport and synthetic validation, with only `BRAINTRUST_API_KEY`
+loaded from the mode-0600 credential file. It never imports an agent, database or channel service.
+This deliberately supports only the original incomplete C01 pilot and its retained provider evidence.
+It verifies the saved output against the original experiment before creating a separate private,
+stably named presentation experiment pinned to the original dataset/version. The original experiment
+and dataset receive no writes. Retry inserts only missing presentation rows and preserves reviews.
+
+The single presentation root has the four actual captured user/assistant messages in `input`,
+using conversational role/content entries, and plain-text actual outcomes in `output`. Original
+specialist/model/tool/guard/sender spans are native children, preserving source parent IDs, sequence,
+timing and IO in expandable trace details. Rejected composer/model attempts carry explicit rejected
+labels; they never become customer-facing messages. No span stands in for pending offer execution,
+contractor approval or quote-link delivery. Provider routes, token counts and historical cost remain
+source metadata; presentation emits no token/cost metrics or new executed-trial claim. The synthetic
+business clock is retained separately from execution timestamps and is never used to sort messages.
+
+`publication.json`, append-only `publication.history.jsonl` and `presentation.json` record API
+verification and local rendered payloads. The adapter allows server-added creator attributes and
+derived duration on read-back, while checking message content, outcomes, span IO/lineage/timing and
+source metadata. Snapshot hashes before/after include original experiment rows (scores, comments
+and audit fields) and current dataset labels. Human ratings remain absent, not zero. See the
+[readable pilot report](../../data/hos-braintrust-readable/report.md) for the exact returned URL,
+source limitations and the authenticated-browser checklist. **API verification does not establish
+UI usability or the presence/function of a View in thread control.**
