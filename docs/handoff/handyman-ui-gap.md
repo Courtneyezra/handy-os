@@ -88,7 +88,7 @@ supplied; a two-day job. Walking them found and fixed three rules the real build
 | "12 min drive · NG5 · wanted this week"                                                               | `distanceMiles`, `area`; timeframe on main     | **Data**: drive minutes                                                                                     |
 | His four picks as badges (met green, missed amber with the reason)                                    | none                                           | **Backend** (see Picks)                                                                                     |
 | Summary box: job name, "AI summary · 2 jobs", two lines with sizes                                    | `JobSheet.scope.summary`, `tasks` with minutes | **UI**                                                                                                      |
-| Accept, quiet Decline; acceptance animation, then straight to the quote                               | `offerRespond`                                 | **UI**                                                                                                      |
+| Accept, quiet Decline; acceptance animation only (no buttons), then straight to the quote             | `offerRespond`                                 | **UI**                                                                                                      |
 
 ## 4. Quote check (one page per line, then the quote)
 

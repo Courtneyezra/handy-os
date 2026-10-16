@@ -264,9 +264,9 @@ Top to bottom, one full-screen card on a dark background:
    it, 44px target, no penalty.
 9. **Acceptance animation**: amber floods up from the button (clip-path circle, ~0.45s), a tick draws,
    then "It's yours", "Fix tap, patch wall hole · Thu pm" and "Next: check the quote" settle in.
-   Reduced motion shows the end state at once. A dark "Check the quote" button goes on at once;
-   otherwise it moves on by itself after about 2.6 seconds to the price and scope screen, on the same
-   URL. The prototype joins the two: `/__variants?v=c` accepts into `/__variants?s=quote&v=b`.
+   Reduced motion shows the end state at once. **No buttons (founder, 16 Oct 2026): it is only an
+   animation**; it moves on by itself after about 2.6 seconds to the price and scope screen, on the
+   same URL. The prototype joins the two: `/__variants?v=c` accepts into `/__variants?s=quote&v=b`.
 
 Not yet built from the brief: the **Work tab offer card** in the same style, and the **heads-up**
 bottom sheet while he is on a job ("Next: Fix tap · £96 · 12 min after this job", Accept next). The
