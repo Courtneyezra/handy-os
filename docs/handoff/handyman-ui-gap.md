@@ -50,7 +50,7 @@ bottom of the photo, on a dark fade: the job name (22px, bold), **one fix chip**
 = no photo, tap asks for one), and "Wrong? Covered by the Handy guarantee". The page fits without
 scrolling. The trade-off: on a line with three assumptions the fade covers the lower half of the
 photo; full screen shows it clear. Under the time, **materials as pills** in one row that scrolls sideways ("2 × 35mm ceramic tap
-cartridge", then the next, then "+ Add"), fading at the right edge so it is plain there are more;
+cartridge", then the next, then a round + at the right end, always visible), fading at the right edge so it is plain there are more;
 a tap on any pill opens the materials sheet. A drag on the pills scrolls them and never counts as a
 swipe of the card.
 

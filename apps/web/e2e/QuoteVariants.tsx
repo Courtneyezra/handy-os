@@ -414,7 +414,8 @@ const css = `
 .q-matpills{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;overscroll-behavior-x:contain;padding:2px 24px 2px 0;-webkit-mask-image:linear-gradient(to right,#000 85%,transparent);mask-image:linear-gradient(to right,#000 85%,transparent)}
 .q-matpill{flex:none;min-height:40px;display:flex;align-items:center;gap:4px;padding:0 12px;border-radius:999px;border:1px solid var(--slate-600);background:var(--slate-800);color:var(--slate-100,#f1f5f9);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}
 .q-matpill b{color:var(--amber-400)}
-.q-matpill.add{border-style:dashed;color:var(--slate-300);font-weight:700}
+.q-matpill.add{flex:none;width:40px;padding:0;justify-content:center;border-style:dashed;color:var(--slate-300)}
+.q-matpill.add svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .q-matpill:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-matrow:focus-visible{outline:3px solid var(--amber-400);outline-offset:2px}
 .q-dots i.unsure{background:var(--amber-100)}
@@ -2364,14 +2365,16 @@ function B({ full }: { full?: boolean }) {
                         <b>{m.qty} ×</b> {m.name}
                       </button>
                     ))}
-                    <button
-                      className="q-matpill add"
-                      onClick={() => setAdding(l.key)}
-                      aria-label="Add a material"
-                    >
-                      + Add
-                    </button>
                   </div>
+                  <button
+                    className="q-matpill add"
+                    onClick={() => setAdding(l.key)}
+                    aria-label="Add a material"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
                 </div>
               ) : (
                 <button
