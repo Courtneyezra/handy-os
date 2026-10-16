@@ -1,0 +1,27 @@
+page:
+  title: hos-synthetic-baseline-comms-2026-10-16T04-06-12.582Z-af91eef8 - Experiments - My Project - Braintrust
+  refs: 18
+snapshot:
+uid=g3343:46_0 RootWebArea "hos-synthetic-baseline-comms-2026-10-16T04-06-12.582Z-af91eef8 - Experiments - My Project - Braintrust" url="https://www.braintrust.dev/app/Handy/p/My%20Project/experiments/hos-synthetic-baseline-comms-2026-10-16T04-06-12.582Z-af91eef8"
+  uid=g3343:46_1 banner
+    uid=g3343:46_2 link "Handy" url="https://www.braintrust.dev/app/Handy"
+      uid=g3343:46_3 StaticText "Handy"
+    uid=g3343:46_4 link "My Project" url="https://www.braintrust.dev/app/Handy/p/My%20Project"
+      uid=g3343:46_5 StaticText "My Project"
+    uid=g3343:46_6 link "Experiments" url="https://www.braintrust.dev/app/Handy/p/My%20Project/experiments"
+      uid=g3343:46_7 StaticText "Experiments"
+    uid=g3343:46_8 link "Sign in" url="https://www.braintrust.dev/signin?redirect_url=%2Fapp%2FHandy%2Fp%2FMy%2520Project%2Fexperiments%2Fhos-synthetic-baseline-comms-2026-10-16T04-06-12.582Z-af91eef8%3F"
+      uid=g3343:46_9 StaticText "Sign in"
+    uid=g3343:46_10 link "Sign up for free" url="https://www.braintrust.dev/signup?redirect_url=%2Fapp%2FHandy%2Fp%2FMy%2520Project%2Fexperiments%2Fhos-synthetic-baseline-comms-2026-10-16T04-06-12.582Z-af91eef8%3F"
+      uid=g3343:46_11 StaticText "Sign up for free"
+    uid=g3343:46_12 button "Resources" expandable haspopup="menu"
+  uid=g3343:46_13 alert atomic live="assertive" relevant="additions text"
+    uid=g3343:46_14 StaticText "This page is restricted or does not exist. Sign in to verify permissions and access this resource."
+    uid=g3343:46_15 button "Sign in"
+  uid=g3343:46_16 region "Notifications alt+T" live="polite" relevant="additions text"
+  uid=g3343:46_17 alert atomic live="assertive" relevant="additions text"
+help[4]:
+  Run `chrome-devtools-axi click @g3343:46_12` to click the "Resources" button
+  Run `chrome-devtools-axi click @g3343:46_2` to click the "Handy" link
+  Run `chrome-devtools-axi scroll down` to scroll down
+  Use `chrome-devtools-axi eval <expr>` for JS expressions. For multi-statement code, pass a function: `eval "() => { ...; return result }"`
