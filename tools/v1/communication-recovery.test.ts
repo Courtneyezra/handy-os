@@ -112,7 +112,8 @@ async function cards(conversationId: string, inBusiness = business) {
   const response = await request(API_ROUTES.deskExceptions.path, undefined, inBusiness);
   expect(response.status).toBe(200);
   return ExceptionsView.parse(await response.json()).items.filter(
-    (item) => item.kind === 'held' && item.recovery?.conversationId === conversationId,
+    (item): item is Extract<typeof item, { kind: 'held' }> =>
+      item.kind === 'held' && item.recovery?.conversationId === conversationId,
   );
 }
 const resolvePath = (id: string) =>
