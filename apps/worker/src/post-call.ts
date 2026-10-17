@@ -31,6 +31,7 @@ import {
 } from '@handy-os/desk';
 import { confirmPartyName } from '@handy-os/identity';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import type { ClaimGuard } from './claim';
 import type { IntakeOutcome } from './desk-intake';
 
 const ACTOR = systemActor('call_bridge');
@@ -64,9 +65,10 @@ export async function handleCallTurn(
   db: Database,
   context: BusinessContext,
   turnId: string,
-  deps: { client: ModelClient; providers: Providers; now: () => Date },
+  deps: { client: ModelClient; providers: Providers; now: () => Date; claim?: ClaimGuard },
 ): Promise<IntakeOutcome | null> {
   const prepared = await withBusiness(db, context, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
     const [turn] = await scope.tx
       .select()
       .from(schema.turns)
@@ -177,6 +179,7 @@ export async function handleCallTurn(
         failures: [],
       });
     held = await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
       if (clear && facts)
         await confirmPartyName(scope, {
           partyId: held.partyId,
@@ -188,6 +191,7 @@ export async function handleCallTurn(
     });
     if (!clear || !facts) {
       await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
         await raiseException(scope, {
           kind: 'held',
           reason: facts?.fit === 'not_fit' ? 'call_not_fit' : 'call_fit_uncertain',
@@ -207,6 +211,7 @@ export async function handleCallTurn(
       conversationControl(scope, held.conversationId),
     );
     const humanFollowedUp = await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
       const rows = await scope.tx
         .select({ id: schema.turns.id })
         .from(schema.turns)
@@ -255,6 +260,7 @@ export async function handleCallTurn(
     if (sent && (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed'))
       throw new Error('post-call acknowledgement not confirmed');
     await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
       if (held.jobId)
         await scope.tx
           .select({ id: schema.jobs.id })
@@ -346,6 +352,7 @@ export async function handleCallTurn(
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {
     await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
       await raiseException(scope, {
         kind: 'held',
         reason: 'call_handoff_failed',

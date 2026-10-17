@@ -5,24 +5,25 @@
  * How a job is run:
  *
  *   - It is claimed when its time has come (`run_at`), under a lease (`locked_until`). Two workers
- *     never claim the same job (the claim skips locked rows), and a worker that dies mid-job simply
- *     stops renewing nothing: when the lease lapses the job is claimed again.
+ *     skip locked rows when claiming; when a lease lapses the job can be claimed again even if
+ *     the old handler is still running. Settlement authority is described in docs/deploy.md.
  *   - Its state is the row. A timer set before a restart is a pending row after it, so nothing held
  *     in memory is lost with the process.
  *   - It is delivered at least once, so handlers are written to be run twice (they change state
  *     through events with idempotency keys, and hand notices on with one).
  *   - A handler that throws is tried again later, backing off, up to the job's `max_attempts`; then
  *     the job is `dead` and `onDead` is told, because work that silently stops is the failure to
- *     avoid. A job type with a dead handler must complete it before the terminal status is saved.
- *     If it fails, the lease remains retryable and the rest of the claimed batch still runs.
+ *     avoid. Durable dead-handler recovery commits atomically with terminal status; see the
+ *     DeadHandlers contract below. If it fails, the lease remains retryable and the rest of the
+ *     claimed batch still runs.
  *
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
  */
 import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
-import { queueSchema, type Database } from '@handy-os/db';
+import { queueSchema, withBusiness, type BusinessScope, type Database, type Transaction } from '@handy-os/db';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
-import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
 const { queueJobs } = queueSchema;
 
@@ -40,8 +41,10 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
 /** Runs one kind of queued work. It may be run more than once for the same job. */
 export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Date) => Promise<unknown>;
 export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
-/** Runs before marking a job dead. Must be idempotent: failure or a lost commit can run it again. */
-export type DeadHandlers = { [T in QueueJobType]?: (work: QueueWork<T>) => Promise<unknown> };
+/** Runs in the terminal transaction. Use its scope; no nested transaction or transport. Must be idempotent. */
+export type DeadHandlers = {
+  [T in QueueJobType]?: (work: QueueWork<T>, scope: BusinessScope) => Promise<unknown>;
+};
 
 export interface DeadJob {
   id: string;
@@ -97,7 +100,7 @@ const errorText = (error: unknown): string =>
   (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 2_000);
 
 type Row = typeof queueJobs.$inferSelect;
-type DeadHandler = (work: QueueWork) => Promise<unknown>;
+type DeadHandler = (work: QueueWork, scope: BusinessScope) => Promise<unknown>;
 
 export function createWorker(options: WorkerOptions): Worker {
   assertRoutingConfigured();
@@ -106,6 +109,18 @@ export function createWorker(options: WorkerOptions): Worker {
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   const retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+  if (!Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('leaseMs must be positive and finite');
+  if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('batchSize must be a positive integer');
+
+  // Attempts increase on every claim, including recovery from a worker that died. They are the
+  // claim epoch, never an action key. An expired claim has no authority even before a successor.
+  const mine = (row: Row, at: Date) =>
+    and(
+      eq(queueJobs.id, row.id),
+      eq(queueJobs.status, 'pending'),
+      eq(queueJobs.attempts, row.attempts),
+      gt(queueJobs.lockedUntil, at),
+    );
 
   /** Take the lease on a batch of due jobs. A job another worker holds is passed over, not waited for. */
   const claim = (now: Date): Promise<Row[]> =>
@@ -117,7 +132,7 @@ export function createWorker(options: WorkerOptions): Worker {
           and(
             eq(queueJobs.status, 'pending'),
             lte(queueJobs.runAt, now),
-            or(isNull(queueJobs.lockedUntil), lt(queueJobs.lockedUntil, now)),
+            or(isNull(queueJobs.lockedUntil), lte(queueJobs.lockedUntil, now)),
           ),
         )
         .orderBy(asc(queueJobs.runAt), asc(queueJobs.createdAt))
@@ -136,17 +151,32 @@ export function createWorker(options: WorkerOptions): Worker {
         .returning();
     });
 
-  const finish = (id: string, now: Date) =>
-    db
-      .update(queueJobs)
-      .set({ status: 'done', finishedAt: now, lockedUntil: null, lastError: null })
-      .where(eq(queueJobs.id, id));
+  /** Recheck time after acquiring the lock: waiting for it can itself outlive the lease. */
+  const settle = (row: Row, change: (tx: Transaction, at: Date) => Promise<unknown>) =>
+    db.transaction(async (tx) => {
+      const [owned] = await tx
+        .select({ lockedUntil: queueJobs.lockedUntil })
+        .from(queueJobs)
+        .where(mine(row, clock()))
+        .for('update');
+      const at = clock();
+      if (!owned?.lockedUntil || owned.lockedUntil.getTime() <= at.getTime()) return false;
+      await change(tx, at);
+      return true;
+    });
+
+  const finish = (row: Row) =>
+    settle(row, (tx, at) =>
+      tx
+        .update(queueJobs)
+        .set({ status: 'done', finishedAt: at, lockedUntil: null, lastError: null })
+        .where(eq(queueJobs.id, row.id)),
+    );
 
   /** Record a failure: another try later, or the end of the road. */
   async function fail(
     row: Row,
     error: unknown,
-    now: Date,
     summary: RunSummary,
     final = false,
     work?: QueueWork,
@@ -154,19 +184,24 @@ export function createWorker(options: WorkerOptions): Worker {
     const lastError = errorText(error);
     if (final || row.attempts >= row.maxAttempts) {
       const dead = work && (options.deadHandlers?.[work.type] as DeadHandler | undefined);
-      if (dead) {
-        try {
-          await dead(work);
-        } catch (failure) {
-          summary.retried++;
-          options.onError?.(failure);
-          return;
-        }
+      let settled: boolean;
+      try {
+        settled = await settle(row, async (tx, at) => {
+          // Queue plumbing is updated as its owner. Recovery runs with business scope in this
+          // same transaction: a failed callback rolls back both facts and keeps the lease retryable.
+          await tx
+            .update(queueJobs)
+            .set({ status: 'dead', finishedAt: at, lockedUntil: null, lastError })
+            .where(eq(queueJobs.id, row.id));
+          if (dead && work)
+            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope));
+        });
+      } catch (failure) {
+        summary.retried++;
+        options.onError?.(failure);
+        return;
       }
-      await db
-        .update(queueJobs)
-        .set({ status: 'dead', finishedAt: now, lockedUntil: null, lastError })
-        .where(eq(queueJobs.id, row.id));
+      if (!settled) return;
       summary.dead++;
       options.onDead?.({
         id: row.id,
@@ -177,20 +212,24 @@ export function createWorker(options: WorkerOptions): Worker {
       });
       return;
     }
-    await db
-      .update(queueJobs)
-      .set({ runAt: new Date(now.getTime() + retryDelayMs(row.attempts)), lockedUntil: null, lastError })
-      .where(eq(queueJobs.id, row.id));
-    summary.retried++;
+    const settled = await settle(row, (tx, at) =>
+      tx
+        .update(queueJobs)
+        .set({ runAt: new Date(at.getTime() + retryDelayMs(row.attempts)), lockedUntil: null, lastError })
+        .where(eq(queueJobs.id, row.id)),
+    );
+    if (settled) summary.retried++;
   }
 
   async function run(row: Row, now: Date, summary: RunSummary): Promise<void> {
+    const [owned] = await db.select({ id: queueJobs.id }).from(queueJobs).where(mine(row, clock()));
+    if (!owned) return;
     // Work the vocabulary does not know, or whose payload is not its type's, can never succeed.
     if (!isQueueJobType(row.type))
-      return fail(row, new Error(`${row.type} is not in the queue vocabulary`), now, summary, true);
+      return fail(row, new Error(`${row.type} is not in the queue vocabulary`), summary, true);
     const payload = QUEUE_REGISTRY[row.type].payload.safeParse(row.payload);
     if (!payload.success)
-      return fail(row, new Error(`the payload is not a ${row.type} payload`), now, summary, true);
+      return fail(row, new Error(`the payload is not a ${row.type} payload`), summary, true);
     const work: QueueWork = {
       id: row.id,
       businessId: row.businessId,
@@ -200,15 +239,14 @@ export function createWorker(options: WorkerOptions): Worker {
     };
     // Claimed more often than it may be tried: every worker that took it died holding it.
     if (row.attempts > row.maxAttempts)
-      return fail(row, new Error('no worker survived an attempt at this job'), now, summary, true, work);
+      return fail(row, new Error('no worker survived an attempt at this job'), summary, true, work);
     try {
       const handler = handlers[row.type] as QueueHandler<QueueJobType>;
       await handler(work, now);
     } catch (error) {
-      return fail(row, error, now, summary, false, work);
+      return fail(row, error, summary, false, work);
     }
-    await finish(row.id, now);
-    summary.done++;
+    if (await finish(row)) summary.done++;
   }
 
   async function runDue(): Promise<RunSummary> {

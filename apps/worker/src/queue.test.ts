@@ -493,3 +493,209 @@ describe('starting the worker', () => {
     }
   });
 });
+
+/** Deterministic schedules from the reliability investigation: no real timers or provider IO. */
+const latch = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
+describe('claim ownership across expired and overlapping workers', () => {
+  it('Q1 keeps the completed result unchanged after an old nonterminal failure; no resurrection', async () => {
+    await drain();
+    const job = await queue('offer.notify');
+    const clock = testClock();
+    const entered = latch(),
+      release = latch();
+    const executions: number[] = [];
+    const { handlers } = recording({
+      'offer.notify': async (work) => {
+        executions.push(work.attempt);
+        if (work.attempt === 1) {
+          entered.resolve();
+          await release.promise;
+          throw new Error('late failure');
+        }
+      },
+    });
+    const options = { handlers, clock: clock.read, leaseMs: 100, retryDelayMs: () => 0 };
+    const stale = worker(options).runDue();
+    await entered.promise;
+    expect(await worker(options).runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    clock.set(after(100));
+    expect(await worker(options).runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    const completed = await stateOf(job.dedupeKey);
+    release.resolve();
+    expect(await stale).toEqual({ done: 0, retried: 0, dead: 0 });
+    expect(await stateOf(job.dedupeKey)).toEqual(completed);
+    clock.set(after(1000));
+    expect(await worker(options).runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    expect(executions).toEqual([1, 2]);
+  });
+
+  it.each(['success', 'failure'] as const)(
+    'Q2 late %s cannot clear a successor lease or exhaust its active job',
+    async (late) => {
+      await drain();
+      const job = await queue('offer.notify', { maxAttempts: 2 });
+      const clock = testClock();
+      const enteredA = latch(),
+        releaseA = latch(),
+        enteredB = latch(),
+        releaseB = latch();
+      const dead = vi.fn(),
+        recovery = vi.fn();
+      const executions: number[] = [];
+      const { handlers } = recording({
+        'offer.notify': async (work) => {
+          executions.push(work.attempt);
+          if (work.attempt === 1) {
+            enteredA.resolve();
+            await releaseA.promise;
+            if (late === 'failure') throw new Error('old failure');
+          } else {
+            enteredB.resolve();
+            await releaseB.promise;
+          }
+        },
+      });
+      const options = {
+        handlers,
+        clock: clock.read,
+        leaseMs: 100,
+        retryDelayMs: () => 0,
+        onDead: dead,
+        deadHandlers: { 'offer.notify': recovery },
+      };
+      const stale = worker(options).runDue();
+      await enteredA.promise;
+      clock.set(after(101));
+      const successor = worker(options).runDue();
+      await enteredB.promise;
+      const owned = await stateOf(job.dedupeKey);
+      expect(owned).toMatchObject({ status: 'pending', attempts: 2, locked_until: after(201) });
+      releaseA.resolve();
+      expect(await stale).toEqual({ done: 0, retried: 0, dead: 0 });
+      expect(await stateOf(job.dedupeKey)).toEqual(owned);
+      expect(await worker(options).runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+      expect(dead).not.toHaveBeenCalled();
+      expect(recovery).not.toHaveBeenCalled();
+      releaseB.resolve();
+      expect(await successor).toEqual({ done: 1, retried: 0, dead: 0 });
+      expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'done', attempts: 2, last_error: null });
+      expect(executions).toEqual([1, 2]);
+    },
+  );
+
+  it.each(['success', 'failure'] as const)(
+    'an old %s cannot replace a newer dead result or call recovery',
+    async (late) => {
+      await drain();
+      const job = await queue('offer.notify', { maxAttempts: 2 });
+      const clock = testClock();
+      const entered = latch(),
+        release = latch();
+      const dead = vi.fn(),
+        recovery = vi.fn();
+      const { handlers } = recording({
+        'offer.notify': async (work) => {
+          if (work.attempt === 1) {
+            entered.resolve();
+            await release.promise;
+            if (late === 'success') return;
+          }
+          throw new Error(work.attempt === 1 ? 'old failure' : 'current failure');
+        },
+      });
+      const options = {
+        handlers,
+        clock: clock.read,
+        leaseMs: 100,
+        onDead: dead,
+        deadHandlers: { 'offer.notify': recovery },
+      };
+      const stale = worker(options).runDue();
+      await entered.promise;
+      clock.set(after(101));
+      expect(await worker(options).runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+      const terminal = await stateOf(job.dedupeKey);
+      expect(terminal).toMatchObject({ status: 'dead', attempts: 2, last_error: 'Error: current failure' });
+      expect(recovery).toHaveBeenCalledTimes(1);
+      expect(recovery.mock.calls[0]?.[1]).toMatchObject({ businessId: seeded.first.businessId });
+      release.resolve();
+      expect(await stale).toEqual({ done: 0, retried: 0, dead: 0 });
+      expect(await stateOf(job.dedupeKey)).toEqual(terminal);
+      expect(dead).toHaveBeenCalledTimes(1);
+      expect(recovery).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not execute a batch row that expired while waiting for the preceding handler', async () => {
+    await drain();
+    const first = await queue('offer.notify');
+    const second = await queue('offer.notify', { runAt: after(1) });
+    const clock = testClock(after(2));
+    const ran: string[] = [];
+    const w = worker({
+      clock: clock.read,
+      leaseMs: 100,
+      handlers: recording({
+        'offer.notify': async (work) => {
+          ran.push(work.payload.offerId);
+          clock.set(after(102));
+          await w.stop();
+        },
+      }).handlers,
+    });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });
+    expect(ran).toEqual([first.offerId]);
+    expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'pending', attempts: 1 });
+  });
+});
+
+it('commits durable terminal work and dead status together, rolling both back when recovery fails', async () => {
+  await drain();
+  const job = await queue('offer.notify', { maxAttempts: 1 });
+  const childKey = `terminal:${job.offerId}`;
+  const clock = testClock();
+  const dead = vi.fn();
+  let recoveryAttempts = 0;
+  const w = worker({
+    clock: clock.read,
+    leaseMs: 100,
+    onDead: dead,
+    handlers: recording({
+      'offer.notify': async () => {
+        throw new Error('job failed');
+      },
+    }).handlers,
+    deadHandlers: {
+      'offer.notify': async (work, scope) => {
+        expect(scope.businessId).toBe(work.businessId);
+        await enqueueJob(
+          scope,
+          { type: 'offer.expire', payload: { offerId: job.offerId }, dedupeKey: childKey },
+          clock.read(),
+        );
+        if (++recoveryAttempts === 1) throw new Error('recovery not committed');
+      },
+    },
+  });
+  expect(await w.runDue()).toEqual({ done: 0, retried: 1, dead: 0 });
+  expect(await t.admin('select id from queue.jobs where dedupe_key=$1', [childKey])).toEqual([]);
+  expect(await stateOf(job.dedupeKey)).toMatchObject({
+    status: 'pending',
+    attempts: 1,
+    locked_until: after(100),
+  });
+  expect(dead).not.toHaveBeenCalled();
+  clock.set(after(101));
+  expect(await w.runDue()).toEqual({ done: 1, retried: 0, dead: 1 });
+  expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'dead', attempts: 2 });
+  expect(await stateOf(childKey)).toMatchObject({ status: 'done', attempts: 1 });
+  expect(recoveryAttempts).toBe(2);
+  expect(dead).toHaveBeenCalledTimes(1);
+});

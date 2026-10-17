@@ -118,9 +118,10 @@ export async function workDeskQueue(
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   return runDeskQueue(db, context, {
-    callTurn: (turnId) =>
+    callTurn: (turnId, claim) =>
       handleCallTurn(db, context, turnId, {
         client,
+        claim,
         providers: deps.providers,
         now: deps.now ?? (() => new Date()),
       }),

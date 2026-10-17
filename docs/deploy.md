@@ -50,7 +50,7 @@ uncertainty visible; provider acceptance never proves customer receipt. Email `d
 acceptance by the recipient's mail server. No live provider behavior or subscription is established
 by the synthetic tests.
 
-Migration `0043_delivery_unknown.sql` adds retained receipt history, the current pending-attempt
+Migration `0044_delivery_unknown.sql` adds retained receipt history, the current pending-attempt
 clock/index and the unknown status. Apply it before compatible API and worker code. For rollback,
 retain these columns, events and recovery records. An older gate can misinterpret unknown as sent:
 hold provider transport and worker sends until compatible delivery semantics are restored; never
@@ -87,7 +87,7 @@ Migrations run once, as their own container, through the existing migration runn
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
-`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception before the queue marks the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
+`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception atomically with marking the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
 
 `OPENROUTER_API_KEY` is required at boot and is not used while `COMMS_MODEL_GATEWAY` is unset. Leave that variable unset. Turning it on is a later cutover. Until then, a desk model call uses the existing client, which reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on first use. `ANTHROPIC_API_KEY` is required by the same boot check, so the default route and gateway standby have credentials before the desk starts.
 
@@ -128,6 +128,69 @@ Each command exits 0 only when the body says ready.
 
 `up -d` with a new image stops the old worker with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Compose waits up to `stop_grace_period` (5 minutes) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send.
 
+Queue settlement requires a pending row, the current claim and an unexpired lease. General jobs use
+their monotonically increasing claim attempt; inbound outbox rows use `claim_token`, independently
+of their failure count. A late worker cannot settle, retry, release or exhaust a successor's work,
+and terminal diagnostics count only accepted settlements. Burst completion/release also checks
+its holder and lease; the case-file revision still protects concurrent saves. Stable
+business-action and send keys are unchanged. These ownership checks do not replace input freshness
+or the gate's current contact authority.
+
+The inbound call adapter passes the same claim guard into post-call handling. Successful call
+settlement, failure recovery and burst release validate ownership in their writing transaction,
+including after transcription returns. An expired call worker cannot commit those changes even
+when no replacement has claimed the turn. See `apps/worker/src/post-call.test.ts` and
+`apps/worker/src/claim-fencing.test.ts` for the deterministic call-path controls.
+
+The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
+existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before
+starting patched consumers: old binaries still make unconditional updates, so mixed worker versions
+cannot provide claim fencing. No new environment setting is required. Leases remain five minutes,
+with no automatic renewal or cancellation of an already running handler; an expired unstarted batch
+row is skipped. A slow attempt may be replayed, retaining its existing business idempotency key.
+
+General dead handlers receive a business scope in the transaction that owns and settles the claim.
+They must use that scope for durable recovery and must not open another transaction or perform
+transport. Failed recovery rolls back the terminal settlement, leaving the lease reclaimable.
+Inbound `onExhausted` has the same scoped contract. The terminal queue transition and durable
+recovery commit together; malformed burst cleanup is isolated in a savepoint and reported.
+
+### Required currentness integration
+
+The fencing/currentness repair batch retains two integration interfaces in
+`apps/worker/src/desk-intake.ts`. Queue ownership and input freshness are separate checks;
+currentness services must preserve both, alongside the gate's current contact authority.
+
+- `IntakeDeps.deskForClaim(claim, { held, turnIds, holder })` returns the `DeskLike` bound to
+  the current queue claim and the exact prepared case-file snapshot, ordered turn ids and burst
+  holder. Intake invokes it for ordinary desk handling and the booked-job picker-only path when
+  both the claim and factory are supplied; existing callers without the factory use `desk`.
+  The currentness production adapter must supply this factory through `workDeskQueue`, binding
+  its scoped services to `deskInputGuard` for that prepared input.
+- A currentness rejection is an `Error` with `code === 'stale_desk_input'`. The agent layer must
+  propagate it through `rethrowObsoleteWork` to intake rather than converting it into an ordinary
+  model/tool failure. Intake checks the pending queue claim and its unexpired lease, then the
+  burst holder and lease, before removing that holder from the latest case file. It preserves
+  unread turns and returns `waiting` immediately, so the queue regroups input without incrementing
+  attempts or invoking terminal recovery. An expired or replaced worker cannot release the burst.
+
+The operator identifies `fm/hos-comms-currentness` commit
+`c359a10da28b1ebf5d62e9c4cfe56bc0b82f9b05` as the required consumer: its
+`apps/worker/src/desk-worker.ts` supplies `queueDeps.deskForClaim`,
+`apps/worker/src/desk-currentness.ts` defines `deskInputGuard` and `StaleDeskInputError.code`,
+`packages/agents/src/currentness.ts` propagates obsolete work, and
+`apps/worker/src/desk-currentness.test.ts` exercises production queue wiring, scoped services
+and captured sends. That commit was unavailable in this fencing review's local object database,
+so these are the supplied integration references, not locally inspected or executed evidence.
+
+Land recovery first, then fencing and currentness. Combined acceptance must run against the actual
+landed implementations, exercising `workDeskQueue` with the production factory and scoped services:
+changed input must reject obsolete actions and sends, propagate the coded rejection, preserve unread
+turns and regroup without a failed attempt; lost ownership must leave successor records and bursts
+unchanged. Assert final records and captured sends, retain successful controls, and preserve stable
+business-action/send keys and current contact authority. Use deterministic providers/models with at
+most two test workers. The local fencing seam tests do not establish integrated production consumption.
+
 ## Rollback
 
 Migrations do not run backwards. Rolling back is the previous image, not a database restore.
@@ -138,6 +201,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-bu
 ```
 
 `--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
+
+For a rollback across the claim-fencing release, stop patched consumers before starting old ones.
+Leave the nullable claim column in place; no data rollback or lease/token reset is needed. Older
+workers lose the fencing guarantee, so do not run them alongside patched workers.
 
 Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for job files, inbound customer photos and videos, invoice documents and call recordings. See [object-storage.md](object-storage.md) for inbound media import and review behavior. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
 

@@ -3,7 +3,7 @@
  * handler does not compile.
  */
 import {
-  escalateCallRecording,
+  escalateCallRecordingInScope,
   storeCallRecording,
   notifyHandyman,
   type BridgeDeps,
@@ -156,9 +156,8 @@ export function queueHandlers({
 }
 
 /** What the worker does once a job of these types is given up on. */
-export function deadQueueHandlers({ db }: Pick<HandlerDependencies, 'db'>): DeadHandlers {
+export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadHandlers {
   return {
-    'call.recording.store': (work) =>
-      escalateCallRecording(db, { businessId: work.businessId }, work.payload.documentId),
+    'call.recording.store': (work, scope) => escalateCallRecordingInScope(scope, work.payload.documentId),
   };
 }

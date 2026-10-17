@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { systemActor, type DocumentDurability } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database, type BusinessContext } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type Database,
+  type BusinessContext,
+  type BusinessScope,
+} from '@handy-os/db';
 import { raiseCallToReconcile } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { noteBridgeRecording, type BridgeDeps } from './call-bridge';
@@ -114,27 +121,30 @@ export async function escalateCallRecording(
   context: BusinessContext,
   documentId: string,
 ): Promise<void> {
+  await withBusiness(db, context, (scope) => escalateCallRecordingInScope(scope, documentId));
+}
+
+/** The queue's terminal recovery and settlement share this transaction. */
+export async function escalateCallRecordingInScope(scope: BusinessScope, documentId: string): Promise<void> {
   const { calls, bridgeCalls, turns } = schema;
-  await withBusiness(db, context, async (scope) => {
-    const [bridge] = await scope.tx
-      .select()
-      .from(bridgeCalls)
-      .where(
-        and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.recordingDocumentId, documentId)),
-      );
-    const [call] = await scope.tx
-      .select()
-      .from(calls)
-      .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
-    const [turn] = call?.turnId
-      ? await scope.tx
-          .select()
-          .from(turns)
-          .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, call.turnId)))
-      : [];
-    const jobId = bridge?.jobId ?? null;
-    const conversationId = bridge?.conversationId ?? turn?.conversationId ?? null;
-    if (call && (jobId || conversationId))
-      await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
-  });
+  const [bridge] = await scope.tx
+    .select()
+    .from(bridgeCalls)
+    .where(
+      and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.recordingDocumentId, documentId)),
+    );
+  const [call] = await scope.tx
+    .select()
+    .from(calls)
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
+  const [turn] = call?.turnId
+    ? await scope.tx
+        .select()
+        .from(turns)
+        .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, call.turnId)))
+    : [];
+  const jobId = bridge?.jobId ?? null;
+  const conversationId = bridge?.conversationId ?? turn?.conversationId ?? null;
+  if (call && (jobId || conversationId))
+    await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
 }

@@ -20,6 +20,14 @@ case exists. The same storage boundary serves case-backed failures; their held r
 the source id and validated error code, so erasing the turn diagnostic removes the sole retained
 diagnostic copy. Recovery context and immutable event payloads contain no diagnostic text.
 
+If durable recovery creation fails, `runDeskQueue` rolls back terminal settlement and burst release,
+reports the producer error through `onError` with the persisted attempt count and `gaveUp: false`,
+and continues the claimed batch. It does not reject the pass for this failure or include that turn
+in `pass.turns`. The outbox row remains pending with its prior attempts and current lease; after
+expiry, a new claimant can retry recovery. The rollback and successful one-card retry control live
+in `tools/v1/communication-recovery.test.ts`. For ownership predicates, see
+[queue settlement](deploy.md#stopping-and-redeploying).
+
 The public desk enriches cards from existing erasable conversation, turn and case records. It shows
 the request, original message, relevant outgoing words, failure evidence, current role owner,
 conversation control, a review deadline and the next action. A role assignment or card read is not a
@@ -126,6 +134,6 @@ the first diagnostic unchanged, including after erasure, so retries cannot resto
 Tests exercise real stored field removal, public reads after erasure and isolation of another tenant.
 
 For rollback retain the additive column and compatible reader until retention/erasure completes;
-do not drop retained evidence or restore the old raw held-reason writer. This migration is the first
-0042 on this branch. Parallel fencing/delivery migrations must be rebased and renumbered sequentially
-by their owners after recovery lands; no peer migration was imported or rewritten here.
+do not drop retained evidence or restore the old raw held-reason writer. Recovery owns migration
+0042; the additive fencing claim-token migration follows as 0043. Further parallel migrations must
+retain that order when rebased after recovery lands.

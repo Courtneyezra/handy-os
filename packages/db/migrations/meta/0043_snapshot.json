@@ -1,5 +1,5 @@
 {
-  "id": "f3cc73c1-954b-479b-8dd6-234b3feaf943",
+  "id": "537e333e-6183-4850-873e-acd0239872c9",
   "prevId": "8e274143-fed7-44fd-a30b-1852817b633b",
   "version": "7",
   "dialect": "postgresql",
@@ -3256,6 +3256,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "claim_token": {
+          "name": "claim_token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "delivered_at": {
           "name": "delivered_at",
@@ -9223,19 +9229,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "send_pending_at": {
-          "name": "send_pending_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_receipts": {
-          "name": "delivery_receipts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "retention_class": {
           "name": "retention_class",
           "type": "text",
@@ -9264,34 +9257,6 @@
         }
       },
       "indexes": {
-        "turns_pending_send_idx": {
-          "name": "turns_pending_send_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "send_pending_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"turns\".\"status\" = 'pending' and \"turns\".\"direction\" = 'outbound'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "turns_conversation_idx": {
           "name": "turns_conversation_idx",
           "columns": [
@@ -9474,7 +9439,7 @@
         },
         "turns_status_check": {
           "name": "turns_status_check",
-          "value": "\"turns\".\"status\" in ('received', 'pending', 'sent', 'delivered', 'failed', 'unknown')"
+          "value": "\"turns\".\"status\" in ('received', 'pending', 'sent', 'delivered', 'failed')"
         },
         "turns_status_direction_check": {
           "name": "turns_status_direction_check",

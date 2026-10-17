@@ -864,7 +864,15 @@ it('does not commit exhausted inbound failure when durable recovery creation fai
     'create trigger refuse_recovery_test before insert on exceptions for each row execute function refuse_recovery_test()',
   );
   try {
-    expect(await failure(runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 }))).toContain(
+    const onError = vi.fn();
+    const pass = await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0, onError });
+    expect(pass.turns).toEqual([]);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+      turnId: received.turnId,
+      attempts: MAX_ATTEMPTS - 1,
+      gaveUp: false,
+    });
+    expect(await failure(Promise.reject(onError.mock.calls[0]![0]))).toContain(
       'synthetic recovery unavailable',
     );
     const rows = await t.admin(
