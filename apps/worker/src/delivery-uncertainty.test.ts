@@ -267,6 +267,55 @@ it('a delivery callback before local settlement cannot be downgraded to accepted
   expect(providers.messaging.sent).toHaveLength(1);
 });
 
+it('ages a pending SMS from its own attempt and accepts a later actual receipt without resending', async () => {
+  const { message } = await customer();
+  const providers = createFakeProviders('pending-sms');
+  const original = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (original.outcome !== 'sent') throw new Error('expected accepted WhatsApp');
+  let entered!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const resumed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const accept = providers.messaging.sendSms.bind(providers.messaging);
+  providers.messaging.sendSms = async (wire) => {
+    entered();
+    await resumed;
+    return accept(wire);
+  };
+  const later = new Date(T0.getTime() + 24 * 60 * 60 * 1000);
+  const fallback = deliveryReported(
+    t.db,
+    businesses.first,
+    {
+      deliveryId: original.deliveryId!,
+      status: 'failed',
+      code: 63024,
+    },
+    { providers, now: () => later },
+  );
+  await started;
+  try {
+    expect(await reconcilePendingSends(t.db, businesses.first, new Date(later.getTime() + 60_000))).toBe(0);
+    expect(await turn(original.turnId)).toMatchObject({ status: 'pending', channel: 'sms' });
+    expect(
+      await reconcilePendingSends(
+        t.db,
+        businesses.first,
+        new Date(later.getTime() + PENDING_SEND_MAX_AGE_MS),
+      ),
+    ).toBe(1);
+  } finally {
+    release();
+  }
+  expect(await fallback).toMatchObject({ outcome: 'fell_back' });
+  expect(await turn(original.turnId)).toMatchObject({ status: 'sent', channel: 'sms' });
+  expect(providers.messaging.sent.map((wire) => wire.channel)).toEqual(['whatsapp', 'sms']);
+});
+
 it('W2: the real idle worker pass recovers accepted sends whose failed settlement was held by the desk', async () => {
   const business = businesses.second;
   const { inbound } = await customer(business);
