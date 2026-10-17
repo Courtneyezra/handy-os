@@ -132,6 +132,42 @@ transport. Failed recovery rolls back the terminal settlement, leaving the lease
 Inbound `onExhausted` has the same scoped contract. The terminal queue transition and durable
 recovery commit together; malformed burst cleanup is isolated in a savepoint and reported.
 
+### Required currentness integration
+
+The fencing/currentness repair batch retains two integration interfaces in
+`apps/worker/src/desk-intake.ts`. Queue ownership and input freshness are separate checks;
+currentness services must preserve both, alongside the gate's current contact authority.
+
+- `IntakeDeps.deskForClaim(claim, { held, turnIds, holder })` returns the `DeskLike` bound to
+  the current queue claim and the exact prepared case-file snapshot, ordered turn ids and burst
+  holder. Intake invokes it for ordinary desk handling and the booked-job picker-only path when
+  both the claim and factory are supplied; existing callers without the factory use `desk`.
+  The currentness production adapter must supply this factory through `workDeskQueue`, binding
+  its scoped services to `deskInputGuard` for that prepared input.
+- A currentness rejection is an `Error` with `code === 'stale_desk_input'`. The agent layer must
+  propagate it through `rethrowObsoleteWork` to intake rather than converting it into an ordinary
+  model/tool failure. Intake checks the pending queue claim and its unexpired lease, then the
+  burst holder and lease, before removing that holder from the latest case file. It preserves
+  unread turns and returns `waiting` immediately, so the queue regroups input without incrementing
+  attempts or invoking terminal recovery. An expired or replaced worker cannot release the burst.
+
+The operator identifies `fm/hos-comms-currentness` commit
+`c359a10da28b1ebf5d62e9c4cfe56bc0b82f9b05` as the required consumer: its
+`apps/worker/src/desk-worker.ts` supplies `queueDeps.deskForClaim`,
+`apps/worker/src/desk-currentness.ts` defines `deskInputGuard` and `StaleDeskInputError.code`,
+`packages/agents/src/currentness.ts` propagates obsolete work, and
+`apps/worker/src/desk-currentness.test.ts` exercises production queue wiring, scoped services
+and captured sends. That commit was unavailable in this fencing review's local object database,
+so these are the supplied integration references, not locally inspected or executed evidence.
+
+Land recovery first, then fencing and currentness. Combined acceptance must run against the actual
+landed implementations, exercising `workDeskQueue` with the production factory and scoped services:
+changed input must reject obsolete actions and sends, propagate the coded rejection, preserve unread
+turns and regroup without a failed attempt; lost ownership must leave successor records and bursts
+unchanged. Assert final records and captured sends, retain successful controls, and preserve stable
+business-action/send keys and current contact authority. Use deterministic providers/models with at
+most two test workers. The local fencing seam tests do not establish integrated production consumption.
+
 ## Rollback
 
 Migrations do not run backwards. Rolling back is the previous image, not a database restore.
