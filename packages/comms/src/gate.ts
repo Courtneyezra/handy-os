@@ -1037,6 +1037,10 @@ async function settle(
     turn.channel !== plan.channel ||
     turn.status === 'delivered' ||
     turn.status === 'failed' ||
+    (turn.status === 'unknown' &&
+      !delivery.sent &&
+      delivery.attempts.at(-1)?.channel === turn.channel &&
+      delivery.attempts.some((a) => a.unknown)) ||
     (turn.status === 'sent' &&
       ((delivery.sent?.channel === turn.channel && delivery.sent.deliveryId === turn.deliveryId) ||
         (!delivery.sent && delivery.attempts.some((a) => a.unknown))))

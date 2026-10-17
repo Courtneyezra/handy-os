@@ -588,6 +588,119 @@ it.each(['whatsapp', 'sms', 'email', 'fallback'] as const)(
   },
 );
 
+it.each(['whatsapp', 'sms', 'email', 'fallback'] as const)(
+  'keeps aged uncertainty idempotent when %s settlement waits for a connection',
+  async (path) => {
+    const { message, inbound } = await customer();
+    const providers = createFakeProviders(`aged-settlement-${path}`);
+    const channel = path === 'fallback' ? 'sms' : path;
+    message.channel = path === 'fallback' ? 'whatsapp' : path;
+    if (channel === 'email')
+      await withBusiness(t.db, businesses.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: inbound.partyId,
+          address: { kind: 'email', value: `aged-${randomUUID()}@example.invalid` },
+          source: 'staff',
+          by: partyActor(businesses.first.parties.operator),
+        }),
+      );
+    let transportFinished = false;
+    let signalWaiting!: () => void;
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      signalWaiting = resolve;
+    });
+    const resumed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const db = new Proxy(t.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return async (...args: Parameters<Database['transaction']>) => {
+            if (transportFinished) {
+              transportFinished = false;
+              signalWaiting();
+              await resumed;
+            }
+            return target.transaction(...args);
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    let turnId!: string;
+    let deliveryId!: string;
+    const lostResponse = async (id: string, turn: string) => {
+      turnId = turn;
+      deliveryId = id;
+      transportFinished = true;
+      throw new Error('synthetic response lost before settlement');
+    };
+    const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
+    const sms = providers.messaging.sendSms.bind(providers.messaging);
+    const email = providers.email.sendEmail.bind(providers.email);
+    providers.messaging.sendWhatsApp = async (wire) => {
+      const accepted = await whatsapp(wire);
+      if (path === 'fallback') return accepted;
+      return lostResponse(accepted.id, wire.turnId!);
+    };
+    providers.messaging.sendSms = async (wire) => {
+      const accepted = await sms(wire);
+      return lostResponse(accepted.id, wire.turnId!);
+    };
+    providers.email.sendEmail = async (wire) => {
+      const accepted = await email(wire);
+      return lostResponse(accepted.id, wire.turnId!);
+    };
+    const initial = await (path === 'fallback'
+      ? sendMessage(t.db, businesses.first, message, { providers, now: () => T0 })
+      : Promise.resolve(null));
+    const settlement =
+      initial?.outcome === 'sent'
+        ? deliveryReported(
+            db,
+            businesses.first,
+            {
+              deliveryId: initial.deliveryId!,
+              status: 'failed',
+              code: 63024,
+            },
+            { providers, now: () => T0 },
+          )
+        : sendMessage(db, businesses.first, message, { providers, now: () => T0 });
+    await waiting;
+    const aged = new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS);
+    try {
+      expect(await reconcilePendingSends(t.db, businesses.first, aged)).toBe(1);
+      const before = await turn(turnId);
+      release();
+      expect(await settlement).toMatchObject({ outcome: path === 'fallback' ? 'uncertain' : 'unknown' });
+      expect(await turn(turnId)).toEqual(before);
+      expect(await cards(inbound.conversationId)).toHaveLength(1);
+      expect(
+        await sendMessage(t.db, businesses.first, message, { providers, now: () => aged }),
+      ).toMatchObject({ outcome: 'unknown', duplicate: true });
+      const report = { deliveryId, correlation: { turnId, channel } };
+      expect(
+        await deliveryReported(t.db, businesses.first, { ...report, status: 'accepted' }, { providers }),
+      ).toMatchObject({ outcome: 'accepted' });
+      expect(
+        await deliveryReported(t.db, businesses.first, { ...report, status: 'delivered' }, { providers }),
+      ).toMatchObject({ outcome: 'delivered' });
+      expect(await turn(turnId)).toMatchObject({ status: 'delivered', channel, delivery_id: deliveryId });
+      const events = await t.admin<{ count: number }>(
+        `select count(*)::int as count from events where subject_id = $1 and type = 'turn.send_unknown'`,
+        [turnId],
+      );
+      expect(events[0]!.count).toBe(1);
+      expect(providers.messaging.sent.length + providers.email.sent.length).toBe(path === 'fallback' ? 2 : 1);
+    } finally {
+      release();
+      await settlement;
+    }
+  },
+);
+
 it('W2: the real idle worker pass recovers accepted sends whose failed settlement was held by the desk', async () => {
   const business = businesses.second;
   const { inbound } = await customer(business);

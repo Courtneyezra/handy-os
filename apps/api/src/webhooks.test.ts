@@ -3,8 +3,9 @@
  * in the business the URL names. Every provider webhook refuses an unsigned request, and refuses
  * everything when its secret is not set.
  */
+import net from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sendMessage, type ReceivedEmail } from '@handy-os/comms';
 import { createFakeProviders, signSvix, signTwilio, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
@@ -547,6 +548,104 @@ describe('the Resend inbound email webhook', () => {
     });
     expect(providers.email.sent.filter((wire) => wire.to === email.from)).toHaveLength(1);
   });
+
+  it.each(
+    ['email.failed', 'email.bounced'].flatMap((type) =>
+      [false, true].map((otherChannelAccepted) => ({ type, otherChannelAccepted })),
+    ),
+  )(
+    'classifies signed $type balance failure with other acceptance $otherChannelAccepted',
+    async ({ type, otherChannelAccepted }) => {
+      const blocked = () => {
+        throw new Error('SYNTHETIC_EXTERNAL_TRANSPORT_BLOCKED');
+      };
+      vi.stubGlobal('fetch', blocked);
+      vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(blocked);
+      try {
+        const business = seeded.first;
+        const { jobId, invoiceId } = await withBusiness(t.db, business, async (scope) => {
+          const jobId = await newJob(scope, business);
+          const invoice = await issueInvoice(scope, {
+            jobId,
+            lines: REPAIR_LINES,
+            paymentOption: 'deposit_then_balance',
+            by: TEST,
+          });
+          await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
+          await addCompletionPhoto(scope, jobId);
+          await addValidatedCompletion(scope, jobId);
+          return { jobId, invoiceId: invoice.invoiceId };
+        });
+        await completeJob(
+          t.db,
+          business,
+          { jobId, by: TEST },
+          {
+            provider: createFakePaymentProvider(),
+            pdf: { documents: createFakeDocumentStore(), publicBaseUrl: BASE },
+            deliver: async () => {},
+            at: NOW,
+          },
+        );
+        const message = {
+          sender: 'system.invoice' as const,
+          approver: systemActor('invoice'),
+          toPartyId: business.parties.customer,
+          body: 'Your invoice is ready.',
+          jobId,
+        };
+        const sent = await sendMessage(
+          t.db,
+          business,
+          {
+            ...message,
+            channel: 'email',
+            idempotencyKey: `invoice.balance:${invoiceId}:email`,
+          },
+          { providers, now: () => NOW },
+        );
+        if (sent.outcome !== 'sent') throw new Error('missing email acceptance');
+        if (otherChannelAccepted)
+          expect(
+            await sendMessage(
+              t.db,
+              business,
+              {
+                ...message,
+                channel: 'sms',
+                idempotencyKey: `invoice.balance:${invoiceId}:whatsapp:sms`,
+              },
+              { providers, now: () => NOW },
+            ),
+          ).toMatchObject({ outcome: 'sent' });
+        const listed = () =>
+          withBusiness(t.db, business, async (scope) =>
+            (await balanceExceptions(scope, NOW)).find((row) => row.invoiceId === invoiceId),
+          );
+        expect(await listed()).toBeUndefined();
+        const receipt = { type, data: { email_id: sent.deliveryId, tags: { handy_turn_id: sent.turnId } } };
+        const attempts = providers.email.sent.length + providers.messaging.sent.length;
+        expect((await resend(receipt, { secret: null })).status).toBe(403);
+        expect(await listed()).toBeUndefined();
+        expect((await resend(receipt)).status).toBe(200);
+        expect((await resend(receipt)).status).toBe(200);
+        if (otherChannelAccepted) expect(await listed()).toBeUndefined();
+        else expect(await listed()).toMatchObject({ invoiceId, reason: 'undelivered' });
+        expect(await t.admin(`select status from turns where id = $1`, [sent.turnId])).toEqual([
+          { status: 'failed' },
+        ]);
+        const events = await t.admin<{ count: number }>(
+          `select count(*)::int as count from events where subject_id = $1 and type = 'invoice.notice_undelivered'`,
+          [invoiceId],
+        );
+        expect(events[0]!.count).toBe(otherChannelAccepted ? 0 : 1);
+        expect(providers.email.sent.length + providers.messaging.sent.length).toBe(attempts);
+      } finally {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('a signed email.received is read back from the provider and becomes a turn', async () => {
     const { email, event } = received();

@@ -492,6 +492,14 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
+      if (outcome.outcome === 'failed')
+        await withBusiness(deps.db, { businessId }, (scope) =>
+          noteBalanceNoticeUnreached(scope, {
+            idempotencyKey: outcome.idempotencyKey,
+            by: systemActor('invoice'),
+            at: deps.now?.() ?? new Date(),
+          }),
+        );
       return json(200, { ok: true, outcome: outcome.outcome });
     }
     if (event?.type !== 'email.received') return json(200, { ok: true, ignored: 'event_type' });
