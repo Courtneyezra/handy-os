@@ -32,6 +32,7 @@ import { priceTestJob } from '@handy-os/quoting/testing';
 import { loadPrincipal } from '@handy-os/identity';
 import { handleCallTurn } from './post-call';
 import { workDeskQueue } from './desk-worker';
+import { DESK_PASS_LEASE_MS } from './desk-intake';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -123,6 +124,67 @@ const sent = (call: Awaited<ReturnType<typeof inbound>>) =>
   providers.messaging.sent.filter((s) => s.to === call.phone);
 
 describe('Ben call handoff', () => {
+  it.each([
+    ['success', false],
+    ['failure', false],
+    ['success', true],
+    ['failure', true],
+  ] as const)('fences expired call %s with replacement=%s', async (result, replace) => {
+    await t.admin(
+      "update event_outbox set status='delivered' where topic='desk.inbound' and status='pending'",
+    );
+    const call = await inbound();
+    await finish(call);
+    let clock = at;
+    const clockNow = () => clock;
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const model = new FakeModelClient({
+      specialist: async () => {
+        started();
+        await paused;
+        if (result === 'failure') throw new Error('late call reading failed');
+        return reading;
+      },
+    });
+    const old = workDeskQueue(t.db, seeded.first, { providers, now: clockNow, desk: { client: model } });
+    await entered;
+    clock = new Date(at.getTime() + DESK_PASS_LEASE_MS + 1);
+    if (replace) {
+      await workDeskQueue(t.db, seeded.first, { providers, now: clockNow, desk: { client: client() } });
+      expect((await file(call))?.file.stage).toBe('scoping');
+      expect(sent(call)).toHaveLength(1);
+    } else {
+      expect((await file(call))?.file.waits).toHaveLength(1);
+      expect(sent(call)).toEqual([]);
+    }
+    const before = await file(call);
+    const exceptions = await withBusiness(t.db, seeded.first, listOpenExceptions);
+    const outbox = () =>
+      t.admin(
+        'select o.* from event_outbox o join events e on e.business_id=o.business_id and e.id=o.event_id join bridge_calls b on b.business_id=e.business_id and b.turn_id=e.subject_id where b.id=$1',
+        [call.id],
+      );
+    const beforeQueue = await outbox();
+    const beforeSends = [...sent(call)];
+    resume();
+    expect((await old).turns).toEqual([]);
+    expect(await file(call)).toEqual(before);
+    expect(await withBusiness(t.db, seeded.first, listOpenExceptions)).toEqual(exceptions);
+    expect(await outbox()).toEqual(beforeQueue);
+    expect(sent(call)).toEqual(beforeSends);
+    if (!replace) {
+      await workDeskQueue(t.db, seeded.first, { providers, now: clockNow, desk: { client: client() } });
+      expect((await file(call))?.file.stage).toBe('scoping');
+      expect(sent(call)).toHaveLength(1);
+    }
+  });
   it('polls active and unresolved calls without per-call reads for handled completed calls', async () => {
     const handled = await inbound();
     await finish(handled);

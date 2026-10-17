@@ -135,7 +135,7 @@ export interface IntakeDeps {
   ) => DeskLike;
   /** The desk of this business: its gate sends for this business and no other (./desk-worker.ts). */
   desk: DeskLike;
-  callTurn?: (turnId: string) => Promise<IntakeOutcome | null>;
+  callTurn?: (turnId: string, claim?: ClaimGuard) => Promise<IntakeOutcome | null>;
   now?: () => Date;
   /** The quiet window. By default the signed eight seconds (ruling 91). */
   quietMs?: number;
@@ -184,7 +184,7 @@ export async function handleInboundTurn(
     await deps.claim?.assertCurrent(scope);
     await resetEndedContact(scope, turnId, now());
   });
-  const call = await deps.callTurn?.(turnId);
+  const call = await deps.callTurn?.(turnId, deps.claim);
   if (call) return call;
   if (deps.media) {
     // Copy the whole pending burst before preparing it; a text turn may claim a later photo too.
