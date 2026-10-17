@@ -221,6 +221,7 @@ export type SendResult =
   | { outcome: 'unknown'; turnId: string; attempts: SendAttempt[]; duplicate?: true };
 
 export interface GateDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   providers: Providers;
   now?: () => Date;
 }
@@ -292,15 +293,22 @@ export async function sendMessage(
   deps: GateDeps,
 ): Promise<SendResult> {
   const now = (deps.now ?? (() => new Date()))();
-  const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
+  const decision = await withBusiness(db, context, (scope) =>
+    decide(scope, message, now, deps.assertCurrent),
+  );
   if (!decision.go) return decision.result;
-  const delivery = await guardedDelivery(db, context, decision.plan, deps.providers);
+  const delivery = await guardedDelivery(db, context, decision.plan, deps.providers, deps.assertCurrent);
   return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
 }
 
 // ---------------------------------------------------------------- deciding
 
-async function decide(scope: BusinessScope, message: OutboundMessage, now: Date): Promise<Decision> {
+async function decide(
+  scope: BusinessScope,
+  message: OutboundMessage,
+  now: Date,
+  assertCurrent?: GateDeps['assertCurrent'],
+): Promise<Decision> {
   if (typeof message.idempotencyKey !== 'string' || !message.idempotencyKey.trim())
     throw new TypeError('a send needs an idempotency key: the same for the same send, however often retried');
   if (!isUuid(message.toPartyId)) throw new TypeError('a send is to a party: toPartyId must be a uuid');
@@ -315,6 +323,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
 
   const prior = await priorResult(scope, key);
   if (prior) return { go: false, result: prior };
+  await assertCurrent?.(scope);
 
   // Match assignment's lock order (job, party, conversation). Holding the party first while an
   // acceptance holds the job would deadlock when the outbound event takes its job foreign key.
@@ -809,8 +818,10 @@ async function guardedDelivery(
   context: BusinessContext,
   plan: Plan,
   providers: Providers,
+  assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<Delivery> {
   if (
+    !assertCurrent &&
     !plan.postCallFollowup &&
     plan.entry.kind !== 'agent' &&
     !(plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
@@ -822,6 +833,7 @@ async function guardedDelivery(
     return allowed ? deliver(plan, providers) : { attempts: [], sent: null };
   }
   return withBusiness(db, context, async (scope) => {
+    await assertCurrent?.(scope);
     if (plan.jobId)
       await scope.tx
         .select({ id: jobs.id })

@@ -132,6 +132,7 @@ const CODE = /^[a-z0-9_]{1,40}$/;
 type Bridge = typeof bridgeCalls.$inferSelect;
 
 export interface BridgeDeps {
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
   publicBaseUrl: string;
   now?: () => Date;
   transcriber?: CallTranscriber;
@@ -821,17 +822,29 @@ async function dialPrepared(
   const urls = bridgeUrls(deps.publicBaseUrl, context.businessId, prepared.bridgeId);
   let sid: string;
   try {
-    sid = (
-      await deps.voice.placeCall({
+    const dial = () =>
+      deps.voice!.placeCall({
         to: prepared.to,
         from: prepared.from,
         answerUrl: urls.answer,
         statusCallbackUrl: urls.status,
         timeoutSeconds: ASSIGNEE_RING_SECONDS,
         machineDetection: true,
-      })
+      });
+    sid = (
+      await (deps.assertCurrent
+        ? withBusiness(db, context, async (scope) => {
+            await deps.assertCurrent!(scope);
+            return dial();
+          })
+        : dial())
     ).sid;
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.name === 'LostQueueClaimError' || ('code' in error && error.code === 'stale_desk_input'))
+    )
+      throw error;
     await withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, prepared.bridgeId);
       if (!row || row.parentCallSid || row.status !== 'ringing_assignee') return;
@@ -857,6 +870,10 @@ export async function placeBenCall(
   const now = clock(deps);
   const runId = `ben:${input.runId}`;
   const prepared = await withBusiness(db, context, async (scope) => {
+    const receipt = await bridgeByRun(scope, runId);
+    if (receipt)
+      return { ok: true as const, duplicate: true as const, bridgeId: receipt.id, status: receipt.status };
+    await deps.assertCurrent?.(scope);
     // Serialize Ben's claims even though he is not a job's assigned contractor.
     await scope.tx
       .select({ id: businesses.id })

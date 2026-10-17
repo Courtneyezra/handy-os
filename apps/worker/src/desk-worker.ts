@@ -14,9 +14,10 @@ import {
   type BridgeDeps,
   type CustomerMediaDeps,
 } from '@handy-os/comms';
-import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type EnquiryLocation } from '@handy-os/desk';
+import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type DeskLike, type EnquiryLocation } from '@handy-os/desk';
+import { reviewQuoteScope } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
@@ -24,6 +25,7 @@ import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import { quotingLane } from './quote-draft';
+import { deskInputGuard, type DeskClaimGuard, type DeskInputSnapshot } from './desk-currentness';
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -56,6 +58,7 @@ export interface DeskWorkerDeps {
    * with the one holding reply. The production worker switches it on.
    */
   holdingReply?: boolean;
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
 }
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
@@ -74,8 +77,20 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...(deps.now ? { now: deps.now } : {}),
     client,
     reviewCustomerMedia: true,
+    reviewScopeChange: (file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        await deps.assertCurrent?.(scope);
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) throw new Error('scope review needs a durable job');
+        await reviewQuoteScope(scope, {
+          jobId: stored.jobId,
+          turnId: turn.id,
+          by: systemActor('desk-scope-review'),
+        });
+      }),
     recordPriceReview: (file, item) =>
       withBusiness(db, context, async (scope) => {
+        await deps.assertCurrent?.(scope);
         const stored = await loadCaseFile(scope, file.id);
         if (!stored) throw new Error('price review needs a durable conversation');
         await raiseQuoteReview(scope, {
@@ -109,10 +124,15 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         context,
         deps.bridge ? { ...deps.bridge, providers: deps.providers } : undefined,
         deps.now ?? (() => new Date()),
+        deps.assertCurrent,
       ),
     dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
-    quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode),
-    gate: createDeskGate(db, context, { providers: deps.providers, now: deps.now }),
+    quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode, deps.assertCurrent),
+    gate: createDeskGate(db, context, {
+      providers: deps.providers,
+      now: deps.now,
+      assertCurrent: deps.assertCurrent,
+    }),
     detectOptOut: (body) => {
       const match = detectOptOut(body);
       return match ? { keyword: match.keyword } : null;
@@ -129,7 +149,9 @@ export async function workDeskQueue(
   const client = deps.desk?.client ?? modelLayer();
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
-  return runDeskQueue(db, context, {
+  const queueDeps: QueueDeps & {
+    deskForClaim: (claim: DeskClaimGuard, burst: DeskInputSnapshot) => DeskLike;
+  } = {
     callTurn: (turnId, claim) =>
       handleCallTurn(db, context, turnId, {
         client,
@@ -137,6 +159,17 @@ export async function workDeskQueue(
         providers: deps.providers,
         now: deps.now ?? (() => new Date()),
       }),
+    deskForClaim: (claim, burst) => {
+      const assertCurrent = deskInputGuard(claim, burst);
+      const scoped = deskFor(db, context, { ...deps, assertCurrent });
+      return {
+        handleTurn: async (file, turn, options) => {
+          await withBusiness(db, context, assertCurrent);
+          return scoped.handleTurn(file, turn, options);
+        },
+        clockPass: (file) => scoped.clockPass(file),
+      };
+    },
     desk: deskFor(db, context, deps),
     now: deps.now,
     quietMs: deps.quietMs,
@@ -170,5 +203,6 @@ export async function workDeskQueue(
           },
         }
       : {}),
-  });
+  };
+  return runDeskQueue(db, context, queueDeps);
 }

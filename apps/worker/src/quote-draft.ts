@@ -17,7 +17,7 @@ import {
   type Fact,
 } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { configuredVroom } from '@handy-os/orchestration';
 import {
   draftQuoteFromIntake,
@@ -68,24 +68,26 @@ export async function draftScopedQuote(
   deps: DraftFromIntakeDeps & { quoteAgent?: QuoteAgentLaneDeps },
 ): Promise<DraftedLines> {
   if (input.caseFile)
-    await withBusiness(db, context, (scope) =>
-      projectEnquiry(scope, {
+    await withBusiness(db, context, async (scope) => {
+      await deps.assertCurrent?.(scope);
+      await projectEnquiry(scope, {
         jobId: input.jobId,
         file: input.caseFile!,
         lines: input.lines,
         location: input.location,
         by: systemActor('desk-intake'),
-      }),
-    );
+      });
+    });
   const customerTimeframeFact = input.customerTimeframeFact;
   if (customerTimeframeFact)
-    await withBusiness(db, context, (scope) =>
-      recordJobCustomerTimeframe(scope, {
+    await withBusiness(db, context, async (scope) => {
+      await deps.assertCurrent?.(scope);
+      return recordJobCustomerTimeframe(scope, {
         jobId: input.jobId,
         fact: customerTimeframeFact,
         by: systemActor('desk-intake'),
-      }),
-    );
+      });
+    });
   const drafter = deps.quoteAgent
     ? await withBusiness(db, context, (scope) => loadQuoteDrafter(scope))
     : 'engine';
@@ -127,6 +129,7 @@ export function quotingLane(
   context: BusinessContext,
   client: DeskModel,
   locatePostcode: (postcode: string) => EnquiryLocation | null = () => null,
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): QuotingLane {
   return {
     jobIdOf: (file: CaseFile) => jobIdOf(db, context, file.id),
@@ -147,6 +150,7 @@ export function quotingLane(
           {
             llm: asQuotingModel(client),
             runner: asEstimatorRunner(client),
+            assertCurrent,
             quoteAgent: { client, vroom: configuredVroom() },
           },
         ),

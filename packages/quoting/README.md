@@ -28,6 +28,23 @@ writer.
   priced version, which supersedes the old one. Flex date refreshes update the version's date
   options through the [WP5 contract](#the-quote-agents-draft-wp5).
 
+`reviewQuoteScope` records a sourced scope amendment once, advances `jobs.scopeVersion` and closes
+open checkouts through the existing invalidation path. It preserves approved amounts and every
+historical version. Current reads, new approvals, draft handoff and link delivery require matching
+scope; an earlier successful send still returns its actual receipt. Estimation/pricing captures the
+scope version before model work and rejects an obsolete result at commit. The worker composes its
+input/ownership guard with the queue lane's claim guard, keeping both independent of business keys.
+The [real writer regressions](../../apps/worker/src/quote-draft.test.ts) exercise correction,
+replacement, withdrawal, version history and late results; [price-writer checks](src/price-writer.test.ts)
+cover approved history and retry receipts.
+
+This change adds optional fields to the existing case JSON and no schema migration or feature flag.
+Deploy it with the related queue fencing/recovery changes only after their migrations and worker
+drain requirements are met. A rollback must drain workers first; the additional JSON fields and
+scope versions can remain, but older code does not provide the currentness checks. No deployment is
+performed by these tests. Revised scope remains a human review step; this adds no general query or
+booking capability.
+
 ## From a scoped job to an approved quote
 
 ```

@@ -1,3 +1,5 @@
+import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
+import { loadQuoteVersion } from './quotes';
 /**
  * Send the customer the link to a quote that has been approved.
  *
@@ -51,23 +53,23 @@ export async function deliverApprovedQuote(
   input: DeliverQuoteInput,
 ): Promise<boolean> {
   try {
+    if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return true;
     const prepared = await withBusiness(db, context, async (scope) => {
       const [job] = await scope.tx
         .select({ customerPartyId: jobs.customerPartyId })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
       if (!job) return null;
-      const [version] = await scope.tx
-        .select({ status: quoteVersions.status, approvedBy: quoteVersions.approvedBy })
-        .from(quoteVersions)
-        .where(
-          and(
-            eq(quoteVersions.businessId, scope.businessId),
-            eq(quoteVersions.id, input.versionId),
-            eq(quoteVersions.quoteId, input.quoteId),
-          ),
-        );
-      if (version?.status !== 'approved' || !version.approvedBy) return null;
+      const version = await loadQuoteVersion(scope, input.versionId);
+      if (
+        !version ||
+        version.jobId !== input.jobId ||
+        version.quoteId !== input.quoteId ||
+        version.status !== 'approved' ||
+        !version.approvedBy
+      )
+        return null;
+      await assertQuoteScopeCurrent(scope, version);
       const [setting] = await scope.tx
         .select({ value: schema.settings.value })
         .from(schema.settings)
@@ -91,7 +93,15 @@ export async function deliverApprovedQuote(
     if (!prepared) return false;
 
     const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}`;
-    const deps = { providers: input.providers, ...(input.now ? { now: () => input.now as Date } : {}) };
+    const deps = {
+      providers: input.providers,
+      ...(input.now ? { now: () => input.now as Date } : {}),
+      assertCurrent: async (scope: BusinessScope) => {
+        const version = await loadQuoteVersion(scope, input.versionId);
+        if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
+        await assertQuoteScopeCurrent(scope, version);
+      },
+    };
     const approver = systemActor('quote');
     const base = {
       sender: 'system.quote' as const,

@@ -21,6 +21,7 @@
  * approver's words. Every held item is also in the flag record. A send carries a run id, an
  * approver and the facts it was written from.
  */
+import type { CustomerRequest } from './requests';
 import { randomUUID } from 'node:crypto';
 import { isCallRecordKey, type ModelRoute } from './record-types';
 import {
@@ -395,6 +396,7 @@ export interface Missing {
  * (answer 247), and gas and regulated work are answered (answer 254).
  */
 export interface HeldItem {
+  requestId?: string;
   id: string;
   /** What was asked: the customer's words for the part held, or what the desk was doing. */
   asked: string;
@@ -444,6 +446,7 @@ export interface KeptMark {
 
 /** A held item as `holdItem` takes it: the id, the time and the notes are the file's to write. */
 export interface HoldItemInput {
+  requestId?: string;
   approver: ApproverSlot;
   asked: string;
   reason: string;
@@ -779,6 +782,8 @@ export interface StageChange {
 }
 
 export interface CaseFile {
+  scopeReviewTurnId?: string;
+  requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;
   /** The job this prepared desk turn addresses, including a new enquiry beside an existing visit. */
@@ -1655,7 +1660,11 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
   if (!input.missing?.name?.trim() || !MISSING_KINDS.includes(input.missing.kind))
     return refuse('a held item names the tool, row or lane that would have answered it');
   const exception = input.exception ?? null;
-  const same = file.held.find((i) => i.exception === exception && i.reason === reason);
+  const same = file.held.find((i) =>
+    input.requestId
+      ? i.requestId === input.requestId
+      : !i.requestId && i.exception === exception && i.reason === reason,
+  );
   if (same) {
     if (input.flag === 'refused_reply')
       flagRefusedReply(
@@ -1668,6 +1677,7 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
   const at = now().toISOString();
   const item: HeldItem = {
     id: newId('held'),
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     asked,
     reason,
     approver: input.approver,

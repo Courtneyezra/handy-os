@@ -159,7 +159,11 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
       inArray(quoteVersions.status, ['draft', 'approved', 'held']),
     ),
   );
-  const views = await viewsOf(scope, rows);
+  const [job] = await scope.tx
+    .select({ scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const views = (await viewsOf(scope, rows)).filter((v) => v.scopeVersion === job?.scopeVersion);
   return {
     quoteId: quote.id,
     current: views.find((v) => v.status === 'draft' || v.status === 'approved') ?? null,
@@ -181,7 +185,16 @@ export async function loadCurrentQuoteVersions(
       inArray(quoteVersions.status, ['draft', 'approved']),
     ),
   );
-  for (const view of await viewsOf(scope, rows)) if (!out.has(view.jobId)) out.set(view.jobId, view);
+  const currentJobs = await scope.tx
+    .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds])));
+  for (const view of await viewsOf(scope, rows))
+    if (
+      !out.has(view.jobId) &&
+      currentJobs.some((j) => j.id === view.jobId && j.scopeVersion === view.scopeVersion)
+    )
+      out.set(view.jobId, view);
   return out;
 }
 

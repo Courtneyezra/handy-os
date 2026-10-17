@@ -1,0 +1,312 @@
+/** Production queue + authoritative scope writer/price writer; synthetic people and captured transport. */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { DESK_APPROVER, type ModelClient } from '@handy-os/agents';
+import {
+  FakeModelClient,
+  routerReading,
+  scopingReading,
+  composerWrites,
+  boundedScope,
+} from '@handy-os/agents/testing';
+import { receiveMessage, setConversationControl } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type TestDatabase,
+  type SeededBusinesses,
+} from '@handy-os/db/testing';
+import { loadQuoteForJob, loadQuoteVersion, approveOrEditQuote } from '@handy-os/quoting';
+import { createFakeModel } from '@handy-os/quoting/testing';
+import { openCaseFileOf } from '@handy-os/desk';
+import { workDeskQueue } from './desk-worker';
+import { deskInputGuard } from './desk-currentness';
+import { createDeskGate } from './desk-gate';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let at = new Date('2026-10-15T10:00:00Z');
+const now = () => at;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+let serial = 960;
+function fixture() {
+  const phone = `+447700900${serial++}`;
+  const providers = createFakeProviders(`currentness-${phone}-`);
+  const writes = async (body: string) => {
+    at = new Date(at.getTime() + 1000);
+    const result = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: phone,
+        to: seeded.first.businessPhone,
+        body,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (result.outcome !== 'recorded') throw Error(result.outcome);
+    return result;
+  };
+  return { phone, providers, writes };
+}
+function model(
+  options: { price?: boolean; onCompose?: () => Promise<void>; onPrice?: () => Promise<void> } = {},
+): ModelClient {
+  let answer: unknown;
+  const backend = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () => answer,
+    composer: async () => {
+      await options.onCompose?.();
+      return composerWrites('For one blind, what is the postcode?');
+    },
+  });
+  const fakePrice = createFakeModel();
+  return {
+    async structured(call) {
+      if (call.role === 'specialist') {
+        const candidates: unknown[] = [
+          scopingReading({
+            facts: [
+              { key: 'job_type', value: 'Fit one blind' },
+              ...(options.price ? [{ key: 'location', value: 'NG1 1AA' }] : []),
+            ],
+            answeredSubjects: ['job', ...(options.price ? ['postcode'] : [])],
+            assessment: {
+              ...boundedScope,
+              ...(options.price
+                ? {}
+                : {
+                    decision: 'ask_one_question',
+                    unknowns: [{ key: 'postcode', detail: 'postcode', affects: ['price'] }],
+                  }),
+              lines: [
+                {
+                  ...boundedScope.lines[0]!,
+                  task: 'Fit one blind',
+                  category: 'curtain_blinds',
+                  assumptions: [],
+                },
+              ],
+            },
+          }),
+          {
+            lines: [
+              {
+                title: 'Fit one blind',
+                category: 'curtain_blinds',
+                qty: 1,
+                detail: null,
+                assumptions: [],
+                notIncluded: [],
+              },
+            ],
+            missing: [],
+          },
+          {
+            tool: 'submit_build',
+            input: { lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }] },
+          },
+          await fakePrice.structured({
+            task: 'price_lines',
+            system: call.system,
+            user: call.user,
+            schema: call.schema,
+            maxTokens: 1500,
+            temperature: 0,
+          }),
+          { description: 'Fit one blind' },
+          { proposalSummary: 'Fit one blind in a single visit.' },
+        ];
+        answer = candidates.find((candidate) => call.schema.safeParse(candidate).success);
+        if (answer === candidates[3]) await options.onPrice?.();
+      }
+      return backend.structured(call);
+    },
+  };
+}
+
+it('M4 routes withdrawal to a visible review backed by real scope and price records', async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+  const client = model({ price: true });
+  const deps = { providers, now, quietMs: 0, desk: { client } };
+  await workDeskQueue(t.db, seeded.first, deps);
+  const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  expect(before?.jobId).toBeTruthy();
+  const first = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
+  expect(first?.current?.status).toBe('draft');
+  expect(before!.file.requests?.find((q) => q.outcome === 'action')?.evidenceId).toBe(first!.current!.id);
+  const wordsBefore = providers.messaging.sent.map((send) => send.body);
+  expect(wordsBefore.join('\n')).toContain('quote');
+  const correction = await writes(
+    'Please remove the blind fitting from the quote and replace it with tap repair.',
+  );
+  await workDeskQueue(t.db, seeded.first, deps);
+  const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  expect(after!.file.job.quoteRef).toBe(first!.quoteId);
+  expect(after!.file.scopeReviewTurnId).toBe(correction.turnId);
+  expect(
+    after!.file.held.some(
+      (item) =>
+        item.reason.startsWith('scope_changed:') &&
+        item.asked === 'Please remove the blind fitting from the quote and replace it with tap repair.',
+    ),
+  ).toBe(true);
+  expect(providers.messaging.sent.map((send) => send.body)).toEqual(wordsBefore);
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first!.current!.id)),
+  ).toEqual(first!.current);
+  expect(
+    (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!)))?.current,
+  ).toBeNull();
+  const [job] = await t.admin<{ scope_version: number; customer_party_id: string }>(
+    'select scope_version,customer_party_id from jobs where business_id=$1 and id=$2',
+    [seeded.first.businessId, before!.jobId],
+  );
+  expect(job).toMatchObject({ scope_version: 2, customer_party_id: lead.partyId });
+  const recoveries = await t.admin<{ kind: string; conversation_id: string; job_id: string }>(
+    'select kind,conversation_id,job_id,assignee from exceptions where business_id=$1 and job_id=$2 and resolved_at is null',
+    [seeded.first.businessId, before!.jobId],
+  );
+  expect(recoveries).toContainEqual(
+    expect.objectContaining({
+      kind: 'held',
+      conversation_id: lead.conversationId,
+      job_id: before!.jobId,
+      assignee: 'desk',
+    }),
+  );
+  expect(after!.file.held[0]!.approver).toBeTruthy();
+  await expect(
+    approveOrEditQuote(t.db, seeded.first, {
+      versionId: first!.current!.id,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines: [] },
+    }),
+  ).rejects.toThrow(/current scope/);
+});
+
+it('the durable input guard rejects later arrivals and ownership while preserving the authoritative snapshot', async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('Fit one blind please.');
+  await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  expect(held).toBeTruthy();
+  // Isolated guard consumer test; queue ownership is covered by the fencing lane's real claim tests.
+  const assert = deskInputGuard(
+    { assertCurrent: async () => {} },
+    { held: held!, turnIds: [lead.turnId], holder: randomUUID() },
+  );
+  await withBusiness(t.db, seeded.first, assert);
+  await writes('Actually two blinds. One is into tiles.');
+  await expect(withBusiness(t.db, seeded.first, assert)).rejects.toMatchObject({ code: 'stale_desk_input' });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setConversationControl(scope, {
+      conversationId: lead.conversationId,
+      control: 'human',
+      by: partyActor(seeded.first.parties.operator),
+    }),
+  );
+  await expect(withBusiness(t.db, seeded.first, assert)).rejects.toMatchObject({ code: 'stale_desk_input' });
+});
+
+it('production queue regroups input arriving during composition without sending obsolete words', async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('I need one blind fitted.');
+  let injected = false;
+  const client = model({
+    onCompose: async () => {
+      if (!injected) {
+        injected = true;
+        await writes('Actually, two.');
+        await writes('One is into tiles.');
+      }
+    },
+  });
+  const deps = { providers, now, quietMs: 0, desk: { client } };
+  const first = await workDeskQueue(t.db, seeded.first, deps);
+  expect(first.turns[0]!.outcome).toMatchObject({ outcome: 'waiting' });
+  expect(providers.messaging.sent).toHaveLength(0);
+  const rows = await t.admin<{ status: string; attempts: number }>(
+    "select o.status,o.attempts from event_outbox o join events e on e.business_id=o.business_id and e.id=o.event_id where e.subject_id=$1 and o.topic='desk.inbound'",
+    [lead.turnId],
+  );
+  expect(rows[0]).toMatchObject({ status: 'pending', attempts: 0 });
+  const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  expect(stored!.file.turns.find((turn) => turn.id === lead.turnId)?.handledBy).toBeFalsy();
+});
+
+it('production queue refuses a late draft result after newer relevant input', async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+  let injected = false;
+  const client = model({
+    price: true,
+    onPrice: async () => {
+      if (!injected) {
+        injected = true;
+        await writes('Actually two blinds, one into tiles.');
+      }
+    },
+  });
+  const result = await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client } });
+  expect(result.turns[0]!.outcome).toMatchObject({ outcome: 'waiting' });
+  expect(providers.messaging.sent).toHaveLength(0);
+  const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  expect(
+    await t.admin('select id from quotes where business_id=$1 and job_id=$2', [
+      seeded.first.businessId,
+      stored!.jobId,
+    ]),
+  ).toHaveLength(0);
+  expect(
+    await t.admin(
+      "select id from queue.jobs where business_id=$1 and type='offer.start' and payload->>'jobId'=$2",
+      [seeded.first.businessId, stored!.jobId],
+    ),
+  ).toHaveLength(0);
+});
+
+it('returns the actual earlier send receipt after newer input, while refusing a fresh obsolete send', async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('I need one blind fitted.');
+  await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
+  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  const assertCurrent = deskInputGuard(
+    { assertCurrent: async () => {} },
+    { held: held!, turnIds: [lead.turnId], holder: randomUUID() },
+  );
+  const gate = createDeskGate(t.db, seeded.first, { providers, now, assertCurrent });
+  const message = {
+    sender: 'agent.desk' as const,
+    approver: DESK_APPROVER,
+    toPartyId: lead.partyId,
+    channel: 'whatsapp' as const,
+    body: 'Thanks for the details.',
+    lines: [],
+    idempotencyKey: `test:receipt:${randomUUID()}`,
+    runId: `run_${randomUUID()}`,
+    contactRevision: held!.file.contactRevision,
+    jobId: held!.jobId!,
+  };
+  const first = await gate.send(message);
+  expect(first.outcome).toBe('sent');
+  const sent = providers.messaging.sent.map((send) => send.body);
+  await writes('Actually two blinds. Please do not call me.');
+  const receipt = await gate.send({ ...message, body: 'Obsolete rewritten words.' });
+  expect(receipt).toMatchObject({ outcome: 'sent', duplicate: true, body: message.body });
+  await expect(
+    gate.send({ ...message, idempotencyKey: `${message.idempotencyKey}:new` }),
+  ).rejects.toMatchObject({ code: 'stale_desk_input' });
+  expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
+});

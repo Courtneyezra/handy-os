@@ -136,6 +136,19 @@ type Variant<U, K> = Extract<U, { kind: K }>;
 const slotIds = (a: ApproverSlot): Handles => [a.id, a.kind === 'rules' ? a.then.id : null];
 
 export const CASE_FILE: Census<CaseFile> = {
+  requests: {
+    kind: 'minted',
+    why: 'request identity, source turn and evidence ids; words are customer values',
+    read: (requests) =>
+      requests.flatMap((q) => [
+        q.id,
+        q.turnId,
+        ...q.sourceTurnIds,
+        q.evidenceId,
+        q.supersededByTurnId ?? null,
+      ]),
+  },
+  scopeReviewTurnId: { kind: 'minted', why: 'source turn of a pending scope amendment' },
   contactRevision: { kind: 'minted', why: 'the persisted contact-control event id' },
   contactJobId: { kind: 'minted', why: 'the job this desk turn addresses' },
   id: { kind: 'minted', why: "the case file's own id" },
@@ -308,6 +321,7 @@ export const MISSING: Census<Missing> = {
 };
 
 export const HELD_ITEM: Census<HeldItem> = {
+  requestId: { kind: 'minted', why: 'source request identity' },
   id: { kind: 'minted', why: "the held item's id" },
   asked: { kind: 'value', why: "the customer's words for the part held" },
   reason: { kind: 'value', why: 'why it is held, in words' },

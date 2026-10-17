@@ -409,6 +409,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
   }));
   const missing: Missing = { kind: 'row', name: x('Missing.name') };
   const held: HeldItem = {
+    requestId: x('Held.requestId'),
     id: x('Held.id'),
     asked: x('Held.asked'),
     reason: x('Held.reason'),
@@ -563,6 +564,20 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     by: x('Restored.by'),
   };
   const file: CaseFile = {
+    requests: [
+      {
+        id: x('Request.id'),
+        turnId: x('Request.turnId'),
+        sourceTurnIds: [x('Request.source')],
+        supersededByTurnId: x('Request.superseded'),
+        ordinal: 0,
+        intent: 'quote_request',
+        words: x('Request.words'),
+        outcome: 'human',
+        evidenceId: x('Request.evidence'),
+      },
+    ],
+    scopeReviewTurnId: x('CaseFile.scopeReviewTurnId'),
     contactRevision: x('CaseFile.contactRevision'),
     contactJobId: x('CaseFile.contactJobId'),
     id: x('CaseFile.id'),

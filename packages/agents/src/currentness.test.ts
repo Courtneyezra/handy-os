@@ -1,0 +1,235 @@
+import { expect, it } from 'vitest';
+import { appendTurn, recordFact, scopeFactIds, type CaseFile } from '@handy-os/desk';
+import { Desk } from './desk';
+import { openedOn } from './test-support';
+import {
+  RecordingGate,
+  FakeModelClient,
+  routerReading,
+  scopingReading,
+  composerWrites,
+  boundedScope,
+} from './testing';
+const at = new Date('2026-10-15T10:00:00Z');
+function quoted(text: string) {
+  const file = openedOn(text, at.toISOString());
+  const source = { kind: 'thread' as const, turnId: file.turns[0]!.id };
+  for (const [key, value] of [
+    ['job_type', 'Fit blinds'],
+    ['location', 'NG1 1AA'],
+  ])
+    recordFact(file, { key: key!, value: value!, source, by: 'scoping' });
+  recordFact(file, {
+    key: 'scoping_assessment',
+    value: JSON.stringify({
+      assessment: boundedScope,
+      scopeFactIds: scopeFactIds(file),
+      evaluatedTurnId: file.turns[0]!.id,
+    }),
+    source,
+    by: 'scoping',
+  });
+  file.stage = 'quoted';
+  file.intent = 'after_quote';
+  file.job.quoteRef = 'quote-history';
+  return file;
+}
+function inbound(file: CaseFile, body: string) {
+  const result = appendTurn(file, {
+    at: '2026-10-15T10:01:00Z',
+    channel: 'whatsapp',
+    direction: 'inbound',
+    partyId: file.parties[0]!.personId,
+    kind: 'text',
+    body,
+    media: [],
+    runId: null,
+    approver: null,
+  });
+  if (!result.ok) throw Error(result.reason);
+  return result.value;
+}
+it.each([
+  [
+    'Does my quote include the materials, can you come on Friday, and please don’t call me.',
+    'Does my quote include the materials',
+    'can you come on Friday',
+    'please don’t call me',
+  ],
+  [
+    'Please check materials in my quote. Is Friday available? Text only please.',
+    'Please check materials in my quote',
+    'Is Friday available',
+    'Text only please',
+  ],
+  [
+    'Please don’t call me. Can you come on Friday? Does my quote include the materials?',
+    'Does my quote include the materials',
+    'Can you come on Friday',
+    'Please don’t call me',
+  ],
+])('M1 keeps independent asks and applies preference: %s', async (text, materials, friday, preference) => {
+  const file = quoted(text);
+  const gate = new RecordingGate();
+  const client = new FakeModelClient({
+    router: () =>
+      routerReading({
+        intent: 'after_quote',
+        proposedStage: 'quoted',
+        turnKind: 'question',
+        asks: [
+          { intent: 'after_quote', words: materials },
+          { intent: 'booking', words: friday },
+          { intent: 'change_of_details', words: preference },
+        ],
+      }),
+    composer: () => composerWrites(''),
+  });
+  const desk = new Desk({
+    client,
+    gate,
+    now: () => at,
+    quoting: {
+      jobIdOf: () => null,
+      draft: {
+        draft: async () => {
+          throw Error('no draft');
+        },
+      },
+    },
+  });
+  await desk.handleTurn(file, file.turns[0]!);
+  expect(file.parties[0]!.prefersText).toBe(true);
+  expect(file.requests).toHaveLength(3);
+  expect(new Set(file.requests!.map((q) => q.id)).size).toBe(3);
+  for (const words of [materials, friday]) {
+    const request = file.requests!.find((q) => q.words === words)!;
+    expect(request).toMatchObject({ outcome: 'human', turnId: file.turns[0]!.id });
+    expect(file.held.find((h) => h.id === request.evidenceId)).toMatchObject({
+      asked: words,
+      requestId: request.id,
+    });
+  }
+  expect(file.requests!.find((q) => q.words === preference)).toMatchObject({ outcome: 'action' });
+  expect(gate.sent).toHaveLength(0);
+  const heldIds = file.held.map((h) => h.id);
+  await desk.handleTurn(file, file.turns[0]!);
+  expect(file.held.map((h) => h.id)).toEqual(heldIds);
+  expect(file.requests).toHaveLength(3);
+});
+it('M2 keeps no-call across a later turn without that preference', async () => {
+  const file = openedOn('I need my tap repaired. Text only please.', at.toISOString());
+  const client = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () => scopingReading({ facts: [{ key: 'job_type', value: 'tap repair' }] }),
+    composer: () => composerWrites("What's the postcode?"),
+  });
+  const desk = new Desk({ client, gate: new RecordingGate(), now: () => at });
+  await desk.handleTurn(file, file.turns[0]!);
+  await desk.handleTurn(file, inbound(file, 'It is the kitchen tap.'));
+  expect(file.parties[0]!.prefersText).toBe(true);
+  expect(file.facts.filter((f) => f.key === 'prefers_text')).toHaveLength(1);
+});
+it('split and paraphrased date requests each retain their own original source', async () => {
+  const file = quoted('Is Friday available?');
+  let words = 'Is Friday available?';
+  const client = new FakeModelClient({
+    router: () =>
+      routerReading({ intent: 'booking', proposedStage: 'quoted', asks: [{ intent: 'booking', words }] }),
+  });
+  const desk = new Desk({ client, gate: new RecordingGate(), now: () => at });
+  await desk.handleTurn(file, file.turns[0]!);
+  words = 'Could you visit on Friday instead?';
+  const next = inbound(file, words);
+  await desk.handleTurn(file, next);
+  expect(file.requests!.map((q) => [q.words, q.turnId, q.outcome])).toEqual([
+    ['Is Friday available?', file.turns[0]!.id, 'human'],
+    [words, next.id, 'human'],
+  ]);
+  expect(file.requests!.every((q) => file.held.some((h) => h.id === q.evidenceId))).toBe(true);
+});
+it.each([
+  'Actually, two blinds. One is into tiles. Please update the quote.',
+  'Please remove the blind fitting from the quote and replace it with tap repair.',
+  'Please withdraw all the work from the quote.',
+])('M4 holds amendments with history intact: %s', async (text) => {
+  const file = quoted('Please quote for one blind.');
+  const turn = inbound(file, text);
+  const gate = new RecordingGate();
+  let reviewed = '';
+  const desk = new Desk({
+    gate,
+    now: () => at,
+    client: new FakeModelClient({ router: () => routerReading({ continuity: 'further_job' }) }),
+    reviewScopeChange: async (_file, source) => {
+      reviewed = source.id;
+    },
+  });
+  const result = await desk.handleTurn(file, turn);
+  expect(result.decision).toBe('hold');
+  expect(reviewed).toBe(turn.id);
+  expect(file.job.quoteRef).toBe('quote-history');
+  expect(file.scopeReviewTurnId).toBe(turn.id);
+  expect(file.held[0]!.asked).toBe(text);
+  expect(gate.sent).toHaveLength(0);
+});
+it('retains two corrections arriving during composition without sending obsolete words', async () => {
+  const file = openedOn('Please quote for one blind.', at.toISOString());
+  const gate = new RecordingGate();
+  const later: string[] = [];
+  const client = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () =>
+      scopingReading({
+        facts: [{ key: 'job_type', value: 'Fit one blind' }],
+        assessment: {
+          ...boundedScope,
+          decision: 'ask_one_question',
+          unknowns: [{ key: 'postcode', detail: 'postcode', affects: ['price'] }],
+        },
+      }),
+    composer: () => {
+      later.push(inbound(file, 'Actually two blinds.').id);
+      later.push(inbound(file, 'One is into tiles.').id);
+      return composerWrites('For one blind, what is the postcode?');
+    },
+  });
+  const result = await new Desk({ client, gate, now: () => at }).handleTurn(file, file.turns[0]!);
+  expect(result.joined).toEqual(later);
+  expect(gate.sent).toHaveLength(0);
+  expect(file.turns.filter((t) => t.direction === 'inbound').map((t) => t.body)).toEqual([
+    'Please quote for one blind.',
+    'Actually two blinds.',
+    'One is into tiles.',
+  ]);
+});
+
+it('keeps the actual preference source when separate asks form one burst', async () => {
+  const { customerTurnOf } = await import('@handy-os/desk');
+  const file = quoted('Text only please.');
+  const preferenceId = file.turns[0]!.id;
+  const next = inbound(file, 'Is Friday available?');
+  const client = new FakeModelClient({
+    router: () =>
+      routerReading({
+        intent: 'booking',
+        proposedStage: 'quoted',
+        asks: [
+          { intent: 'change_of_details', words: 'Text only please.' },
+          { intent: 'booking', words: 'Is Friday available?' },
+        ],
+      }),
+  });
+  await new Desk({ client, gate: new RecordingGate(), now: () => at }).handleTurn(
+    file,
+    customerTurnOf([file.turns[0]!, next]),
+  );
+  expect(file.parties[0]!.prefersText).toBe(true);
+  expect(file.facts.findLast((f) => f.key === 'prefers_text')!.source).toEqual({
+    kind: 'thread',
+    turnId: preferenceId,
+  });
+  expect(
+    file.requests!.every((q) => q.sourceTurnIds.includes(preferenceId) && q.sourceTurnIds.includes(next.id)),
+  ).toBe(true);
+});

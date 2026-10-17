@@ -131,6 +131,7 @@ export function queueHandlers({
           contractorPartyId,
           kind,
           idempotencyKey: `handyman.${kind}:${subjectId}`,
+          ...(kind === 'quote_to_approve' ? { quoteVersionId: subjectId } : {}),
         },
         { providers: providers ?? null, now: () => now },
       );

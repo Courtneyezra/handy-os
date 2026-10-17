@@ -140,6 +140,7 @@ export class OfferStillOpenError extends Error {
 }
 
 interface LockedJob {
+  scopeVersion: number;
   id: string;
   stage: JobStage;
   closedAt: Date | null;
@@ -157,6 +158,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<LockedJob> 
   const [job] = await scope.tx
     .select({
       id: jobs.id,
+      scopeVersion: jobs.scopeVersion,
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       escalatedToOperatorAt: jobs.escalatedToOperatorAt,
@@ -399,6 +401,7 @@ export async function startDraftOfferChain(
         eq(schema.quoteVersions.businessId, scope.businessId),
         eq(schema.quoteVersions.id, input.versionId),
         eq(schema.quoteVersions.status, 'draft'),
+        eq(schema.quoteVersions.scopeVersion, job.scopeVersion),
         eq(schema.quotes.jobId, input.jobId),
       ),
     );

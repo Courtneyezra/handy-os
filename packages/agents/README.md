@@ -83,6 +83,16 @@ binding answers them from `recorded-tools/`. The rules are held in code:
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 
+Each routed request has a source-turn/ordinal identity and retains its words, source burst and outcome
+reference in the case record. Held coverage uses identity rather than overlapping fragments; later
+requests may share the existing lane card while retaining their own provenance. Explicit text-only
+and no-call preferences are sourced before lane selection and survive later turns on that case.
+Post-draft scope amendments become review holds backed by the authoritative scope version, with old
+quotes retained. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
+paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
+use scripted readings; semantic extraction can still miss an ask or an amendment without a recognized
+cue. Service/Diary query capabilities and cross-case preference transfer are not added here.
+
 ## No model is called by a check
 
 Every test drives the desk through the stub door or a scripted client. No key is read and no
