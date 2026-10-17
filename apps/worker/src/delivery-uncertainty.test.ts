@@ -32,6 +32,7 @@ import {
   readCommunicationRecovery,
   resolveCommunicationRecovery,
 } from '@handy-os/desk';
+import { addIdentifier } from '@handy-os/identity';
 import { workDeskQueue } from './desk-worker';
 
 const T0 = new Date('2026-10-17T10:00:00Z');
@@ -497,6 +498,95 @@ it.each([
     await Promise.all([original, fallback]);
   }
 });
+
+it.each(['whatsapp', 'sms', 'email', 'fallback'] as const)(
+  'returns persisted acceptance when the %s callback precedes the POST result',
+  async (path) => {
+    const { message, inbound } = await customer();
+    const providers = createFakeProviders(`early-accepted-${path}`);
+    if (path === 'email') {
+      await withBusiness(t.db, businesses.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: inbound.partyId,
+          address: { kind: 'email', value: `acceptance-${randomUUID()}@example.invalid` },
+          source: 'staff',
+          by: partyActor(businesses.first.parties.operator),
+        }),
+      );
+    }
+    const channel = path === 'fallback' ? 'sms' : path;
+    message.channel = path === 'fallback' ? 'whatsapp' : path;
+    let callbackTurnId!: string;
+    let callbackDeliveryId!: string;
+    const reportAcceptance = async (turnId: string, deliveryId: string) => {
+      callbackTurnId = turnId;
+      callbackDeliveryId = deliveryId;
+      expect(
+        await deliveryReported(
+          t.db,
+          businesses.first,
+          {
+            deliveryId,
+            status: 'accepted',
+            correlation: { turnId, channel },
+          },
+          { providers, now: () => T0 },
+        ),
+      ).toMatchObject({ outcome: 'accepted', turnId });
+    };
+    const sms = providers.messaging.sendSms.bind(providers.messaging);
+    const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
+    const email = providers.email.sendEmail.bind(providers.email);
+    providers.messaging.sendSms = async (wire) => {
+      const accepted = await sms(wire);
+      await reportAcceptance(wire.turnId!, accepted.id);
+      return accepted;
+    };
+    providers.messaging.sendWhatsApp = async (wire) => {
+      const accepted = await whatsapp(wire);
+      if (path !== 'fallback') await reportAcceptance(wire.turnId!, accepted.id);
+      return accepted;
+    };
+    providers.email.sendEmail = async (wire) => {
+      const accepted = await email(wire);
+      await reportAcceptance(wire.turnId!, accepted.id);
+      return accepted;
+    };
+    const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+    expect(sent.outcome).toBe('sent');
+    if (path === 'fallback') {
+      if (sent.outcome !== 'sent') throw new Error('missing WhatsApp acceptance');
+      expect(
+        await deliveryReported(
+          t.db,
+          businesses.first,
+          {
+            deliveryId: sent.deliveryId!,
+            status: 'failed',
+            code: 63024,
+          },
+          { providers, now: () => T0 },
+        ),
+      ).toMatchObject({ outcome: 'fell_back' });
+    }
+    expect(await turn(callbackTurnId)).toMatchObject({
+      status: 'sent',
+      channel,
+      delivery_id: callbackDeliveryId,
+    });
+    const events = await t.admin<{ count: number }>(
+      `select count(*)::int as count from events where subject_id = $1 and type = 'turn.sent' and idempotency_key = $2`,
+      [callbackTurnId, `turn.sent:${callbackTurnId}:${callbackDeliveryId}`],
+    );
+    expect(events[0]!.count).toBe(1);
+    expect(await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 })).toMatchObject({
+      outcome: 'sent',
+      duplicate: true,
+      deliveryId: callbackDeliveryId,
+    });
+    expect(providers.messaging.sent.length + providers.email.sent.length).toBe(path === 'fallback' ? 2 : 1);
+  },
+);
 
 it('W2: the real idle worker pass recovers accepted sends whose failed settlement was held by the desk', async () => {
   const business = businesses.second;

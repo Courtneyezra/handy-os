@@ -3,9 +3,10 @@
  * branded PDF, the provider's payment, and sign-off recording the job on the property with the
  * handyman's statement.
  */
+import net from 'node:net';
 import { inflateSync } from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -13,9 +14,9 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createParty, liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
+import { addIdentifier, createParty, liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
-import { sendMessage } from '@handy-os/comms';
+import { receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES } from '@handy-os/contracts';
 import {
@@ -47,6 +48,8 @@ import {
 } from './errors';
 import { addLateDateChangeFee, extendInvoice, issueInvoice } from './invoices';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
+import { sendBalanceNotices } from './balance-notice';
+import { listOpenExceptions } from '@handy-os/desk';
 import { setMoneySetting } from './settings';
 import {
   addValidatedCompletion,
@@ -1031,6 +1034,118 @@ describe('collecting opening invoices', () => {
       });
       return prepared;
     });
+
+  it.each(
+    [null, 7, 14, 21].flatMap((step) =>
+      (['whatsapp', 'email'] as const).map((channel) => ({ step, channel })),
+    ),
+  )('keeps unknown $channel notice at step $step unresolved', async ({ step, channel }) => {
+    const blocked = () => {
+      throw new Error('SYNTHETIC_EXTERNAL_TRANSPORT_BLOCKED');
+    };
+    vi.stubGlobal('fetch', blocked);
+    vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(blocked);
+    try {
+      const phone = `+447700900${800 + (step ?? 0) + (channel === 'email' ? 30 : 0)}`;
+      const inbound = await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${phone}`,
+          to: `whatsapp:${seeded.first.businessPhone}`,
+          body: 'Please send my invoice.',
+          providerMessageId: `SMunknown-invoice-${randomUUID()}`,
+        },
+        { now: () => at },
+      );
+      if (inbound.outcome !== 'recorded') throw new Error('missing customer');
+      if (channel === 'email')
+        await first((scope) =>
+          addIdentifier(scope, {
+            partyId: inbound.partyId,
+            address: { kind: 'email', value: `unknown-invoice-${randomUUID()}@example.invalid` },
+            source: 'staff',
+            by: TEST,
+          }),
+        );
+      const prepared = await opening(inbound.partyId);
+      const invoiceId = prepared.invoice.invoiceId;
+      const providers = createFakeProviders(`unknown-${invoiceId}`);
+      const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
+      const email = providers.email.sendEmail.bind(providers.email);
+      providers.messaging.sendWhatsApp = async (wire) => {
+        await whatsapp(wire);
+        throw new Error('synthetic acceptance response lost');
+      };
+      providers.email.sendEmail = async (wire) => {
+        await email(wire);
+        throw new Error('synthetic acceptance response lost');
+      };
+      const gate = { providers, now: () => at };
+      let sent: BalanceNotice[] = [];
+      const deliver = async (notices: BalanceNotice[]) => {
+        sent = notices.filter((notice) => notice.channel === channel);
+        expect(sent).toHaveLength(1);
+        await sendBalanceNotices(t.db, seeded.first, sent, gate);
+      };
+      const provider = createFakePaymentProvider();
+      const input = { invoiceId, by: TEST, dryRun: false };
+      await requestOpeningBalances(t.db, seeded.first, input, {
+        provider,
+        at,
+        deliver: step === null ? deliver : recording().deliver,
+      });
+      if (step !== null)
+        await runInvoiceReminder(
+          t.db,
+          seeded.first,
+          { invoiceId, step: step as 7 | 14 | 21, now: at },
+          { deliver },
+        );
+      await sendBalanceNotices(t.db, seeded.first, sent, gate);
+      expect(providers.messaging.sent.length + providers.email.sent.length).toBe(1);
+      expect(
+        await first((scope) =>
+          scope.tx.select().from(schema.invoices).where(eq(schema.invoices.id, invoiceId)),
+        ),
+      ).toMatchObject([{ balanceUndeliveredAt: null }]);
+      const outbound = await t.admin<{ status: string }>(
+        `select status from turns where conversation_id = $1 and direction = 'outbound'`,
+        [inbound.conversationId],
+      );
+      expect(outbound).toEqual([{ status: 'unknown' }]);
+      const cards = await first((scope) => listOpenExceptions(scope));
+      expect(cards.filter((card) => card.conversationId === inbound.conversationId)).toMatchObject([
+        { context: { recovery: { failureKind: 'delivery_unknown' } } },
+      ]);
+      for (const dryRun of [true, false])
+        expect(
+          await requestOpeningBalances(
+            t.db,
+            seeded.first,
+            { ...input, dryRun },
+            { provider, at, deliver: recording().deliver },
+          ),
+        ).toMatchObject([{ invoiceId, outcome: 'already_linked', pendingNotice: true }]);
+      expect(
+        await first((scope) =>
+          scope.tx
+            .select()
+            .from(schema.events)
+            .where(
+              and(
+                eq(schema.events.subjectId, invoiceId),
+                eq(schema.events.type, 'invoice.notice_undelivered'),
+              ),
+            ),
+        ),
+      ).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it.each([null, 7, 14, 21] as const)(
     'reports a pending notice for step %s in preview and collection',

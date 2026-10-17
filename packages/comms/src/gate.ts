@@ -1037,7 +1037,9 @@ async function settle(
     turn.channel !== plan.channel ||
     turn.status === 'delivered' ||
     turn.status === 'failed' ||
-    (turn.status === 'sent' && !delivery.sent && delivery.attempts.some((a) => a.unknown))
+    (turn.status === 'sent' &&
+      ((delivery.sent?.channel === turn.channel && delivery.sent.deliveryId === turn.deliveryId) ||
+        (!delivery.sent && delivery.attempts.some((a) => a.unknown))))
   ) {
     const recorded = await recordedSend(scope, turn.id);
     if (!recorded.idempotencyKey) throw new Error('send intent missing its stable key');
