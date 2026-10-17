@@ -686,7 +686,7 @@ describe('the Resend inbound email webhook', () => {
         const historical = path.startsWith('history');
         const key = `invoice.balance:${invoiceId}:${path === 'email' ? 'email' : historical ? 'whatsapp' : 'whatsapp:sms'}`;
         const message = {
-          sender: 'system.invoice',
+          sender: 'system.invoice' as const,
           approver: systemActor('invoice'),
           toPartyId: business.parties.customer,
           body: 'Your invoice is ready.',

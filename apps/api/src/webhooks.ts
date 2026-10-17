@@ -401,7 +401,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       if (outcome.outcome === 'failed' || (outcome.outcome === 'unchanged' && outcome.idempotencyKey))
         await withBusiness(deps.db, context, (scope) =>
           noteBalanceNoticeUnreached(scope, {
-            idempotencyKey: outcome.idempotencyKey,
+            idempotencyKey: outcome.idempotencyKey ?? null,
             by: systemActor('invoice'),
             at: deps.now?.() ?? new Date(),
           }),
@@ -495,7 +495,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       if (outcome.outcome === 'failed' || (outcome.outcome === 'unchanged' && outcome.idempotencyKey))
         await withBusiness(deps.db, { businessId }, (scope) =>
           noteBalanceNoticeUnreached(scope, {
-            idempotencyKey: outcome.idempotencyKey,
+            idempotencyKey: outcome.idempotencyKey ?? null,
             by: systemActor('invoice'),
             at: deps.now?.() ?? new Date(),
           }),
