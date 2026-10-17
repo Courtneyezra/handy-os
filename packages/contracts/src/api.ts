@@ -24,6 +24,7 @@ import {
   QUOTE_VERSION_STATUSES,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
+  TURN_STATUSES,
 } from './vocabulary';
 
 /**
@@ -436,6 +437,7 @@ export const HeldException = z.object({
       request: z.string(),
       originalMessage: z.string().nullable(),
       outgoingMessage: z.string().nullable(),
+      outgoingStatus: z.enum(TURN_STATUSES).nullable(),
       reason: z.string().nullable(),
       evidence: z.array(z.string()),
       control: z.enum(CONVERSATION_CONTROLS),

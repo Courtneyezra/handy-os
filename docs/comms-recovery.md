@@ -81,3 +81,31 @@ remain launch risks. This change does not expand those capabilities, prove model
 or establish real provider delivery or field human completion. Operator messaging/takeover service
 seams exercised by the synthetic tests do not imply a new browser messaging/takeover flow. No
 staging data, paid models, live provider calls or production writes were used.
+
+## Authorized staged delivery integration
+
+The original communications reliability batch and its shared repair contract explicitly authorize
+this delivery seam. The recorded peer consumer commit
+`7ce8650f79f02c5dbe2f86c36512a03c5b3a6734` (not merged here) calls
+`raiseCommunicationRecovery` from `packages/comms/src/gate.ts` with `conversationId`, `jobId`,
+`sourceId: delivery:<turn id>`, `failureKind: delivery_unknown`, `turnId`, `by` and `at`.
+These arguments match the exported input contract and the focused producer scenario.
+The peer commit object is unavailable in this isolated worktree, so its implementation has not
+been independently re-read during this fix phase. The peer worker invokes its
+`reconcilePendingSends` before inbound dispatch. This is recorded peer evidence supplied by the
+batch decision; it is not a production caller in this worktree or proof of combined acceptance.
+The original batch contract is recorded at
+`/home/fleet-max/firstmate/data/hos-comms-repairs-contract.md`.
+
+The recovery card reads the source outbound turn's current stored status on every request.
+A later recorded delivery remains factual evidence alongside the original failure kind; it does
+not acknowledge or resolve the recovery. Combined landed integration remains a batch acceptance gate.
+
+## Pending diagnostic storage decision
+
+R2 remains unresolved for failures before a case exists. Neither the turn nor the conversation has
+an appropriate existing diagnostic field; exception context is deliberately restricted to ids and
+state. The smallest proposed additive record change is one nullable bounded diagnostic field on the
+original turn, sanitized before storage, excluded from event payloads, and erased with the turn.
+Implementation awaits the requested storage decision. Existing error-code preservation does not
+satisfy the full failure-evidence requirement.

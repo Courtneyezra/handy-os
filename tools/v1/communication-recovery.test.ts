@@ -7,10 +7,16 @@ import tls from 'node:tls';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createApp } from '@handy-os/api';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
-import { receiveMessage, sendMessage, setConversationControl, conversationControl } from '@handy-os/comms';
+import {
+  deliveryReported,
+  receiveMessage,
+  sendMessage,
+  setConversationControl,
+  conversationControl,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES, BUSINESS_HEADER, ExceptionsView, partyActor, systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, failure, seedTestBusinesses, type SeededBusiness } from '@handy-os/db/testing';
 import {
   loadCaseFile,
@@ -338,6 +344,76 @@ it('D1 exhausted inbound retries produce one visible recovery with the original 
   ).toEqual([]);
 });
 
+it('keeps exhausted new enquiries separate from a closed prior case and a distinct job', async () => {
+  at = T0;
+  const received = await inbound('Are you insured?');
+  await workDeskQueue(t.db, business, {
+    providers,
+    now: () => at,
+    quietMs: 0,
+    desk: {
+      client: new FakeModelClient({
+        router: () =>
+          routerReading({
+            intent: 'general_question',
+            asks: [{ intent: 'general_question', words: 'Are you insured?' }],
+            turnKind: 'question',
+          }),
+        composer: () => composerWrites(''),
+      }),
+    },
+  });
+  const prior = await withBusiness(t.db, business, async (scope) => {
+    const stored = (await openCaseFileOf(scope, received.partyId))!;
+    stored.file.stage = 'done';
+    return saveCaseFile(scope, stored, { by: BY, now: at });
+  });
+  expect(prior.jobId).not.toBe(business.jobId);
+  for (const jobId of [null, business.jobId]) {
+    const turnId = randomUUID();
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.insert(schema.turns).values({
+        id: turnId,
+        businessId: business.businessId,
+        conversationId: received.conversationId,
+        direction: 'inbound',
+        channel: 'whatsapp',
+        status: 'received',
+        body: 'A new request after the prior job closed',
+        retentionClass: 'conversation',
+        jobId,
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: BY,
+        subjectId: turnId,
+        payload: {
+          conversationId: received.conversationId,
+          direction: 'inbound',
+          channel: 'whatsapp',
+          ...(jobId ? { jobId } : {}),
+        },
+        idempotencyKey: `recovery-test:new:${turnId}`,
+      });
+      const recovery = await raiseInboundRecovery(scope, {
+        turnId,
+        attempts: MAX_ATTEMPTS,
+        failureCode: 'Error',
+        by: BY,
+        at,
+      });
+      expect(recovery?.jobId).toBe(jobId);
+      expect(recovery?.context.recovery?.caseFileId).toBeUndefined();
+    });
+    const card = (await cards(received.conversationId)).find((item) => item.recovery?.turnId === turnId)!;
+    expect(card).toBeDefined();
+    expect(card.job?.jobId ?? null).toBe(jobId);
+    expect(card.recovery?.request).toBe('A new request after the prior job closed');
+  }
+  const unchanged = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, prior.file.id));
+  expect(unchanged).toEqual(prior);
+});
+
 it('preserves intentional STOP silence and human-controlled conversations without inventing failure work', async () => {
   at = T0;
   const client = new FakeModelClient({});
@@ -398,12 +474,36 @@ it('shared delivery producer preserves unknown evidence and never sends, acknowl
       failureKind: 'delivery_unknown',
       originalMessage: 'Can you repair my tap?',
       outgoingMessage: 'Simulated operator question: what is the postcode?',
+      outgoingStatus: 'sent',
       nextAction: 'reconcile_delivery',
       notification: 'not_recorded',
       acknowledgement: 'not_recorded',
     },
   });
   expect(providers.messaging.sent).toHaveLength(count);
+  if (outbound.outcome !== 'sent' || !outbound.deliveryId) throw new Error('expected accepted send');
+  expect(
+    await deliveryReported(
+      t.db,
+      business,
+      {
+        deliveryId: outbound.deliveryId,
+        status: 'delivered',
+      },
+      { providers, now: () => at },
+    ),
+  ).toMatchObject({ outcome: 'delivered' });
+  const updated = await cards(received.conversationId);
+  expect(updated).toHaveLength(1);
+  expect(updated[0]).toMatchObject({
+    id: visible[0]!.id,
+    recovery: {
+      failureKind: 'delivery_unknown',
+      outgoingStatus: 'delivered',
+      acknowledgement: 'not_recorded',
+      notification: 'not_recorded',
+    },
+  });
   // A later STOP at the same synthetic time cannot replace the original request on the card.
   expect(
     await receiveMessage(

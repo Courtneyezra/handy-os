@@ -1,7 +1,7 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import type { Actor, HeldException } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
 import { holdItem, optOutItem, releaseItem } from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
 import {
@@ -43,9 +43,15 @@ export async function raiseInboundRecovery(
       and(
         eq(schema.caseFiles.businessId, scope.businessId),
         eq(schema.caseFiles.conversationId, turn.conversationId),
+        turn.jobId
+          ? eq(schema.caseFiles.jobId, turn.jobId)
+          : sql`${schema.caseFiles.record}->'turns' @> ${JSON.stringify([{ id: turn.id }])}::jsonb`,
       ),
     )
-    .orderBy(desc(schema.caseFiles.openedAt))
+    .orderBy(
+      desc(sql`${schema.caseFiles.record}->'turns' @> ${JSON.stringify([{ id: turn.id }])}::jsonb`),
+      desc(schema.caseFiles.openedAt),
+    )
     .limit(1);
   const base = {
     ...input,
@@ -170,6 +176,7 @@ export async function readCommunicationRecovery(
     request: item?.asked ?? released?.asked ?? incoming?.body ?? '',
     originalMessage: incoming?.body ?? null,
     outgoingMessage: source?.direction === 'outbound' ? source.body : null,
+    outgoingStatus: source?.direction === 'outbound' ? source.status : null,
     reason: item?.reason ?? released?.reason ?? null,
     evidence: [
       ...new Set([

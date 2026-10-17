@@ -210,6 +210,7 @@ function contextOf(item: ExceptionItem, now: Date): Context {
               {item.recovery.originalMessage && item.recovery.originalMessage !== item.recovery.request && (
                 <p>Original message: {item.recovery.originalMessage}</p>
               )}
+              {item.recovery.outgoingStatus && <p>Stored outgoing status: {item.recovery.outgoingStatus}</p>}
               {item.recovery.outgoingMessage && <p>Outgoing message: {item.recovery.outgoingMessage}</p>}
               {item.recovery.reason && <p>{item.recovery.reason}</p>}
               {item.recovery.attempts && <p>Attempts: {item.recovery.attempts}</p>}
