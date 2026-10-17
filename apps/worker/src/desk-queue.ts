@@ -12,8 +12,8 @@
  *   - a worker that dies mid-turn leaves the row claimed and unsettled, and it comes due again when
  *     the lease runs out: the turn is handed over again, and the gate's own record stops a second send;
  *   - a turn that failed is tried again after a pause that doubles, and after `MAX_ATTEMPTS` the row
- *     is marked failed and a person is told, because a customer is waiting on it, and its burst is
- *     let go of, so the person's next turn is answered on its own;
+ *     is marked failed atomically with a recovery card on the desk (not a notification), and its
+ *     burst is let go of, so the person's next turn is answered on its own;
  *   - a turn inside its quiet window, or on a conversation another pass holds, goes back on the
  *     queue for when it is due, and is not counted as an attempt.
  *
@@ -34,7 +34,7 @@ import {
 
 const { eventOutbox, events } = schema;
 
-/** How many times a turn is handed to the desk before a person is told it cannot be handled. */
+/** Attempt limit before terminal settlement requires a durable desk recovery card. */
 export const MAX_ATTEMPTS = 5;
 /** The pause after a first failure; it doubles with each one after. */
 export const RETRY_BASE_MS = 30_000;

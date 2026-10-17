@@ -699,7 +699,8 @@ async function alreadyResolved(scope: BusinessScope, key: string): Promise<boole
 }
 
 /**
- * Raise a card for each complaint, refund or customer-media review the conversation is still holding. A refund on a job
+ * Project the conversation's unresolved holds into the desk; intentional STOP silence is excluded.
+ * A refund on a job
  * whose ask names one positive `£` figure is a refund card (above £250 it is the founder's). One
  * with no figure, or more than one, or before there is a job, is a complaint, so Ben can name the
  * amount. A card he has already closed is not opened again by a later save of the same item. The
