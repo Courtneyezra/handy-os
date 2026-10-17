@@ -746,6 +746,7 @@ export const turns = pgTable(
     /** An email's subject line. */
     subject: text('subject'),
     body: text('body').notNull(),
+    recoveryDiagnostic: text('recovery_diagnostic'),
     /** Document ids and unopened attachment labels sent with it. */
     media: jsonb('media').notNull().default([]),
     /** The business's fixed lines an outbound turn's words carry, kept by the gate with the send. */

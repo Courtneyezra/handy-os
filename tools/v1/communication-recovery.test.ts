@@ -19,6 +19,7 @@ import { API_ROUTES, BUSINESS_HEADER, ExceptionsView, partyActor, systemActor } 
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, failure, seedTestBusinesses, type SeededBusiness } from '@handy-os/db/testing';
 import {
+  eraseCommunicationRecoveryDiagnostic,
   loadCaseFile,
   openCaseFileOf,
   raiseCommunicationRecovery,
@@ -342,6 +343,260 @@ it('D1 exhausted inbound retries produce one visible recovery with the original 
       [business.businessId, received.conversationId],
     ),
   ).toEqual([]);
+  expect(
+    await withBusiness(t.db, business, (scope) =>
+      eraseCommunicationRecoveryDiagnostic(scope, {
+        turnId: received.turnId,
+        by: BY,
+        at,
+      }),
+    ),
+  ).toBe(true);
+  const records = await t.admin('select record from case_files where business_id=$1 and conversation_id=$2', [
+    business.businessId,
+    received.conversationId,
+  ]);
+  expect(records).toHaveLength(1);
+  expect(JSON.stringify(records)).not.toContain('synthetic persistent fault');
+  expect(
+    await t.admin('select recovery_diagnostic from turns where business_id=$1 and id=$2', [
+      business.businessId,
+      received.turnId,
+    ]),
+  ).toEqual([{ recovery_diagnostic: null }]);
+  await withBusiness(t.db, business, (scope) =>
+    raiseInboundRecovery(scope, {
+      turnId: received.turnId,
+      attempts: MAX_ATTEMPTS,
+      failureCode: 'Error',
+      failureEvidence: 'synthetic persistent fault',
+      by: BY,
+      at,
+    }),
+  );
+  expect(
+    await t.admin('select recovery_diagnostic from turns where business_id=$1 and id=$2', [
+      business.businessId,
+      received.turnId,
+    ]),
+  ).toEqual([{ recovery_diagnostic: null }]);
+});
+
+it('preserves a pre-case ordinary Error diagnostic, isolates tenants and erases it without retry restoration', async () => {
+  at = T0;
+  const received = await inbound('Can you repair my tap?');
+  const error = new Error('database connection refused');
+  const input = {
+    turnId: received.turnId,
+    attempts: MAX_ATTEMPTS,
+    failureCode: error.name,
+    failureEvidence: error.message,
+    by: BY,
+    at,
+  };
+  const first = await withBusiness(t.db, business, (scope) => raiseInboundRecovery(scope, input));
+  expect(first?.context.recovery?.caseFileId).toBeUndefined();
+  expect(first?.jobId).toBeNull();
+  const [card] = await cards(received.conversationId);
+  expect(card).toMatchObject({
+    recovery: {
+      reason: 'database connection refused',
+      originalMessage: 'Can you repair my tap?',
+      customerPartyId: received.partyId,
+      attempts: MAX_ATTEMPTS,
+    },
+  });
+  expect(await withBusiness(t.db, other, (scope) => raiseInboundRecovery(scope, input))).toBeNull();
+  expect(await cards(received.conversationId, other)).toEqual([]);
+  expect(
+    await withBusiness(t.db, other, (scope) =>
+      eraseCommunicationRecoveryDiagnostic(scope, {
+        turnId: received.turnId,
+        by: BY,
+        at,
+      }),
+    ),
+  ).toBe(false);
+  const repeated = await withBusiness(t.db, business, (scope) =>
+    raiseInboundRecovery(scope, {
+      ...input,
+      failureEvidence: 'a different diagnostic',
+      attempts: MAX_ATTEMPTS + 1,
+    }),
+  );
+  expect(repeated?.id).toBe(first?.id);
+  expect((await cards(received.conversationId))[0]?.recovery?.reason).toBe(error.message);
+  await withBusiness(t.db, other, (scope) =>
+    raiseInboundRecovery(scope, {
+      ...input,
+      turnId: other.inboundTurnId,
+      failureEvidence: 'other business connection refused',
+    }),
+  );
+  expect(
+    await withBusiness(t.db, business, (scope) =>
+      eraseCommunicationRecoveryDiagnostic(scope, {
+        turnId: received.turnId,
+        by: BY,
+        at,
+      }),
+    ),
+  ).toBe(true);
+  expect(
+    await withBusiness(t.db, business, (scope) =>
+      eraseCommunicationRecoveryDiagnostic(scope, {
+        turnId: received.turnId,
+        by: BY,
+        at,
+      }),
+    ),
+  ).toBe(false);
+  expect(
+    await t.admin('select recovery_diagnostic from turns where business_id=$1 and id=$2', [
+      business.businessId,
+      received.turnId,
+    ]),
+  ).toEqual([{ recovery_diagnostic: null }]);
+  expect(
+    await t.admin('select recovery_diagnostic from turns where business_id=$1 and id=$2', [
+      other.businessId,
+      other.inboundTurnId,
+    ]),
+  ).toEqual([{ recovery_diagnostic: 'other business connection refused' }]);
+  expect((await cards(received.conversationId))[0]?.recovery?.reason).toBeNull();
+  await withBusiness(t.db, business, (scope) => raiseInboundRecovery(scope, input));
+  expect((await cards(received.conversationId))[0]?.recovery?.reason).toBeNull();
+  const events = await t.admin(
+    'select type, payload from events where business_id=$1 and subject_id=$2 order by seq',
+    [business.businessId, received.turnId],
+  );
+  expect(
+    events.filter((event) => event.type === 'turn.recovery_diagnostic_changed').map((event) => event.payload),
+  ).toEqual([{ retained: true }, { retained: false }]);
+  expect(JSON.stringify(events)).not.toContain(error.message);
+  expect(
+    (
+      await request(resolvePath(card!.id), {
+        resolution: 'cleared',
+        note: 'Simulated disposition after diagnostic erasure.',
+      })
+    ).status,
+  ).toBe(200);
+  expect(await withBusiness(t.db, business, (scope) => raiseInboundRecovery(scope, input))).toMatchObject({
+    id: first!.id,
+    recoveryState: 'resolved',
+  });
+  expect(await cards(received.conversationId)).toEqual([]);
+  expect(
+    await t.admin('select recovery_diagnostic from turns where business_id=$1 and id=$2', [
+      business.businessId,
+      received.turnId,
+    ]),
+  ).toEqual([{ recovery_diagnostic: null }]);
+});
+
+it.each([false, true])(
+  'bounds and sanitizes retained evidence with case present=%s, then erases the sole copy',
+  async (withCase) => {
+    at = T0;
+    const received = await inbound('Are you insured?');
+    if (withCase)
+      await workDeskQueue(t.db, business, {
+        providers,
+        now: () => at,
+        quietMs: 0,
+        desk: {
+          client: new FakeModelClient({
+            router: () =>
+              routerReading({
+                intent: 'general_question',
+                asks: [{ intent: 'general_question', words: 'Are you insured?' }],
+                turnKind: 'question',
+              }),
+            composer: () => composerWrites(''),
+          }),
+        },
+      });
+    const dirty =
+      'database connection refused {"Authorization":"Bearer synthetic-sensitive-value","body":"invented payload"}';
+    await withBusiness(t.db, business, (scope) =>
+      raiseInboundRecovery(scope, {
+        turnId: received.turnId,
+        attempts: MAX_ATTEMPTS,
+        failureCode: 'Error',
+        failureEvidence: dirty,
+        by: BY,
+        at,
+      }),
+    );
+    const visible = (await cards(received.conversationId)).find(
+      (card) => card.recovery?.failureKind === 'inbound_exhausted',
+    )!;
+    expect(visible.recovery?.reason).toBe('[redacted diagnostic]');
+    const stored = await t.admin(
+      'select record from case_files where business_id=$1 and conversation_id=$2',
+      [business.businessId, received.conversationId],
+    );
+    expect(JSON.stringify(stored)).not.toContain(dirty);
+    expect(JSON.stringify(stored)).not.toContain('synthetic-sensitive-value');
+    expect(JSON.stringify(stored)).not.toContain('[redacted diagnostic]');
+    await withBusiness(t.db, business, (scope) =>
+      eraseCommunicationRecoveryDiagnostic(scope, {
+        turnId: received.turnId,
+        by: BY,
+        at,
+      }),
+    );
+    const after = (await cards(received.conversationId)).find((card) => card.id === visible.id)!;
+    expect(after.recovery?.reason).toBeNull();
+    expect(after.recovery?.originalMessage).toBe('Are you insured?');
+    expect(after.recovery?.acknowledgement).toBe('not_recorded');
+  },
+);
+
+it.each([
+  'database connection refused ' + 'retry unavailable '.repeat(1000),
+  'database connection refused password synthetic-value',
+  'database connection refused access_token synthetic-value',
+  'Can you repair my tap?',
+  'database connection refused api_key synthetic-value',
+  'database connection refused Ｂｅａｒｅｒ synthetic-value',
+  'database connection refused token\u200b synthetic-value',
+  'database connection refused https://provider.invalid?token=synthetic-value',
+  'database connection refused sk-syntheticlongcredentialvalue',
+  'database connection refused person@example.invalid',
+  'database connection refused\nraw provider output',
+])('retains only bounded sanitized diagnostics for hostile input %#', async (diagnostic) => {
+  const received = await inbound('Can you repair my tap?');
+  await withBusiness(t.db, business, (scope) =>
+    raiseInboundRecovery(scope, {
+      turnId: received.turnId,
+      attempts: MAX_ATTEMPTS,
+      failureCode: 'Error',
+      failureEvidence: diagnostic,
+      by: BY,
+      at,
+    }),
+  );
+  const reason = (await cards(received.conversationId))[0]!.recovery!.reason!;
+  expect(reason.length).toBeLessThanOrEqual(500);
+  expect(reason).not.toContain('synthetic-value');
+  expect(reason).not.toContain('syntheticlongcredentialvalue');
+  expect(reason).not.toContain('person@example.invalid');
+  expect(reason).not.toContain('raw provider output');
+  if (diagnostic.startsWith('database connection refused retry unavailable'))
+    expect(reason).toMatch(/^database connection refused retry unavailable/);
+  else expect(reason).toBe('[redacted diagnostic]');
+  const [turn] = await t.admin('select recovery_diagnostic from turns where business_id=$1 and id=$2', [
+    business.businessId,
+    received.turnId,
+  ]);
+  expect(turn?.recovery_diagnostic).toBe(reason);
+  const events = await t.admin('select payload from events where business_id=$1 and subject_id=$2', [
+    business.businessId,
+    received.turnId,
+  ]);
+  expect(events.some((event) => JSON.stringify(event.payload).includes(reason))).toBe(false);
 });
 
 it('keeps exhausted new enquiries separate from a closed prior case and a distinct job', async () => {

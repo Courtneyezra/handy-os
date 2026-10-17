@@ -1,7 +1,7 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import type { Actor, HeldException } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import { holdItem, optOutItem, releaseItem } from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
 import {
@@ -12,6 +12,49 @@ import {
   type OpenException,
 } from './exceptions';
 import { BEN } from './guards';
+
+function recoveryDiagnostic(value: string | undefined, originalMessage: string): string | null {
+  if (!value?.trim()) return null;
+  const text = value.slice(0, 4096).normalize('NFKC');
+  if (
+    /[^a-zA-Z0-9 .,()_-]/.test(text) ||
+    /authorization|bearer|basic|password|passwd|pwd|secret|credential|token|api[_ -]?key|private[_ -]?key|cookie|payload|request|response|customer|body|header/i.test(
+      text,
+    ) ||
+    (originalMessage.trim().length > 0 && text.includes(originalMessage.normalize('NFKC'))) ||
+    /\b(?:sk|rk|pk|bt)[_-]|[a-zA-Z0-9_-]{24,}|\d{4,}/i.test(text)
+  )
+    return '[redacted diagnostic]';
+  const bounded = text.length > 500 ? text.slice(0, 500).replace(/\s+\S*$/, '') : text;
+  return bounded.trim();
+}
+
+export async function eraseCommunicationRecoveryDiagnostic(
+  scope: BusinessScope,
+  input: { turnId: string; by: Actor; at?: Date },
+): Promise<boolean> {
+  const changed = await scope.tx
+    .update(schema.turns)
+    .set({ recoveryDiagnostic: null })
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.id, input.turnId),
+        isNotNull(schema.turns.recoveryDiagnostic),
+      ),
+    )
+    .returning({ id: schema.turns.id });
+  if (!changed.length) return false;
+  await appendEvent(scope, {
+    type: 'turn.recovery_diagnostic_changed',
+    actor: input.by,
+    subjectId: input.turnId,
+    payload: { retained: false },
+    idempotencyKey: `turn.recovery_diagnostic_erased:${input.turnId}`,
+    occurredAt: input.at,
+  });
+  return true;
+}
 
 /** Called in the queue's terminal transaction, never by its logging callback. */
 export async function raiseInboundRecovery(
@@ -72,14 +115,30 @@ export async function raiseInboundRecovery(
       ),
     )
     .limit(1);
-  if (prior || !row) return raiseCommunicationRecovery(scope, base);
+  if (prior) return raiseCommunicationRecovery(scope, base);
+  const diagnostic = recoveryDiagnostic(input.failureEvidence, turn.body);
+  if (diagnostic) {
+    await scope.tx
+      .update(schema.turns)
+      .set({ recoveryDiagnostic: diagnostic })
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turn.id)));
+    await appendEvent(scope, {
+      type: 'turn.recovery_diagnostic_changed',
+      actor: input.by,
+      subjectId: turn.id,
+      payload: { retained: true },
+      idempotencyKey: `turn.recovery_diagnostic_recorded:${turn.id}`,
+      occurredAt: input.at,
+    });
+  }
+  if (!row) return raiseCommunicationRecovery(scope, base);
   const stored = (await loadCaseFile(scope, row.id))!;
   const held = holdItem(
     stored.file,
     {
       approver: BEN,
       asked: turn.body || 'Inbound message with no text',
-      reason: `${INBOUND_EXHAUSTED_HOLD} ${input.turnId}: ${input.failureCode}${input.failureEvidence ? `: ${input.failureEvidence}` : ''}`,
+      reason: `${INBOUND_EXHAUSTED_HOLD} ${input.turnId}: ${base.failureCode}`,
       missing: { kind: 'tool', name: 'inbound turn processing' },
       turnId: input.turnId,
       failures: [base.failureCode],
@@ -177,7 +236,10 @@ export async function readCommunicationRecovery(
     originalMessage: incoming?.body ?? null,
     outgoingMessage: source?.direction === 'outbound' ? source.body : null,
     outgoingStatus: source?.direction === 'outbound' ? source.status : null,
-    reason: item?.reason ?? released?.reason ?? null,
+    reason:
+      recovery.failureKind === 'inbound_exhausted'
+        ? (source?.recoveryDiagnostic ?? null)
+        : (item?.reason ?? released?.reason ?? null),
     evidence: [
       ...new Set([
         ...(item?.failures ?? []),

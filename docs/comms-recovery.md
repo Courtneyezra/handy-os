@@ -15,9 +15,10 @@ not change delivery state, resend, notify a person, or change conversation contr
 `raiseInboundRecovery(scope, { turnId, attempts, failureCode, failureEvidence?, by, at? })` is called
 inside the inbound queue's terminal transaction. Card creation must succeed before failure settlement
 commits. The original turn, business/customer/job identity, attempt count and error code remain
-available. Where intake already created a case, its held item also preserves the original error
-message. Errors before a case exists retain the error code and attempts rather than copying free text
-into the exception context or immutable event record.
+available. The source turn retains a bounded sanitized diagnostic in `recovery_diagnostic`, including before a
+case exists. The same storage boundary serves case-backed failures; their held reasons carry only
+the source id and validated error code, so erasing the turn diagnostic removes the sole retained
+diagnostic copy. Recovery context and immutable event payloads contain no diagnostic text.
 
 The public desk enriches cards from existing erasable conversation, turn and case records. It shows
 the request, original message, relevant outgoing words, failure evidence, current role owner,
@@ -51,8 +52,10 @@ request.
 
 ## Rollout and rollback
 
-There is no database migration, new environment variable, external notification or deployment in
-this lane. Existing JSON context gains an additive `recovery` reference; no customer/error words are
+Migration `0042_inbound_recovery_diagnostic.sql` adds one nullable text column to `turns`.
+It has no backfill or live execution in this lane. Apply it before starting the updated worker/API;
+older code tolerates the additive column. There is no new environment variable, external notification
+or deployment in this lane. Existing JSON context gains an additive `recovery` reference; no customer/error words are
 added to immutable events. Existing unresolved case holds project on their next durable save; this
 change does not backfill every historical untouched case.
 
@@ -101,11 +104,24 @@ The recovery card reads the source outbound turn's current stored status on ever
 A later recorded delivery remains factual evidence alongside the original failure kind; it does
 not acknowledge or resolve the recovery. Combined landed integration remains a batch acceptance gate.
 
-## Pending diagnostic storage decision
+## Diagnostic retention and erasure
 
-R2 remains unresolved for failures before a case exists. Neither the turn nor the conversation has
-an appropriate existing diagnostic field; exception context is deliberately restricted to ids and
-state. The smallest proposed additive record change is one nullable bounded diagnostic field on the
-original turn, sanitized before storage, excluded from event payloads, and erased with the turn.
-Implementation awaits the requested storage decision. Existing error-code preservation does not
-satisfy the full failure-evidence requirement.
+R2 and review-1 are addressed by the authorized nullable turn field. Recovery producers retain
+plain diagnostic text up to 500 characters. Structured data, URLs, quoted or multiline dumps,
+credential markers, long opaque tokens, non-ASCII controls and copied original messages are
+conservatively replaced with `[redacted diagnostic]`. This may suppress a harmless structured
+provider error; the error code, attempts and source identity remain available. No diagnostic enters
+an immutable event: `turn.recovery_diagnostic_changed` records only the retained/erased boolean.
+The producer signatures are unchanged for fencing/delivery consumers.
+
+`eraseCommunicationRecoveryDiagnostic(scope, { turnId, by, at? })` clears the nullable field through
+the business-scoped transaction and records its state event. It is the executable erasure seam for
+this field; the compliance package has no general conversation-erasure workflow yet. It does not
+erase the question or dispose of the recovery. Both open and resolved duplicate recovery calls leave
+the first diagnostic unchanged, including after erasure, so retries cannot restore erased evidence.
+Tests exercise real stored field removal, public reads after erasure and isolation of another tenant.
+
+For rollback retain the additive column and compatible reader until retention/erasure completes;
+do not drop retained evidence or restore the old raw held-reason writer. This migration is the first
+0042 on this branch. Parallel fencing/delivery migrations must be rebased and renumbered sequentially
+by their owners after recovery lands; no peer migration was imported or rewritten here.
