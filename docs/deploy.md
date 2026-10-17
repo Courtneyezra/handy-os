@@ -39,13 +39,8 @@ Webhook URLs, with the business id in the path:
 - Resend email events (inbound and outbound status): `https://SITE_ADDRESS/webhooks/resend/HANDY_BUSINESS_ID/inbound-email`
 - The public enquiry form posts to `https://SITE_ADDRESS/v1/forms/HANDY_BUSINESS_ID/enquiry`
 
-Outbound delivery remains distinct from provider acceptance. `sent` means accepted, `delivered`
-requires a provider receipt, and `unknown` means acceptance or settlement could not be established.
-The worker's existing desk pass reconciles up to 50 pending sends older than five minutes into
-owned recovery cards, including when no inbound turn is due. Neither reconciliation nor a stable-key
-retry sends again. A recovery card is owned by the desk role; creation does not mean anyone was
-notified or acknowledged it. Review the original message and provider evidence before deciding
-whether another message is appropriate.
+For delivery states, aged-send reconciliation and operator handling, see
+[communication recovery](comms-recovery.md#delivery-uncertainty-and-reconciliation).
 
 Twilio sends a per-message status callback with opaque intent and channel query parameters; preserve
 the full query string through the proxy, as it is signed. For Resend, subscribe the existing signed

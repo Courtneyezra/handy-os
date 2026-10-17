@@ -152,11 +152,11 @@ whose reminders are suppressed by a live opt-out is on the operator's list from 
 
 A partial pass is safe to retry. Existing links are never requested again and reminder dedupe keys
 prevent a second cadence. Retrying an already linked invoice retries initial delivery with the same
-outbound keys without duplicating a delivered notice. A send interrupted after its pending turn commits
-can stay pending: retrying collection does not recover that send. Preview lists existing links as
-`already_linked`. Both preview and collection reports flag `pendingNotice` for any opening invoice
-with a pending initial notice, reminder or fallback. Ben should check the collection report and the
-gate's pending turns after the run. Paid or void invoices are `nothing_due`. The outbound adapter checks
+outbound keys without another provider attempt. Preview lists existing links as `already_linked`.
+Both preview and collection reports flag `pendingNotice` for pending or unknown initial notices,
+reminders and fallbacks. Ben should check the collection report and the
+[delivery recovery cards](comms-recovery.md#delivery-uncertainty-and-reconciliation) after the run.
+Paid or void invoices are `nothing_due`. The outbound adapter checks
 opt-outs again before each channel and fallback; reminders recheck current opt-outs and payments.
 Tests use fake providers and embedded databases, with at most two workers; no live payment or
 customer message is needed to validate this step.
@@ -173,9 +173,8 @@ be checked during the authorised switch-over dry run:
 - [ ] Record STOP and confirm opening collection, reminders and delayed fallback stay suppressed.
 - [ ] Confirm an invoice without contact channels remains visible to Ben as `undelivered` after
       collection and reminders.
-- [ ] Confirm pending initial, reminder and fallback notices are flagged in both preview and
-      collection reports without redelivery. Such notices can stay pending; Ben must check the
-      collection report and the gate's pending turns after the run.
+- [ ] Confirm pending and unknown initial, reminder and fallback notices are flagged in both preview
+      and collection reports without redelivery; check the collection report and delivery recovery cards.
 - [ ] Confirm Ben sees the opening-invoice controls and unauthorised users cannot invoke collection.
 
 ## Source classification and test provenance

@@ -627,7 +627,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Empty.** No messages yet. The banner and the presets are enough to send the first one.
 - **Loading.** A send is in flight. The bubble shows that it is checking, then that it was sent.
 - **Error.** The send failed for a reason other than a safety check (no signal). The bubble stays in
-  the composer and he can retry. A missed call to her leaves him a plain result, and the missed-call
+  the composer and he can retry. An uncertain delivery asks the desk to check the original message
+  before another attempt; see [communication recovery](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation). A missed call to her leaves him a plain result, and the missed-call
   text to her is one message, not a retry loop.
 - **Expired.** Outside the WhatsApp window, typed messages and quick replies are refused until she
   messages again. No handyman quick reply has an approved Meta template; a closed window does not

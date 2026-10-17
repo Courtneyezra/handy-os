@@ -4,12 +4,8 @@
  * WhatsApp free text only travels inside 24 hours of the customer's last message, so the full notice
  * is tried first. When the gate refuses it because the window is shut and the business has named an
  * approved template, that template goes instead, its variables filled from the notice. When it has
- * not, the same words go by SMS. A WhatsApp that fails, now or when the provider reports it later,
- * goes by SMS in the gate itself: the invoice's senders say so in the registry. The general rule
- * for every other sender is unchanged: their free text does not become SMS.
- *
- * The notice is judged as a whole once every channel planned for it has been tried: when none of them
- * was sent or is still with the provider, the invoice is raised for the operator.
+ * not, the same words go by SMS. Subsequent fallback and obligation-level classification follow
+ * the notice delivery rules in packages/money/README.md; uncertainty never permits a blind resend.
  *
  * A refusal or a failed delivery is the gate's answer and is already on the record. It is not
  * thrown, so the queue does not retry a notice the customer will not receive. A throw is a caller's

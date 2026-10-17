@@ -1181,7 +1181,8 @@ export async function deliveryReported(
 
 /**
  * The status of every recorded send with one of these idempotency keys: how a caller that sent one
- * notice on several channels tells whether any of them reached the person.
+ * notice on several channels classifies the obligation. Retained actual delivery takes precedence
+ * over current-attempt state; acceptance and uncertainty do not prove customer receipt.
  */
 export async function sendStatuses(scope: BusinessScope, keys: readonly string[]): Promise<TurnStatus[]> {
   if (keys.length === 0) return [];
