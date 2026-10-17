@@ -25,7 +25,13 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { listOpenExceptions, refundedOnJob, type OpenException } from '@handy-os/desk';
+import { optOutBarring } from '@handy-os/identity';
+import {
+  listOpenExceptions,
+  readCommunicationRecovery,
+  refundedOnJob,
+  type OpenException,
+} from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
@@ -94,6 +100,17 @@ async function conversationCustomers(
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
 export const storedExceptions: ExceptionSource = async (scope) => {
   const open = await listOpenExceptions(scope);
+  const recoveries = new Map<string, Awaited<ReturnType<typeof readCommunicationRecovery>>>();
+  for (const row of open)
+    if (row.kind === 'held' && row.context.recovery) {
+      const recovery = await readCommunicationRecovery(scope, row);
+      if (
+        recovery &&
+        (await optOutBarring(scope, recovery.customerPartyId, 'service_reply', { respectsEveryOptOut: true }))
+      )
+        recovery.contactStopped = true;
+      recoveries.set(row.key, recovery);
+    }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
   const completionJobIds = open.flatMap((row) =>
@@ -139,30 +156,34 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, [...new Set(handymanIds)])));
     for (const row of rows) names.set(row.id, row.name);
   }
-  return open.flatMap((row) => {
-    const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
-    if (!row.jobId) {
-      const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
-      return customerName === undefined
-        ? []
-        : [toItem(row, null, customerName, [], names, handymen, refunded)];
-    }
-    const record = records.get(row.jobId);
-    return record
-      ? [
-          toItem(
-            row,
-            record.card,
-            record.customerName,
-            trails.get(row.jobId) ?? [],
-            names,
-            handymen,
-            refunded,
-            completion,
-          ),
-        ]
-      : [];
-  });
+  return open
+    .flatMap((row) => {
+      const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
+      if (!row.jobId) {
+        const customerName = row.conversationId ? customers.get(row.conversationId) : undefined;
+        return customerName === undefined
+          ? []
+          : [toItem(row, null, customerName, [], names, handymen, refunded)];
+      }
+      const record = records.get(row.jobId);
+      return record
+        ? [
+            toItem(
+              row,
+              record.card,
+              record.customerName,
+              trails.get(row.jobId) ?? [],
+              names,
+              handymen,
+              refunded,
+              completion,
+            ),
+          ]
+        : [];
+    })
+    .map((item) =>
+      item.kind === 'held' && recoveries.get(item.id) ? { ...item, recovery: recoveries.get(item.id) } : item,
+    );
 };
 
 function toItem(

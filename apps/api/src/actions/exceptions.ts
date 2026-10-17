@@ -28,6 +28,7 @@ import {
   refundAttemptKey,
   refundedOnJob,
   resolveException,
+  resolveCommunicationRecovery,
   type OpenException,
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
@@ -128,6 +129,23 @@ export async function resolveDeskException(
   if (open.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
+  if (open.kind === 'held' && open.context.recovery) {
+    if (resolution !== 'cleared' || !note?.trim()) throw new DeskActionError(400, 'bad_request');
+    const closed = await withBusiness(db, principal, (scope) =>
+      resolveCommunicationRecovery(scope, {
+        row: open,
+        by: partyActor(principal.partyId),
+        note,
+        at: now,
+      }),
+    ).catch((error: unknown) => {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    });
+    if (!closed) throw new DeskActionError(404, 'not_found');
+    return { id: exceptionId, outcome: 'resolved' };
+  }
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'outside_guardrails') {

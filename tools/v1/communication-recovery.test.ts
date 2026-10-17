@@ -1,0 +1,568 @@
+/** D1/W4/W5: real worker, durable records and authenticated public desk; all outcomes simulated. */
+import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import tls from 'node:tls';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { createApp } from '@handy-os/api';
+import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { receiveMessage, sendMessage, setConversationControl, conversationControl } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { API_ROUTES, BUSINESS_HEADER, ExceptionsView, partyActor, systemActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import { createTestDatabase, failure, seedTestBusinesses, type SeededBusiness } from '@handy-os/db/testing';
+import {
+  loadCaseFile,
+  openCaseFileOf,
+  raiseCommunicationRecovery,
+  raiseInboundRecovery,
+  reassignException,
+  releaseItem,
+  saveCaseFile,
+} from '@handy-os/desk';
+import { createStubAuthProvider } from '@handy-os/identity';
+import {
+  DESK_PASS_LEASE_MS,
+  MAX_ATTEMPTS,
+  RETRY_BASE_MS,
+  runDeskQueue,
+  workDeskQueue,
+} from '@handy-os/worker';
+
+const T0 = new Date('2026-10-15T10:00:00Z');
+const BY = systemActor('recovery-test');
+let t: Awaited<ReturnType<typeof createTestDatabase>>;
+let business: SeededBusiness;
+let other: SeededBusiness;
+let at = T0;
+let serial = 901;
+let app: ReturnType<typeof createApp>;
+const providers = createFakeProviders();
+beforeAll(async () => {
+  const blocked = () => {
+    throw new Error('RECOVERY_TEST_EXTERNAL_TRANSPORT_BLOCKED');
+  };
+  vi.stubGlobal('fetch', blocked);
+  vi.spyOn(http, 'request').mockImplementation(blocked);
+  vi.spyOn(http, 'get').mockImplementation(blocked);
+  vi.spyOn(https, 'request').mockImplementation(blocked);
+  vi.spyOn(https, 'get').mockImplementation(blocked);
+  vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(blocked);
+  vi.spyOn(tls, 'connect').mockImplementation(blocked);
+  t = await createTestDatabase();
+  ({ first: business, second: other } = await seedTestBusinesses(t.db));
+  app = createApp({
+    auth: {
+      db: t.db,
+      clerkWebhookSigningSecret: null,
+      now: () => at,
+      provider: createStubAuthProvider({
+        operator: {
+          provider: 'clerk',
+          subject: business.operatorLogin.subject,
+          expiresAt: new Date('2026-10-20T00:00:00Z'),
+        },
+      }),
+    },
+  });
+});
+afterAll(async () => {
+  await t?.close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function inbound(body: string) {
+  const phone = `+447700900${serial++}`;
+  const result = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: phone,
+      to: business.businessPhone,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: () => at },
+  );
+  if (result.outcome !== 'recorded') throw new Error(result.outcome);
+  return { ...result, phone };
+}
+function request(path: string, body?: unknown, inBusiness = business) {
+  return app.request(`https://api.example.invalid${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      authorization: 'Bearer operator',
+      [BUSINESS_HEADER]: inBusiness.businessId,
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+async function cards(conversationId: string, inBusiness = business) {
+  const response = await request(API_ROUTES.deskExceptions.path, undefined, inBusiness);
+  expect(response.status).toBe(200);
+  return ExceptionsView.parse(await response.json()).items.filter(
+    (item) => item.kind === 'held' && item.recovery?.conversationId === conversationId,
+  );
+}
+const resolvePath = (id: string) =>
+  API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(id));
+
+it.each([
+  { id: 'W4', body: 'Are you insured?', failed: false },
+  { id: 'W5', body: 'Can you repair my tap?', failed: true },
+])(
+  '$id preserves final silence, request, evidence and desk ownership, and records an actual disposition',
+  async ({ body, failed }) => {
+    at = T0;
+    const received = await inbound(body);
+    const sentBefore = providers.messaging.sent.length;
+    const client = failed
+      ? new FakeModelClient({
+          router: () => ({ error: 'synthetic provider unavailable' }),
+          specialist: () => ({ error: 'synthetic provider unavailable' }),
+          composer: () => ({ error: 'synthetic provider unavailable' }),
+        })
+      : new FakeModelClient({
+          router: () =>
+            routerReading({
+              intent: 'general_question',
+              asks: [{ intent: 'general_question', words: body }],
+              turnKind: 'question',
+            }),
+          composer: () => composerWrites(''),
+        });
+    await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    const held = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, received.partyId));
+    expect(held?.file.held.length).toBeGreaterThan(0);
+    const before = await cards(received.conversationId);
+    expect(before.length).toBeGreaterThan(0);
+    for (const card of before) {
+      expect(card).toMatchObject({
+        kind: 'held',
+        assignee: 'desk',
+        job: { jobId: held!.jobId },
+        recovery: {
+          failureKind: failed ? 'model_failure' : 'unresolved_hold',
+          customerPartyId: received.partyId,
+          originalMessage: body,
+          notification: 'not_recorded',
+          acknowledgement: 'not_recorded',
+          nextAction: 'inspect_and_answer',
+        },
+      });
+      if (card.kind === 'held' && failed)
+        expect(card.recovery?.evidence.join(' ')).toContain('synthetic provider unavailable');
+    }
+    // Public delivery words and stored turns both prove that a card is not an answer.
+    expect(providers.messaging.sent.slice(sentBefore).map((sent) => sent.body)).toEqual([]);
+    expect(
+      await t.admin(
+        "select body from turns where business_id=$1 and conversation_id=$2 and direction='outbound'",
+        [business.businessId, received.conversationId],
+      ),
+    ).toEqual([]);
+    expect(await cards(received.conversationId, other)).toEqual([]);
+    await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    await withBusiness(t.db, business, async (scope) => {
+      const latest = (await loadCaseFile(scope, held!.file.id))!;
+      await saveCaseFile(scope, latest, { by: BY, now: at });
+    });
+    expect((await cards(received.conversationId)).map((card) => card.id)).toEqual(
+      before.map((card) => card.id),
+    );
+    // Reassigning is ownership, never acknowledgement.
+    const reassign = API_ROUTES.reassignException.path.replace(
+      ':exceptionId',
+      encodeURIComponent(before[0]!.id),
+    );
+    expect((await request(reassign, { to: 'founder' })).status).toBe(200);
+    expect((await cards(received.conversationId))[0]).toMatchObject({
+      assignee: 'founder',
+      recovery: { acknowledgement: 'not_recorded' },
+    });
+    expect(
+      (await request(resolvePath(before[0]!.id), { resolution: 'cleared', note: 'Simulated review' })).status,
+    ).toBe(403);
+    await withBusiness(t.db, business, (scope) =>
+      reassignException(scope, {
+        key: before[0]!.id,
+        to: 'desk',
+        by: partyActor(business.parties.owner),
+        at,
+      }),
+    );
+    expect((await request(resolvePath(before[0]!.id), { resolution: 'cleared' })).status).toBe(400);
+    expect(
+      (await request(resolvePath(before[0]!.id), { resolution: 'sent', note: 'simulated disposition' }))
+        .status,
+    ).toBe(400);
+    const human = partyActor(business.parties.operator);
+    await withBusiness(t.db, business, (scope) =>
+      setConversationControl(scope, {
+        conversationId: received.conversationId,
+        control: 'human',
+        by: human,
+        at,
+      }),
+    );
+    const humanWords = failed
+      ? 'Simulated operator response: please send the postcode so I can arrange the tap repair.'
+      : 'Simulated operator response: our sample insurance policy covers this work.';
+    expect(
+      await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'desk.human_reply',
+          approver: human,
+          toPartyId: received.partyId,
+          body: humanWords,
+          idempotencyKey: `human-recovery:${received.turnId}`,
+        },
+        { providers, now: () => at },
+      ),
+    ).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.slice(sentBefore).map((sent) => sent.body)).toEqual([humanWords]);
+    for (const card of before)
+      expect(
+        (
+          await request(resolvePath(card.id), {
+            resolution: 'cleared',
+            note: 'Simulated operator review: answered through the recorded fake provider; human control retained.',
+          })
+        ).status,
+      ).toBe(200);
+    expect(await cards(received.conversationId)).toEqual([]);
+    const settled = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, held!.file.id)))!;
+    expect(settled.file.held).toEqual([]);
+    expect(
+      settled.file.releases.every((release) => release.words.startsWith('Simulated operator review:')),
+    ).toBe(true);
+    await withBusiness(t.db, business, (scope) => saveCaseFile(scope, settled, { by: BY, now: at }));
+    expect(await cards(received.conversationId)).toEqual([]);
+    expect(
+      await withBusiness(t.db, business, (scope) => conversationControl(scope, received.conversationId)),
+    ).toMatchObject({ control: 'human' });
+    const rows = await t.admin(
+      'select resolved_by, resolution, resolution_note from exceptions where business_id=$1 and conversation_id=$2',
+      [business.businessId, received.conversationId],
+    );
+    expect(rows).toHaveLength(before.length);
+    expect(
+      rows.every(
+        (row) =>
+          row.resolved_by === human &&
+          row.resolution === 'cleared' &&
+          typeof row.resolution_note === 'string',
+      ),
+    ).toBe(true);
+    expect(providers.messaging.sent.slice(sentBefore).map((sent) => sent.body)).toEqual([humanWords]);
+    expect(
+      await t.admin(
+        "select body, approver, status from turns where business_id=$1 and conversation_id=$2 and direction='outbound'",
+        [business.businessId, received.conversationId],
+      ),
+    ).toMatchObject([{ body: humanWords, approver: human, status: 'sent' }]);
+  },
+);
+
+it('D1 exhausted inbound retries produce one visible recovery with the original request and attempt evidence', async () => {
+  at = T0;
+  const received = await inbound('Can you repair my tap?');
+  const desk = {
+    handleTurn: async () => {
+      throw new Error('synthetic persistent fault');
+    },
+    clockPass: async () => {
+      throw new Error('unexpected clock call');
+    },
+  };
+  for (let n = 1; n <= MAX_ATTEMPTS; n++) {
+    await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 });
+    at = new Date(at.getTime() + RETRY_BASE_MS * 2 ** (n - 1));
+  }
+  const visible = await cards(received.conversationId);
+  expect(visible).toHaveLength(1);
+  expect(visible[0]).toMatchObject({
+    kind: 'held',
+    assignee: 'desk',
+    recovery: {
+      failureKind: 'inbound_exhausted',
+      originalMessage: 'Can you repair my tap?',
+      attempts: MAX_ATTEMPTS,
+      reason: expect.stringContaining('synthetic persistent fault'),
+      evidence: ['Error'],
+      nextAction: 'retry_or_take_over',
+      acknowledgement: 'not_recorded',
+    },
+  });
+  await withBusiness(t.db, business, (scope) =>
+    raiseInboundRecovery(scope, {
+      turnId: received.turnId,
+      attempts: MAX_ATTEMPTS,
+      failureCode: 'Error',
+      by: BY,
+      at,
+    }),
+  );
+  expect((await cards(received.conversationId)).map((card) => card.id)).toEqual(
+    visible.map((card) => card.id),
+  );
+  expect(
+    (
+      await request(resolvePath(visible[0]!.id), {
+        resolution: 'cleared',
+        note: 'Simulated human disposition: reviewed failed intake, retained manual ownership.',
+      })
+    ).status,
+  ).toBe(200);
+  await withBusiness(t.db, business, (scope) =>
+    raiseInboundRecovery(scope, {
+      turnId: received.turnId,
+      attempts: MAX_ATTEMPTS,
+      failureCode: 'Error',
+      by: BY,
+      at,
+    }),
+  );
+  expect(await cards(received.conversationId)).toEqual([]);
+  expect(
+    await t.admin(
+      "select body from turns where business_id=$1 and conversation_id=$2 and direction='outbound'",
+      [business.businessId, received.conversationId],
+    ),
+  ).toEqual([]);
+});
+
+it('preserves intentional STOP silence and human-controlled conversations without inventing failure work', async () => {
+  at = T0;
+  const client = new FakeModelClient({});
+  const stop = await inbound('STOP');
+  await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+  expect(await cards(stop.conversationId)).toEqual([]);
+  expect(client.calls).toEqual([]);
+  const received = await inbound('Are you insured?');
+  await withBusiness(t.db, business, (scope) =>
+    setConversationControl(scope, {
+      conversationId: received.conversationId,
+      control: 'human',
+      by: partyActor(business.parties.operator),
+      at,
+    }),
+  );
+  await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+  expect(client.calls).toEqual([]);
+  expect(await cards(received.conversationId)).toEqual([]);
+});
+
+it('shared delivery producer preserves unknown evidence and never sends, acknowledges or reopens disposed work', async () => {
+  at = T0;
+  const received = await inbound('Can you repair my tap?');
+  const outbound = await sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'desk.human_reply',
+      approver: partyActor(business.parties.operator),
+      toPartyId: received.partyId,
+      body: 'Simulated operator question: what is the postcode?',
+      idempotencyKey: `recovery-test:${received.turnId}`,
+    },
+    { providers, now: () => at },
+  );
+  expect(outbound.outcome).toBe('sent');
+  const [turn] = await t.admin<{ id: string }>(
+    "select id from turns where business_id=$1 and conversation_id=$2 and direction='outbound'",
+    [business.businessId, received.conversationId],
+  );
+  const input = {
+    conversationId: received.conversationId,
+    jobId: null,
+    sourceId: `delivery:${turn!.id}`,
+    failureKind: 'delivery_unknown' as const,
+    turnId: turn!.id,
+    by: BY,
+    at,
+  };
+  const count = providers.messaging.sent.length;
+  for (let n = 0; n < 3; n++)
+    await withBusiness(t.db, business, (scope) => raiseCommunicationRecovery(scope, input));
+  const visible = await cards(received.conversationId);
+  expect(visible).toHaveLength(1);
+  expect(visible[0]).toMatchObject({
+    recovery: {
+      failureKind: 'delivery_unknown',
+      originalMessage: 'Can you repair my tap?',
+      outgoingMessage: 'Simulated operator question: what is the postcode?',
+      nextAction: 'reconcile_delivery',
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  });
+  expect(providers.messaging.sent).toHaveLength(count);
+  // A later STOP at the same synthetic time cannot replace the original request on the card.
+  expect(
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: received.phone,
+        to: business.businessPhone,
+        body: 'STOP',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => at },
+    ),
+  ).toMatchObject({ outcome: 'recorded' });
+  expect((await cards(received.conversationId))[0]).toMatchObject({
+    recovery: {
+      originalMessage: 'Can you repair my tap?',
+      contactStopped: true,
+      failureKind: 'delivery_unknown',
+      acknowledgement: 'not_recorded',
+    },
+  });
+  expect(
+    (
+      await request(resolvePath(visible[0]!.id), {
+        resolution: 'cleared',
+        note: 'Simulated operator decision: this message is superseded; no resend authorized.',
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    await withBusiness(t.db, business, (scope) => raiseCommunicationRecovery(scope, input)),
+  ).toMatchObject({ recoveryState: 'resolved' });
+  expect(await cards(received.conversationId)).toEqual([]);
+  expect(providers.messaging.sent).toHaveLength(count);
+  await workDeskQueue(t.db, business, {
+    providers,
+    now: () => at,
+    quietMs: 0,
+    desk: { client: new FakeModelClient({}) },
+  });
+});
+
+it('a later real held-item release closes its projected recovery on the same durable save', async () => {
+  at = T0;
+  const received = await inbound('Are you insured?');
+  const client = new FakeModelClient({
+    router: () =>
+      routerReading({
+        intent: 'general_question',
+        asks: [{ intent: 'general_question', words: 'Are you insured?' }],
+        turnKind: 'question',
+      }),
+    composer: () => composerWrites(''),
+  });
+  await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+  expect((await cards(received.conversationId)).length).toBeGreaterThan(0);
+  await withBusiness(t.db, business, async (scope) => {
+    const stored = (await openCaseFileOf(scope, received.partyId))!;
+    for (const item of [...stored.file.held]) {
+      const released = releaseItem(
+        stored.file,
+        item.id,
+        item.approver,
+        'Simulated operator disposition: this enquiry was withdrawn.',
+        { now: () => at },
+      );
+      expect(released.ok).toBe(true);
+    }
+    await saveCaseFile(scope, stored, { by: partyActor(business.parties.operator), now: at });
+  });
+  expect(await cards(received.conversationId)).toEqual([]);
+  expect(
+    await t.admin('select resolution from exceptions where business_id=$1 and conversation_id=$2', [
+      business.businessId,
+      received.conversationId,
+    ]),
+  ).toMatchObject([{ resolution: 'cleared' }]);
+});
+
+it('does not commit exhausted inbound failure when durable recovery creation fails', async () => {
+  at = T0;
+  const received = await inbound('Can you repair my tap?');
+  const desk = {
+    handleTurn: async () => {
+      throw new Error('synthetic persistent fault');
+    },
+    clockPass: async () => {
+      throw new Error('unexpected clock call');
+    },
+  };
+  for (let n = 1; n < MAX_ATTEMPTS; n++) {
+    await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 });
+    at = new Date(at.getTime() + RETRY_BASE_MS * 2 ** (n - 1));
+  }
+  // Fail the actual recovery INSERT; this synthetic trigger is confined to this in-memory DB.
+  await t.admin(
+    `create function refuse_recovery_test() returns trigger language plpgsql as $$ begin raise exception 'synthetic recovery unavailable'; end $$`,
+  );
+  await t.admin(
+    'create trigger refuse_recovery_test before insert on exceptions for each row execute function refuse_recovery_test()',
+  );
+  try {
+    expect(await failure(runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 }))).toContain(
+      'synthetic recovery unavailable',
+    );
+    const rows = await t.admin(
+      'select o.status, o.attempts from event_outbox o join events e on e.id=o.event_id and e.business_id=o.business_id where o.business_id=$1 and e.subject_id=$2',
+      [business.businessId, received.turnId],
+    );
+    expect(rows).toMatchObject([{ status: 'pending', attempts: MAX_ATTEMPTS - 1 }]);
+    expect(await cards(received.conversationId)).toEqual([]);
+  } finally {
+    await t.admin('drop trigger refuse_recovery_test on exceptions');
+    await t.admin('drop function refuse_recovery_test()');
+  }
+  at = new Date(at.getTime() + DESK_PASS_LEASE_MS + 1);
+  await runDeskQueue(t.db, business, { desk, now: () => at, quietMs: 0 });
+  expect(await cards(received.conversationId)).toHaveLength(1);
+});
+
+it('does not turn a desk disposition into a named approver or landlord-rule decision', async () => {
+  at = T0;
+  const received = await inbound('Are you insured?');
+  const client = new FakeModelClient({
+    router: () =>
+      routerReading({
+        intent: 'general_question',
+        asks: [{ intent: 'general_question', words: 'Are you insured?' }],
+        turnKind: 'question',
+      }),
+    composer: () => composerWrites(''),
+  });
+  await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+  const named = {
+    kind: 'rules' as const,
+    id: business.parties.landlordAgent,
+    then: { kind: 'human' as const, id: business.parties.landlordAgent },
+  };
+  await withBusiness(t.db, business, async (scope) => {
+    const stored = (await openCaseFileOf(scope, received.partyId))!;
+    stored.file.held.forEach((item) => {
+      item.approver = named;
+    });
+    await saveCaseFile(scope, stored, { by: BY, now: at });
+  });
+  const before = await cards(received.conversationId);
+  for (const card of before)
+    expect(
+      (
+        await request(resolvePath(card.id), {
+          resolution: 'cleared',
+          note: 'Simulated operator disposition that cannot satisfy a landlord rule.',
+        })
+      ).status,
+    ).toBe(400);
+  expect(await cards(received.conversationId)).toHaveLength(before.length);
+  const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, received.partyId)))!;
+  expect(stored.file.held.every((item) => item.approver.kind === 'rules')).toBe(true);
+  expect(stored.file.releases).toEqual([]);
+});

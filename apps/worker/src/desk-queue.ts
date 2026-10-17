@@ -19,8 +19,9 @@
  *
  * The queue is one business's: like every query, a pass runs for the business it is given.
  */
-import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
+import { DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { raiseInboundRecovery } from '@handy-os/desk';
 import { and, asc, eq, inArray, lte } from 'drizzle-orm';
 import {
   BurstFailedError,
@@ -116,8 +117,8 @@ export async function runDeskQueue(
       const holder = thrown instanceof BurstFailedError ? thrown.holder : null;
       const attempts = row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
-      await withBusiness(db, context, ({ tx }) =>
-        tx
+      await withBusiness(db, context, async (scope) => {
+        await scope.tx
           .update(eventOutbox)
           .set({
             attempts,
@@ -126,8 +127,17 @@ export async function runDeskQueue(
             // The kind of failure only: an error's message can carry the words of the turn it failed on.
             lastError: error instanceof Error ? error.name : 'Error',
           })
-          .where(mine),
-      );
+          .where(mine);
+        if (gaveUp)
+          await raiseInboundRecovery(scope, {
+            turnId: row.turnId,
+            attempts,
+            failureCode: error instanceof Error ? error.name : 'Error',
+            failureEvidence: error instanceof Error ? error.message : undefined,
+            by: systemActor('desk-recovery'),
+            at: now(),
+          });
+      });
       deps.onError?.(error, { turnId: row.turnId, attempts, gaveUp });
       if (gaveUp)
         await withBusiness(db, context, (scope) => dropBurstOf(scope, row.turnId, holder)).catch(

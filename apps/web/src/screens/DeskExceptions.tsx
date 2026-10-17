@@ -201,6 +201,51 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
+      if (item.recovery)
+        return {
+          happened: (
+            <div className="hs-stack">
+              <p>{wordsOf(item.recovery.failureKind)}.</p>
+              <blockquote>{item.recovery.request}</blockquote>
+              {item.recovery.originalMessage && item.recovery.originalMessage !== item.recovery.request && (
+                <p>Original message: {item.recovery.originalMessage}</p>
+              )}
+              {item.recovery.outgoingMessage && <p>Outgoing message: {item.recovery.outgoingMessage}</p>}
+              {item.recovery.reason && <p>{item.recovery.reason}</p>}
+              {item.recovery.attempts && <p>Attempts: {item.recovery.attempts}</p>}
+              {item.recovery.evidence.map((evidence, index) => (
+                <p key={index}>{evidence}</p>
+              ))}
+              <p>
+                Owner: {item.assignee === 'founder' ? 'Founder' : 'Desk'} (role). Notification not recorded.
+                Human acknowledgement not recorded.
+              </p>
+              <p>Conversation control: {item.recovery.control}.</p>
+              {item.recovery.contactStopped && <p>Customer asked to stop. Keep contact silent.</p>}
+              {item.reviewDueAt && (
+                <p>
+                  Review by{' '}
+                  {new Date(item.reviewDueAt).toLocaleString('en-GB', { timeZone: 'Europe/London' })}.
+                </p>
+              )}
+            </div>
+          ),
+          stopped: 'The request remains unresolved. Creating this card did not answer the customer.',
+          options: item.recovery.contactStopped
+            ? [
+                'Review the request and failure evidence while retaining the opt-out',
+                'Record the actual disposition without contacting the customer',
+              ]
+            : item.recovery.nextAction === 'reconcile_delivery'
+              ? [
+                  'Check provider evidence before deciding what to do; an unknown outcome does not authorize resending',
+                  'Record the actual disposition when settled',
+                ]
+              : [
+                  'Review the original request and evidence, then arrange a human answer',
+                  'Record what you did before closing this card',
+                ],
+        };
       if (item.reason === 'customer_media_review' || item.reason === 'customer_media_review_overdue')
         return {
           happened: (
