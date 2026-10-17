@@ -1254,10 +1254,34 @@ async function noteReport(
   const prior = receipts.find((r) => r.deliveryId === report.deliveryId);
   const channel = correlation?.channel ?? prior?.channel ?? (turn.channel as MessageChannel);
   if (prior && prior.channel !== channel) return { outcome: 'unknown' };
-  // A historical WhatsApp report must never settle the SMS that replaced it.
-  if (prior && (prior.status === 'failed' || prior.status === 'delivered'))
+  // A late delivery receipt is evidence even after an earlier failure. Retain it for the original
+  // attempt without settling the SMS that replaced it; the earlier failure remains on the event record.
+  const correctedFailure = prior?.status === 'failed' && report.status === 'delivered';
+  if (correctedFailure && prior.channel !== turn.channel) {
+    await scope.tx
+      .update(turns)
+      .set({
+        deliveryReceipts: mergeReceipt(receipts, {
+          channel,
+          deliveryId: report.deliveryId,
+          status: 'delivered',
+        }),
+      })
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id)));
+    await appendEvent(scope, {
+      type: 'turn.delivery_receipt_reconciled',
+      actor: systemGate,
+      subjectId: turn.id,
+      payload: { channel, deliveryId: report.deliveryId, status: 'delivered' },
+      idempotencyKey: `turn.delivery_receipt_reconciled:${turn.id}:${channel}:${report.deliveryId}`,
+      channel,
+      occurredAt: now,
+    });
     return { outcome: 'unchanged', turnId: turn.id };
-  if (turn.status === 'delivered' || turn.status === 'failed')
+  }
+  if (prior && (prior.status === 'delivered' || (prior.status === 'failed' && !correctedFailure)))
+    return { outcome: 'unchanged', turnId: turn.id };
+  if (turn.status === 'delivered' || (turn.status === 'failed' && report.status !== 'delivered'))
     return { outcome: 'unchanged', turnId: turn.id };
   if (receipts.some((r) => r.channel === channel && r.deliveryId !== report.deliveryId))
     return { outcome: 'unknown' };

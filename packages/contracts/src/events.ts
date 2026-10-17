@@ -381,6 +381,16 @@ export const EVENT_REGISTRY = {
       reason: z.enum(['provider_outcome_unknown', 'pending_aged']),
     }),
   },
+  /** A historical attempt's later delivery evidence does not settle its replacement attempt. */
+  'turn.delivery_receipt_reconciled': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      channel: z.enum(MESSAGE_CHANNELS),
+      deliveryId: z.string().min(1),
+      status: z.literal('delivered'),
+    }),
+  },
   'turn.sent': {
     subject: 'turns',
     version: 1,

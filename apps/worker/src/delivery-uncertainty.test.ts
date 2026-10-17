@@ -26,7 +26,12 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
+import {
+  listOpenExceptions,
+  openCaseFileOf,
+  readCommunicationRecovery,
+  resolveCommunicationRecovery,
+} from '@handy-os/desk';
 import { workDeskQueue } from './desk-worker';
 
 const T0 = new Date('2026-10-17T10:00:00Z');
@@ -130,9 +135,42 @@ it('D2: acceptance plus lost settlement becomes one owned unknown, and stable re
   expect(recovery).toHaveLength(1);
   expect(recovery[0]).toMatchObject({ assignee: 'desk', conversationId: inbound.conversationId });
   expect(recovery[0]!.context).toMatchObject({
-    sourceId: `delivery:${pending.turnId}`,
-    failureKind: 'delivery_unknown',
+    recovery: {
+      sourceId: `delivery:${pending.turnId}`,
+      failureKind: 'delivery_unknown',
+      nextAction: 'reconcile_delivery',
+    },
+    reviewDueAt: expect.any(String),
   });
+  const card = recovery[0]!;
+  if (card.kind !== 'held') throw new Error('expected recovery card');
+  const view = await withBusiness(t.db, businesses.first, (scope) => readCommunicationRecovery(scope, card));
+  expect(view).toMatchObject({
+    customerPartyId: inbound.partyId,
+    conversationId: inbound.conversationId,
+    originalMessage: 'Can you repair my leaking kitchen tap?',
+    outgoingMessage: message.body,
+    outgoingStatus: 'unknown',
+    notification: 'not_recorded',
+    acknowledgement: 'not_recorded',
+    nextAction: 'reconcile_delivery',
+  });
+  expect(
+    await withBusiness(t.db, businesses.first, (scope) =>
+      resolveCommunicationRecovery(scope, {
+        row: card,
+        by: partyActor(businesses.first.parties.operator),
+        at: aged,
+        note: 'Synthetic operator review: delivery remains uncertain; no resend authorized.',
+      }),
+    ),
+  ).toBe(true);
+  expect(await cards(inbound.conversationId)).toEqual([]);
+  expect(await sendMessage(t.db, businesses.first, message, { providers, now: () => aged })).toMatchObject({
+    outcome: 'unknown',
+    duplicate: true,
+  });
+  expect(providers.messaging.sent).toHaveLength(1);
 });
 
 it('D3: response loss after fake acceptance is unknown and never triggers invoice SMS fallback', async () => {
@@ -154,11 +192,14 @@ it('D3: response loss after fake acceptance is unknown and never triggers invoic
   expect(providers.messaging.sent.map((sent) => sent.channel)).toEqual(['whatsapp']);
   const recovery = await cards(inbound.conversationId);
   expect(recovery).toHaveLength(1);
-  expect(recovery[0]).toMatchObject({ assignee: 'desk', context: { recovery: { failureKind: 'delivery_unknown', nextAction: 'reconcile_delivery' } } });
+  expect(recovery[0]).toMatchObject({
+    assignee: 'desk',
+    context: { recovery: { failureKind: 'delivery_unknown', nextAction: 'reconcile_delivery' } },
+  });
 });
 
 it('a signed correlated receipt recovers unknown acceptance; accepted remains distinct from delivered', async () => {
-  const { message } = await customer();
+  const { message, inbound } = await customer();
   const providers = createFakeProviders('correlation');
   const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
   providers.messaging.sendWhatsApp = async (wire) => {
@@ -187,6 +228,15 @@ it('a signed correlated receipt recovers unknown acceptance; accepted remains di
     await deliveryReported(t.db, businesses.first, { ...report, status: 'delivered' }, { providers }),
   ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
   expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
+  const [card] = await cards(inbound.conversationId);
+  if (card?.kind !== 'held') throw new Error('expected recovery still awaiting human disposition');
+  expect(
+    await withBusiness(t.db, businesses.first, (scope) => readCommunicationRecovery(scope, card)),
+  ).toMatchObject({
+    outgoingStatus: 'delivered',
+    notification: 'not_recorded',
+    acknowledgement: 'not_recorded',
+  });
   expect(providers.messaging.sent).toHaveLength(1);
 });
 
@@ -223,6 +273,11 @@ it('preserves the original receipt through uncertain SMS fallback; old callbacks
       { providers },
     ),
   ).toEqual({ outcome: 'unchanged', turnId: sent.turnId });
+  expect(await turn(sent.turnId)).toMatchObject({
+    status: 'unknown',
+    channel: 'sms',
+    delivery_receipts: [{ channel: 'whatsapp', deliveryId: originalId, status: 'delivered' }],
+  });
   const smsId = providers.messaging.sent[1]!.id;
   expect(
     await deliveryReported(
@@ -235,7 +290,7 @@ it('preserves the original receipt through uncertain SMS fallback; old callbacks
   expect(await turn(sent.turnId)).toMatchObject({
     status: 'delivered',
     delivery_receipts: [
-      { channel: 'whatsapp', deliveryId: originalId, status: 'failed' },
+      { channel: 'whatsapp', deliveryId: originalId, status: 'delivered' },
       { channel: 'sms', deliveryId: smsId, status: 'delivered' },
     ],
   });
@@ -263,6 +318,28 @@ it('a delivery callback before local settlement cannot be downgraded to accepted
   const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
   expect(sent.outcome).toBe('sent');
   if (!('turnId' in sent)) throw new Error('missing intent');
+  expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
+  expect(providers.messaging.sent).toHaveLength(1);
+});
+
+it('retains actual delivery evidence that arrives after an earlier confirmed non-delivery report', async () => {
+  const { message } = await customer();
+  message.channel = 'sms';
+  const providers = createFakeProviders('corrected-receipt');
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (sent.outcome !== 'sent') throw new Error('expected accepted SMS');
+  const receipt = { deliveryId: sent.deliveryId!, status: 'failed' as const };
+  expect(await deliveryReported(t.db, businesses.first, receipt, { providers })).toMatchObject({
+    outcome: 'failed',
+  });
+  expect(await turn(sent.turnId)).toMatchObject({ status: 'failed' });
+  expect(
+    await deliveryReported(t.db, businesses.first, { ...receipt, status: 'delivered' }, { providers }),
+  ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
+  expect(await deliveryReported(t.db, businesses.first, receipt, { providers })).toEqual({
+    outcome: 'unchanged',
+    turnId: sent.turnId,
+  });
   expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
   expect(providers.messaging.sent).toHaveLength(1);
 });
@@ -363,7 +440,11 @@ it('W2: the real idle worker pass recovers accepted sends whose failed settlemen
   expect(await turn(outbound!.id)).toMatchObject({ status: 'unknown' });
   const recovery = await cards(inbound.conversationId, business);
   expect(
-    recovery.some((card) => (card.context as { recovery?: { failureKind?: string } }).recovery?.failureKind === 'delivery_unknown'),
+    recovery.some(
+      (card) =>
+        (card.context as { recovery?: { failureKind?: string } }).recovery?.failureKind ===
+        'delivery_unknown',
+    ),
   ).toBe(true);
   expect(providers.messaging.sent).toHaveLength(1);
 });
