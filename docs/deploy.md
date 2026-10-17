@@ -111,6 +111,27 @@ Each command exits 0 only when the body says ready.
 
 `up -d` with a new image stops the old worker with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Compose waits up to `stop_grace_period` (5 minutes) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send.
 
+Queue settlement requires a pending row, the current claim and an unexpired lease. General jobs use
+their monotonically increasing claim attempt; inbound outbox rows use `claim_token`, independently
+of their failure count. A late worker cannot settle, retry, release or exhaust a successor's work,
+and summaries and terminal diagnostics count only accepted settlements. Burst completion/release
+also checks its holder and lease; the case-file revision still protects concurrent saves. Stable
+business-action and send keys are unchanged. These ownership checks do not replace input freshness
+or the gate's current contact authority.
+
+The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
+existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before
+starting patched consumers: old binaries still make unconditional updates, so mixed worker versions
+cannot provide claim fencing. No new environment setting is required. Leases remain five minutes,
+with no automatic renewal or cancellation of an already running handler; an expired unstarted batch
+row is skipped. A slow attempt may be replayed, retaining its existing business idempotency key.
+
+General dead handlers receive a business scope in the transaction that owns and settles the claim.
+They must use that scope for durable recovery and must not open another transaction or perform
+transport. Failed recovery rolls back the terminal settlement, leaving the lease reclaimable.
+Inbound `onExhausted` has the same scoped contract. The terminal queue transition and durable
+recovery commit together; malformed burst cleanup is isolated in a savepoint and reported.
+
 ## Rollback
 
 Migrations do not run backwards. Rolling back is the previous image, not a database restore.
@@ -121,6 +142,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-bu
 ```
 
 `--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
+
+For a rollback across the claim-fencing release, stop patched consumers before starting old ones.
+Leave the nullable claim column in place; no data rollback or lease/token reset is needed. Older
+workers lose the fencing guarantee, so do not run them alongside patched workers.
 
 Production injects the validated `OBJECT_STORAGE_*` configuration into the shared money package object store for job files, inbound customer photos and videos, invoice documents and call recordings. See [object-storage.md](object-storage.md) for inbound media import and review behavior. The `FILE_STORE_*` variables in [object-storage.md](object-storage.md) configure local or standalone app wiring; the production entry point uses the variables above. Configure bucket CORS to allow the web origin to PUT and GET, including the signed upload headers described in that guide.
 

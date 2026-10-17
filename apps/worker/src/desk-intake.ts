@@ -83,6 +83,7 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { LostQueueClaimError, type ClaimGuard } from './claim';
 
 const { documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
 
@@ -125,6 +126,13 @@ export type IntakeOutcome =
   | { outcome: 'waiting'; until: Date };
 
 export interface IntakeDeps {
+  /** Supplied by the queue; checked in the transaction that commits a case or releases a burst. */
+  claim?: ClaimGuard;
+  /** Bind authoritative services to both queue ownership and the prepared input boundary. */
+  deskForClaim?: (
+    claim: ClaimGuard,
+    burst: { held: StoredCaseFile; turnIds: string[]; holder: string },
+  ) => DeskLike;
   /** The desk of this business: its gate sends for this business and no other (./desk-worker.ts). */
   desk: DeskLike;
   callTurn?: (turnId: string) => Promise<IntakeOutcome | null>;
@@ -172,7 +180,10 @@ export async function handleInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
-  await withBusiness(db, context, (scope) => resetEndedContact(scope, turnId, now()));
+  await withBusiness(db, context, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
+    await resetEndedContact(scope, turnId, now());
+  });
   const call = await deps.callTurn?.(turnId);
   if (call) return call;
   if (deps.media) {
@@ -202,11 +213,15 @@ export async function handleInboundTurn(
     });
     for (const id of turnIds) await storeCustomerTurnMedia(db, context, id, deps.media);
   }
-  const routed = await withBusiness(db, context, (scope) => routeOrHold(scope, turnId, now(), quietMs));
+  const routed = await withBusiness(db, context, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
+    return routeOrHold(scope, turnId, now(), quietMs);
+  });
   if (routed) return routed;
-  const prepared = await withBusiness(db, context, (scope) =>
-    prepare(scope, turnId, now(), quietMs, deps.media),
-  );
+  const prepared = await withBusiness(db, context, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
+    return prepare(scope, turnId, now(), quietMs, deps.media);
+  });
   if (!prepared.go) return prepared.outcome;
 
   const { held, turnIds, holder, route } = prepared;
@@ -221,7 +236,11 @@ export async function handleInboundTurn(
         if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
         return turn;
       });
-      read = await deps.desk.handleTurn(file, customerTurnOf(burst), {
+      const desk =
+        deps.claim && deps.deskForClaim
+          ? deps.deskForClaim(deps.claim, { held, turnIds, holder })
+          : deps.desk;
+      read = await desk.handleTurn(file, customerTurnOf(burst), {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
       });
@@ -233,9 +252,11 @@ export async function handleInboundTurn(
       }
       file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
       const runId = read?.runId;
-      await withBusiness(db, context, (scope) =>
-        saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() }),
-      );
+      await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
+        await assertBurstCurrent(scope, held.partyId, holder, now());
+        await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
+      });
       if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
       return { outcome: 'routed', caseFileId: file.id, turnIds, contractorPartyId: route.to };
     }
@@ -246,11 +267,25 @@ export async function handleInboundTurn(
     }
     file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
     await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
+      await assertBurstCurrent(scope, held.partyId, holder, now());
       const saved = await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: result.runId, now: now() });
       await noteScopingBegun(scope, saved, DESK_INTAKE);
     });
   } catch (error) {
-    await letGo(db, context, held.partyId, holder).catch(() => undefined);
+    // Currentness is checked by the scoped services, separately from queue ownership. A correction
+    // regroups unread input; it is not a failed attempt and must not keep replaying the old burst.
+    if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') {
+      await withBusiness(db, context, async (scope) => {
+        await deps.claim?.assertCurrent(scope);
+        await assertBurstCurrent(scope, held.partyId, holder, now());
+        const current = (await openCaseFileOf(scope, held.partyId))!;
+        current.file.waits = (current.file.waits ?? []).filter((wait) => wait.holder !== holder);
+        await saveCaseFile(scope, current, { by: DESK_INTAKE, now: now() });
+      });
+      return { outcome: 'waiting', until: now() };
+    }
+    await letGo(db, context, held.partyId, holder, now(), deps.claim).catch(() => undefined);
     throw new BurstFailedError(holder, error);
   }
   // A burst taken over from a pass that died may not hold the turn that was handed over: that one is next.
@@ -258,12 +293,33 @@ export async function handleInboundTurn(
   return { outcome: 'handled', caseFileId: file.id, turnIds, result };
 }
 
+async function assertBurstCurrent(
+  scope: BusinessScope,
+  partyId: string,
+  holder: string,
+  at: Date,
+): Promise<void> {
+  const stored = await openCaseFileOf(scope, partyId);
+  const wait = stored?.file.waits?.find((w) => w.holder === holder);
+  if (!wait?.handedAt || Date.parse(wait.handedAt) + DESK_PASS_LEASE_MS <= at.getTime())
+    throw new LostQueueClaimError();
+}
+
 /** A pass that failed lets its burst go, so the next attempt need not wait out the lease. Only what the first save kept is touched. */
-async function letGo(db: Database, context: BusinessContext, partyId: string, holder: string): Promise<void> {
+async function letGo(
+  db: Database,
+  context: BusinessContext,
+  partyId: string,
+  holder: string,
+  at: Date,
+  claim?: ClaimGuard,
+): Promise<void> {
   await withBusiness(db, context, async (scope) => {
+    await claim?.assertCurrent(scope);
     const held = await openCaseFileOf(scope, partyId);
     const wait = held?.file.waits?.find((w) => w.holder === holder);
-    if (!held || !wait) return;
+    if (!held || !wait || !wait.handedAt || Date.parse(wait.handedAt) + DESK_PASS_LEASE_MS <= at.getTime())
+      return;
     wait.handedAt = null;
     await saveCaseFile(scope, held, { by: DESK_INTAKE });
   });
