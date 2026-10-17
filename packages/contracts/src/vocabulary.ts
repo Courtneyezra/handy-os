@@ -151,9 +151,10 @@ export type TurnDirection = (typeof TURN_DIRECTIONS)[number];
 /**
  * Where a turn has got to. An inbound turn is `received` and stays so. An outbound turn is written
  * `pending` by the outbound gate before any provider is asked, then `sent` when one accepts it,
- * `delivered` when the provider says it arrived, or `failed` when no channel carried it.
+ * `delivered` when the provider says it arrived, `failed` on confirmed rejection/non-delivery,
+ * or `unknown` when acceptance cannot be established. Unknown never permits automatic replay.
  */
-export const TURN_STATUSES = ['received', 'pending', 'sent', 'delivered', 'failed'] as const;
+export const TURN_STATUSES = ['received', 'pending', 'sent', 'delivered', 'failed', 'unknown'] as const;
 export type TurnStatus = (typeof TURN_STATUSES)[number];
 
 /** The channels the business holds an address of its own on: a number or a mailbox it sends from and is reached at. */

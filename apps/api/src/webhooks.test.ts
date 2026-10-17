@@ -116,6 +116,54 @@ const turnsFrom = (phone: string) =>
   );
 
 describe('the Twilio message webhook', () => {
+  it('uses signed intent correlation to recover a lost response without inventing delivery', async () => {
+    const phone = mobile();
+    await twilio('messages', whatsappFields(phone));
+    const [party] = await t.admin<{ party_id: string }>(
+      `select party_id from party_identifiers where business_id = $1 and value = $2`,
+      [seeded.first.businessId, phone],
+    );
+    const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+    let sent;
+    try {
+      providers.messaging.sendWhatsApp = async (wire) => {
+        await accept(wire);
+        throw new Error('synthetic acknowledgement lost');
+      };
+      sent = await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'desk.human_reply',
+          approver: partyActor(seeded.first.parties.operator),
+          toPartyId: party!.party_id,
+          body: 'What is the postcode?',
+          idempotencyKey: `synthetic:${randomUUID()}`,
+        },
+        { providers, now: () => NOW },
+      );
+    } finally {
+      providers.messaging.sendWhatsApp = accept;
+    }
+    if (sent.outcome !== 'unknown') throw new Error('expected uncertain acknowledgement');
+    const accepted = providers.messaging.sent.filter((wire) => wire.to === phone)[0]!;
+    const fields = { MessageSid: accepted.id, MessageStatus: 'sent' };
+    const search = `?turnId=${sent.turnId}&channel=whatsapp`;
+    expect((await twilio('message-status', fields, { search, token: null })).status).toBe(403);
+    expect((await twilio('message-status', fields, { search })).status).toBe(204);
+    expect((await t.admin(`select status, delivery_id from turns where id = $1`, [sent.turnId]))[0]).toEqual({
+      status: 'sent',
+      delivery_id: accepted.id,
+    });
+    expect(
+      (await twilio('message-status', { ...fields, MessageStatus: 'delivered' }, { search })).status,
+    ).toBe(204);
+    expect((await t.admin(`select status from turns where id = $1`, [sent.turnId]))[0]).toEqual({
+      status: 'delivered',
+    });
+    expect(providers.messaging.sent.filter((wire) => wire.to === phone)).toHaveLength(1);
+  });
+
   it('a signed WhatsApp becomes a turn in the business the URL names, and Twilio is told to say nothing back', async () => {
     const phone = mobile();
     const response = await twilio('messages', whatsappFields(phone));
@@ -451,6 +499,55 @@ describe('the Resend inbound email webhook', () => {
   const emailTurns = (emailId: string) =>
     t.admin(`select business_id, channel from turns where delivery_id = $1`, [emailId]);
 
+  it('reconciles a lost email acknowledgement from signed tags, with acceptance separate from delivery', async () => {
+    const { email, event } = received();
+    await resend(event);
+    const [party] = await t.admin<{ party_id: string }>(
+      `select party_id from party_identifiers where business_id = $1 and value = $2`,
+      [seeded.first.businessId, email.from],
+    );
+    const accept = providers.email.sendEmail.bind(providers.email);
+    let sent;
+    try {
+      providers.email.sendEmail = async (wire) => {
+        await accept(wire);
+        throw new Error('synthetic email acknowledgement lost');
+      };
+      sent = await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'desk.human_reply',
+          approver: partyActor(seeded.first.parties.operator),
+          toPartyId: party!.party_id,
+          channel: 'email',
+          body: 'What is the postcode?',
+          idempotencyKey: `synthetic-email:${randomUUID()}`,
+        },
+        { providers, now: () => NOW },
+      );
+    } finally {
+      providers.email.sendEmail = accept;
+    }
+    if (sent.outcome !== 'unknown') throw new Error('expected uncertain acknowledgement');
+    const accepted = providers.email.sent.filter((wire) => wire.to === email.from)[0]!;
+    const receipt = {
+      type: 'email.sent',
+      data: { email_id: accepted.id, tags: { handy_turn_id: sent.turnId } },
+    };
+    expect((await resend(receipt, { secret: null })).status).toBe(403);
+    expect((await resend(receipt)).status).toBe(200);
+    expect((await t.admin(`select status, delivery_id from turns where id = $1`, [sent.turnId]))[0]).toEqual({
+      status: 'sent',
+      delivery_id: accepted.id,
+    });
+    expect((await resend({ ...receipt, type: 'email.delivered' })).status).toBe(200);
+    expect((await t.admin(`select status from turns where id = $1`, [sent.turnId]))[0]).toEqual({
+      status: 'delivered',
+    });
+    expect(providers.email.sent.filter((wire) => wire.to === email.from)).toHaveLength(1);
+  });
+
   it('a signed email.received is read back from the provider and becomes a turn', async () => {
     const { email, event } = received();
     const response = await resend(event);
@@ -500,7 +597,7 @@ describe('the Resend inbound email webhook', () => {
   });
 
   it('acknowledges other events and automated mail without a turn, and refuses mail for another mailbox', async () => {
-    expect(await (await resend({ type: 'email.delivered', data: {} })).json()).toEqual({
+    expect(await (await resend({ type: 'email.opened', data: {} })).json()).toEqual({
       ok: true,
       ignored: 'event_type',
     });

@@ -373,6 +373,14 @@ export const EVENT_REGISTRY = {
     }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
+  'turn.send_unknown': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      channel: z.enum(MESSAGE_CHANNELS),
+      reason: z.enum(['provider_outcome_unknown', 'pending_aged']),
+    }),
+  },
   'turn.sent': {
     subject: 'turns',
     version: 1,

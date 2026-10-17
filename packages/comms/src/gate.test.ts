@@ -958,8 +958,11 @@ describe('what the provider reports afterwards', () => {
       whatsappFailure: 'not_on_whatsapp',
     });
     expect(wires(sent.phone)).toEqual(['whatsapp', 'sms']);
-    // The provider reporting the same failure again finds the WhatsApp id superseded.
-    expect(await report(sent.deliveryId, 'failed', 63024)).toEqual({ outcome: 'unknown' });
+    // The retained original receipt makes a repeated failure an unchanged historical report.
+    expect(await report(sent.deliveryId, 'failed', 63024)).toEqual({
+      outcome: 'unchanged',
+      turnId: sent.turnId,
+    });
     expect(wires(sent.phone)).toEqual(['whatsapp', 'sms']);
     const [turn] = await t.admin(`select channel, status from turns where id = $1`, [sent.turnId]);
     expect(turn).toEqual({ channel: 'sms', status: 'sent' });

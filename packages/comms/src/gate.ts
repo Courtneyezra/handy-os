@@ -32,10 +32,10 @@ import { withoutDashPunctuation } from '@handy-os/desk';
  * transfer locks through provider IO so ownership cannot change between authorization and send;
  * other delivery releases its authorization transaction before IO to keep pending-notice reads
  * available. A refusal is an event too. A send retried with the same idempotency key is answered from
- * the record and never sent twice: the answer carries the words that went and the fixed lines they
+ * the local record without another provider attempt: the answer carries the words that went and the fixed lines they
  * carried, which are kept on the turn, so a caller that died before it recorded the send records
  * what went. The one gap this leaves is a process that dies between the provider's answer and the
- * second write: the turn stays `pending`, which a later sweep can find.
+ * second write: the turn stays `pending`, which the worker reconciles to an owned unknown outcome.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -65,8 +65,8 @@ import {
   optOutBarring,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseMessageUnsent } from '@handy-os/desk';
-import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   conversationOf,
   conversationControl,
@@ -157,7 +157,7 @@ export interface OutboundMessage {
    * the words themselves.
    */
   lines?: SendLine[];
-  /** The same for the same send however often it is retried: it is sent once. */
+  /** The same for the same send however often retried: local retries never re-enter transport. */
   idempotencyKey: string;
   /** The agent run that produced it. Required of an agent sender, which is refused without one. */
   runId?: string;
@@ -173,6 +173,8 @@ export interface SendAttempt {
   /** The provider's error code, when it gave one. */
   code?: number | null;
   error?: string;
+  /** A transport error does not prove rejection or permit fallback. */
+  unknown?: boolean;
 }
 
 export type SendResult =
@@ -212,7 +214,8 @@ export type SendResult =
       duplicate?: true;
     }
   /** A retry that arrived while the first attempt was still with the provider. */
-  | { outcome: 'pending'; turnId: string; duplicate: true };
+  | { outcome: 'pending'; turnId: string; duplicate: true }
+  | { outcome: 'unknown'; turnId: string; attempts: SendAttempt[]; duplicate?: true };
 
 export interface GateDeps {
   providers: Providers;
@@ -221,6 +224,7 @@ export interface GateDeps {
 
 /** Everything the wire needs, decided and recorded. */
 interface Plan {
+  businessId: string;
   turnId: string;
   partyId: string;
   /** The first channel to try. */
@@ -261,7 +265,7 @@ const refusedKey = (key: string) => `send.refused:${key}`;
  * Send a message to a party, or refuse it with the reason. Never throws for a refusal or a failed
  * delivery: the outcome is the return value, and it is already on the event record. It throws only
  * for a caller's mistake (no idempotency key, a party the business does not hold) or a database
- * that could not be reached, and then nothing was sent.
+ * that could not be reached. An error after provider IO does not establish whether it was accepted.
  */
 export async function sendMessage(
   db: Database,
@@ -273,7 +277,7 @@ export async function sendMessage(
   const decision = await withBusiness(db, context, (scope) => decide(scope, message, now));
   if (!decision.go) return decision.result;
   const delivery = await guardedDelivery(db, context, decision.plan, deps.providers);
-  return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery));
+  return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
 }
 
 // ---------------------------------------------------------------- deciding
@@ -527,6 +531,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
     channel,
     partyIdentifierId: target.identifierId,
     status: 'pending',
+    sendPendingAt: now,
     subject,
     body,
     lines: lines.data,
@@ -559,6 +564,7 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   return {
     go: true,
     plan: {
+      businessId: scope.businessId,
       turnId,
       partyId: message.toPartyId,
       channel,
@@ -609,6 +615,8 @@ async function priorResult(scope: BusinessScope, key: string): Promise<SendResul
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, prior.subjectId)));
   if (!turn)
     throw new Error(`the turn of send ${JSON.stringify(key)} is on the event record and not in the table`);
+  if (turn.status === 'unknown')
+    return { outcome: 'unknown', turnId: prior.subjectId, attempts: [], duplicate: true };
   if (turn.status === 'pending') return { outcome: 'pending', turnId: prior.subjectId, duplicate: true };
   if (turn.status === 'failed')
     return { outcome: 'failed', turnId: prior.subjectId, attempts: [], duplicate: true };
@@ -706,6 +714,7 @@ async function attempt(channel: MessageChannel, send: () => Promise<{ id: string
     return {
       channel,
       ok: false,
+      unknown: !(error instanceof ProviderSendError) || error.outcome === 'unknown',
       code: error instanceof ProviderSendError ? error.code : null,
       error: error instanceof Error ? error.message : String(error),
     };
@@ -825,11 +834,15 @@ async function guardedDelivery(
 /** Ask the providers, in the order the plan allows. The only code in the system that does. */
 async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   const sms = (from: string) =>
-    attempt('sms', () => providers.messaging.sendSms({ from, to: plan.to, body: smsBody(plan.body) }));
+    attempt('sms', () =>
+      providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
+    );
 
   if (plan.channel === 'email') {
     const tried = await attempt('email', () =>
       providers.email.sendEmail({
+        turnId: plan.turnId,
+        idempotencyKey: `handy:${plan.businessId}:${plan.turnId}:email`,
         from: plan.from.email!,
         to: plan.to,
         subject: plan.subject ?? '',
@@ -850,6 +863,7 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   }
   const whatsapp = await attempt('whatsapp', () =>
     providers.messaging.sendWhatsApp({
+      turnId: plan.turnId,
       from: plan.from.whatsapp!,
       to: plan.to,
       body: plan.body,
@@ -858,7 +872,12 @@ async function deliver(plan: Plan, providers: Providers): Promise<Delivery> {
   );
   if (whatsapp.ok) return { attempts: [whatsapp], sent: sentBy(whatsapp) };
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
-  if (plan.postCallFollowup || !fallsBackToSms(whatsappFailure, plan.entry) || !plan.from.sms)
+  if (
+    whatsapp.unknown ||
+    plan.postCallFollowup ||
+    !fallsBackToSms(whatsappFailure, plan.entry) ||
+    !plan.from.sms
+  )
     return { attempts: [whatsapp], sent: null, whatsappFailure };
   const fallback = await sms(plan.from.sms);
   return { attempts: [whatsapp, fallback], sent: sentBy(fallback), whatsappFailure };
@@ -895,7 +914,115 @@ async function noteUndelivered(
 const codesOf = (attempts: SendAttempt[]): number[] =>
   attempts.flatMap((a) => (!a.ok && typeof a.code === 'number' ? [a.code] : []));
 
-async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Promise<SendResult> {
+type Receipt = (typeof turns.$inferSelect)['deliveryReceipts'][number];
+
+function receiptsOf(turn: typeof turns.$inferSelect): Receipt[] {
+  const receipts = [...turn.deliveryReceipts];
+  if (
+    turn.deliveryId &&
+    !receipts.some((r) => r.deliveryId === turn.deliveryId) &&
+    ['whatsapp', 'sms', 'email'].includes(turn.channel)
+  ) {
+    receipts.push({
+      channel: turn.channel as MessageChannel,
+      deliveryId: turn.deliveryId,
+      status: turn.status === 'delivered' ? 'delivered' : turn.status === 'failed' ? 'failed' : 'accepted',
+    });
+  }
+  return receipts;
+}
+
+function mergeReceipt(receipts: Receipt[], receipt: Receipt): Receipt[] {
+  const prior = receipts.find((r) => r.channel === receipt.channel && r.deliveryId === receipt.deliveryId);
+  if (!prior) return [...receipts, receipt];
+  const status =
+    prior.status === 'delivered' || receipt.status === 'delivered'
+      ? 'delivered'
+      : prior.status === 'failed' || receipt.status === 'failed'
+        ? 'failed'
+        : 'accepted';
+  return receipts.map((r) => (r === prior ? { ...r, status } : r));
+}
+
+async function unknownSend(
+  scope: BusinessScope,
+  turn: typeof turns.$inferSelect,
+  channel: MessageChannel,
+  reason: 'provider_outcome_unknown' | 'pending_aged',
+  by: Actor,
+  at: Date,
+) {
+  await scope.tx
+    .update(turns)
+    .set({
+      status: 'unknown',
+      sendPendingAt: null,
+      channel,
+      deliveryId: null,
+      deliveryReceipts: receiptsOf(turn),
+    })
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id)));
+  await appendEvent(scope, {
+    type: 'turn.send_unknown',
+    actor: by,
+    subjectId: turn.id,
+    payload: { channel, reason },
+    idempotencyKey: `turn.send_unknown:${turn.id}:${channel}`,
+    occurredAt: at,
+    channel,
+    ...(turn.jobId ? { jobId: turn.jobId } : {}),
+  });
+  await raiseCommunicationRecovery(scope, {
+    conversationId: turn.conversationId,
+    jobId: turn.jobId,
+    sourceId: `delivery:${turn.id}`,
+    failureKind: 'delivery_unknown',
+    turnId: turn.id,
+    by,
+    at,
+  });
+}
+
+/** Five minutes exceeds the adapters' 15-second timeout. Age is uncertainty, never failure. */
+export const PENDING_SEND_MAX_AGE_MS = 5 * 60 * 1000;
+
+/** Bounded reconciliation on the existing worker pass; no provider IO and no resend. */
+export async function reconcilePendingSends(
+  db: Database,
+  context: BusinessContext,
+  now: Date,
+): Promise<number> {
+  return withBusiness(db, context, async (scope) => {
+    const pending = await scope.tx
+      .select()
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.direction, 'outbound'),
+          eq(turns.status, 'pending'),
+          inArray(turns.channel, ['whatsapp', 'sms', 'email']),
+          lte(
+            sql<Date>`coalesce(${turns.sendPendingAt}, ${turns.occurredAt})`,
+            new Date(now.getTime() - PENDING_SEND_MAX_AGE_MS),
+          ),
+        ),
+      )
+      .orderBy(asc(turns.occurredAt), asc(turns.id))
+      .limit(50)
+      .for('update', { skipLocked: true });
+    for (const turn of pending)
+      await unknownSend(scope, turn, turn.channel as MessageChannel, 'pending_aged', systemGate, now);
+    return pending.length;
+  });
+}
+
+async function settle(
+  scope: BusinessScope,
+  plan: Plan,
+  delivery: Delivery,
+  now = new Date(),
+): Promise<SendResult> {
   const about = {
     partyId: plan.partyId,
     ...(plan.jobId ? { jobId: plan.jobId } : {}),
@@ -903,9 +1030,28 @@ async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Pro
   };
   const failure = delivery.whatsappFailure ? { whatsappFailure: delivery.whatsappFailure } : {};
   const mine = and(eq(turns.businessId, scope.businessId), eq(turns.id, plan.turnId));
+  const [turn] = await scope.tx.select().from(turns).where(mine).for('update');
+  if (!turn) throw new Error('send intent missing at settlement');
+  // A signed callback may beat this transaction. Never regress its terminal evidence.
+  if (
+    turn.status === 'delivered' ||
+    turn.status === 'failed' ||
+    (turn.status === 'sent' && !delivery.sent && delivery.attempts.some((a) => a.unknown))
+  ) {
+    const recorded = await recordedSend(scope, turn.id);
+    if (!recorded.idempotencyKey) throw new Error('send intent missing its stable key');
+    return (await priorResult(scope, recorded.idempotencyKey))!;
+  }
   if (!delivery.sent) {
     const channel = delivery.attempts.at(-1)?.channel ?? plan.channel;
-    await scope.tx.update(turns).set({ status: 'failed', channel }).where(mine);
+    if (delivery.attempts.some((a) => a.unknown)) {
+      await unknownSend(scope, turn, channel, 'provider_outcome_unknown', plan.approver, now);
+      return { outcome: 'unknown', turnId: plan.turnId, attempts: delivery.attempts };
+    }
+    await scope.tx
+      .update(turns)
+      .set({ status: 'failed', sendPendingAt: null, channel, deliveryReceipts: receiptsOf(turn) })
+      .where(mine);
     await appendEvent(scope, {
       type: 'turn.send_failed',
       actor: plan.approver,
@@ -927,7 +1073,11 @@ async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Pro
   }
   const { channel, deliveryId } = delivery.sent;
   const fellBack = delivery.attempts.length > 1;
-  await scope.tx.update(turns).set({ status: 'sent', channel, deliveryId }).where(mine);
+  const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
+  await scope.tx
+    .update(turns)
+    .set({ status: 'sent', sendPendingAt: null, channel, deliveryId, deliveryReceipts })
+    .where(mine);
   await appendEvent(scope, {
     type: 'turn.sent',
     actor: plan.approver,
@@ -958,17 +1108,21 @@ async function settle(scope: BusinessScope, plan: Plan, delivery: Delivery): Pro
 export interface DeliveryReport {
   /** The provider's id for the message, as the gate recorded it on the turn. */
   deliveryId: string;
-  status: 'delivered' | 'failed';
+  status: 'accepted' | 'delivered' | 'failed';
+  /** Only supplied by a verified provider callback; the signed URL identifies this intent/attempt. */
+  correlation?: { turnId: string; channel: MessageChannel };
   /** The provider's error code on a failure. */
   code?: number | null;
 }
 
 export type DeliveryOutcome =
-  /** No outbound turn carries this id: not one of ours, or already superseded by its SMS. */
+  /** No matching receipt or verified business-scoped intent. */
   | { outcome: 'unknown' }
   /** Nothing to do: the turn had already moved on. */
   | { outcome: 'unchanged'; turnId: string }
   | { outcome: 'delivered'; turnId: string }
+  | { outcome: 'accepted'; turnId: string }
+  | { outcome: 'uncertain'; turnId: string }
   /** Failed for good. `idempotencyKey` is the send's own, from its record, for whoever must know. */
   | {
       outcome: 'failed';
@@ -996,14 +1150,23 @@ export async function deliveryReported(
   report: DeliveryReport,
   deps: GateDeps,
 ): Promise<DeliveryOutcome> {
-  const step = await withBusiness(db, context, (scope) => noteReport(scope, report));
+  const step = await withBusiness(db, context, (scope) =>
+    noteReport(scope, report, (deps.now ?? (() => new Date()))()),
+  );
   if (!('plan' in step)) return step;
   const { plan, whatsappFailure, recorded } = step;
   const delivery = await guardedDelivery(db, context, plan, deps.providers);
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
   const result = await withBusiness(db, context, (scope) =>
-    settle(scope, plan, { ...delivery, attempts: [whatsapp, ...delivery.attempts], whatsappFailure }),
+    settle(
+      scope,
+      plan,
+      { ...delivery, attempts: [whatsapp, ...delivery.attempts], whatsappFailure },
+      deps.now?.(),
+    ),
   );
+  if (result.outcome === 'unknown' || result.outcome === 'pending')
+    return { outcome: 'uncertain', turnId: plan.turnId };
   return result.outcome === 'sent'
     ? { outcome: 'fell_back', turnId: plan.turnId, deliveryId: result.deliveryId!, whatsappFailure }
     : { outcome: 'failed', turnId: plan.turnId, whatsappFailure, idempotencyKey: recorded.idempotencyKey };
@@ -1065,45 +1228,109 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
 async function noteReport(
   scope: BusinessScope,
   report: DeliveryReport,
+  now: Date,
 ): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure; recorded: RecordedSend }> {
+  const correlation = report.correlation;
+  if (correlation && !isUuid(correlation.turnId)) return { outcome: 'unknown' };
   const [turn] = await scope.tx
     .select()
     .from(turns)
     .where(
       and(
         eq(turns.businessId, scope.businessId),
-        eq(turns.deliveryId, report.deliveryId),
         eq(turns.direction, 'outbound'),
         inArray(turns.channel, ['whatsapp', 'sms', 'email']),
+        correlation
+          ? eq(turns.id, correlation.turnId)
+          : or(
+              eq(turns.deliveryId, report.deliveryId),
+              sql<boolean>`${turns.deliveryReceipts} @> ${JSON.stringify([{ deliveryId: report.deliveryId }])}::jsonb`,
+            ),
       ),
     )
     .for('update');
   if (!turn) return { outcome: 'unknown' };
-  const channel = turn.channel as MessageChannel;
+  const receipts = receiptsOf(turn);
+  const prior = receipts.find((r) => r.deliveryId === report.deliveryId);
+  const channel = correlation?.channel ?? prior?.channel ?? (turn.channel as MessageChannel);
+  if (prior && prior.channel !== channel) return { outcome: 'unknown' };
+  // A historical WhatsApp report must never settle the SMS that replaced it.
+  if (prior && (prior.status === 'failed' || prior.status === 'delivered'))
+    return { outcome: 'unchanged', turnId: turn.id };
+  if (turn.status === 'delivered' || turn.status === 'failed')
+    return { outcome: 'unchanged', turnId: turn.id };
+  if (receipts.some((r) => r.channel === channel && r.deliveryId !== report.deliveryId))
+    return { outcome: 'unknown' };
+  if (
+    channel !== turn.channel &&
+    !(
+      correlation &&
+      channel === 'sms' &&
+      turn.channel === 'whatsapp' &&
+      (turn.status === 'pending' || turn.status === 'unknown')
+    )
+  )
+    return { outcome: 'unknown' };
+  // Without the signed intent, only a receipt already on the record can be reconciled.
+  if (!correlation && !prior) return { outcome: 'unknown' };
+  if (report.status === 'accepted' && turn.status === 'sent')
+    return { outcome: 'unchanged', turnId: turn.id };
   const mine = and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id));
-  if (turn.status !== 'sent') return { outcome: 'unchanged', turnId: turn.id };
-
-  if (report.status === 'delivered') {
-    await scope.tx.update(turns).set({ status: 'delivered' }).where(mine);
-    await appendEvent(scope, {
-      type: 'turn.delivered',
-      actor: systemGate,
-      subjectId: turn.id,
-      payload: { channel },
-      idempotencyKey: `turn.delivered:${turn.id}:${report.deliveryId}`,
-      channel,
-    });
-    return { outcome: 'delivered', turnId: turn.id };
+  const deliveryReceipts = mergeReceipt(receipts, {
+    channel,
+    deliveryId: report.deliveryId,
+    status: report.status,
+  });
+  if (report.status === 'delivered' || report.status === 'accepted') {
+    await scope.tx
+      .update(turns)
+      .set({
+        status: report.status === 'delivered' ? 'delivered' : 'sent',
+        sendPendingAt: null,
+        channel,
+        deliveryId: report.deliveryId,
+        deliveryReceipts,
+      })
+      .where(mine);
+    if (report.status === 'delivered') {
+      await appendEvent(scope, {
+        type: 'turn.delivered',
+        actor: systemGate,
+        subjectId: turn.id,
+        payload: { channel },
+        idempotencyKey: `turn.delivered:${turn.id}:${report.deliveryId}`,
+        channel,
+      });
+    } else {
+      await appendEvent(scope, {
+        type: 'turn.sent',
+        actor: systemGate,
+        subjectId: turn.id,
+        payload: { channel, providerCodes: [] },
+        idempotencyKey: `turn.sent:${turn.id}:${report.deliveryId}`,
+        channel,
+      });
+    }
+    return { outcome: report.status, turnId: turn.id };
   }
 
   const whatsappFailure = channel === 'whatsapp' ? whatsappFailureOf(report.code ?? null) : undefined;
   const recorded = await recordedSend(scope, turn.id);
-  const plan = whatsappFailure ? await fallbackPlan(scope, turn, whatsappFailure, recorded) : null;
-  // `pending` again while the SMS is with the provider: a second report of the same failure finds
-  // the turn no longer `sent` and does nothing.
+  // Only the normal accepted-send callback can launch policy fallback. Recovered uncertainty is
+  // settled as evidence and owned for review; it never initiates a new external attempt.
+  const plan =
+    whatsappFailure && turn.status === 'sent' && turn.deliveryId === report.deliveryId
+      ? await fallbackPlan(scope, turn, whatsappFailure, recorded)
+      : null;
   await scope.tx
     .update(turns)
-    .set({ status: plan ? 'pending' : 'failed' })
+    .set({
+      status: plan ? 'pending' : 'failed',
+      sendPendingAt: plan ? now : null,
+      channel: plan ? 'sms' : channel,
+      deliveryId: plan ? null : report.deliveryId,
+      deliveryReceipts,
+    })
     .where(mine);
   await appendEvent(scope, {
     type: 'turn.send_failed',
@@ -1158,6 +1385,7 @@ async function fallbackPlan(
   if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
   if (await optOutBarring(scope, to.partyId, entry.purpose, entry)) return null;
   return {
+    businessId: scope.businessId,
     turnId: turn.id,
     partyId: to.partyId,
     channel: 'sms',

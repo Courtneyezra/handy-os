@@ -73,7 +73,9 @@ export type GateResult =
   /** No channel carried it. */
   | { outcome: 'failed'; turnId: string; duplicate?: true }
   /** A retry that arrived while the first attempt was still with the provider. */
-  | { outcome: 'pending'; turnId: string; duplicate: true };
+  | { outcome: 'pending'; turnId: string; duplicate: true }
+  /** Acceptance or delivery could not be established; investigate using the same intent. */
+  | { outcome: 'unknown'; turnId: string; duplicate?: true };
 
 export interface OutboundGate {
   send(message: GateMessage): Promise<GateResult>;
@@ -84,5 +86,7 @@ export function gateRefusal(result: GateResult): string | null {
   if (result.outcome === 'sent') return null;
   if (result.outcome === 'refused') return `${result.reason}: ${result.detail}`;
   if (result.outcome === 'failed') return 'no channel carried it';
+  if (result.outcome === 'unknown')
+    return 'delivery outcome unknown; the desk must reconcile the original attempt';
   return 'an earlier attempt of the same send is still with the provider';
 }

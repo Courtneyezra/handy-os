@@ -5,7 +5,13 @@
  * ever send for the business whose queue it was built to work.
  */
 import { Desk, modelLayer, type DeskDeps, type ModelLayer } from '@handy-os/agents';
-import { detectOptOut, type Providers, type BridgeDeps, type CustomerMediaDeps } from '@handy-os/comms';
+import {
+  reconcilePendingSends,
+  detectOptOut,
+  type Providers,
+  type BridgeDeps,
+  type CustomerMediaDeps,
+} from '@handy-os/comms';
 import { loadCaseFile, raiseQuoteReview, type EnquiryLocation } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
@@ -109,6 +115,7 @@ export async function workDeskQueue(
   deps: DeskWorkerDeps,
 ): Promise<QueuePass> {
   const client = deps.desk?.client ?? modelLayer();
+  await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   return runDeskQueue(db, context, {
     callTurn: (turnId) =>

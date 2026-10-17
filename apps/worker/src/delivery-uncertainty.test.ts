@@ -1,0 +1,320 @@
+/** Synthetic D2/D3/W2 probes: real gate, worker, recovery producer and isolated database; no wire. */
+import { randomUUID } from 'node:crypto';
+import net from 'node:net';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import {
+  FakeModelClient,
+  boundedScope,
+  composerWrites,
+  routerReading,
+  scopingReading,
+} from '@handy-os/agents/testing';
+import {
+  deliveryReported,
+  PENDING_SEND_MAX_AGE_MS,
+  receiveMessage,
+  reconcilePendingSends,
+  sendMessage,
+  type OutboundMessage,
+} from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import { withBusiness, type Database } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { listOpenExceptions, openCaseFileOf } from '@handy-os/desk';
+import { workDeskQueue } from './desk-worker';
+
+const T0 = new Date('2026-10-17T10:00:00Z');
+let t: TestDatabase;
+let businesses: SeededBusinesses;
+let serial = 910;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  businesses = await seedTestBusinesses(t.db);
+  const blocked = () => {
+    throw new Error('SYNTHETIC_PROBE_EXTERNAL_TRANSPORT_BLOCKED');
+  };
+  vi.stubGlobal('fetch', blocked);
+  vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(blocked);
+});
+afterAll(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  await t.close();
+});
+
+async function customer(business = businesses.first) {
+  const phone = `+447700900${serial++}`;
+  const inbound = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body: 'Can you repair my leaking kitchen tap?',
+      providerMessageId: `SMsynthetic-${randomUUID()}`,
+    },
+    { now: () => T0 },
+  );
+  if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+  const message: OutboundMessage = {
+    sender: 'desk.human_reply',
+    approver: partyActor(business.parties.operator),
+    toPartyId: inbound.partyId,
+    body: 'What is the postcode?',
+    idempotencyKey: `synthetic-delivery:${randomUUID()}`,
+  };
+  return { inbound, message, phone };
+}
+
+/** Fail one local transaction after fake provider acceptance, not the provider authorization. */
+function loseSettlement(accepted: () => boolean) {
+  let lost = false;
+  const db = new Proxy(t.db, {
+    get(target, key) {
+      if (key === 'transaction')
+        return (...args: Parameters<Database['transaction']>) => {
+          if (accepted() && !lost) {
+            lost = true;
+            throw new Error('synthetic settlement unavailable');
+          }
+          return target.transaction(...args);
+        };
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { db, lost: () => lost };
+}
+
+const cards = (conversationId: string, business = businesses.first) =>
+  withBusiness(t.db, business, async (scope) =>
+    (await listOpenExceptions(scope)).filter((card) => card.conversationId === conversationId),
+  );
+const turn = async (id: string) =>
+  (
+    await t.admin(`select status, channel, delivery_id, delivery_receipts from turns where id = $1`, [id])
+  )[0]!;
+
+it('D2: acceptance plus lost settlement becomes one owned unknown, and stable retries never resend', async () => {
+  const { message, inbound } = await customer();
+  const providers = createFakeProviders('d2');
+  const fault = loseSettlement(() => providers.messaging.sent.length > 0);
+  await expect(
+    sendMessage(fault.db, businesses.first, message, { providers, now: () => T0 }),
+  ).rejects.toThrow('synthetic settlement unavailable');
+  expect(fault.lost()).toBe(true);
+  const pending = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  expect(pending).toMatchObject({ outcome: 'pending', duplicate: true });
+  if (!('turnId' in pending)) throw new Error('missing intent');
+  expect(await reconcilePendingSends(t.db, businesses.first, T0)).toBe(0);
+  const aged = new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS);
+  expect(await reconcilePendingSends(t.db, businesses.second, aged)).toBe(0);
+  expect(await reconcilePendingSends(t.db, businesses.first, aged)).toBe(1);
+  for (let n = 0; n < 3; n++)
+    expect(await sendMessage(t.db, businesses.first, message, { providers, now: () => aged })).toMatchObject({
+      outcome: 'unknown',
+      duplicate: true,
+      turnId: pending.turnId,
+    });
+  expect(await reconcilePendingSends(t.db, businesses.first, aged)).toBe(0);
+  expect(providers.messaging.sent).toHaveLength(1);
+  expect(await turn(pending.turnId)).toMatchObject({ status: 'unknown', delivery_id: null });
+  const recovery = await cards(inbound.conversationId);
+  expect(recovery).toHaveLength(1);
+  expect(recovery[0]).toMatchObject({ assignee: 'desk', conversationId: inbound.conversationId });
+  expect(recovery[0]!.context).toMatchObject({
+    sourceId: `delivery:${pending.turnId}`,
+    failureKind: 'delivery_unknown',
+  });
+});
+
+it('D3: response loss after fake acceptance is unknown and never triggers invoice SMS fallback', async () => {
+  const { message, inbound } = await customer();
+  message.sender = 'system.invoice';
+  message.approver = 'system:invoice';
+  const providers = createFakeProviders('d3');
+  const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (wire) => {
+    await accept(wire);
+    throw new Error('synthetic response lost');
+  };
+  const first = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  expect(first).toMatchObject({ outcome: 'unknown' });
+  expect(await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 })).toMatchObject({
+    outcome: 'unknown',
+    duplicate: true,
+  });
+  expect(providers.messaging.sent.map((sent) => sent.channel)).toEqual(['whatsapp']);
+  const recovery = await cards(inbound.conversationId);
+  expect(recovery).toHaveLength(1);
+  expect(recovery[0]).toMatchObject({ assignee: 'desk', context: { failureKind: 'delivery_unknown' } });
+});
+
+it('a signed correlated receipt recovers unknown acceptance; accepted remains distinct from delivered', async () => {
+  const { message } = await customer();
+  const providers = createFakeProviders('correlation');
+  const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (wire) => {
+    await accept(wire);
+    throw new Error('synthetic response lost');
+  };
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (sent.outcome !== 'unknown') throw new Error('expected unknown');
+  const report = {
+    deliveryId: providers.messaging.sent[0]!.id,
+    status: 'accepted' as const,
+    correlation: { turnId: sent.turnId, channel: 'whatsapp' as const },
+  };
+  expect(await deliveryReported(t.db, businesses.second, report, { providers })).toEqual({
+    outcome: 'unknown',
+  });
+  expect(
+    await deliveryReported(t.db, businesses.first, { ...report, correlation: undefined }, { providers }),
+  ).toEqual({ outcome: 'unknown' });
+  expect(await deliveryReported(t.db, businesses.first, report, { providers })).toEqual({
+    outcome: 'accepted',
+    turnId: sent.turnId,
+  });
+  expect(await turn(sent.turnId)).toMatchObject({ status: 'sent', delivery_id: report.deliveryId });
+  expect(
+    await deliveryReported(t.db, businesses.first, { ...report, status: 'delivered' }, { providers }),
+  ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
+  expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
+  expect(providers.messaging.sent).toHaveLength(1);
+});
+
+it('preserves the original receipt through uncertain SMS fallback; old callbacks cannot settle the SMS', async () => {
+  const { message } = await customer();
+  const providers = createFakeProviders('fallback');
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  if (sent.outcome !== 'sent') throw new Error('expected accepted');
+  const originalId = sent.deliveryId!;
+  const accept = providers.messaging.sendSms.bind(providers.messaging);
+  providers.messaging.sendSms = async (wire) => {
+    await accept(wire);
+    throw new Error('synthetic SMS response lost');
+  };
+  expect(
+    await deliveryReported(
+      t.db,
+      businesses.first,
+      { deliveryId: originalId, status: 'failed', code: 63024 },
+      { providers },
+    ),
+  ).toEqual({ outcome: 'uncertain', turnId: sent.turnId });
+  expect(await turn(sent.turnId)).toMatchObject({
+    status: 'unknown',
+    channel: 'sms',
+    delivery_id: null,
+    delivery_receipts: [{ channel: 'whatsapp', deliveryId: originalId, status: 'failed' }],
+  });
+  expect(
+    await deliveryReported(
+      t.db,
+      businesses.first,
+      { deliveryId: originalId, status: 'delivered' },
+      { providers },
+    ),
+  ).toEqual({ outcome: 'unchanged', turnId: sent.turnId });
+  const smsId = providers.messaging.sent[1]!.id;
+  expect(
+    await deliveryReported(
+      t.db,
+      businesses.first,
+      { deliveryId: smsId, status: 'delivered', correlation: { turnId: sent.turnId, channel: 'sms' } },
+      { providers },
+    ),
+  ).toEqual({ outcome: 'delivered', turnId: sent.turnId });
+  expect(await turn(sent.turnId)).toMatchObject({
+    status: 'delivered',
+    delivery_receipts: [
+      { channel: 'whatsapp', deliveryId: originalId, status: 'failed' },
+      { channel: 'sms', deliveryId: smsId, status: 'delivered' },
+    ],
+  });
+  expect(providers.messaging.sent).toHaveLength(2);
+});
+
+it('a delivery callback before local settlement cannot be downgraded to accepted', async () => {
+  const { message } = await customer();
+  const providers = createFakeProviders('early');
+  const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (wire) => {
+    const accepted = await accept(wire);
+    await deliveryReported(
+      t.db,
+      businesses.first,
+      {
+        deliveryId: accepted.id,
+        status: 'delivered',
+        correlation: { turnId: wire.turnId!, channel: 'whatsapp' },
+      },
+      { providers },
+    );
+    return accepted;
+  };
+  const sent = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  expect(sent.outcome).toBe('sent');
+  if (!('turnId' in sent)) throw new Error('missing intent');
+  expect(await turn(sent.turnId)).toMatchObject({ status: 'delivered' });
+  expect(providers.messaging.sent).toHaveLength(1);
+});
+
+it('W2: the real idle worker pass recovers accepted sends whose failed settlement was held by the desk', async () => {
+  const business = businesses.second;
+  const { inbound } = await customer(business);
+  const providers = createFakeProviders('w2');
+  const fault = loseSettlement(() => providers.messaging.sent.length > 0);
+  const client = new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () =>
+      scopingReading({
+        facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+        answeredSubjects: ['job'],
+        assessment: {
+          ...boundedScope,
+          decision: 'ask_one_question',
+          unknowns: [{ key: 'postcode', detail: 'full postcode', affects: ['price'] }],
+        },
+      }),
+    composer: () => composerWrites('What is the postcode?'),
+  });
+  await workDeskQueue(fault.db, business, { providers, now: () => T0, quietMs: 0, desk: { client } });
+  expect(fault.lost()).toBe(true);
+  expect(providers.messaging.sent).toHaveLength(1);
+  const [outbound] = await t.admin<{ id: string; status: string }>(
+    `select id, status from turns where conversation_id = $1 and direction = 'outbound'`,
+    [inbound.conversationId],
+  );
+  expect(outbound).toMatchObject({ status: 'pending' });
+  const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, inbound.partyId));
+  expect(stored!.file.held.length).toBeGreaterThan(0);
+  const aged = new Date(T0.getTime() + PENDING_SEND_MAX_AGE_MS);
+  await workDeskQueue(t.db, business, {
+    providers,
+    now: () => aged,
+    quietMs: 0,
+    desk: { client },
+    draining: () => true,
+  });
+  await workDeskQueue(t.db, business, {
+    providers,
+    now: () => aged,
+    quietMs: 0,
+    desk: { client },
+    draining: () => true,
+  });
+  expect(await turn(outbound!.id)).toMatchObject({ status: 'unknown' });
+  const recovery = await cards(inbound.conversationId, business);
+  expect(
+    recovery.some((card) => (card.context as { failureKind?: string }).failureKind === 'delivery_unknown'),
+  ).toBe(true);
+  expect(providers.messaging.sent).toHaveLength(1);
+});

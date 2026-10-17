@@ -372,14 +372,29 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
           ? 'delivered'
           : status === 'failed' || status === 'undelivered'
             ? 'failed'
-            : null;
+            : ['accepted', 'queued', 'sending', 'sent'].includes(status)
+              ? 'accepted'
+              : null;
       const deliveryId = field(fields, 'MessageSid');
       if (!reported || !deliveryId) return empty();
       const code = Number(field(fields, 'ErrorCode'));
       const outcome = await deliveryReported(
         deps.db,
         context,
-        { deliveryId, status: reported, code: Number.isInteger(code) && code > 0 ? code : null },
+        {
+          deliveryId,
+          status: reported,
+          code: Number.isInteger(code) && code > 0 ? code : null,
+          ...(url.searchParams.has('turnId') &&
+          ['whatsapp', 'sms'].includes(url.searchParams.get('channel') ?? '')
+            ? {
+                correlation: {
+                  turnId: url.searchParams.get('turnId')!,
+                  channel: url.searchParams.get('channel') as 'whatsapp' | 'sms',
+                },
+              }
+            : {}),
+        },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
       // A balance notice that now reached the customer on no channel puts its invoice on the operator's list.
@@ -449,11 +464,35 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
     });
     if (!signed) return json(403, { error: 'signature does not verify' });
 
-    let event: { type?: unknown; data?: { email_id?: unknown } };
+    let event: { type?: unknown; data?: { email_id?: unknown; tags?: { handy_turn_id?: unknown } } };
     try {
       event = JSON.parse(body) as typeof event;
     } catch {
       return json(400, { error: 'not JSON' });
+    }
+    const status =
+      event?.type === 'email.sent'
+        ? 'accepted'
+        : event?.type === 'email.delivered'
+          ? 'delivered'
+          : event?.type === 'email.failed' || event?.type === 'email.bounced'
+            ? 'failed'
+            : null;
+    if (status) {
+      const deliveryId = typeof event.data?.email_id === 'string' ? event.data.email_id.trim() : '';
+      if (!deliveryId) return json(400, { error: 'email status without an email_id' });
+      const turnId = event.data?.tags?.handy_turn_id;
+      const outcome = await deliveryReported(
+        deps.db,
+        { businessId },
+        {
+          deliveryId,
+          status,
+          ...(typeof turnId === 'string' ? { correlation: { turnId, channel: 'email' as const } } : {}),
+        },
+        { providers: deps.providersFor(businessId), now: deps.now },
+      );
+      return json(200, { ok: true, outcome: outcome.outcome });
     }
     if (event?.type !== 'email.received') return json(200, { ok: true, ignored: 'event_type' });
     const emailId = typeof event.data?.email_id === 'string' ? event.data.email_id.trim() : '';

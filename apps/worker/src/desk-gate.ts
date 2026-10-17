@@ -39,7 +39,7 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
       if (result.outcome === 'refused')
         return { outcome: 'refused', reason: result.reason, detail: result.detail, ...duplicate };
       if (result.outcome === 'failed') return { outcome: 'failed', turnId: result.turnId, ...duplicate };
-      if (result.outcome === 'pending') return result;
+      if (result.outcome === 'pending' || result.outcome === 'unknown') return result;
       if (!result.duplicate) return { outcome: 'sent', turnId: result.turnId, channel: result.channel };
       return {
         outcome: 'sent',
