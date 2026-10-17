@@ -842,3 +842,61 @@ it('shows the current customer explanation and completion failures', async () =>
   expect(screen.getByText('The customer reported an issue with the completed work.')).toBeVisible();
   expect(screen.queryByText('Completion photo evidence is missing or unverified.')).not.toBeInTheDocument();
 });
+
+it('shows recovery request, evidence, role owner and missing acknowledgement, then submits an actual disposition', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    id: 'held:communication:delivery_unknown:source-1',
+    reason: 'communication_delivery_unknown',
+    reviewDueAt: '2026-10-06T11:30:00Z',
+    recovery: {
+      sourceId: 'source-1',
+      failureKind: 'delivery_unknown',
+      nextAction: 'reconcile_delivery',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'Can you repair my tap?',
+      originalMessage: 'Can you repair my tap?',
+      outgoingMessage: 'Simulated operator request for more details',
+      outgoingStatus: 'delivered',
+      reason: null,
+      evidence: ['SyntheticProviderError'],
+      attempts: 5,
+      control: 'human',
+      contactStopped: true,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  const { calls } = renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+    },
+  });
+  expect(await screen.findByText('Can you repair my tap?')).toBeVisible();
+  expect(screen.getByText('SyntheticProviderError')).toBeVisible();
+  expect(screen.getByText('Attempts: 5')).toBeVisible();
+  expect(screen.getByText('Stored outgoing status: delivered')).toBeVisible();
+  expect(
+    screen.getByText('Owner: Desk (role). Notification not recorded. Human acknowledgement not recorded.'),
+  ).toBeVisible();
+  expect(screen.getByText('Conversation control: human.')).toBeVisible();
+  expect(screen.getByText('Customer asked to stop. Keep contact silent.')).toBeVisible();
+  expect(screen.getByText('Record the actual disposition without contacting the customer')).toBeVisible();
+  const done = screen.getByRole('button', { name: 'Done' });
+  expect(done).toBeDisabled();
+  await userEvent.type(
+    screen.getByLabelText('How you settled it'),
+    'Simulated review: STOP retained; no contact made.',
+  );
+  await userEvent.click(done);
+  expect(calls).toContainEqual(
+    expect.objectContaining({
+      path: pathOf('resolveException', { exceptionId: item.id }),
+      method: 'POST',
+      body: { resolution: 'cleared', note: 'Simulated review: STOP retained; no contact made.' },
+    }),
+  );
+});

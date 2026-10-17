@@ -55,7 +55,7 @@ uncertainty visible; provider acceptance never proves customer receipt. Email `d
 acceptance by the recipient's mail server. No live provider behavior or subscription is established
 by the synthetic tests.
 
-Migration `0042_delivery_unknown.sql` adds retained receipt history, the current pending-attempt
+Migration `0043_delivery_unknown.sql` adds retained receipt history, the current pending-attempt
 clock/index and the unknown status. Apply it before compatible API and worker code. For rollback,
 retain these columns, events and recovery records. An older gate can misinterpret unknown as sent:
 hold provider transport and worker sends until compatible delivery semantics are restored; never

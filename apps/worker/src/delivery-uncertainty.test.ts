@@ -154,7 +154,7 @@ it('D3: response loss after fake acceptance is unknown and never triggers invoic
   expect(providers.messaging.sent.map((sent) => sent.channel)).toEqual(['whatsapp']);
   const recovery = await cards(inbound.conversationId);
   expect(recovery).toHaveLength(1);
-  expect(recovery[0]).toMatchObject({ assignee: 'desk', context: { failureKind: 'delivery_unknown' } });
+  expect(recovery[0]).toMatchObject({ assignee: 'desk', context: { recovery: { failureKind: 'delivery_unknown', nextAction: 'reconcile_delivery' } } });
 });
 
 it('a signed correlated receipt recovers unknown acceptance; accepted remains distinct from delivered', async () => {
@@ -363,7 +363,7 @@ it('W2: the real idle worker pass recovers accepted sends whose failed settlemen
   expect(await turn(outbound!.id)).toMatchObject({ status: 'unknown' });
   const recovery = await cards(inbound.conversationId, business);
   expect(
-    recovery.some((card) => (card.context as { failureKind?: string }).failureKind === 'delivery_unknown'),
+    recovery.some((card) => (card.context as { recovery?: { failureKind?: string } }).recovery?.failureKind === 'delivery_unknown'),
   ).toBe(true);
   expect(providers.messaging.sent).toHaveLength(1);
 });

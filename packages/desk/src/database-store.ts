@@ -171,6 +171,9 @@ export async function saveCaseFile(
     conversationId: held.conversationId,
     caseFileId: file.id,
     held: file.held,
+    modelFailureTurnIds: (file.runs ?? [])
+      .filter((run) => run.failures?.length)
+      .flatMap((run) => (run.turnId ? [run.turnId] : [])),
     released: file.releases,
     by: about.by,
     at: about.now,

@@ -402,6 +402,11 @@ export const EVENT_REGISTRY = {
       providerCodes: z.array(z.number().int()),
     }),
   },
+  'turn.recovery_diagnostic_changed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ retained: z.boolean() }),
+  },
   'turn.delivered': {
     subject: 'turns',
     version: 1,

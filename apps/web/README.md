@@ -91,7 +91,9 @@ tracker and the web form:
   on it; he can accept the open offers on it from there.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
-  handyman, offer it round again, take it to the founder or back), each sent to the API. A message
+  handyman, offer it round again, take it to the founder or back), each sent to the API.
+  For communication failure cards and their disposition requirements, see the
+  [recovery guide](../../docs/comms-recovery.md). A message
   held because she has more than one live job and it names none, or asks to book again while her desk
   file is open on work still going (`which_job`), shows her words and the jobs on its card. Ben puts it on one still live from there, or marks it Done once he has answered
   her himself, which leaves it on no job. A complaint closes, or is refunded, only with a note of

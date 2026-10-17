@@ -12,15 +12,16 @@
  *   - a worker that dies mid-turn leaves the row claimed and unsettled, and it comes due again when
  *     the lease runs out: the turn is handed over again, and the gate's own record stops a second send;
  *   - a turn that failed is tried again after a pause that doubles, and after `MAX_ATTEMPTS` the row
- *     is marked failed and a person is told, because a customer is waiting on it, and its burst is
- *     let go of, so the person's next turn is answered on its own;
+ *     is marked failed atomically with a recovery card on the desk (not a notification), and its
+ *     burst is let go of, so the person's next turn is answered on its own;
  *   - a turn inside its quiet window, or on a conversation another pass holds, goes back on the
  *     queue for when it is due, and is not counted as an attempt.
  *
  * The queue is one business's: like every query, a pass runs for the business it is given.
  */
-import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
+import { DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { raiseInboundRecovery } from '@handy-os/desk';
 import { and, asc, eq, inArray, lte } from 'drizzle-orm';
 import {
   BurstFailedError,
@@ -33,7 +34,7 @@ import {
 
 const { eventOutbox, events } = schema;
 
-/** How many times a turn is handed to the desk before a person is told it cannot be handled. */
+/** Attempt limit before terminal settlement requires a durable desk recovery card. */
 export const MAX_ATTEMPTS = 5;
 /** The pause after a first failure; it doubles with each one after. */
 export const RETRY_BASE_MS = 30_000;
@@ -116,8 +117,8 @@ export async function runDeskQueue(
       const holder = thrown instanceof BurstFailedError ? thrown.holder : null;
       const attempts = row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
-      await withBusiness(db, context, ({ tx }) =>
-        tx
+      await withBusiness(db, context, async (scope) => {
+        await scope.tx
           .update(eventOutbox)
           .set({
             attempts,
@@ -126,8 +127,17 @@ export async function runDeskQueue(
             // The kind of failure only: an error's message can carry the words of the turn it failed on.
             lastError: error instanceof Error ? error.name : 'Error',
           })
-          .where(mine),
-      );
+          .where(mine);
+        if (gaveUp)
+          await raiseInboundRecovery(scope, {
+            turnId: row.turnId,
+            attempts,
+            failureCode: error instanceof Error ? error.name : 'Error',
+            failureEvidence: error instanceof Error ? error.message : undefined,
+            by: systemActor('desk-recovery'),
+            at: now(),
+          });
+      });
       deps.onError?.(error, { turnId: row.turnId, attempts, gaveUp });
       if (gaveUp)
         await withBusiness(db, context, (scope) => dropBurstOf(scope, row.turnId, holder)).catch(
