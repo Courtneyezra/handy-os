@@ -70,7 +70,7 @@ Migrations run once, as their own container, through the existing migration runn
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
-`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception before the queue marks the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
+`DEEPGRAM_API_KEY` is required at boot. A signed completed-recording callback queues the audio copy by its RecordingSid. The worker fetches dual-channel WAV audio (`RequestedChannels=2`, preserving both legs) with the account credentials from the fixed [Twilio Recordings API](https://www.twilio.com/docs/voice/api/recording), puts it in the configured document store, and verifies its SHA-256 by reading it back before marking the document stored. The worker then runs Deepgram transcription onto the job after bridge completion; an early recording callback keeps the queued work retryable until that completion arrives. Copy and transcription errors retry on the durable queue (eight attempts); a final failure, or a worker dying on the last attempt, raises a call-to-reconcile desk exception atomically with marking the work dead. If escalation fails, the lease remains retryable while other claimed jobs continue. Bridge completion can raise an untranscribed-call exception while the recording work is pending; a successful transcript resolves it. Duplicate RecordingSid callbacks queue only one copy. Twilio's original recording is retained; no deletion is enabled.
 
 `OPENROUTER_API_KEY` is required at boot and is not used while `COMMS_MODEL_GATEWAY` is unset. Leave that variable unset. Turning it on is a later cutover. Until then, a desk model call uses the existing client, which reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on first use. `ANTHROPIC_API_KEY` is required by the same boot check, so the default route and gateway standby have credentials before the desk starts.
 
@@ -114,10 +114,16 @@ Each command exits 0 only when the body says ready.
 Queue settlement requires a pending row, the current claim and an unexpired lease. General jobs use
 their monotonically increasing claim attempt; inbound outbox rows use `claim_token`, independently
 of their failure count. A late worker cannot settle, retry, release or exhaust a successor's work,
-and summaries and terminal diagnostics count only accepted settlements. Burst completion/release
-also checks its holder and lease; the case-file revision still protects concurrent saves. Stable
+and terminal diagnostics count only accepted settlements. Burst completion/release also checks
+its holder and lease; the case-file revision still protects concurrent saves. Stable
 business-action and send keys are unchanged. These ownership checks do not replace input freshness
 or the gate's current contact authority.
+
+The inbound call adapter passes the same claim guard into post-call handling. Successful call
+settlement, failure recovery and burst release validate ownership in their writing transaction,
+including after transcription returns. An expired call worker cannot commit those changes even
+when no replacement has claimed the turn. See `apps/worker/src/post-call.test.ts` and
+`apps/worker/src/claim-fencing.test.ts` for the deterministic call-path controls.
 
 The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
 existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before

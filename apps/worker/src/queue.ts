@@ -5,16 +5,17 @@
  * How a job is run:
  *
  *   - It is claimed when its time has come (`run_at`), under a lease (`locked_until`). Two workers
- *     never claim the same job (the claim skips locked rows), and a worker that dies mid-job simply
- *     stops renewing nothing: when the lease lapses the job is claimed again.
+ *     skip locked rows when claiming; when a lease lapses the job can be claimed again even if
+ *     the old handler is still running. Settlement authority is described in docs/deploy.md.
  *   - Its state is the row. A timer set before a restart is a pending row after it, so nothing held
  *     in memory is lost with the process.
  *   - It is delivered at least once, so handlers are written to be run twice (they change state
  *     through events with idempotency keys, and hand notices on with one).
  *   - A handler that throws is tried again later, backing off, up to the job's `max_attempts`; then
  *     the job is `dead` and `onDead` is told, because work that silently stops is the failure to
- *     avoid. A job type with a dead handler must complete it before the terminal status is saved.
- *     If it fails, the lease remains retryable and the rest of the claimed batch still runs.
+ *     avoid. Durable dead-handler recovery commits atomically with terminal status; see the
+ *     DeadHandlers contract below. If it fails, the lease remains retryable and the rest of the
+ *     claimed batch still runs.
  *
  * The queue is read here across businesses, as the role that owns the table; each claimed job is
  * then handed to its handler with its business, and the handler does its work inside `withBusiness`.
