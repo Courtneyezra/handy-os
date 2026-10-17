@@ -1034,6 +1034,7 @@ async function settle(
   if (!turn) throw new Error('send intent missing at settlement');
   // A signed callback may beat this transaction. Never regress its terminal evidence.
   if (
+    turn.channel !== plan.channel ||
     turn.status === 'delivered' ||
     turn.status === 'failed' ||
     (turn.status === 'sent' && !delivery.sent && delivery.attempts.some((a) => a.unknown))

@@ -104,7 +104,10 @@ const cards = (conversationId: string, business = businesses.first) =>
   );
 const turn = async (id: string) =>
   (
-    await t.admin(`select status, channel, delivery_id, delivery_receipts from turns where id = $1`, [id])
+    await t.admin(
+      `select status, channel, delivery_id, delivery_receipts, send_pending_at from turns where id = $1`,
+      [id],
+    )
   )[0]!;
 
 it('D2: acceptance plus lost settlement becomes one owned unknown, and stable retries never resend', async () => {
@@ -391,6 +394,108 @@ it('ages a pending SMS from its own attempt and accepts a later actual receipt w
   expect(await fallback).toMatchObject({ outcome: 'fell_back' });
   expect(await turn(original.turnId)).toMatchObject({ status: 'sent', channel: 'sms' });
   expect(providers.messaging.sent.map((wire) => wire.channel)).toEqual(['whatsapp', 'sms']);
+});
+
+it.each([
+  ['pending', 'returns'],
+  ['pending', 'throws'],
+  ['unknown', 'returns'],
+  ['unknown', 'throws'],
+] as const)('preserves %s SMS ownership when the original WhatsApp %s late', async (smsState, response) => {
+  const { message, inbound } = await customer();
+  const providers = createFakeProviders(`late-original-${smsState}-${response}`);
+  let releaseOriginal!: () => void;
+  let releaseSms!: () => void;
+  let originalEntered!: () => void;
+  let smsEntered!: () => void;
+  const originalReady = new Promise<void>((resolve) => {
+    originalEntered = resolve;
+  });
+  const smsReady = new Promise<void>((resolve) => {
+    smsEntered = resolve;
+  });
+  const originalBlocked = new Promise<void>((resolve) => {
+    releaseOriginal = resolve;
+  });
+  const smsBlocked = new Promise<void>((resolve) => {
+    releaseSms = resolve;
+  });
+  let turnId!: string;
+  let originalId!: string;
+  const acceptWhatsApp = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  const acceptSms = providers.messaging.sendSms.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (wire) => {
+    const accepted = await acceptWhatsApp(wire);
+    turnId = wire.turnId!;
+    originalId = accepted.id;
+    originalEntered();
+    await originalBlocked;
+    if (response === 'throws') throw new Error('synthetic original response lost');
+    return accepted;
+  };
+  providers.messaging.sendSms = async (wire) => {
+    const accepted = await acceptSms(wire);
+    smsEntered();
+    await smsBlocked;
+    if (smsState === 'unknown') throw new Error('synthetic SMS response lost');
+    return accepted;
+  };
+  const original = sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  await originalReady;
+  const later = new Date(T0.getTime() + 60_000);
+  await deliveryReported(
+    t.db,
+    businesses.first,
+    {
+      deliveryId: originalId,
+      status: 'accepted',
+      correlation: { turnId, channel: 'whatsapp' },
+    },
+    { providers, now: () => T0 },
+  );
+  const fallback = deliveryReported(
+    t.db,
+    businesses.first,
+    {
+      deliveryId: originalId,
+      status: 'failed',
+      code: 63024,
+    },
+    { providers, now: () => later },
+  );
+  await smsReady;
+  try {
+    if (smsState === 'unknown') {
+      releaseSms();
+      expect(await fallback).toMatchObject({ outcome: 'uncertain' });
+    }
+    const before = await turn(turnId);
+    expect(before).toMatchObject({
+      status: smsState,
+      channel: 'sms',
+      delivery_id: null,
+      delivery_receipts: [{ channel: 'whatsapp', deliveryId: originalId, status: 'failed' }],
+    });
+    releaseOriginal();
+    expect(await original).toMatchObject({ outcome: smsState, turnId });
+    expect(await turn(turnId)).toEqual(before);
+    const aged = new Date(later.getTime() + PENDING_SEND_MAX_AGE_MS);
+    if (smsState === 'pending') {
+      expect(new Date(before.send_pending_at as string).getTime()).toBe(later.getTime());
+      expect(await reconcilePendingSends(t.db, businesses.first, aged)).toBe(1);
+    }
+    expect(await turn(turnId)).toMatchObject({ status: 'unknown', channel: 'sms' });
+    expect(await cards(inbound.conversationId)).toHaveLength(1);
+    for (let n = 0; n < 3; n++)
+      expect(
+        await sendMessage(t.db, businesses.first, message, { providers, now: () => aged }),
+      ).toMatchObject({ outcome: 'unknown', duplicate: true });
+    expect(providers.messaging.sent.map((wire) => wire.channel)).toEqual(['whatsapp', 'sms']);
+  } finally {
+    releaseOriginal();
+    releaseSms();
+    await Promise.all([original, fallback]);
+  }
 });
 
 it('W2: the real idle worker pass recovers accepted sends whose failed settlement was held by the desk', async () => {
