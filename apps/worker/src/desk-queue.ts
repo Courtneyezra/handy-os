@@ -19,10 +19,12 @@
  *
  * The queue is one business's: like every query, a pass runs for the business it is given.
  */
+import { randomUUID } from 'node:crypto';
 import { DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { raiseInboundRecovery } from '@handy-os/desk';
-import { and, asc, eq, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, lte } from 'drizzle-orm';
+import { LostQueueClaimError, type ClaimGuard } from './claim';
 import {
   BurstFailedError,
   DESK_PASS_LEASE_MS,
@@ -42,6 +44,11 @@ export const RETRY_BASE_MS = 30_000;
 export const PASS_LIMIT = 25;
 
 export interface QueueDeps extends IntakeDeps {
+  /** Durable recovery, in the same transaction as terminal settlement. No transport here. */
+  onExhausted?: (
+    scope: BusinessScope,
+    about: { turnId: string; attempts: number; failureCode: string },
+  ) => Promise<unknown>;
   /** Told of a turn that failed, with the error. Never handed a customer's words by this module. */
   onError?: (error: unknown, about: { turnId: string; attempts: number; gaveUp: boolean }) => void;
   /** True once the worker is stopping: the pass takes no further turn and puts the rest back as due. */
@@ -80,69 +87,124 @@ export async function runDeskQueue(
       .orderBy(asc(events.seq))
       .limit(PASS_LIMIT)
       .for('update', { of: eventOutbox, skipLocked: true });
-    for (const row of due)
+    const claims = [];
+    for (const row of due) {
+      const claimToken = randomUUID();
       await scope.tx
         .update(eventOutbox)
-        .set({ availableAt: new Date(at.getTime() + DESK_PASS_LEASE_MS) })
+        .set({ availableAt: new Date(at.getTime() + DESK_PASS_LEASE_MS), claimToken })
         .where(and(eq(eventOutbox.businessId, scope.businessId), eq(eventOutbox.id, row.id)));
-    return due;
+      claims.push({ ...row, claimToken });
+    }
+    return claims;
+  });
+
+  const guardFor = (row: (typeof claimed)[number]): ClaimGuard => ({
+    async assertCurrent(scope) {
+      if (scope.businessId !== context.businessId) throw new LostQueueClaimError();
+      const [owned] = await scope.tx
+        .select({ availableAt: eventOutbox.availableAt })
+        .from(eventOutbox)
+        .where(
+          and(
+            eq(eventOutbox.businessId, scope.businessId),
+            eq(eventOutbox.id, row.id),
+            eq(eventOutbox.status, 'pending'),
+            eq(eventOutbox.claimToken, row.claimToken),
+            gt(eventOutbox.availableAt, now()),
+          ),
+        )
+        .for('update');
+      if (!owned || owned.availableAt.getTime() <= now().getTime()) throw new LostQueueClaimError();
+    },
   });
 
   const pass: QueuePass = { turns: [] };
   for (const [index, row] of claimed.entries()) {
     if (deps.draining?.()) {
-      const left = claimed.slice(index).map((r) => r.id);
-      await withBusiness(db, context, ({ tx }) =>
-        tx
-          .update(eventOutbox)
-          .set({ availableAt: now() })
-          .where(and(eq(eventOutbox.businessId, context.businessId), inArray(eventOutbox.id, left))),
-      );
+      for (const left of claimed.slice(index)) {
+        await withBusiness(db, context, async (scope) => {
+          await guardFor(left).assertCurrent(scope);
+          await scope.tx
+            .update(eventOutbox)
+            .set({ availableAt: now(), claimToken: null })
+            .where(and(eq(eventOutbox.businessId, scope.businessId), eq(eventOutbox.id, left.id)));
+        }).catch((error: unknown) => {
+          if (!(error instanceof LostQueueClaimError)) throw error;
+        });
+      }
       break;
     }
     const mine = and(eq(eventOutbox.businessId, context.businessId), eq(eventOutbox.id, row.id));
+    const claim = guardFor(row);
     try {
-      const outcome = await handleInboundTurn(db, context, row.turnId, deps);
-      await withBusiness(db, context, ({ tx }) =>
-        outcome.outcome === 'waiting'
-          ? tx.update(eventOutbox).set({ availableAt: outcome.until }).where(mine)
-          : tx
+      await withBusiness(db, context, (scope) => claim.assertCurrent(scope));
+      const outcome = await handleInboundTurn(db, context, row.turnId, {
+        ...deps,
+        claim,
+      });
+      await withBusiness(db, context, async (scope) => {
+        await claim.assertCurrent(scope);
+        await (outcome.outcome === 'waiting'
+          ? scope.tx.update(eventOutbox).set({ availableAt: outcome.until, claimToken: null }).where(mine)
+          : scope.tx
               .update(eventOutbox)
-              .set({ status: 'delivered', deliveredAt: now(), lastError: null })
-              .where(mine),
-      );
+              .set({ status: 'delivered', deliveredAt: now(), lastError: null, claimToken: null })
+              .where(mine));
+      });
       pass.turns.push({ turnId: row.turnId, outcome });
     } catch (thrown) {
+      if (thrown instanceof LostQueueClaimError) continue;
       const error = thrown instanceof BurstFailedError ? thrown.cause : thrown;
+      if (error instanceof LostQueueClaimError) continue;
       const holder = thrown instanceof BurstFailedError ? thrown.holder : null;
       const attempts = row.attempts + 1;
       const gaveUp = attempts >= MAX_ATTEMPTS;
-      await withBusiness(db, context, async (scope) => {
-        await scope.tx
-          .update(eventOutbox)
-          .set({
-            attempts,
-            status: gaveUp ? 'failed' : 'pending',
-            availableAt: new Date(now().getTime() + RETRY_BASE_MS * 2 ** (attempts - 1)),
-            // The kind of failure only: an error's message can carry the words of the turn it failed on.
-            lastError: error instanceof Error ? error.name : 'Error',
-          })
-          .where(mine);
-        if (gaveUp)
-          await raiseInboundRecovery(scope, {
-            turnId: row.turnId,
-            attempts,
-            failureCode: error instanceof Error ? error.name : 'Error',
-            failureEvidence: error instanceof Error ? error.message : undefined,
-            by: systemActor('desk-recovery'),
-            at: now(),
-          });
-      });
+      const failureCode = error instanceof Error ? error.name : 'Error';
+      let dropError: unknown;
+      try {
+        await withBusiness(db, context, async (scope) => {
+          await claim.assertCurrent(scope);
+          if (gaveUp) {
+            if (deps.onExhausted)
+              await deps.onExhausted(scope, { turnId: row.turnId, attempts, failureCode });
+            else
+              await raiseInboundRecovery(scope, {
+                turnId: row.turnId,
+                attempts,
+                failureCode,
+                failureEvidence: error instanceof Error ? error.message : undefined,
+                by: systemActor('desk-recovery'),
+                at: now(),
+              });
+            // A malformed burst must not hide exhausted work. A savepoint preserves terminal
+            // recovery and settlement while retaining the original diagnostic/drop behaviour.
+            await scope.tx
+              .transaction((tx) => dropBurstOf({ ...scope, tx }, row.turnId, holder))
+              .catch((failure: unknown) => {
+                dropError = failure;
+              });
+          }
+          await scope.tx
+            .update(eventOutbox)
+            .set({
+              attempts,
+              status: gaveUp ? 'failed' : 'pending',
+              availableAt: new Date(now().getTime() + RETRY_BASE_MS * 2 ** (attempts - 1)),
+              // The kind of failure only: an error's message can carry the words of the turn it failed on.
+              lastError: failureCode,
+              claimToken: null,
+            })
+            .where(mine);
+        });
+      } catch (failure) {
+        if (failure instanceof LostQueueClaimError) continue;
+        deps.onError?.(failure, { turnId: row.turnId, attempts: row.attempts, gaveUp: false });
+        continue;
+      }
+
       deps.onError?.(error, { turnId: row.turnId, attempts, gaveUp });
-      if (gaveUp)
-        await withBusiness(db, context, (scope) => dropBurstOf(scope, row.turnId, holder)).catch(
-          (dropped: unknown) => deps.onError?.(dropped, { turnId: row.turnId, attempts, gaveUp }),
-        );
+      if (dropError) deps.onError?.(dropError, { turnId: row.turnId, attempts, gaveUp });
       pass.turns.push({ turnId: row.turnId, outcome: { outcome: 'failed', gaveUp } });
     }
   }

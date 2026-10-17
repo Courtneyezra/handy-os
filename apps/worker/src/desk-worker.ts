@@ -111,9 +111,10 @@ export async function workDeskQueue(
   const client = deps.desk?.client ?? modelLayer();
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   return runDeskQueue(db, context, {
-    callTurn: (turnId) =>
+    callTurn: (turnId, claim) =>
       handleCallTurn(db, context, turnId, {
         client,
+        claim,
         providers: deps.providers,
         now: deps.now ?? (() => new Date()),
       }),

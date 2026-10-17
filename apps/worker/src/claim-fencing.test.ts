@@ -1,0 +1,476 @@
+/** Q/W investigation schedules, promoted to permanent tests with real queues and captured transport. */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import {
+  boundedScope,
+  composerWrites,
+  FakeModelClient,
+  routerReading,
+  scopingReading,
+} from '@handy-os/agents/testing';
+import { conversationControl, receiveMessage, setConversationControl } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { openCaseFileOf, type DeskLike } from '@handy-os/desk';
+import { DESK_PASS_LEASE_MS } from './desk-intake';
+import { MAX_ATTEMPTS, runDeskQueue } from './desk-queue';
+import { deskFor, workDeskQueue } from './desk-worker';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+const providers = createFakeProviders();
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+});
+afterAll(() => t.close());
+const T0 = new Date('2026-10-15T10:00:00Z');
+const latch = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+let serial = 950;
+async function fixture() {
+  await t.admin("update event_outbox set status='delivered' where topic='desk.inbound' and status='pending'");
+  let at = T0;
+  const now = () => at;
+  providers.messaging.sent.length = 0;
+  const phone = `+447700900${serial++}`;
+  const lead = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: phone,
+      to: business.businessPhone,
+      body: 'Can you repair my kitchen tap?',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (lead.outcome !== 'recorded') throw new Error(lead.outcome);
+  return {
+    lead,
+    providers,
+    now,
+    set: (ms: number) => {
+      at = new Date(T0.getTime() + ms);
+    },
+  };
+}
+const client = (
+  compose: () => Promise<ReturnType<typeof composerWrites>> | ReturnType<typeof composerWrites>,
+) =>
+  new FakeModelClient({
+    router: () => routerReading(),
+    specialist: () =>
+      scopingReading({
+        facts: [{ key: 'job_type', value: 'leaking kitchen tap' }],
+        answeredSubjects: ['job'],
+        assessment: {
+          ...boundedScope,
+          decision: 'ask_one_question',
+          unknowns: [{ key: 'postcode', detail: 'full postcode', affects: ['price'] }],
+        },
+      }),
+    composer: compose,
+  });
+const rowOf = async (turnId: string) =>
+  (
+    await t.admin<{
+      status: string;
+      attempts: number;
+      claim_token: string | null;
+      available_at: Date;
+      delivered_at: Date | null;
+      last_error: string | null;
+    }>(
+      `select o.status,o.attempts,o.claim_token,o.available_at,o.delivered_at,o.last_error
+ from event_outbox o join events e on e.business_id=o.business_id and e.id=o.event_id
+ where e.subject_id=$1 and o.topic='desk.inbound'`,
+      [turnId],
+    )
+  )[0]!;
+const stored = (partyId: string) => withBusiness(t.db, business, (scope) => openCaseFileOf(scope, partyId));
+
+it.each(['success', 'failure'] as const)(
+  'W1 late %s leaves the current delivered record and captured reply unchanged',
+  async (late) => {
+    const f = await fixture();
+    const entered = latch(),
+      release = latch();
+    const errors = vi.fn();
+    const slow = client(async () => {
+      entered.resolve();
+      await release.promise;
+      if (late === 'failure') throw new Error('synthetic late composer failure');
+      return composerWrites("What's the postcode?");
+    });
+    const fast = client(() => composerWrites("What's the postcode?"));
+    const deps = { providers: f.providers, now: f.now, quietMs: 0 };
+    const first = workDeskQueue(t.db, business, { ...deps, desk: { client: slow }, onError: errors });
+    await entered.promise;
+    expect((await workDeskQueue(t.db, business, { ...deps, desk: { client: fast } })).turns).toEqual([]);
+    f.set(DESK_PASS_LEASE_MS + 1);
+    expect(
+      (await workDeskQueue(t.db, business, { ...deps, desk: { client: fast } })).turns[0]?.outcome,
+    ).toMatchObject({ outcome: 'handled' });
+    const currentRow = await rowOf(f.lead.turnId);
+    const currentCase = await stored(f.lead.partyId);
+    expect(currentRow).toMatchObject({
+      status: 'delivered',
+      attempts: 0,
+      claim_token: null,
+      last_error: null,
+    });
+    expect(f.providers.messaging.sent).toHaveLength(1);
+    const accepted = [...f.providers.messaging.sent];
+    expect(accepted[0]?.body).toContain('postcode');
+    expect(currentCase?.file.turns.at(-1)).toMatchObject({
+      direction: 'outbound',
+      body: accepted[0]?.body,
+      answers: [f.lead.turnId],
+    });
+    release.resolve();
+    expect((await first).turns).toEqual([]);
+    expect(await rowOf(f.lead.turnId)).toEqual(currentRow);
+    expect(await stored(f.lead.partyId)).toEqual(currentCase);
+    expect(f.providers.messaging.sent).toEqual(accepted);
+    expect(errors).not.toHaveBeenCalled();
+  },
+);
+
+it('an expired failure cannot release the successor burst, retry or fire exhaustion callbacks', async () => {
+  const f = await fixture();
+  await t.admin(
+    "update event_outbox set attempts=$1 where event_id in (select id from events where subject_id=$2) and topic='desk.inbound'",
+    [MAX_ATTEMPTS - 1, f.lead.turnId],
+  );
+  const enteredA = latch(),
+    releaseA = latch(),
+    enteredB = latch(),
+    releaseB = latch();
+  const recovery = vi.fn(),
+    errors = vi.fn();
+  const fast = client(() => composerWrites("What's the postcode?"));
+  const real = deskFor(t.db, business, { providers: f.providers, now: f.now, desk: { client: fast } });
+  const slow: DeskLike = {
+    clockPass: (file) => real.clockPass(file),
+    handleTurn: async () => {
+      enteredA.resolve();
+      await releaseA.promise;
+      throw new Error('old attempt failed');
+    },
+  };
+  const current: DeskLike = {
+    clockPass: (file) => real.clockPass(file),
+    handleTurn: async (...args) => {
+      enteredB.resolve();
+      await releaseB.promise;
+      return real.handleTurn(...args);
+    },
+  };
+  const first = runDeskQueue(t.db, business, {
+    desk: slow,
+    now: f.now,
+    quietMs: 0,
+    onExhausted: recovery,
+    onError: errors,
+  });
+  await enteredA.promise;
+  const old = await rowOf(f.lead.turnId);
+  f.set(DESK_PASS_LEASE_MS + 1);
+  const successor = runDeskQueue(t.db, business, {
+    desk: current,
+    now: f.now,
+    quietMs: 0,
+    onExhausted: recovery,
+    onError: errors,
+  });
+  await enteredB.promise;
+  const owned = await rowOf(f.lead.turnId),
+    held = await stored(f.lead.partyId);
+  expect(owned.claim_token).not.toBe(old.claim_token);
+  releaseA.resolve();
+  expect((await first).turns).toEqual([]);
+  expect(await rowOf(f.lead.turnId)).toEqual(owned);
+  expect(await stored(f.lead.partyId)).toEqual(held);
+  expect(recovery).not.toHaveBeenCalled();
+  expect(errors).not.toHaveBeenCalled();
+  expect(f.providers.messaging.sent).toEqual([]);
+  releaseB.resolve();
+  expect((await successor).turns[0]?.outcome).toMatchObject({ outcome: 'handled' });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({
+    status: 'delivered',
+    attempts: MAX_ATTEMPTS - 1,
+    claim_token: null,
+  });
+  expect(f.providers.messaging.sent).toHaveLength(1);
+  expect(f.providers.messaging.sent[0]?.body).toContain('postcode');
+});
+
+it('rolls back exhaustion when durable recovery fails, then current recovery and terminal settlement succeed together', async () => {
+  const f = await fixture();
+  await t.admin(
+    "update event_outbox set attempts=$1 where event_id in (select id from events where subject_id=$2) and topic='desk.inbound'",
+    [MAX_ATTEMPTS - 1, f.lead.turnId],
+  );
+  const errors = vi.fn(),
+    exhausted = vi.fn();
+  const broken: DeskLike = {
+    clockPass: async () => {
+      throw new Error('unused');
+    },
+    handleTurn: async () => {
+      throw new Error('desk unavailable');
+    },
+  };
+  await runDeskQueue(t.db, business, {
+    desk: broken,
+    now: f.now,
+    quietMs: 0,
+    onError: errors,
+    onExhausted: async (scope, about) => {
+      exhausted(scope.businessId, about);
+      throw new Error('recovery unavailable');
+    },
+  });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'pending', attempts: MAX_ATTEMPTS - 1 });
+  expect(exhausted).toHaveBeenCalledTimes(1);
+  f.set(DESK_PASS_LEASE_MS + 1);
+  const done = await runDeskQueue(t.db, business, {
+    desk: broken,
+    now: f.now,
+    quietMs: 0,
+    onExhausted: async (scope, about) => {
+      exhausted(scope.businessId, about);
+    },
+  });
+  expect(done.turns[0]?.outcome).toEqual({ outcome: 'failed', gaveUp: true });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({
+    status: 'failed',
+    attempts: MAX_ATTEMPTS,
+    claim_token: null,
+  });
+  expect(exhausted).toHaveBeenLastCalledWith(business.businessId, {
+    turnId: f.lead.turnId,
+    attempts: MAX_ATTEMPTS,
+    failureCode: 'Error',
+  });
+  expect(f.providers.messaging.sent).toEqual([]);
+});
+
+it('W3 human takeover during composition still blocks actual transport and preserves human control', async () => {
+  const f = await fixture();
+  const human = partyActor(business.parties.operator);
+  const models = client(async () => {
+    await withBusiness(t.db, business, (scope) =>
+      setConversationControl(scope, {
+        conversationId: f.lead.conversationId,
+        control: 'human',
+        by: human,
+        at: f.now(),
+      }),
+    );
+    return composerWrites("What's the postcode?");
+  });
+  await workDeskQueue(t.db, business, {
+    providers: f.providers,
+    now: f.now,
+    quietMs: 0,
+    desk: { client: models },
+  });
+  expect(f.providers.messaging.sent).toEqual([]);
+  const owner = await withBusiness(t.db, business, (scope) =>
+    conversationControl(scope, f.lead.conversationId),
+  );
+  expect(owner).toMatchObject({ control: 'human' });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', claim_token: null });
+});
+
+it('an old waiting result cannot replace a successor retry time or reclaim its released row', async () => {
+  const f = await fixture();
+  const entered = latch(),
+    release = latch();
+  const errors = vi.fn();
+  const unused: DeskLike = {
+    clockPass: async () => {
+      throw new Error('unused');
+    },
+    handleTurn: async () => {
+      throw new Error('unused');
+    },
+  };
+  const first = runDeskQueue(t.db, business, {
+    desk: unused,
+    now: f.now,
+    onError: errors,
+    callTurn: async () => {
+      entered.resolve();
+      await release.promise;
+      return { outcome: 'waiting', until: T0 };
+    },
+  });
+  await entered.promise;
+  f.set(DESK_PASS_LEASE_MS + 1);
+  const until = new Date(f.now().getTime() + 60_000);
+  const current = await runDeskQueue(t.db, business, {
+    desk: unused,
+    now: f.now,
+    callTurn: async () => ({ outcome: 'waiting', until }),
+  });
+  expect(current.turns[0]?.outcome).toEqual({ outcome: 'waiting', until });
+  const retry = await rowOf(f.lead.turnId);
+  expect(retry).toMatchObject({ status: 'pending', available_at: until, claim_token: null, attempts: 0 });
+  release.resolve();
+  expect((await first).turns).toEqual([]);
+  expect(await rowOf(f.lead.turnId)).toEqual(retry);
+  expect(errors).not.toHaveBeenCalled();
+  expect(f.providers.messaging.sent).toEqual([]);
+});
+
+it('draining an expired batch does not release a newer claim on an unstarted row', async () => {
+  const f = await fixture();
+  const phone = `+447700900${serial++}`;
+  const second = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: phone,
+      to: business.businessPhone,
+      body: 'Can you repair my tap too?',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: f.now },
+  );
+  if (second.outcome !== 'recorded') throw new Error(second.outcome);
+  const enteredA = latch(),
+    releaseA = latch(),
+    enteredB = latch(),
+    releaseB = latch();
+  let draining = false;
+  const real = deskFor(t.db, business, {
+    providers: f.providers,
+    now: f.now,
+    desk: { client: client(() => composerWrites("What's the postcode?")) },
+  });
+  const old: DeskLike = {
+    clockPass: (file) => real.clockPass(file),
+    handleTurn: async () => {
+      enteredA.resolve();
+      await releaseA.promise;
+      throw new Error('expired first row');
+    },
+  };
+  const current: DeskLike = {
+    clockPass: (file) => real.clockPass(file),
+    handleTurn: async (...args) => {
+      if (args[1].id === second.turnId) {
+        enteredB.resolve();
+        await releaseB.promise;
+      }
+      return real.handleTurn(...args);
+    },
+  };
+  const first = runDeskQueue(t.db, business, { desk: old, now: f.now, quietMs: 0, draining: () => draining });
+  await enteredA.promise;
+  f.set(DESK_PASS_LEASE_MS + 1);
+  const successor = runDeskQueue(t.db, business, { desk: current, now: f.now, quietMs: 0 });
+  await enteredB.promise;
+  const owned = await rowOf(second.turnId),
+    burst = await stored(second.partyId);
+  draining = true;
+  releaseA.resolve();
+  expect((await first).turns).toEqual([]);
+  expect(await rowOf(second.turnId)).toEqual(owned);
+  expect(await stored(second.partyId)).toEqual(burst);
+  releaseB.resolve();
+  expect((await successor).turns).toHaveLength(2);
+  expect(await rowOf(second.turnId)).toMatchObject({ status: 'delivered', claim_token: null });
+  expect(f.providers.messaging.sent).toHaveLength(2);
+  expect(f.providers.messaging.sent.map((send) => send.body)).toEqual([
+    "What's the postcode?",
+    "What's the postcode?",
+  ]);
+});
+
+it('a stale input rejection releases only the current burst and regroups unread turns without a failed attempt', async () => {
+  const f = await fixture();
+  const old: DeskLike = {
+    clockPass: async () => {
+      throw new Error('unused');
+    },
+    handleTurn: async () => {
+      throw Object.assign(new Error('input changed'), { code: 'stale_desk_input' });
+    },
+  };
+  expect(
+    (await runDeskQueue(t.db, business, { desk: old, now: f.now, quietMs: 0 })).turns[0]?.outcome,
+  ).toEqual({ outcome: 'waiting', until: f.now() });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'pending', attempts: 0, claim_token: null });
+  const file = await stored(f.lead.partyId);
+  expect(file?.file.waits).toEqual([]);
+  expect(file?.file.turns).toMatchObject([{ id: f.lead.turnId }]);
+  expect(file?.file.turns[0]?.handledBy).toBeUndefined();
+  expect(f.providers.messaging.sent).toEqual([]);
+  await workDeskQueue(t.db, business, {
+    providers: f.providers,
+    now: f.now,
+    quietMs: 0,
+    desk: { client: client(() => composerWrites("What's the postcode?")) },
+  });
+  expect(await rowOf(f.lead.turnId)).toMatchObject({ status: 'delivered', attempts: 0 });
+  expect(f.providers.messaging.sent).toHaveLength(1);
+  expect(f.providers.messaging.sent[0]?.body).toBe("What's the postcode?");
+});
+
+it('expiry alone removes settlement and exhaustion authority before any replacement claim', async () => {
+  const f = await fixture();
+  await t.admin(
+    "update event_outbox set attempts=$1 where event_id in (select id from events where subject_id=$2) and topic='desk.inbound'",
+    [MAX_ATTEMPTS - 1, f.lead.turnId],
+  );
+  const entered = latch(),
+    release = latch();
+  const exhausted = vi.fn(),
+    errors = vi.fn();
+  const old: DeskLike = {
+    clockPass: async () => {
+      throw new Error('unused');
+    },
+    handleTurn: async () => {
+      entered.resolve();
+      await release.promise;
+      throw new Error('expired without replacement');
+    },
+  };
+  const pass = runDeskQueue(t.db, business, {
+    desk: old,
+    now: f.now,
+    quietMs: 0,
+    onExhausted: exhausted,
+    onError: errors,
+  });
+  await entered.promise;
+  const claimed = await rowOf(f.lead.turnId),
+    burst = await stored(f.lead.partyId);
+  f.set(DESK_PASS_LEASE_MS);
+  release.resolve();
+  expect((await pass).turns).toEqual([]);
+  expect(await rowOf(f.lead.turnId)).toEqual(claimed);
+  expect(await stored(f.lead.partyId)).toEqual(burst);
+  expect(exhausted).not.toHaveBeenCalled();
+  expect(errors).not.toHaveBeenCalled();
+  expect(f.providers.messaging.sent).toEqual([]);
+});

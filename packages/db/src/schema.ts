@@ -2334,6 +2334,8 @@ export const eventOutbox = pgTable(
     status: text('status', { enum: OUTBOX_STATUSES }).notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
     availableAt: at('available_at').notNull().defaultNow(),
+    /** Identity of the inbound queue claim; attempts count failures, not claims. */
+    claimToken: uuid('claim_token'),
     deliveredAt: at('delivered_at'),
     lastError: text('last_error'),
     createdAt: createdAt(),
