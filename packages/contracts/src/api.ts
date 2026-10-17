@@ -4,6 +4,7 @@ import {
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
   EXCEPTION_RESOLUTIONS,
+  CommunicationRecovery,
   UNASSIGNED_REASONS,
 } from './exceptions';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
@@ -11,6 +12,7 @@ import { PAYMENT_OPTIONS } from './money';
 import {
   BRIDGE_STATUSES,
   CHANNELS,
+  CONVERSATION_CONTROLS,
   DIARY_SLOTS,
   DOCUMENT_DURABILITIES,
   DOCUMENT_KINDS,
@@ -22,6 +24,7 @@ import {
   QUOTE_VERSION_STATUSES,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
+  TURN_STATUSES,
 } from './vocabulary';
 
 /**
@@ -426,6 +429,23 @@ export const HeldException = z.object({
   callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
+  recovery: z
+    .object({
+      ...CommunicationRecovery.shape,
+      conversationId: id,
+      customerPartyId: id,
+      request: z.string(),
+      originalMessage: z.string().nullable(),
+      outgoingMessage: z.string().nullable(),
+      outgoingStatus: z.enum(TURN_STATUSES).nullable(),
+      reason: z.string().nullable(),
+      evidence: z.array(z.string()),
+      control: z.enum(CONVERSATION_CONTROLS),
+      contactStopped: z.boolean(),
+      notification: z.literal('not_recorded'),
+      acknowledgement: z.literal('not_recorded'),
+    })
+    .optional(),
 });
 export type HeldException = z.infer<typeof HeldException>;
 

@@ -28,6 +28,9 @@ package are `@handy-os/agents`, and the worker that hands a turn to the desk is 
 Not here yet: the inbox and the knowledge base's own store. Contact ownership is held by
 `@handy-os/comms`; see the [product guide](../../README.md#s9--messages-and-calls).
 
+The [communication recovery guide](../../docs/comms-recovery.md) owns recovery producers,
+dispositions, diagnostic retention and erasure, and migration/rollback requirements.
+
 ## Fresh-enquiry projection
 
 `projectEnquiry` records the confirmed full postcode, property link and intake work through

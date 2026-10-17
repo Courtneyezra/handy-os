@@ -87,6 +87,32 @@ const minutes = z.number().int().min(0);
 const pence = z.number().int().min(0);
 const reasonWord = z.string().regex(EXCEPTION_REASON);
 
+/** References and state only. The conversation keeps the request and failure evidence. */
+export const CommunicationRecovery = z.strictObject({
+  sourceId: z
+    .string()
+    .min(1)
+    .max(400)
+    .regex(/^[a-zA-Z0-9_:./-]+$/),
+  failureKind: z.enum([
+    'unresolved_hold',
+    'model_failure',
+    'inbound_exhausted',
+    'delivery_unknown',
+    'delivery_failed',
+  ]),
+  turnId: id.optional(),
+  caseFileId: id.optional(),
+  itemId: z.string().min(1).optional(),
+  attempts: z.number().int().positive().optional(),
+  failureCode: z
+    .string()
+    .regex(/^[a-zA-Z][a-zA-Z0-9_]*$/)
+    .optional(),
+  nextAction: z.enum(['inspect_and_answer', 'retry_or_take_over', 'reconcile_delivery']),
+});
+export type CommunicationRecovery = z.infer<typeof CommunicationRecovery>;
+
 /**
  * What Ben needs on the card, by kind. Ids and numbers only: the row they point at holds the rest.
  * The checkout lane fills `unallocated_payment` and `paid_without_date`. A replaced paid version
@@ -135,6 +161,7 @@ export const EXCEPTION_CONTEXT = {
   /** The total of the quote the customer was asked to accept, and what they had already paid. */
   below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
   held: z.strictObject({
+    recovery: CommunicationRecovery.optional(),
     reviewDueAt: z.iso.datetime().optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),

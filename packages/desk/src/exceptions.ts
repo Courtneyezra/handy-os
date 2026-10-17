@@ -23,6 +23,7 @@ import {
   exceptionKey,
   refundAssignee,
   type Actor,
+  type CommunicationRecovery,
   type EnvelopeBreachKind,
   type ExceptionAssignee,
   type ExceptionContext,
@@ -31,6 +32,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { OPT_OUT_HOLD } from './case-file';
 
 const { events, exceptions, ledgerPostings } = schema;
 
@@ -697,7 +699,8 @@ async function alreadyResolved(scope: BusinessScope, key: string): Promise<boole
 }
 
 /**
- * Raise a card for each complaint, refund or customer-media review the conversation is still holding. A refund on a job
+ * Project the conversation's unresolved holds into the desk; intentional STOP silence is excluded.
+ * A refund on a job
  * whose ask names one positive `£` figure is a refund card (above £250 it is the founder's). One
  * with no figure, or more than one, or before there is a job, is a complaint, so Ben can name the
  * amount. A card he has already closed is not opened again by a later save of the same item. The
@@ -705,13 +708,93 @@ async function alreadyResolved(scope: BusinessScope, key: string): Promise<boole
  */
 export const CUSTOMER_MEDIA_REVIEW_MS = 30 * 60 * 1000;
 
+/** A bounded review time, not a claim that a person has been notified or has accepted the work. */
+export const COMMUNICATION_RECOVERY_REVIEW_MS = 30 * 60 * 1000;
+
+export interface CommunicationRecoveryInput extends ExceptionAbout {
+  conversationId: string;
+  sourceId: string;
+  failureKind: CommunicationRecovery['failureKind'];
+  turnId?: string;
+  caseFileId?: string;
+  itemId?: string;
+  attempts?: number;
+  failureCode?: string;
+  by: Actor;
+  at?: Date;
+}
+
+/** Returning a prior disposition must not imply that the recovery is still open. */
+export type CommunicationRecoveryRecord = OpenException<'held'> & { recoveryState: 'open' | 'resolved' };
+
+/**
+ * Put an unresolved communication on the existing desk. One source/failure has one recovery,
+ * including after disposition: a retry cannot undo a person's decision. This creates a card;
+ * it neither notifies anyone nor acknowledges, answers, resends or resumes a conversation.
+ */
+export async function raiseCommunicationRecovery(
+  scope: BusinessScope,
+  input: CommunicationRecoveryInput,
+): Promise<CommunicationRecoveryRecord> {
+  const key = `held:communication:${input.failureKind}:${input.sourceId}`;
+  const [prior] = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, key)))
+    .orderBy(desc(exceptions.raisedAt))
+    .limit(1);
+  if (prior)
+    return { ...toOpen({ ...prior, kind: 'held' }), recoveryState: prior.resolvedAt ? 'resolved' : 'open' };
+  const at = input.at ?? new Date();
+  const { sourceId, failureKind, turnId, caseFileId, itemId, attempts, failureCode } = input;
+  const raised = await raiseException(scope, {
+    jobId: input.jobId,
+    conversationId: input.conversationId,
+    key,
+    kind: 'held',
+    reason: `communication_${failureKind}`,
+    urgency: 60,
+    context: {
+      reviewDueAt: new Date(at.getTime() + COMMUNICATION_RECOVERY_REVIEW_MS).toISOString(),
+      recovery: {
+        sourceId,
+        failureKind,
+        turnId,
+        caseFileId,
+        itemId,
+        attempts,
+        failureCode,
+        nextAction: failureKind.startsWith('delivery_')
+          ? 'reconcile_delivery'
+          : failureKind === 'inbound_exhausted'
+            ? 'retry_or_take_over'
+            : 'inspect_and_answer',
+      },
+    },
+    by: input.by,
+    at,
+  });
+  return { ...raised, recoveryState: 'open' };
+}
+
+/** The queue's dedicated producer owns this held item's projection. */
+export const INBOUND_EXHAUSTED_HOLD = 'inbound_queue_exhausted:';
+
 export async function raiseConversationHolds(
   scope: BusinessScope,
   input: {
     jobId: string | null;
     conversationId: string;
     caseFileId?: string;
-    held: readonly { id: string; exception: string | null; asked: string; reason?: string; since?: string }[];
+    held: readonly {
+      id: string;
+      exception: string | null;
+      asked: string;
+      reason?: string;
+      since?: string;
+      turnId?: string | null;
+    }[];
+    modelFailureTurnIds?: readonly string[];
     released?: readonly { itemId?: string; reason: string }[];
     by: Actor;
     at?: Date;
@@ -725,6 +808,26 @@ export async function raiseConversationHolds(
         by: input.by,
         at: input.at,
       });
+    if (released.itemId) {
+      const related = await scope.tx
+        .select({ key: exceptions.publicKey })
+        .from(exceptions)
+        .where(
+          and(
+            eq(exceptions.businessId, scope.businessId),
+            eq(exceptions.conversationId, input.conversationId),
+            isNull(exceptions.resolvedAt),
+            sql`${exceptions.context}->'recovery'->>'itemId' = ${released.itemId}`,
+          ),
+        );
+      for (const row of related)
+        await resolveException(scope, {
+          key: row.key,
+          resolution: 'cleared',
+          by: input.by,
+          at: input.at,
+        });
+    }
   }
   for (const item of input.held) {
     if (item.reason?.startsWith('quote_needs_review:')) {
@@ -770,7 +873,26 @@ export async function raiseConversationHolds(
       }
       continue;
     }
-    if (item.exception !== 'complaint' && item.exception !== 'refund') continue;
+    if (item.exception !== 'complaint' && item.exception !== 'refund') {
+      // STOP and non-customer listings are intentional silence, not failed customer work.
+      if (item.reason?.includes(OPT_OUT_HOLD) || item.reason?.startsWith('not_a_customer:')) continue;
+      if (item.reason?.startsWith(INBOUND_EXHAUSTED_HOLD)) continue;
+      await raiseCommunicationRecovery(scope, {
+        jobId: input.jobId,
+        conversationId: input.conversationId,
+        sourceId: item.id,
+        failureKind:
+          item.turnId && input.modelFailureTurnIds?.includes(item.turnId)
+            ? 'model_failure'
+            : 'unresolved_hold',
+        turnId: item.turnId ?? undefined,
+        caseFileId: input.caseFileId,
+        itemId: item.id,
+        by: input.by,
+        at: item.since ? new Date(item.since) : input.at,
+      });
+      continue;
+    }
     const amount = item.exception === 'refund' && input.jobId ? poundsAsked(item.asked) : null;
     if (amount && input.jobId) {
       const key = exceptionKey.refund(item.id);
