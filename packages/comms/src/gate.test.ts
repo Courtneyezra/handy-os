@@ -959,7 +959,7 @@ describe('what the provider reports afterwards', () => {
     });
     expect(wires(sent.phone)).toEqual(['whatsapp', 'sms']);
     // The retained original receipt makes a repeated failure an unchanged historical report.
-    expect(await report(sent.deliveryId, 'failed', 63024)).toEqual({
+    expect(await report(sent.deliveryId, 'failed', 63024)).toMatchObject({
       outcome: 'unchanged',
       turnId: sent.turnId,
     });

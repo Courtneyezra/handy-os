@@ -6,10 +6,10 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { sendMessage, type ReceivedEmail } from '@handy-os/comms';
+import { sendStatuses, sendMessage, type ReceivedEmail } from '@handy-os/comms';
 import { createFakeProviders, signSvix, signTwilio, type FakeProviders } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -641,6 +641,171 @@ describe('the Resend inbound email webhook', () => {
         expect(events[0]!.count).toBe(otherChannelAccepted ? 0 : 1);
         expect(providers.email.sent.length + providers.messaging.sent.length).toBe(attempts);
       } finally {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each(['email', 'sms', 'history-failed', 'history-unknown'] as const)(
+    'preserves notice evidence across %s callback gaps',
+    async (path) => {
+      const blocked = () => {
+        throw new Error('SYNTHETIC_EXTERNAL_TRANSPORT_BLOCKED');
+      };
+      vi.stubGlobal('fetch', blocked);
+      vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(blocked);
+      const originalRoutes = routes;
+      const originalSms = providers.messaging.sendSms.bind(providers.messaging);
+      try {
+        const business = seeded.first;
+        const { jobId, invoiceId } = await withBusiness(t.db, business, async (scope) => {
+          const jobId = await newJob(scope, business);
+          const invoice = await issueInvoice(scope, {
+            jobId,
+            lines: REPAIR_LINES,
+            paymentOption: 'deposit_then_balance',
+            by: TEST,
+          });
+          await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
+          await addCompletionPhoto(scope, jobId);
+          await addValidatedCompletion(scope, jobId);
+          return { jobId, invoiceId: invoice.invoiceId };
+        });
+        await completeJob(
+          t.db,
+          business,
+          { jobId, by: TEST },
+          {
+            provider: createFakePaymentProvider(),
+            pdf: { documents: createFakeDocumentStore(), publicBaseUrl: BASE },
+            deliver: async () => {},
+            at: NOW,
+          },
+        );
+        const historical = path.startsWith('history');
+        const key = `invoice.balance:${invoiceId}:${path === 'email' ? 'email' : historical ? 'whatsapp' : 'whatsapp:sms'}`;
+        const message = {
+          sender: 'system.invoice',
+          approver: systemActor('invoice'),
+          toPartyId: business.parties.customer,
+          body: 'Your invoice is ready.',
+          jobId,
+          channel:
+            path === 'email' ? ('email' as const) : historical ? ('whatsapp' as const) : ('sms' as const),
+          ...(historical
+            ? { template: { id: 'HX00000000000000000000000000000003', variables: { '1': 'INV-1' } } }
+            : {}),
+          idempotencyKey: key,
+        };
+        const sent = await sendMessage(t.db, business, message, { providers, now: () => NOW });
+        if (sent.outcome !== 'sent') throw new Error('missing notice acceptance');
+        const listed = () =>
+          withBusiness(t.db, business, async (scope) =>
+            (await balanceExceptions(scope, NOW)).find((row) => row.invoiceId === invoiceId),
+          );
+        if (historical) {
+          if (path === 'history-unknown')
+            providers.messaging.sendSms = async (wire) => {
+              await originalSms(wire);
+              throw new Error('synthetic SMS acknowledgement lost');
+            };
+          expect(
+            (
+              await twilio('message-status', {
+                MessageSid: sent.deliveryId!,
+                MessageStatus: 'failed',
+                ErrorCode: '63024',
+              })
+            ).status,
+          ).toBe(204);
+          const before = await t.admin(`select * from turns where id = $1`, [sent.turnId]);
+          expect(
+            (
+              await twilio('message-status', {
+                MessageSid: sent.deliveryId!,
+                MessageStatus: 'delivered',
+              })
+            ).status,
+          ).toBe(204);
+          const after = await t.admin(`select * from turns where id = $1`, [sent.turnId]);
+          expect(after[0]).toMatchObject({
+            status: before[0]!.status,
+            channel: 'sms',
+            delivery_id: before[0]!.delivery_id,
+            send_pending_at: before[0]!.send_pending_at,
+          });
+          expect(await withBusiness(t.db, business, (scope) => sendStatuses(scope, [key]))).toEqual([
+            'delivered',
+          ]);
+          const sms = providers.messaging.sent.at(-1)!;
+          expect(
+            (
+              await twilio(
+                'message-status',
+                {
+                  MessageSid: sms.id,
+                  MessageStatus: 'failed',
+                  ErrorCode: '30003',
+                },
+                { search: `?turnId=${sent.turnId}&channel=sms` },
+              )
+            ).status,
+          ).toBe(204);
+          expect(await withBusiness(t.db, business, (scope) => sendStatuses(scope, [key]))).toEqual([
+            'delivered',
+          ]);
+          expect(await listed()).toBeUndefined();
+          expect(
+            (await t.admin(`select status, channel from turns where id = $1`, [sent.turnId]))[0],
+          ).toEqual({ status: 'failed', channel: 'sms' });
+        } else {
+          let transactions = 0;
+          const db = new Proxy(t.db, {
+            get(target, property) {
+              if (property === 'transaction')
+                return (...args: Parameters<Database['transaction']>) => {
+                  if (++transactions === 2) throw new Error('synthetic classification transaction lost');
+                  return target.transaction(...args);
+                };
+              const value: unknown = Reflect.get(target, property);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          });
+          routes = createChannelRoutes({
+            db,
+            publicBaseUrl: `${BASE}/`,
+            secretsFor: (id) => secrets.get(id) ?? null,
+            providersFor: () => providers,
+            now: () => NOW,
+          });
+          const report = () =>
+            path === 'email'
+              ? resend({ type: 'email.bounced', data: { email_id: sent.deliveryId } })
+              : twilio('message-status', {
+                  MessageSid: sent.deliveryId!,
+                  MessageStatus: 'failed',
+                  ErrorCode: '30003',
+                });
+          const attempts = providers.messaging.sent.length + providers.email.sent.length;
+          expect((await report()).status).toBe(500);
+          expect((await t.admin(`select status from turns where id = $1`, [sent.turnId]))[0]).toEqual({
+            status: 'failed',
+          });
+          expect(await listed()).toBeUndefined();
+          expect((await report()).status).toBe(path === 'email' ? 200 : 204);
+          expect((await report()).status).toBe(path === 'email' ? 200 : 204);
+          expect(await listed()).toMatchObject({ invoiceId, reason: 'undelivered' });
+          expect(providers.messaging.sent.length + providers.email.sent.length).toBe(attempts);
+        }
+        const events = await t.admin<{ count: number }>(
+          `select count(*)::int as count from events where subject_id = $1 and type = 'invoice.notice_undelivered'`,
+          [invoiceId],
+        );
+        expect(events[0]!.count).toBe(historical ? 0 : 1);
+      } finally {
+        routes = originalRoutes;
+        providers.messaging.sendSms = originalSms;
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
       }

@@ -1126,7 +1126,7 @@ export type DeliveryOutcome =
   /** No matching receipt or verified business-scoped intent. */
   | { outcome: 'unknown' }
   /** Nothing to do: the turn had already moved on. */
-  | { outcome: 'unchanged'; turnId: string }
+  | { outcome: 'unchanged'; turnId: string; idempotencyKey?: string | null }
   | { outcome: 'delivered'; turnId: string }
   | { outcome: 'accepted'; turnId: string }
   | { outcome: 'uncertain'; turnId: string }
@@ -1186,7 +1186,7 @@ export async function deliveryReported(
 export async function sendStatuses(scope: BusinessScope, keys: readonly string[]): Promise<TurnStatus[]> {
   if (keys.length === 0) return [];
   const rows = await scope.tx
-    .select({ status: turns.status })
+    .select({ status: turns.status, receipts: turns.deliveryReceipts })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
@@ -1199,7 +1199,9 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
         ),
       ),
     );
-  return rows.map((row) => row.status as TurnStatus);
+  return rows.map((row) =>
+    row.receipts.some((receipt) => receipt.status === 'delivered') ? 'delivered' : (row.status as TurnStatus),
+  );
 }
 
 interface RecordedSend {
@@ -1285,6 +1287,10 @@ async function noteReport(
       occurredAt: now,
     });
     return { outcome: 'unchanged', turnId: turn.id };
+  }
+  if (prior?.status === 'failed' && report.status === 'failed') {
+    const recorded = await recordedSend(scope, turn.id);
+    return { outcome: 'unchanged', turnId: turn.id, idempotencyKey: recorded.idempotencyKey };
   }
   if (prior && (prior.status === 'delivered' || (prior.status === 'failed' && !correctedFailure)))
     return { outcome: 'unchanged', turnId: turn.id };

@@ -398,7 +398,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         { providers: deps.providersFor(businessId), now: deps.now },
       );
       // A balance notice that now reached the customer on no channel puts its invoice on the operator's list.
-      if (outcome.outcome === 'failed')
+      if (outcome.outcome === 'failed' || (outcome.outcome === 'unchanged' && outcome.idempotencyKey))
         await withBusiness(deps.db, context, (scope) =>
           noteBalanceNoticeUnreached(scope, {
             idempotencyKey: outcome.idempotencyKey,
@@ -492,7 +492,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         },
         { providers: deps.providersFor(businessId), now: deps.now },
       );
-      if (outcome.outcome === 'failed')
+      if (outcome.outcome === 'failed' || (outcome.outcome === 'unchanged' && outcome.idempotencyKey))
         await withBusiness(deps.db, { businessId }, (scope) =>
           noteBalanceNoticeUnreached(scope, {
             idempotencyKey: outcome.idempotencyKey,
