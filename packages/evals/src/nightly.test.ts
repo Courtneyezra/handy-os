@@ -5,6 +5,9 @@ import { main } from './nightly';
 import { loadFixtures } from './fixtures';
 import { labelTrial } from './label-trial';
 import { bindAgents, DEFAULT_AGENT_MODULE } from './binding';
+import * as guarded from './guarded-run';
+import { readBaselines, withFloors } from './baselines';
+import type { SuiteReport } from './suite';
 import { readLedger } from './spend-guard';
 
 vi.mock('./binding', async (original) => ({
@@ -70,3 +73,35 @@ it('runs priority fixtures within unchanged caps and reports omitted trials', as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.each(['budget', 'guard'] as const)(
+  'marks omitted fixtures stopped on the %s skip path',
+  async (branch) => {
+    const dir = fs.mkdtempSync(path.join(process.cwd(), '.nightly-test-'));
+    try {
+      vi.stubEnv('EVAL_SPEND_DIR', path.join(dir, 'spend'));
+      vi.stubEnv('LANGFUSE_PUBLIC_KEY', '');
+      vi.stubEnv('LANGFUSE_SECRET_KEY', '');
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      if (branch === 'guard') vi.spyOn(guarded, 'beginGuard').mockReturnValueOnce(null);
+      else
+        vi.mocked(bindAgents).mockResolvedValueOnce({
+          router: (f, c) => ({ ...labelTrial('router', f, c.trial), spentPence: 0 }),
+        });
+      expect(await main(['--mode', 'live', '--suite', 'router', '--max-day-gbp', '0.25', '--out', dir])).toBe(
+        3,
+      );
+      const report = JSON.parse(fs.readFileSync(path.join(dir, 'router.report.json'), 'utf8')) as SuiteReport;
+      expect(report.cases).toHaveLength(branch === 'budget' ? 1 : 0);
+      if (branch === 'budget') expect(report.cases[0]!.trials).toHaveLength(5);
+      expect(report.stopped).toMatch(
+        branch === 'budget' ? /trials did not fit/ : /trials refused by spend guard/,
+      );
+      const omitted = loadFixtures('router').fixtures.filter((f) => !report.cases.some((c) => c.id === f.id));
+      expect(omitted.some((f) => report.stopped!.includes(f.id))).toBe(true);
+      expect(() => withFloors(readBaselines(), report, '2026-10-18')).toThrow(/stopped report/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

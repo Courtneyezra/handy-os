@@ -297,3 +297,8 @@ Adversarial replies reject phone and email disclosures across telephone spelling
 prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
 checks ignore case (`src/graders/graders.test.ts`). Baseline recording refuses stopped
 reports and any case with fewer than the scheduled trials (`src/suite.test.ts`).
+
+Nightly reports mark omitted fixtures as stopped, including wholly skipped suites
+(`src/nightly.test.ts`). Baseline paths resolve from pnpm’s `INIT_CWD`
+(`src/baseline-cli.test.ts`). Unsupported decking dimensions/location and tap supply
+remain unknown and fail as invented brief fields (`src/graders/graders.test.ts`).

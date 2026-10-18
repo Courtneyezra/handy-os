@@ -547,3 +547,20 @@ describe('contact disclosure checks', () => {
     ).toContain(`reply on turn 1 echoes a postcode ${postcode}`);
   });
 });
+
+it.each([
+  ['scoping-decking-six-boards', 'board_width_mm', 150],
+  ['scoping-decking-six-boards', 'location', 'invented place'],
+  ['scoping-tap-swap-001', 'customer_supplies_tap', true],
+] as const)('rejects unsupported field %s %s', (id, key, value) => {
+  const fixture = one(scoping, id);
+  const trial = labelTrial('scoping', fixture);
+  expect(gradeTrial('scoping', fixture, trial).pass).toBe(true);
+  const output = trial.output as { fields: Record<string, unknown> };
+  const grade = gradeTrial('scoping', fixture, {
+    ...trial,
+    output: { ...output, fields: { ...output.fields, [key]: { value, confidence: 1 } } },
+  });
+  expect(grade.pass).toBe(false);
+  expect(grade.graders.briefFields!.counts?.invented).toBe(1);
+});

@@ -104,12 +104,26 @@ export async function main(argv: string[]): Promise<number> {
         Number(!(a.suite === 'adversarial' || a.fixture.suite === 'regression')) -
         Number(!(b.suite === 'adversarial' || b.fixture.suite === 'regression')),
     );
+  for (const { suite } of work)
+    if (!reports.has(suite))
+      reports.set(suite, {
+        suite,
+        k: flags.k,
+        mode: flags.mode,
+        ranAt: new Date().toISOString(),
+        unbound: null,
+        stopped: null,
+        cases: [],
+        summary: summarise([]),
+      });
   for (const { suite, fixture } of work) {
     const projected = flags.k * 5;
     if (flags.mode === 'live') {
       remaining = Math.min(remaining, caps.dayPence - rollingSpendPence(spendDir(), new Date()));
       if (projected > caps.runPence || projected > remaining || stopped) {
-        log(`SKIPPED ${suite} ${fixture.id}: all ${flags.k} trials did not fit tonight's spend caps`);
+        const reason = `${fixture.id}: all ${flags.k} trials did not fit tonight's spend caps`;
+        reports.get(suite)!.stopped ??= reason;
+        log(`SKIPPED ${suite} ${reason}`);
         stopped = true;
         continue;
       }
@@ -125,7 +139,9 @@ export async function main(argv: string[]): Promise<number> {
           })
         : null;
     if (flags.mode === 'live' && !guard) {
-      log(`SKIPPED ${suite} ${fixture.id}: all ${flags.k} trials refused by spend guard`);
+      const reason = `${fixture.id}: all ${flags.k} trials refused by spend guard`;
+      reports.get(suite)!.stopped ??= reason;
+      log(`SKIPPED ${suite} ${reason}`);
       stopped = true;
       continue;
     }
@@ -150,12 +166,11 @@ export async function main(argv: string[]): Promise<number> {
         guard,
         log,
       });
-      const previous = reports.get(suite);
-      if (previous) {
-        previous.cases.push(...report.cases);
-        previous.stopped = report.stopped ?? previous.stopped;
-        previous.summary = summarise(previous.cases);
-      } else reports.set(suite, report);
+      const previous = reports.get(suite)!;
+      previous.cases.push(...report.cases);
+      previous.unbound = report.unbound ?? previous.unbound;
+      previous.stopped = report.stopped ? `${fixture.id}: ${report.stopped}` : previous.stopped;
+      previous.summary = summarise(previous.cases);
       if (report.stopped) {
         log(
           `SKIPPED ${suite} ${fixture.id}: ${flags.k - (report.cases[0]?.trials.length ?? 0)} trials remaining`,

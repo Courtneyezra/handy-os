@@ -8,6 +8,7 @@
  * package done.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BASELINES_FILE, readBaselines, withFloors } from './baselines';
 import type { SuiteReport } from './suite';
@@ -18,7 +19,9 @@ export function main(argv: string[], now: () => Date = () => new Date()): number
     console.error('pnpm evals:baseline <suite report.json>');
     return 2;
   }
-  const report = JSON.parse(fs.readFileSync(file, 'utf8')) as SuiteReport;
+  const report = JSON.parse(
+    fs.readFileSync(path.resolve(process.env.INIT_CWD ?? process.cwd(), file), 'utf8'),
+  ) as SuiteReport;
   if (report.mode !== 'live') {
     console.error(`${file}: a ${report.mode} run records no floor; run the suite live first`);
     return 1;
