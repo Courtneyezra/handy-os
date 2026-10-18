@@ -52,11 +52,17 @@ export {
 export { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
 export { assignRole, loadPrincipal, revokeRole, type RoleChange } from './roles';
 export {
+  hasMarketingConsent,
   liftOptOut,
+  MARKETING_CONSENT_SETTING,
+  marketingNeedsConsent,
   optOutBarring,
   optOutCovers,
   optOutsOfParty,
+  recordMarketingConsent,
   recordOptOut,
+  withdrawMarketingConsent,
+  type NewMarketingConsent,
   type NewOptOut,
   type OptOut,
 } from './consent';

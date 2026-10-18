@@ -9,14 +9,19 @@
  *              normally bar a reply to the person's own enquiry or a message their job needs
  *              (rulings 196, 213); sender policy is applied by optOutCovers below.
  *   all        "do not contact me", "delete my number". Nothing reaches them, a service reply
- *              included; the one exception is a sender registered to pass it (ruling 214).
+ *              included; the one exception is a sender registered to pass it (ruling 214). *
+ * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
+ * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;
+ * a STOP of either scope withdraws it. Whether marketing needs it before a send goes is the business's
+ * setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by default while
+ * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
  */
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 
-const { consents, partyIdentifiers } = schema;
+const { consents, partyIdentifiers, settings } = schema;
 
 export interface OptOut {
   consentId: string;
@@ -60,6 +65,8 @@ export async function recordOptOut(
         isNull(consents.liftedAt),
       ),
     );
+  // A stop of either scope withdraws marketing consent, on every address the person is known by.
+  await withdrawMarketingConsent(scope, { partyId: optOut.partyId, by: optOut.by });
   if (held) return { consentId: held.id, recorded: false };
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
@@ -165,4 +172,130 @@ export async function optOutBarring(
 ): Promise<OptOut | null> {
   const live = await optOutsOfParty(scope, partyId);
   return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
+}
+
+// ---------------------------------------------------------------- marketing consent
+
+/** The setting that makes marketing wait for consent. */
+export const MARKETING_CONSENT_SETTING = 'compliance.marketing_requires_consent';
+
+export interface NewMarketingConsent {
+  identifierId: string;
+  partyId: string;
+  /** The channel it was given on; omitted when a person recorded it by hand. */
+  channel?: Channel;
+  /** The turn that gave it. */
+  turnId?: string;
+  by: Actor;
+}
+
+/**
+ * Record that an address gave marketing consent. An address already holding one keeps it: nothing is
+ * written and `recorded` is false. It does not lift a stop: a person who said stop is asked again only
+ * by a person, who lifts the stop by hand.
+ */
+export async function recordMarketingConsent(
+  scope: BusinessScope,
+  consent: NewMarketingConsent,
+): Promise<{ consentId: string; recorded: boolean }> {
+  const [held] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(consents.partyIdentifierId, consent.identifierId),
+        eq(consents.kind, 'consent'),
+        eq(consents.scope, 'marketing'),
+        isNull(consents.liftedAt),
+      ),
+    );
+  if (held) return { consentId: held.id, recorded: false };
+  const consentId = randomUUID();
+  await scope.tx.insert(consents).values({
+    id: consentId,
+    businessId: scope.businessId,
+    partyIdentifierId: consent.identifierId,
+    kind: 'consent',
+    scope: 'marketing',
+    channel: consent.channel ?? null,
+    recordedFromTurnId: consent.turnId ?? null,
+  });
+  await appendEvent(scope, {
+    type: 'consent.recorded',
+    actor: consent.by,
+    subjectId: consentId,
+    payload: { kind: 'consent', scope: 'marketing' },
+    idempotencyKey: `consent.recorded:${consentId}`,
+    partyId: consent.partyId,
+    ...(consent.channel ? { channel: consent.channel } : {}),
+  });
+  return { consentId, recorded: true };
+}
+
+/** The live marketing consents on any address the party is known by. */
+async function marketingConsentsOf(scope: BusinessScope, partyId: string): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, consents.businessId),
+        eq(partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(consents.kind, 'consent'),
+        eq(consents.scope, 'marketing'),
+        isNull(consents.liftedAt),
+      ),
+    );
+  return rows.map((row) => row.id);
+}
+
+/** Withdraw marketing consent on every address the party is known by. The rows stay as history. */
+export async function withdrawMarketingConsent(
+  scope: BusinessScope,
+  withdrawal: { partyId: string; by: Actor },
+): Promise<{ withdrawn: number }> {
+  let withdrawn = 0;
+  for (const consentId of await marketingConsentsOf(scope, withdrawal.partyId)) {
+    const [row] = await scope.tx
+      .update(consents)
+      .set({ liftedAt: new Date(), liftedBy: withdrawal.by })
+      .where(
+        and(eq(consents.businessId, scope.businessId), eq(consents.id, consentId), isNull(consents.liftedAt)),
+      )
+      .returning({ id: consents.id });
+    if (!row) continue;
+    await appendEvent(scope, {
+      type: 'consent.lifted',
+      actor: withdrawal.by,
+      subjectId: row.id,
+      payload: {},
+      idempotencyKey: `consent.lifted:${row.id}`,
+      partyId: withdrawal.partyId,
+    });
+    withdrawn += 1;
+  }
+  return { withdrawn };
+}
+
+/** Whether the party has live marketing consent and no live stop of any scope. */
+export async function hasMarketingConsent(scope: BusinessScope, partyId: string): Promise<boolean> {
+  if ((await optOutsOfParty(scope, partyId)).length) return false;
+  return (await marketingConsentsOf(scope, partyId)).length > 0;
+}
+
+/** Whether this business makes marketing wait for consent. Off unless the setting is exactly true. */
+export async function marketingNeedsConsent(scope: BusinessScope): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, MARKETING_CONSENT_SETTING)));
+  return row?.value === true;
 }
