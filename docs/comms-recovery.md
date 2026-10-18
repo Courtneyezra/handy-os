@@ -344,3 +344,39 @@ retain withdrawal blocking and informational exclusions alongside the existing
 material-review and payment-recovery semantics. The finite forms above leave
 other language uncertain; these tests do not establish exhaustive recognition.
 Outer Test/static/CI and separate combined journey acceptance remain required.
+
+R16 compositional matrix, defined before the classifier patch:
+
+| Material review required                                  | Close nonmaterial control                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------- |
+| Don't cancel this job, the wall is tiled, not plaster.    | Don't cancel this job, not a problem, thanks.               |
+| Don't cancel this job; there are two blinds, not one.     | Don't cancel this job; does the quote include materials?    |
+| The wall is tiled, not plaster. Don't cancel this job.    | Not a problem, thanks. Don't cancel this job.               |
+| Don't cancel this job and the wall is tiled, not plaster. | Don't cancel this job and does the quote include materials? |
+| There are two blinds, not one, don't cancel this job.     | Does the quote include materials? Don't cancel this job.    |
+| Cancel everything!                                        | Not a problem, thanks.                                      |
+
+R15's existing withdrawal and discourse-prefixed question evidence remains
+applicable at starting head f7609ee05a4d8ebe049c2998980609c52571275f.
+The bounded delta is clause-local cancellation negation and scope evidence on
+contrast, at the existing restricted classifier only. These forms do not prove
+exhaustive language recognition or authorize commercial cancellation/refunds.
+
+The reverse-comma control is also nonmaterial: "Not a problem, thanks, don't
+cancel this job." It pairs with the reversed quantity correction above. Negated
+clauses are removed before scope-evidence classification in either order, so a
+courtesy clause cannot borrow the negated job reference. The first R16 focused
+attempt was interrupted before results to close this same ordering gap found
+in the pre-completion trace; it is not counted as passing evidence.
+
+R16 final focused verification used the same two-file command recorded for R15,
+with the expanded compositional table: 47 passed, 24 unrelated tests skipped,
+231.79 seconds, maximum two workers. Real restricted Desk intake preserved
+handled/source/job/version/owner records, captured zero models/sends, and drove
+the shared currentness fence through signed checkout callbacks with blocked or
+healthy booking as expected. Received payments, duplicate receipts, approved
+history, exact-owner release and unrelated job controls passed. No migration or
+configuration changed. Rollback must preserve clause-local negation and material
+evidence checks alongside prior review/payment fences. Recognition remains finite
+in vocabulary and clause forms; full/static gates and distinct combined journey
+evidence remain outer-pipeline responsibilities.

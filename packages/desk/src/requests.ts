@@ -73,13 +73,14 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
 export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 'clarify' | null {
   const statements = text.split(/(?<=[.?!;])|\n/);
   for (const statement of statements) {
-    const part = statement.trim().replace(/^(?:actually|instead)[,:]?\s*/i, '');
-    if (
-      /^(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:cancel|withdraw|remove|drop|change|replace)\b/i.test(
-        part,
+    const part = statement
+      .trim()
+      .replace(/^(?:actually|instead)[,:]?\s*/i, '')
+      .replace(
+        /(?:^|,\s*|\s+(?:and|but)\s+)(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:cancel|withdraw|remove|drop|change|replace)\b[^,]*?(?=,\s*|\s+(?:and|but)\s+|$)/gi,
+        ' ',
       )
-    )
-      continue;
+      .replace(/^[,\s]*(?:(?:and|but)\s+)?/i, '');
     if (
       /^(?:please\s+)?(?:cancel|withdraw|remove|drop)\b[^.?!]{0,80}\b(?:both|either|other|jobs)\b/i.test(part)
     )
@@ -93,7 +94,11 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
       )
     )
       return 'explicit';
-    if (/^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part)) return 'uncertain';
+    if (
+      /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part) &&
+      /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface)\b/i.test(part)
+    )
+      return 'uncertain';
     if (
       !/^(?:does|do|is|are|can|could|would|will|what|when|where|how)\b/i.test(part) &&
       /\b(?:correction|incorrect(?:ly)?|wrong|instead)\b/i.test(part) &&
