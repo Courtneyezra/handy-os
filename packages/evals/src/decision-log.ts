@@ -35,6 +35,7 @@ const argValue: z.ZodType<unknown> = z.lazy(() =>
 export const AgentDecision = z
   .strictObject({
     decisionId: id,
+    eventId: id.optional(),
     agent: z.enum(['router', 'lead', 'quote', 'gate']),
     caseId: id,
     action: z.string().min(1).max(80),
