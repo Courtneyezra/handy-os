@@ -381,7 +381,9 @@ export async function readHeldTurn(
   const attributedJobId = rows.find((row) => row.id === turnId)?.jobId;
   if (attributedJobId === undefined) return null;
   const materialReviewRequired =
-    hold.materialReviewRequired ?? restrictedScopeReview(rows.map(turnWords).join('\n')) !== null;
+    (hold.materialReviewRequired ?? restrictedScopeReview(rows.map(turnWords).join('\n')) !== null) ||
+    (!!attributedJobId &&
+      (await materialReviewForJob(scope, attributedJobId, rows.map(turnWords).join('\n'))));
   if (attributedJobId && !materialReviewRequired) return null;
   const jobIds = attributedJobId ? [attributedJobId] : hold.jobIds;
   const live = await scope.tx
@@ -433,6 +435,39 @@ export async function unresolvedJobHolds(scope: BusinessScope, conversationId: s
   return held;
 }
 
+async function materialReviewForJob(scope: BusinessScope, jobId: string, words: string): Promise<boolean> {
+  const { quoteLines, quoteVersions, quotes } = schema;
+  const titles = await scope.tx
+    .select({ title: quoteLines.description })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        eq(quoteVersions.scopeVersion, jobs.scopeVersion),
+        inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
+      ),
+    );
+  return (
+    restrictedScopeReview(
+      words,
+      titles.map((row) => row.title),
+    ) !== null
+  );
+}
+
 export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';
 
 /**
@@ -460,7 +495,10 @@ export async function routeHeldTurn(
   if (!held.liveJobIds.includes(input.jobId)) return 'not_listed';
   for (const message of held.messages)
     await attributeTurnToJob(scope, { turnId: message.id, jobId: input.jobId, by: input.by });
-  if (held.materialReviewRequired) {
+  if (
+    held.materialReviewRequired ||
+    (await materialReviewForJob(scope, input.jobId, held.messages.map((message) => message.body).join('\n')))
+  ) {
     const [source] = await scope.tx
       .select({ conversationId: turns.conversationId })
       .from(turns)

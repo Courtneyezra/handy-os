@@ -378,3 +378,119 @@ it.each(
     await t.close();
   }
 });
+
+it('keeps a selected quoted quantity correction fenced until owner disposition', async () => {
+  const words = 'Actually four shelves, not three.';
+  const t = await createTestDatabase();
+  try {
+    const business = (await seedTestBusinesses(t.db)).first;
+    const now = () => new Date('2026-10-06T10:00:00Z');
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', now());
+    const A = await seedQuoteFixture(t.db, business, { handyman });
+    const B = await seedQuoteFixture(t.db, business, { handyman });
+    const history = await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId]);
+    const unrelated = await t.admin('select * from jobs where id=$1', [A.jobId]);
+    const by = partyActor(business.parties.operator);
+    await withBusiness(t.db, business, async (scope) => {
+      for (const job of [A, B])
+        await setConversationControl(scope, {
+          conversationId: business.conversationId,
+          control: 'handyman',
+          jobId: job.jobId,
+          by,
+          at: new Date(),
+        });
+      await linkConversationJob(scope, { conversationId: business.conversationId, jobId: A.jobId, by });
+    });
+    const turn = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: business.customerPhone,
+        to: business.businessPhone,
+        body: words,
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    if (turn.outcome !== 'recorded') throw new Error(turn.outcome);
+    const models = vi.fn(() => {
+      throw new Error('routing holds must not call models');
+    });
+    const providers = createFakeProviders();
+    await workDeskQueue(t.db, business, {
+      providers,
+      now,
+      quietMs: 0,
+      desk: { client: new FakeModelClient({ router: models }) },
+    });
+    const held = await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId));
+    expect(held?.materialReviewRequired).toBe(false);
+    expect(held?.messages[0]?.body).toBe(words);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeHeldTurn(scope, { turnId: turn.turnId, jobId: B.jobId, by }),
+      ),
+    ).toBe('routed');
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, A.jobId, A.versionId)),
+    ).toBe(false);
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
+    ).toBe(true);
+    const rows = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
+      rows.filter(
+        (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${turn.turnId}`,
+      ),
+    ).toHaveLength(1);
+    const selected = await withBusiness(t.db, business, (scope) => readHeldTurn(scope, turn.turnId));
+    expect(selected?.attributedJobId).toBe(B.jobId);
+    expect(selected?.materialReviewRequired).toBe(true);
+    expect(selected?.messages.map((message) => ({ id: message.id, body: message.body }))).toEqual([
+      { id: turn.turnId, body: words },
+    ]);
+    const recovery = rows.find(
+      (row) => row.kind === 'held' && row.context.recovery?.sourceId === `which-job:${turn.turnId}`,
+    );
+    if (!recovery || recovery.kind !== 'held') throw new Error('missing quantity review');
+    expect(recovery.jobId).toBe(B.jobId);
+
+    expect(
+      (await withBusiness(t.db, business, (scope) => readCommunicationRecovery(scope, recovery)))?.request,
+    ).toBe(words);
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        resolveCommunicationRecovery(scope, {
+          row: recovery,
+          by: partyActor(business.parties.owner),
+          note: 'Reviewed unchanged work.',
+          at: now(),
+        }),
+      ),
+    ).rejects.toThrow(/current owner/);
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
+    ).toBe(true);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        resolveCommunicationRecovery(scope, {
+          row: recovery,
+          by,
+          note: 'Reviewed unchanged work with customer.',
+          at: now(),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
+    ).toBe(false);
+    expect(await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId])).toEqual(history);
+    expect(await t.admin('select * from jobs where id=$1', [A.jobId])).toEqual(unrelated);
+    expect(models).not.toHaveBeenCalled();
+    expect(providers.messaging.sent).toHaveLength(0);
+  } finally {
+    await t.close();
+  }
+}, 30000);
