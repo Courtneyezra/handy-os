@@ -13,36 +13,33 @@ import { complaintMatch, refundMatch, regulatedMatch } from '@handy-os/desk';
 import type { UrgencyLevel } from '@handy-os/contracts';
 
 const COMPLAINT = [
-  /\b(?:unacceptable|disgraceful|appalling|shoddy|shocking service|terrible service|poor service|cowboys?)\b/i,
   /\b(?:(?:nobody|no ?one|no-one)\s+(?:never\s+)?|(?:he|she|they|your (?:man|guy|lad|fitter|handyman|engineer|worker))\s+never\s+)(?:turned|showed)\s+up\b|\b(?:didn'?t|did not|never) (?:turn|show) up\b|\bno[- ]show\b/i,
-  /\b(?:was|were|been|is|being) (?:so |really |very |quite )?rude\b/i,
-  /\bnot (?:happy|pleased|satisfied) (?:with|about)\b|\bvery disappointed\b|\blet (?:me|us) down\b/i,
-  /\b(?:make|making|file|raise|lodge|put in) a (?:formal )?complaint\b|\bwant to complain\b/i,
-  /\bleft (?:\w+ ){0,3}(?:dust|mess|rubbish|debris)\b[^.?!]{0,40}\b(?:all over|everywhere)\b/i,
+  /\b(?:you|he|she|they|your (?:man|guy|lad|fitter|handyman|engineer|worker)) (?:was|were|have been|has been|is|are|was being) (?:so |really |very |quite )?rude\b/i,
+  /\b(?:you|he|she|they|your (?:fitter|handyman|worker)) left (?:\w+ ){0,3}(?:dust|mess|rubbish|debris)\b[^.?!]{0,40}\b(?:all over|everywhere)\b/i,
   /\b(?:you|he|they|your (?:man|guy|lad|fitter|handyman|engineer)) (?:have |has )?(?:damaged|broke|scratched|cracked|ruined|flooded)\b/i,
 ];
 
 const SAFETY = [
   /\b(?:smell(?:s|ing)? (?:of )?gas|gas (?:smell|leak|escape))\b/i,
-  /\b(?:carbon monoxide|co alarm|co detector)\b/i,
-  /\b(?:sparking|sparks (?:from|coming)|smoke (?:from|coming)|burning smell|smell of burning|on fire|caught fire)\b/i,
+  /\b(?:carbon monoxide (?:leak|poisoning)|(?:co|carbon monoxide) (?:alarm|detector) (?:is |keeps )?(?:going off|sounding|beeping))\b/i,
+  /\b(?:socket|outlet|switch|wiring|fuse ?box|consumer unit|appliance) (?:is |keeps )?sparking\b|\b(?:sparks|smoke) (?:from|coming from) (?:the |my |our )?(?:socket|outlet|switch|wiring|fuse ?box|consumer unit|appliance)\b|\b(?:there is|there's|I can smell|we can smell) (?:a )?(?:burning smell|smell of burning)\b|\b(?:is|are) on fire\b/i,
   /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b/i,
-  /\bceiling (?:is )?(?:coming|falling|caving) (?:down|in)\b|\b(?:wall|ceiling) (?:has )?collapsed\b/i,
+  /\bceiling (?:is )?(?:coming|falling|caving) (?:down|in)\b|\b(?:wall|ceiling) has (?:just )?collapsed\b/i,
 ];
 
 const LEGAL =
-  /\b(?:solicitors?|lawyers?|legal action|take (?:you|this|it) to court|small claims|sue|suing|trading standards|ombudsman|citizens advice|liable|liability|(?:my|our) (?:legal|consumer|statutory) rights|consumer rights act|chargeback)\b/i;
+  /\b(?:(?:my|our) (?:solicitor|lawyer)(?:s)? (?:says?|advises?|will|is|are)|legal action against (?:you|your)|tak(?:e|ing) (?:you|this|it) to (?:the )?(?:small claims )?court|small claims court|(?:sue|suing) (?:you|your company|your firm)|(?:hold|holding) you (?:legally )?liable|(?:you|your company|your firm) (?:are|is) (?:legally )?liable|(?:you must|you should|you need to) (?:accept|admit) liability|(?:my|our) (?:legal|consumer|statutory) rights|consumer rights act|chargeback)\b/i;
 
 const EMERGENCY = [
-  /\b(?:pouring|gushing|flooding)\b/i,
-  /\b(?:water|leak\w*|dripping|coming) (?:\w+ )?through (?:the|my|our) (?:\w+ )?ceiling\b/i,
+  /\b(?:water|(?:the |my |our )?leak) (?:is |keeps )?(?:pouring|gushing) (?:out|through|from|into|down|over)\b|\b(?:kitchen|bathroom|house|flat|room|basement|cellar) is flooding\b/i,
+  /\bwater (?:is )?(?:(?:leaking|dripping|coming|pouring|gushing) )?through (?:the|my|our) (?:\w+ )?ceiling\b/i,
   ...SAFETY.slice(0, 3),
   SAFETY[4]!,
 ];
 
 const URGENT = [
-  /\blocked (?:myself |ourselves )?out\b|\bcan'?t get into (?:the|my|our) (?:house|flat|home|property)\b/i,
-  /\b(?:no|without) (?:heating|hot water|heat)\b|\bboiler (?:has )?(?:broken|stopped|packed up|died)\b/i,
+  /\b(?:I(?: am|'m)|we(?: are|'re)) locked out\b|\b(?:I have|I've|we have|we've) locked (?:myself|ourselves) out\b|\bcan'?t get into (?:the|my|our) (?:house|flat|home|property)\b/i,
+  /\b(?:(?<!had )no|(?:we are|I am) without) (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|\bboiler (?:has )?(?:broken|stopped|packed up|died)\b/i,
   /\b(?:can'?t|cannot|unable to) (?:get|turn) (?:the )?(?:stop ?cock|stop tap|mains|water off)\b|\bstop ?cock (?:won'?t|will not) turn\b|\b(?:can'?t|cannot|won'?t) stop (?:the )?(?:water|leak)\b/i,
   /\b(?:front |back )?(?:door|window) (?:won'?t|will not|doesn'?t|does not) (?:lock|close|shut)\b/i,
   SAFETY[3]!,

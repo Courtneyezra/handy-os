@@ -152,6 +152,45 @@ describe('case attachment: contact plus recency plus content', () => {
 
 describe('the belts', () => {
   it.each([
+    "It's pouring with rain; can you quote to repair my kitchen cupboard next week?",
+    'The bathroom flooded last year and the skirting needs replacing',
+    'Hi, this is Sue',
+    'Are you insured if something gets damaged?',
+    'What liability cover do you have?',
+    'Can you fit a carbon monoxide detector?',
+    'The wall collapsed last year; can you replace the skirting?',
+    'We had no heating last winter; can you paint the radiator now?',
+    'I have a cowboy themed bedroom; can you put up shelves?',
+    'The old cupboard is shoddy; can you replace it?',
+    'My neighbour was rude; can you put up a taller fence?',
+    'I am not happy with the colour of my old cupboard',
+    'The storm left debris everywhere; can you repair the fence?',
+    'I was locked out last year; can you fit a key safe?',
+    'There are no heating issues; I just need a shelf fitted',
+    'We work at a solicitors office and need a shelf fitted',
+    'The new wallpaper has sparks coming from a cartoon rocket',
+  ])('ordinary words do not trigger an override: "%s"', (text) => {
+    expect(caseBelts(text)).toEqual({ complaint: null, safety: null, legal: null, urgency: null });
+  });
+
+  it.each([
+    'Water is pouring out under the sink',
+    'The kitchen is flooding',
+    'Water is gushing from the pipe',
+  ])('an uncontrolled water incident is an emergency: "%s"', (text) => {
+    expect(caseBelts(text).urgency?.level).toBe('emergency');
+  });
+
+  it.each([
+    "I'll sue you",
+    'I am suing your company',
+    'I hold you liable for the damage',
+    'Your company is liable for this damage',
+  ])('a legal claim against us escalates: "%s"', (text) => {
+    expect(caseBelts(text).legal).not.toBeNull();
+  });
+
+  it.each([
     ['WATER POURING THROUGH THE KITCHEN CEILING please help', 'emergency'],
     ['I can smell gas in the kitchen', 'emergency'],
     ['The socket is sparking', 'emergency'],
