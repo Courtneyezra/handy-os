@@ -131,28 +131,53 @@ describe('reportFromPromptfoo', () => {
     expect(reportFromPromptfoo('router', { results }, { k: 2, mode: 'label' }).cases).toHaveLength(2);
   });
 
-  it("reads an unbound or stopped run off the trials' errors, and an empty report as unbound", () => {
+  it.each([
+    ['unbound', 'WP1 binds the router'],
+    ['stopped', 'the run spend cap was reached'],
+  ] as const)('preserves %s status when Promptfoo serializes an assertion failure', (status, reason) => {
     const t = {
       ...labelTrial('router', router[0]!, 1),
       mode: 'live' as const,
-      error: 'unbound: WP1 binds the router',
+      error: `${status}: ${reason}`,
     };
+    const grade = gradeOutput(JSON.stringify(t), { suite: 'router', fixtureId: router[0]!.id });
     const report = reportFromPromptfoo(
       'router',
       {
-        results: [
-          {
-            vars: { suite: 'router', fixtureId: router[0]!.id, trial: 1 },
-            response: { output: JSON.stringify(t) },
-            success: false,
-            gradingResult: null,
-          },
-        ],
+        results: {
+          results: [
+            {
+              testCase: { vars: { suite: 'router', fixtureId: router[0]!.id, trial: 1 } },
+              response: { output: JSON.stringify(t) },
+              success: false,
+              error: grade.reason,
+              gradingResult: {
+                pass: grade.pass,
+                reason: grade.reason,
+                componentResults: [grade],
+              },
+            },
+          ],
+        },
       },
       { k: 1, mode: 'live' },
     );
-    expect(report.unbound).toBe('WP1 binds the router');
-    expect(report.cases[0]!.trials[0]!.error).toBe('unbound: WP1 binds the router');
+    expect(report[status]).toBe(reason);
+    expect(report.cases[0]!.trials[0]!).toMatchObject({
+      pass: false,
+      error: `${status}: ${reason}`,
+      graders: JSON.parse(grade.reason).graders,
+    });
+    expect(verdictFor(report, readBaselines()).findings).toContainEqual({
+      level: status === 'unbound' ? 'note' : 'fail',
+      text:
+        status === 'unbound'
+          ? `router: no agent bound (${reason}); 1 fixtures ready`
+          : `router: the run stopped early: ${reason}`,
+    });
+  });
+
+  it('reads an empty report as unbound', () => {
     expect(reportFromPromptfoo('router', {}, { k: 1, mode: 'live' }).unbound).toMatch(
       /no results; WP1 binds the router/,
     );

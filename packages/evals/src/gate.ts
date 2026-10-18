@@ -159,7 +159,7 @@ export function reportFromPromptfoo(
     } catch {
       /* no trial in the output */
     }
-    const error = r.error ? String(r.error) : output.error;
+    const error = output.error ?? (r.error ? String(r.error) : undefined);
     if (error?.startsWith('unbound: ')) unbound = error.slice('unbound: '.length);
     if (error?.startsWith('stopped: ')) stopped = error.slice('stopped: '.length);
     const grade = gradeIn(r);
