@@ -128,7 +128,7 @@ describe('briefFields', () => {
   });
 
   it('counts omitted, wrong and under-confident fields separately', () => {
-    const { tap_type: _drop, ...without } = good;
+    const without = Object.fromEntries(Object.entries(good).filter(([key]) => key !== 'tap_type'));
     const r = briefFields(
       f,
       brief({
