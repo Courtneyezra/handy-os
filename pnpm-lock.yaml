@@ -532,6 +532,9 @@ importers:
       '@handy-os/db':
         specifier: workspace:*
         version: link:../db
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@handy-os/telemetry':
         specifier: workspace:*
         version: link:../telemetry

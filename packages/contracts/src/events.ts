@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import {
+  AGENT_NAMES,
+  AGENT_TOOLS,
   ASSIGNMENT_ROLES,
+  AUTONOMY_LEVELS,
   BRIDGE_STATUSES,
+  DECISION_VERDICTS,
   CALL_DIRECTIONS,
   CALL_STATUSES,
   CHANNELS,
@@ -147,6 +151,44 @@ export const DESK_INBOUND_TOPIC = 'desk.inbound';
 
 const none = z.strictObject({});
 const id = z.uuid();
+
+/**
+ * What justified a stage move: the row or event that caused it, as `<kind>:<id>` (`payment.received:<uuid>`,
+ * `progress:complete`). Ids and state, never words.
+ */
+export const TransitionEvidence = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z][a-z0-9_.-]*(?::[A-Za-z0-9_.:-]+)?$/, 'evidence is <kind>:<id>, ids only');
+export type TransitionEvidence = z.infer<typeof TransitionEvidence>;
+
+/** What an agent decided to do, as a dotted or underscored name (`send_message`, `transition.scoping`). */
+export const DecisionAction = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/, 'an action is a dotted or underscored name');
+/** An argument's name. */
+export const DecisionArgumentName = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/);
+/**
+ * An argument's value: an id, a flag, a number or a short identifier. A phone number, an email
+ * address, a postcode with a space or a sentence does not fit, which is the point: the decision log
+ * is append-only and can never be erased.
+ */
+export const DecisionArgumentValue = z.union([
+  z.uuid(),
+  z.boolean(),
+  z.number().finite(),
+  z.string().regex(/^[a-z0-9][a-z0-9_.:-]{0,79}$/i, 'an argument is an id or a short identifier'),
+]);
+/** One line, so the log reads as a log; never a person's words. */
+export const DecisionRationale = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .regex(/^[^\n\r]*$/, 'a rationale is one line');
 /** A calendar day in the business's own time zone, as 'YYYY-MM-DD'. */
 const day = z.iso.date();
 const pence = z.number().int().min(0);
@@ -227,10 +269,19 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /**
+   * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
+   * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2
+   * added it; a version 1 event has the move alone.
+   */
   'job.stage_changed': {
     subject: 'jobs',
-    version: 1,
-    payload: z.strictObject({ from: z.enum(JOB_STAGES), to: z.enum(JOB_STAGES) }),
+    version: 2,
+    payload: z.strictObject({
+      from: z.enum(JOB_STAGES),
+      to: z.enum(JOB_STAGES),
+      evidence: TransitionEvidence.optional(),
+    }),
   },
   /** The handyman tapped on my way, arrived, or complete. The step is the whole payload. */
   'job.progress_reported': {
@@ -383,6 +434,32 @@ export const EVENT_REGISTRY = {
       stage: z.string().min(1),
       open: z.boolean(),
     }),
+  },
+  /**
+   * The decision log (EVALS.md section 8, TECHNICAL-DECISIONS.md 14): every agent decision, with the
+   * agent, the action, the tool and its arguments as ids only, a one-line rationale and the autonomy
+   * level at the time. The subject is the case the agent was working; the event's `jobId`, `turnId`
+   * in the payload and `runId` tie it to the job, the turn and the run. The source for the ladder,
+   * for dataset growth and for replay.
+   */
+  'agent.decided': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({
+      agent: z.enum(AGENT_NAMES),
+      action: DecisionAction,
+      tool: z.enum(AGENT_TOOLS).nullable(),
+      arguments: z.record(DecisionArgumentName, DecisionArgumentValue),
+      rationale: DecisionRationale,
+      autonomy: z.enum(AUTONOMY_LEVELS),
+      turnId: id.nullable(),
+    }),
+  },
+  /** A person's verdict on a decision, after the fact. The reviewer is the actor, the review time is `occurredAt`. */
+  'agent.decision_reviewed': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({ decisionEventId: id, verdict: z.enum(DECISION_VERDICTS) }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {

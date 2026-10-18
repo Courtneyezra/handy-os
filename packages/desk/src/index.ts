@@ -56,3 +56,15 @@ export * from './uk-clock';
 
 export * from './enquiry-projection';
 export * from './scoping';
+export {
+  recordAgentDecision,
+  reviewAgentDecision,
+  type AgentDecision,
+  type DecisionReview,
+} from './decision-log';
+export {
+  JobStageRefusedError,
+  transitionJobStage,
+  type TransitionInput,
+  type TransitionResult,
+} from './transition';

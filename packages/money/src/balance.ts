@@ -17,7 +17,7 @@
  *   - the PDF is kept in the document store under a token, and the invoice links to it;
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
-import { serviceAddressOf } from '@handy-os/desk';
+import { serviceAddressOf, transitionJobStage } from '@handy-os/desk';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
@@ -451,18 +451,12 @@ async function presentBalance(
   const { job, invoice, propertyId } = await completableInvoice(scope, input.jobId);
 
   if (isReady(job.stage)) {
-    await scope.tx
-      .update(jobs)
-      .set({ stage: 'done' })
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
-    await appendEvent(scope, {
-      type: 'job.stage_changed',
-      actor: input.by,
-      subjectId: job.id,
-      payload: { from: job.stage, to: 'done' },
-      idempotencyKey: `job.stage_changed:${job.id}:done`,
-      occurredAt: at,
+    await transitionJobStage(scope, {
       jobId: job.id,
+      to: 'done',
+      by: input.by,
+      evidence: `invoice.balance_presented:${invoice.id}`,
+      at,
     });
   }
 
@@ -911,18 +905,13 @@ export async function signOffJob(scope: BusinessScope, input: ApprovePayout): Pr
   const payout = await approvePayout(scope, input);
   const statement = renderDocument(await jobStatementFor(scope, payout.payoutId));
   if (job.stage === 'closed') return { payout, statement, closed: false };
-  await scope.tx
-    .update(jobs)
-    .set({ stage: 'closed', closedAt: input.signedOffAt })
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
-  await appendEvent(scope, {
-    type: 'job.stage_changed',
-    actor: input.by,
-    subjectId: job.id,
-    payload: { from: 'done', to: 'closed' },
-    idempotencyKey: `job.stage_changed:${job.id}:closed`,
-    occurredAt: input.signedOffAt,
+  await transitionJobStage(scope, {
     jobId: job.id,
+    to: 'closed',
+    by: input.by,
+    evidence: `payout.approved:${payout.payoutId}`,
+    at: input.signedOffAt,
+    columns: { closedAt: input.signedOffAt },
   });
   return { payout, statement, closed: true };
 }

@@ -1,9 +1,16 @@
-import { QUEUE_REGISTRY, isQueueJobType, type QueueJobPayload, type QueueJobType } from '@handy-os/contracts';
+import {
+  DEFAULT_QUEUE_MAX_ATTEMPTS,
+  QUEUE_REGISTRY,
+  isQueueJobType,
+  queueMaxAttempts,
+  type QueueJobPayload,
+  type QueueJobType,
+} from '@handy-os/contracts';
 import type { BusinessScope } from './client';
 import { queueJobs } from './queue-schema';
 
-/** How many times a job is tried before it is left for a person, unless the caller says otherwise. */
-export const DEFAULT_MAX_ATTEMPTS = 8;
+/** How many times a job is tried before it is dead, unless its type's policy or the caller says otherwise. */
+export const DEFAULT_MAX_ATTEMPTS = DEFAULT_QUEUE_MAX_ATTEMPTS;
 
 export class InvalidQueueJobError extends Error {
   constructor(message: string) {
@@ -46,7 +53,7 @@ export async function enqueueJob<T extends QueueJobType>(
       .join('; ');
     throw new InvalidQueueJobError(`${job.type}: the payload does not match the vocabulary (${where})`);
   }
-  const maxAttempts = job.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const maxAttempts = job.maxAttempts ?? queueMaxAttempts(job.type);
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1)
     throw new InvalidQueueJobError(`${job.type}: maxAttempts must be a whole number of at least 1`);
 
