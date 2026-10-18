@@ -81,6 +81,9 @@ tracker and the web form:
   Calls use their latest recorded status: no answer, busy or failed appears as Missed call.
   See
   [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
+- **The handyman's Statements** (`/statements`), opened from his avatar account sheet, shows monthly
+  deduction statements and per-job statements or self-billed invoices. See
+  [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
 - **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
   pay against the aim. It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
@@ -105,7 +108,9 @@ tracker and the web form:
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
   (`/desk/jobs`), with **Build a quote** for Ben. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
-  the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers.
+  the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
+  plus the next run, approved payouts waiting and past runs with their reconciliation status; see
+  [the money guide](../../packages/money/README.md#the-rules) for weekly run behavior.
   Each opens the job page's separate **Approve handyman payout** and verified **Record bank transfer** controls;
   see [the money guide](../../packages/money/README.md#the-balance-invoice) for queue eligibility and manual payment rules. Receipts
   sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in

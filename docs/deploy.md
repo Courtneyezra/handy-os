@@ -217,7 +217,8 @@ Handymen are paid once a week out of the business's own bank account, through a 
 | `BANK_PAYOUT_PROVIDER` | `revolut`, `wise` or `modulr`. Unset, no run pays anything: the worker still runs the clock and Ben records bank transfers by hand. |
 | `BANK_PAYOUT_API_KEY`  | The bank's API key. Required when a provider is named; never in a file committed to this repository.                                |
 
-The live client for each bank is not built in this release: a named provider satisfies the seam and refuses every transfer, so a run against it sends nothing, marks nothing paid, and puts each refused payout on Ben's queue (`payout_failed`, reason `adapter_not_built`). Choosing the bank, onboarding with it and building its client come before payouts go live. Tests run against the recorded fake in `packages/money/src/bank/recordings/`; `pnpm check` calls no bank.
+For the current bank-client limitation and the recorded test provider, see
+[the money guide](../packages/money/README.md#the-bank).
 
 The worker enqueues `payout.weekly_run` at startup and each run schedules the next. The fixed
 schedule, startup cutoff, settlement and retry rules, reconciliation, and statement issuance are

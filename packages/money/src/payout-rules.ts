@@ -96,7 +96,7 @@ export interface PayoutLine {
  * is worked on the labour total and never on the materials, so the split is made once, here, from
  * the lines themselves; a caller cannot hand in a labour figure with materials inside it.
  *
- * Proved by: packages/money/src/rules.test.ts "separates labour from materials per line".
+ * Proved by: packages/money/src/payout-lines.test.ts.
  */
 export function payoutLines(lines: readonly PricedLine[]): {
   lines: PayoutLine[];
