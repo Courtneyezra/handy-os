@@ -535,6 +535,11 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
 }
 
 function fromGate(result: Exclude<SendResult, { outcome: 'sent' }>): HandymanSendResult {
+  if (result.outcome === 'unknown')
+    return {
+      outcome: 'failed',
+      explanation: 'Delivery is uncertain. The desk must check the original message before trying again.',
+    };
   if (result.outcome === 'pending') return { outcome: 'failed', explanation: STILL_SENDING };
   if (result.outcome === 'failed') return { outcome: 'failed', explanation: FAILED };
   switch (result.reason) {

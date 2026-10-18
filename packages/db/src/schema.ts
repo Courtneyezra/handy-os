@@ -757,6 +757,19 @@ export const turns = pgTable(
     templateId: text('template_id'),
     /** The provider's id for the message: what it arrived as, or what it was sent as. */
     deliveryId: text('delivery_id'),
+    /** Start of the current pending attempt, including an SMS replacing an older WhatsApp. */
+    sendPendingAt: at('send_pending_at'),
+    /** All provider receipts, including the original WhatsApp receipt after SMS fallback. */
+    deliveryReceipts: jsonb('delivery_receipts')
+      .$type<
+        Array<{
+          channel: 'whatsapp' | 'sms' | 'email';
+          deliveryId: string;
+          status: 'accepted' | 'delivered' | 'failed';
+        }>
+      >()
+      .notNull()
+      .default([]),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull(),
     /**
      * The job this turn is about. Null until that is known. A handyman's thread is these rows,
@@ -779,6 +792,9 @@ export const turns = pgTable(
       [t.businessId, t.partyIdentifierId],
       [partyIdentifiers.businessId, partyIdentifiers.id],
     ),
+    index('turns_pending_send_idx')
+      .on(t.businessId, t.sendPendingAt, t.id)
+      .where(sql`${t.status} = 'pending' and ${t.direction} = 'outbound'`),
     index('turns_conversation_idx').on(t.businessId, t.conversationId, t.occurredAt),
     index('turns_job_idx').on(t.businessId, t.jobId),
     index('turns_party_identifier_idx').on(t.businessId, t.partyIdentifierId, t.occurredAt),

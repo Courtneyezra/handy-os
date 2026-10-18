@@ -7,7 +7,7 @@
  * call anywhere else (eslint.config.mjs).
  */
 
-/** A provider refused a send. `code` is its own numeric error code, which is what the gate branches on. */
+/** A send error. Only an explicit rejection proves that the provider did not accept the request. */
 export class ProviderSendError extends Error {
   constructor(
     message: string,
@@ -16,6 +16,16 @@ export class ProviderSendError extends Error {
   ) {
     super(message);
     this.name = 'ProviderSendError';
+  }
+
+  get outcome(): 'rejected' | 'unknown' {
+    return this.status !== undefined &&
+      this.status >= 400 &&
+      this.status < 500 &&
+      this.status !== 408 &&
+      this.status !== 409
+      ? 'rejected'
+      : 'unknown';
   }
 }
 
@@ -26,6 +36,8 @@ export interface TemplateRef {
 }
 
 export interface WhatsAppMessage {
+  /** Opaque local intent identity, carried in the signed delivery callback URL. */
+  turnId?: string;
   /** E.164, the business's own number. */
   from: string;
   /** E.164. */
@@ -36,6 +48,7 @@ export interface WhatsAppMessage {
 }
 
 export interface SmsMessage {
+  turnId?: string;
   from: string;
   to: string;
   body: string;
@@ -47,6 +60,10 @@ export interface MessagingProvider {
 }
 
 export interface EmailMessage {
+  /** Opaque intent identity returned in signed Resend event tags. */
+  turnId?: string;
+  /** Provider-supported request key; never authority to resend an uncertain send. */
+  idempotencyKey?: string;
   /** The business's mailbox, with its display name: `Handy Services <hello@example.invalid>`. */
   from: string;
   to: string;

@@ -111,9 +111,47 @@ describe('the Twilio adapter', () => {
   it('cannot be built without credentials', () => {
     expect(() => createTwilioProvider({ accountSid: 'ACtest', authToken: '' })).toThrow(/auth token/);
   });
+
+  it('carries the opaque intent and channel in each status callback URL', async () => {
+    const { fetch, calls } = stubFetch(() => json(201, { sid: 'SMcorrelated' }));
+    const provider = createTwilioProvider({ ...config, fetch });
+    const message = { from: '+447700900290', to: '+447700900401', body: 'Hello', turnId: 'synthetic-intent' };
+    await provider.sendWhatsApp(message);
+    await provider.sendSms(message);
+    for (const [index, channel] of ['whatsapp', 'sms'].entries()) {
+      const callback = new URL(new URLSearchParams(String(calls[index]!.init.body)).get('StatusCallback')!);
+      expect(callback.searchParams.get('turnId')).toBe(message.turnId);
+      expect(callback.searchParams.get('channel')).toBe(channel);
+    }
+  });
+
+  it.each([200, 408, 409, 500, 503])(
+    'preserves uncertainty for an ambiguous HTTP %i response',
+    async (status) => {
+      const provider = createTwilioProvider({ ...config, fetch: stubFetch(() => json(status, {})).fetch });
+      await expect(
+        provider.sendSms({ from: 'synthetic-from', to: 'synthetic-to', body: 'Hello' }),
+      ).rejects.toMatchObject({ outcome: 'unknown' });
+    },
+  );
 });
 
 describe('the Resend adapter', () => {
+  it('uses the supplied stable provider idempotency key', async () => {
+    const { fetch, calls } = stubFetch(() => json(200, { id: 'email-correlated' }));
+    await createResendProvider({ apiKey: 're_test', fetch }).sendEmail({
+      from: 'hello@example.invalid',
+      to: 'customer@example.invalid',
+      subject: 'Hello',
+      text: 'Hello',
+      idempotencyKey: 'handy:synthetic-intent:email',
+      turnId: 'synthetic-intent',
+    });
+    expect(calls[0]!.init.headers).toMatchObject({ 'Idempotency-Key': 'handy:synthetic-intent:email' });
+    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({
+      tags: [{ name: 'handy_turn_id', value: 'synthetic-intent' }],
+    });
+  });
   it('sends an email on its thread', async () => {
     const { fetch, calls } = stubFetch(() => json(200, { id: 'email-1' }));
     const resend = createResendProvider({ apiKey: 're_test', fetch });

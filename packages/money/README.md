@@ -183,14 +183,15 @@ invoice collection and its stricter opt-out rules are owned by
   `invoice.reminder_whatsapp_template`, each with a real Twilio ContentSid (`HX` plus 32 hex digits)
   in `id` and the map of its numbered variables to the notice's
   invoice number, balance, due date and pay link. Both are unset until the captain submits the
-  templates. With no template the same words go by SMS. A WhatsApp that fails, at once or in the
-  provider's later status report, goes by SMS too: the invoice's senders say so in the comms
-  registry. Other senders still do not turn free text into SMS when the window is shut.
+  templates. With no template the same words go by SMS. A confirmed WhatsApp rejection or failure
+  of an accepted send can go by SMS too: the invoice's senders say so in the comms registry. Other senders still do not turn free text into SMS when the window is shut.
 - A notice is judged as a whole across every channel planned for it (`noteBalanceNoticeUnreached`).
-  When none was sent, delivered or is still with the provider (the email did not go, and neither
-  WhatsApp nor SMS did, at once or when the provider reports it later), the invoice is on the
-  operator's list. One channel that went is enough to keep it off. Notice planning also raises an
-  outstanding invoice immediately when there are no available channels, except for reminders
+  Pending and unknown sends remain unresolved, so neither establishes non-delivery. Provider
+  acceptance or an actual delivered receipt on any attempt keeps the invoice off the undelivered
+  list, including retained delivery evidence from an attempt replaced by SMS. Acceptance alone does
+  not prove customer receipt. Confirmed-failure callbacks repeat classification using the original
+  notice key, so a retry can recover a lost classification transaction without resending.
+  Notice planning also raises an outstanding invoice immediately when there are no available channels, except for reminders
   suppressed by do-not-contact, which use the day-7 operator exception.
 - A presented invoice with no pay link is on the operator's list at once (`no_payment_link`): no
   reminder can be sent for it. For balances carried across at cutover, see the

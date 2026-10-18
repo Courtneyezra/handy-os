@@ -36,8 +36,25 @@ Webhook URLs, with the business id in the path:
 - Twilio voice: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/voice`
 - Twilio voice status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/voice-status`
 - Twilio recording status: `https://SITE_ADDRESS/webhooks/twilio/HANDY_BUSINESS_ID/recording-status`
-- Resend inbound email: `https://SITE_ADDRESS/webhooks/resend/HANDY_BUSINESS_ID/inbound-email`
+- Resend email events (inbound and outbound status): `https://SITE_ADDRESS/webhooks/resend/HANDY_BUSINESS_ID/inbound-email`
 - The public enquiry form posts to `https://SITE_ADDRESS/v1/forms/HANDY_BUSINESS_ID/enquiry`
+
+For delivery states, aged-send reconciliation and operator handling, see
+[communication recovery](comms-recovery.md#delivery-uncertainty-and-reconciliation).
+
+Twilio sends a per-message status callback with opaque intent and channel query parameters; preserve
+the full query string through the proxy, as it is signed. For Resend, subscribe the existing signed
+email webhook to `email.sent`, `email.delivered`, `email.failed` and `email.bounced` as well as
+`email.received`. Opaque `handy_turn_id` tags correlate lost acknowledgements. Missing callbacks keep
+uncertainty visible; provider acceptance never proves customer receipt. Email `delivered` means
+acceptance by the recipient's mail server. No live provider behavior or subscription is established
+by the synthetic tests.
+
+Migration `0044_delivery_unknown.sql` adds retained receipt history, the current pending-attempt
+clock/index and the unknown status. Apply it before compatible API and worker code. For rollback,
+retain these columns, events and recovery records. An older gate can misinterpret unknown as sent:
+hold provider transport and worker sends until compatible delivery semantics are restored; never
+coerce unknown to failed or replay it to make rollback appear complete.
 
 The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public key. Secret keys stay in `deploy/.env` and are not written into the image.
 

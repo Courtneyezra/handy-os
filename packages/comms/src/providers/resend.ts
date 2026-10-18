@@ -47,12 +47,17 @@ export function createResendProvider(config: ResendConfig): EmailProvider {
       try {
         response = await doFetch(`${base}/emails`, {
           method: 'POST',
-          headers: { ...headers, 'content-type': 'application/json' },
+          headers: {
+            ...headers,
+            'content-type': 'application/json',
+            ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
+          },
           body: JSON.stringify({
             from: message.from,
             to: [message.to],
             subject: message.subject,
             text: message.text,
+            ...(message.turnId ? { tags: [{ name: 'handy_turn_id', value: message.turnId }] } : {}),
             ...(Object.keys(threading).length ? { headers: threading } : {}),
           }),
           signal: signal(),

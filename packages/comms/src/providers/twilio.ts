@@ -23,8 +23,19 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
   const url = `${(config.apiUrl ?? 'https://api.twilio.com').replace(/\/$/, '')}/2010-04-01/Accounts/${encodeURIComponent(config.accountSid)}/Messages.json`;
   const authorization = `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString('base64')}`;
 
-  const post = async (fields: Record<string, string>): Promise<{ id: string }> => {
-    if (config.statusCallbackUrl) fields.StatusCallback = config.statusCallbackUrl;
+  const post = async (
+    fields: Record<string, string>,
+    turnId?: string,
+    channel?: string,
+  ): Promise<{ id: string }> => {
+    if (config.statusCallbackUrl) {
+      const callback = new URL(config.statusCallbackUrl);
+      if (turnId) {
+        callback.searchParams.set('turnId', turnId);
+        callback.searchParams.set('channel', channel!);
+      }
+      fields.StatusCallback = callback.toString();
+    }
     let response: Response;
     try {
       response = await doFetch(url, {
@@ -57,17 +68,22 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
     sendWhatsApp: (message) => {
       if (message.template && !CONTENT_SID.test(message.template.id))
         throw new TypeError('WhatsApp templates require a real Twilio ContentSid');
-      return post({
-        From: `whatsapp:${message.from}`,
-        To: `whatsapp:${message.to}`,
-        ...(message.template
-          ? {
-              ContentSid: message.template.id,
-              ContentVariables: JSON.stringify(message.template.variables ?? {}),
-            }
-          : { Body: message.body }),
-      });
+      return post(
+        {
+          From: `whatsapp:${message.from}`,
+          To: `whatsapp:${message.to}`,
+          ...(message.template
+            ? {
+                ContentSid: message.template.id,
+                ContentVariables: JSON.stringify(message.template.variables ?? {}),
+              }
+            : { Body: message.body }),
+        },
+        message.turnId,
+        'whatsapp',
+      );
     },
-    sendSms: (message) => post({ From: message.from, To: message.to, Body: message.body }),
+    sendSms: (message) =>
+      post({ From: message.from, To: message.to, Body: message.body }, message.turnId, 'sms'),
   };
 }

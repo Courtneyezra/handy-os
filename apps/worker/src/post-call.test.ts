@@ -442,7 +442,7 @@ describe('Ben call handoff', () => {
       } else {
         const pass = handleCallTurn(db, seeded.first, bridge!.turn_id, { client: model, providers, now });
         if (timing === 'delivery')
-          await expect(pass).rejects.toThrow('post-call acknowledgement not delivered');
+          await expect(pass).rejects.toThrow('post-call acknowledgement not confirmed');
         else await pass;
         expect(model.calls).toHaveLength(1);
         expect(sent(call)).toEqual([]);
@@ -576,7 +576,7 @@ describe('Ben call handoff', () => {
     );
     await expect(
       handleCallTurn(t.db, seeded.first, bridge!.turn_id, { client: client(), providers, now }),
-    ).rejects.toThrow('post-call acknowledgement not delivered');
+    ).rejects.toThrow('post-call acknowledgement not confirmed');
     const held = (await file(call))!;
     expect(factFor(held.file, 'customer_name')?.value).toBe(corrected.name);
     expect(held.file.job).toMatchObject({ location: corrected.postcode, type: corrected.job });

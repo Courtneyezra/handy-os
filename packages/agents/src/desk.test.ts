@@ -609,6 +609,31 @@ describe('a reply the guards refuse is never sent', () => {
 });
 
 describe('the gate decides the send', () => {
+  it('keeps the same intent key when an uncertain attempt is reviewed again', async () => {
+    const door = tapDoor(["Thanks. What's the postcode for the job?"]);
+    const keys: string[] = [];
+    door.gate.send = async (message) => {
+      keys.push(message.idempotencyKey);
+      return { outcome: 'unknown', turnId: 'synthetic-uncertain-turn' };
+    };
+    const { file, turn, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'My kitchen tap is leaking.',
+    });
+    expect(result.delivered).toBe(false);
+    const retry = structuredClone(file);
+    retry.held = [];
+    const again = await door.desk.handleTurn(
+      retry,
+      retry.turns.find((item) => item.id === turn.id)!,
+    );
+    expect(again.delivered).toBe(false);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(retry.refusedSends ?? []).toEqual([]);
+    expect(retry.turns.some((item) => item.direction === 'outbound')).toBe(false);
+  });
+
   it('keeps nothing on the conversation as sent when the gate refuses, and holds the turn with the reason', async () => {
     const door = tapDoor(["Thanks. What's the postcode for the job?"]);
     door.gate.refuseWith = 'opted_out';

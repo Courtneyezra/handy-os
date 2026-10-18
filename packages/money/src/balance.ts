@@ -159,7 +159,7 @@ const noticeSendKeys = (prefix: string): string[] => [
   noticeFallbackKey(`${prefix}whatsapp`, 'sms'),
 ];
 
-const REACHED: readonly TurnStatus[] = ['pending', 'sent', 'delivered'];
+const UNRESOLVED: readonly TurnStatus[] = ['pending', 'unknown'];
 
 export interface PresentedBalance {
   invoiceId: string;
@@ -651,7 +651,7 @@ async function openingNoticePending(scope: BusinessScope, invoiceId: string): Pr
   const keys = [null, ...CUSTOMER_REMINDER_STEPS].flatMap((step) =>
     noticeSendKeys(noticeKeyPrefix(invoiceId, step)),
   );
-  return (await sendStatuses(scope, keys)).includes('pending');
+  return (await sendStatuses(scope, keys)).some((status) => UNRESOLVED.includes(status));
 }
 
 /** A repeatable cutover pass, or Ben's action for one opening invoice. Preview has no side effects. */
@@ -992,7 +992,8 @@ export async function noteBalanceNoticeUnreached(
   const found = input.idempotencyKey ? NOTICE_KEY.exec(input.idempotencyKey) : null;
   if (!found) return { noted: false };
   const statuses = await sendStatuses(scope, noticeSendKeys(found[1]!));
-  if (statuses.some((status) => REACHED.includes(status))) return { noted: false };
+  if (statuses.some((status) => UNRESOLVED.includes(status) || status === 'sent' || status === 'delivered'))
+    return { noted: false };
   return noteBalanceUndelivered(scope, {
     invoiceId: (found[2] ?? found[3])!,
     by: input.by,

@@ -2855,7 +2855,7 @@ export class Desk implements DeskLike {
     const refused = gateRefusal(result);
     if (refused !== null || result.outcome !== 'sent') {
       // A send the gate turned down goes under a fresh key next time, whether or not the gate remembers the refusal.
-      if (result.outcome !== 'pending') (file.refusedSends ??= []).push(key);
+      if (result.outcome !== 'pending' && result.outcome !== 'unknown') (file.refusedSends ??= []).push(key);
       return { ok: false, reason: refused ?? 'not sent' };
     }
     // An earlier attempt of this send went: what is recorded as said is what went, never the words written this time.

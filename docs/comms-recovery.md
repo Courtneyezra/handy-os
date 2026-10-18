@@ -76,8 +76,8 @@ If reverting the reader too, first retain additive parsing support in that rollb
 
 The claim-fencing lane must preserve the real `raiseInboundRecovery` call and its supplied scope,
 error evidence and transaction atomicity when moving terminal settlement behind current-claim
-predicates. This recovery repair alone does not establish stale-claim safety. The delivery lane must
-consume the real shared producer before its acceptance can be claimed.
+predicates. This recovery repair alone does not establish stale-claim safety.
+The delivery integration below consumes the shared producer.
 
 ## Remaining launch limits
 
@@ -93,24 +93,28 @@ or establish real provider delivery or field human completion. Operator messagin
 seams exercised by the synthetic tests do not imply a new browser messaging/takeover flow. No
 staging data, paid models, live provider calls or production writes were used.
 
-## Authorized staged delivery integration
+## Delivery uncertainty and reconciliation
 
-The original communications reliability batch and its shared repair contract explicitly authorize
-this delivery seam. The recorded peer consumer commit
-`7ce8650f79f02c5dbe2f86c36512a03c5b3a6734` (not merged here) calls
-`raiseCommunicationRecovery` from `packages/comms/src/gate.ts` with `conversationId`, `jobId`,
-`sourceId: delivery:<turn id>`, `failureKind: delivery_unknown`, `turnId`, `by` and `at`.
-These arguments match the exported input contract and the focused producer scenario.
-The peer commit object is unavailable in this isolated worktree, so its implementation has not
-been independently re-read during this fix phase. The peer worker invokes its
-`reconcilePendingSends` before inbound dispatch. This is recorded peer evidence supplied by the
-batch decision; it is not a production caller in this worktree or proof of combined acceptance.
-The original batch contract is recorded at
-`/home/fleet-max/firstmate/data/hos-comms-repairs-contract.md`.
+The delivery gate now calls the shared producer with `sourceId: delivery:<turn id>` and
+`failureKind: delivery_unknown`. `sent` means provider acceptance; `delivered` requires a provider
+receipt. `unknown` preserves uncertainty after transport or settlement loss. It is not confirmed
+failure and never authorizes automatic replay or SMS fallback. A retry with the same stable key
+returns the local record without another provider attempt; this is not exactly-once delivery.
 
-The recovery card reads the source outbound turn's current stored status on every request.
-A later recorded delivery remains factual evidence alongside the original failure kind; it does
-not acknowledge or resolve the recovery. Combined landed integration remains a batch acceptance gate.
+The existing worker desk pass calls `reconcilePendingSends` even without due inbound work. Each pass
+reconciles up to 50 outbound pending turns older than five minutes into unknown outcomes and recovery
+cards owned by the desk role. The clock belongs to the current attempt, including replacement SMS.
+Signed correlated callbacks can reconcile acceptance or delivery after a lost acknowledgement.
+Retained receipts preserve late original delivery evidence without replacing the current SMS attempt.
+The recovery card reads the outbound turn's current stored status on every request. Later evidence
+does not acknowledge or resolve the card; operator disposition never resends or certifies delivery.
+Review the original message and provider evidence before deciding whether another message is appropriate.
+
+`apps/worker/src/delivery-uncertainty.test.ts` exercises D2/D3/W2 with isolated databases and fake
+providers, including aged pending recovery, stable-key retries, operator disposition, callback and
+settlement ordering, and replacement-attempt ownership. Signed callback regressions also live in
+`apps/api/src/webhooks.test.ts`. These are synthetic evidence, not handset delivery or live provider
+subscription verification. See [deployment](deploy.md) for callback setup and delivery migration rollback.
 
 ## Diagnostic retention and erasure
 

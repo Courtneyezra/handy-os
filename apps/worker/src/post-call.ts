@@ -257,8 +257,8 @@ export async function handleCallTurn(
             },
             { providers: deps.providers, now: deps.now },
           );
-    if (sent && (sent.outcome === 'pending' || sent.outcome === 'failed'))
-      throw new Error('post-call acknowledgement not delivered');
+    if (sent && (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed'))
+      throw new Error('post-call acknowledgement not confirmed');
     await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
       if (held.jobId)
