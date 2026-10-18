@@ -87,3 +87,9 @@ The router records one decision and erasable rationale before selecting a case, 
 or stopping a non-customer message; a retry reuses it. Escalated ambiguous messages get only the
 acknowledgement and Ben's card. A clarification selects the case for both the answer and the held
 message and media. Proved by `src/case-routing.test.ts`.
+
+The V1 scripted router uses the open cases in its emitted input: follow-ups attach, explicit new
+work opens a case, and several cases require content or a clarification
+(`src/v1-case-routing.test.ts`). Ambiguous-hold retries replay their recorded question or
+acknowledgement with one send key for the whole burst, including retries after a send completed
+(`src/case-routing.test.ts`).

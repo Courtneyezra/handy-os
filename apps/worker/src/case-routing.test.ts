@@ -12,7 +12,13 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
-import { KNOWN_SUPPLIERS_SETTING, receiveEmail, receiveMessage, unresolvedJobHolds } from '@handy-os/comms';
+import {
+  KNOWN_SUPPLIERS_SETTING,
+  receiveEmail,
+  receiveMessage,
+  unresolvedJobHolds,
+  sendMessage,
+} from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { ROUTER_LOW_CONFIDENCE_SETTING, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -29,6 +35,7 @@ import {
   readDecisionLog,
   recordAgentDecision,
   loadCaseFile,
+  DEFAULT_FIXED_LINES,
 } from '@handy-os/desk';
 import { handleInboundTurn } from './desk-intake';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
@@ -588,4 +595,79 @@ it('reuses a prior case-linked router decision without writing the idempotency k
   expect(await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId))).toHaveLength(
     1,
   );
+});
+
+it.each([
+  ['question', 'before_send'],
+  ['question', 'after_send'],
+  ['acknowledgement', 'before_send'],
+  ['acknowledgement', 'after_send'],
+] as const)('replays a held burst’s %s after a crash %s with one idempotent send', async (kind, crash) => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  const count = sentTo(phone).length;
+  const first = await writesIn(
+    phone,
+    kind === 'question' ? 'The replacement has broken' : 'I want to complain about the visit',
+  );
+  const last = await writesIn(phone, 'Can you update me?');
+  const client = models(() => reading({ intent: kind === 'question' ? 'unclear' : 'complaint' }));
+  let failed = false;
+  const deps = {
+    desk: {
+      handleTurn: async () => {
+        throw new Error('an ambiguous burst must not reach the desk');
+      },
+    },
+    now,
+    quietMs: 0,
+    caseRouter: { client },
+    routerReply: async (partyId: string, turnId: string, replyKind: 'question' | 'acknowledgement') => {
+      expect(turnId).toBe(last.turnId);
+      expect(replyKind).toBe(kind);
+      if (!failed && crash === 'before_send') {
+        failed = true;
+        throw new Error('worker stopped');
+      }
+      await sendMessage(
+        t.db,
+        business,
+        {
+          sender: 'system.case_router',
+          approver: systemActor('case_router'),
+          toPartyId: partyId,
+          channel: 'whatsapp',
+          body: replyKind === 'question' ? 'Which job is this about?' : DEFAULT_FIXED_LINES.escalation_ack,
+          idempotencyKey: `case_${replyKind}:${turnId}`,
+        },
+        { providers, now },
+      );
+      if (!failed && crash === 'after_send') {
+        failed = true;
+        throw new Error('worker stopped');
+      }
+    },
+  };
+  await expect(handleInboundTurn(t.db, business, first.turnId, deps)).rejects.toThrow('worker stopped');
+  const replay = await handleInboundTurn(t.db, business, last.turnId, deps);
+  expect(replay).toMatchObject({ outcome: 'held_for_job', turnIds: [first.turnId, last.turnId] });
+  expect(await handleInboundTurn(t.db, business, first.turnId, deps)).toEqual(replay);
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((m) => m.body),
+  ).toEqual([kind === 'question' ? 'Which job is this about?' : DEFAULT_FIXED_LINES.escalation_ack]);
+  expect(client.calls.filter((call) => call.system === CASE_ROUTER_SYSTEM)).toHaveLength(1);
+  expect(await routingOf(last.turnId)).toHaveLength(1);
+  expect(
+    await t.admin('select id from events where type = $1 and subject_id = $2', [
+      'turn.held_for_job',
+      first.turnId,
+    ]),
+  ).toHaveLength(1);
+  await workDeskQueue(t.db, business, worker(client));
+  expect(sentTo(phone)).toHaveLength(count + 1);
 });

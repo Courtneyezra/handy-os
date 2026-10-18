@@ -190,7 +190,7 @@ type Prepared =
   | {
       go: false;
       outcome: IntakeOutcome;
-      routerReply?: { partyId: string; kind: 'question' | 'acknowledgement' };
+      routerReply?: { partyId: string; turnId: string; kind: 'question' | 'acknowledgement' };
     }
   | {
       go: true;
@@ -288,7 +288,11 @@ export async function handleInboundTurn(
   });
   if (!prepared.go) {
     if (prepared.routerReply && deps.routerReply)
-      await deps.routerReply(prepared.routerReply.partyId, turnId, prepared.routerReply.kind);
+      await deps.routerReply(
+        prepared.routerReply.partyId,
+        prepared.routerReply.turnId,
+        prepared.routerReply.kind,
+      );
     return prepared.outcome;
   }
 
@@ -509,6 +513,26 @@ async function prepare(
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
 
+  if (router && !row.jobId && (await heldForJob(scope, row.id))) {
+    const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find((hold) =>
+      hold.turnIds.includes(row.id),
+    );
+    const decisionTurnId = pending?.turnIds.at(-1);
+    const classification = decisionTurnId ? await recordedRouting(scope, decisionTurnId) : null;
+    if (pending && decisionTurnId && classification?.attachment === 'ambiguous') {
+      return {
+        go: false,
+        outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
+        routerReply: {
+          partyId: from.partyId,
+          turnId: decisionTurnId,
+          kind: classification.escalations.length ? 'acknowledgement' : 'question',
+        },
+      };
+    }
+    return skipped('already_handled');
+  }
+
   let standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
@@ -659,6 +683,7 @@ async function prepare(
         outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
         routerReply: {
           partyId: from.partyId,
+          turnId: burst.at(-1)!.id,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
         },
       };

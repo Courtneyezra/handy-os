@@ -184,19 +184,27 @@ const scriptRouter = (text: string) => {
 };
 
 /** The case router's reading of a message (WP1): where it belongs, as sure as a plain message lets it be. */
-const scriptCaseReading = (text: string) => ({
-  intent: /not happy|peeling|sealant/i.test(text)
-    ? 'complaint'
-    : /move the booking|reschedule/i.test(text)
-      ? 'booked_job'
-      : /discount|cheaper|best you can|for less/i.test(text)
-        ? 'quote_followup'
-        : 'new_enquiry',
-  case_id: null,
-  urgency: 'none',
-  confidence: 0.9,
-  entities: { job: null, location: null, when: null },
-});
+const scriptCaseReading = (text: string, user: string) => {
+  const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
+    (match) => match[1]!,
+  );
+  const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
+  return {
+    intent: /not happy|peeling|sealant/i.test(text)
+      ? 'complaint'
+      : /move the booking|reschedule/i.test(text)
+        ? 'booked_job'
+        : /discount|cheaper|best you can|for less/i.test(text)
+          ? 'quote_followup'
+          : cases.length && !newWork
+            ? 'unclear'
+            : 'new_enquiry',
+    case_id: cases.length === 1 && !newWork ? cases[0]! : null,
+    urgency: 'none',
+    confidence: 0.9,
+    entities: { job: null, location: null, when: null },
+  };
+};
 
 const scriptComposer = (text: string): string => {
   if (/a few jobs to quote/.test(text)) return 'What jobs need doing?';
@@ -251,7 +259,9 @@ export function createV1Door(
   let play = fresh();
   const client = new FakeModelClient({
     router: (call) =>
-      call.system === CASE_ROUTER_SYSTEM ? scriptCaseReading(currentText) : scriptRouter(currentText),
+      call.system === CASE_ROUTER_SYSTEM
+        ? scriptCaseReading(currentText, call.user)
+        : scriptRouter(currentText),
     specialist: (call) => {
       if (call.system.includes('completed call with Ben'))
         return {
