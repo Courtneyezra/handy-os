@@ -125,16 +125,84 @@ const quantityContrasts = [
   'There are not two blinds but three blinds.',
   'There are not 3 blinds,but there are 2 blinds.',
 ];
+const questionContrasts = [
+  {
+    words: 'Are there not two blinds, but three?',
+    evidence: 'Two and three are competing quantities for the same blinds.',
+  },
+  {
+    words: 'Are there not 2 blinds but there are 3?',
+    evidence: 'Digit quantities contradict the current count rather than asking what is included.',
+  },
+  {
+    words: 'Are the blinds not three, but two?',
+    evidence: 'Three versus two is an unresolved count correction even in a question.',
+  },
+  {
+    words: 'Is the wall not plaster, but tiled?',
+    evidence: 'Plaster and tiled identify competing substrates for the same wall.',
+  },
+  {
+    words: 'Is the wall not plaster but the surface tiled?',
+    evidence: 'The repeated surface subject preserves the competing substrate evidence.',
+  },
+  {
+    words: 'Are there two blinds, not one?',
+    evidence: 'The reversed contrast still contradicts the count of the scoped blinds.',
+  },
+  {
+    words: 'Are there 3 blinds, not 2?',
+    evidence: 'The reversed digit contrast still contradicts the count of the scoped blinds.',
+  },
+  {
+    words: 'Is the wall tiled, not plaster?',
+    evidence: 'Reversing the contrast does not remove the competing wall substrates.',
+  },
+  {
+    words: 'Is the wall not smooth, but rough?',
+    evidence: 'The named wall carries contradictory surface values, without requiring material names.',
+  },
+  {
+    words: "Not a problem, are the blinds not three, but two? Don't cancel this job.",
+    evidence: 'Courtesy and a negated cancellation leave the independent count contrast unresolved.',
+  },
+];
+const unchangedQuestions = [
+  {
+    words: 'Does the quote include two blinds?',
+    evidence: 'An inclusion query names one quantity without contradicting it.',
+  },
+  { words: 'Is the wall tiled?', evidence: 'A single substrate query supplies no contrary old/new values.' },
+  {
+    words: 'Does the quote include materials, not a problem?',
+    evidence: 'The courtesy fragment supplies neither a contrary quantity nor a substrate.',
+  },
+  {
+    words: 'Does the quote include materials, not a problem but thanks?',
+    evidence:
+      'Courtesy after an inclusion query cannot borrow that query’s quote reference as correction evidence.',
+  },
+];
 const cases = [
+  ...questionContrasts.map((entry) => ({ ...entry, mode: 'blocked' })),
+  ...questionContrasts
+    .filter(
+      (entry) =>
+        entry.words === 'Are the blinds not three, but two?' ||
+        entry.words === 'Is the wall not plaster, but tiled?',
+    )
+    .map((entry) => ({
+      ...entry,
+      mode: 'released',
+      evidence: `${entry.evidence} The owner can explicitly confirm unchanged work and release review.`,
+    })),
+  ...unchangedQuestions.map((entry) => ({ ...entry, mode: 'question' })),
   ...quantityContrasts.flatMap((words) =>
     [words, `${courtesy}, ${words}`, `${words} ${question}`, `${negatedCancellation}, ${words}`].map(
       (words) => ({ mode: 'blocked', words }),
     ),
   ),
   ...[
-    'Are there not two blinds, but three?',
-    'Are there not 2 blinds but there are 3?',
-    'Are the blinds not three, but two?',
     'Not a problem, but are there two blinds?',
     "Not a problem, but are there 2 blinds? Don't cancel this job.",
   ].map((words) => ({ mode: 'question', words })),
@@ -144,8 +212,6 @@ const cases = [
     ),
   ),
   ...[
-    'Is the wall not plaster, but tiled?',
-    'Is the wall not plaster but the surface tiled?',
     'Not a problem, but does the quote include materials?',
     "Not a problem, but does the quote include materials? Don't cancel this job.",
   ].map((words) => ({ mode: 'question', words })),
@@ -193,7 +259,18 @@ const cases = [
     "  Don't cancel this job, not a problem.",
   ].map((words) => ({ mode: 'question', words })),
 ];
-it.each(cases)('restricted processed scope review: $mode $words', async ({ mode, words }) => {
+const explainedCases = cases.map((entry) => ({
+  ...entry,
+  evidence:
+    'evidence' in entry
+      ? entry.evidence
+      : entry.mode === 'question'
+        ? 'Informational, courtesy or negated cancellation input supplies no contrary work values or withdrawal.'
+        : entry.mode === 'released'
+          ? 'Material uncertainty requires owner review, followed by an explicit unchanged-work resolution.'
+          : 'A work correction, withdrawal or ambiguous job reference requires review before existing work can proceed.',
+}));
+it.each(explainedCases)('restricted processed scope review: $mode $words', async ({ mode, words }) => {
   const business = seeded.first;
   const now = () => NOW;
   const providers = createFakeProviders();

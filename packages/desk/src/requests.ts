@@ -116,6 +116,21 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
       )
     )
       return 'explicit';
+    const linkedContrast = /\bnot\s+(.+?)(?:,\s*|\s+)but\s+(.+)/i.exec(part);
+    if (linkedContrast) {
+      const subject = part.slice(0, linkedContrast.index).split(',').at(-1) ?? '';
+      if (scopeEvidence.test(subject) || scopeEvidence.test(linkedContrast[1]!)) return 'uncertain';
+    }
+    const excludedValue = /,\s*not\s+(.+)/i.exec(part)?.[1];
+    if (
+      excludedValue &&
+      scopeEvidence.test(part) &&
+      (scopeEvidence.test(excludedValue) ||
+        /^(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b/i.test(
+          excludedValue,
+        ))
+    )
+      return 'uncertain';
     const informational = /^(?:does|do|is|are|can|could|would|will|what|when|where|how)\b/i.test(part);
     if (!informational && /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part) && scopeEvidence.test(part))
       return 'uncertain';
