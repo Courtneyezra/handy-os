@@ -56,7 +56,7 @@ import {
   SENTIMENT_HOLDS,
   SIGN_OFF_LINES,
   THANKS_SUBJECTS,
-  changesQuotedScope,
+  restrictedScopeReview,
   supersedePricedScopeRequests,
   applyCommunicationPreference,
   registerRequests,
@@ -313,7 +313,11 @@ export interface DeskDeps extends CaseFileDeps {
    */
   quoting?: QuotingLane;
   /** Persist the price exception before telling the customer Ben has it. */
-  reviewScopeChange?: (file: CaseFile, turn: Turn) => Promise<void>;
+  reviewScopeChange?: (
+    file: CaseFile,
+    turn: Turn,
+    review?: { pendingOnly: boolean; item: HeldItem | null },
+  ) => Promise<void>;
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
@@ -971,16 +975,17 @@ export class Desk implements DeskLike {
         {
           turn,
           asked: turn.body,
-          ownCard: 'scope_changed:',
+          ownCard: `scope_changed:${turn.id}:`,
           detail: 'the current scope and quote version',
         },
       );
-      if (!controlOn(file)) await this.deps.reviewScopeChange?.(file, turn);
+      const owner = controlOn(file);
+      if (owner && item) item.approver = { kind: 'human', id: owner.approver };
+      await this.deps.reviewScopeChange?.(file, turn, { pendingOnly, item });
       file.scopeReviewTurnId = turn.id;
       supersedePricedScopeRequests(file, turn);
       return item;
     };
-    // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
     const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
     const controlled = controlOn(file);
     const optedOut = optOutItem(file);
@@ -989,18 +994,6 @@ export class Desk implements DeskLike {
       if (evidence) await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
     }
     if (optOut) {
-      const remainder = turn.body.toLowerCase().replace(optOut.keyword.toLowerCase(), '').trim();
-      if (
-        changesQuotedScope(turn.body) ||
-        remainder
-          .split(/[.!;\n]/)
-          .some(
-            (part) =>
-              part.replace(/\b(?:please|pls|thanks|thank you|hi|hello|me)\b/gi, '').trim().length > 0 &&
-              !part.includes('?'),
-          )
-      )
-        await reviewAmendment();
       const asked = `the customer asked us to stop ("${optOut.keyword}")`;
       const where = optOutPlace(turn.channel);
       this.holdFor(
@@ -1018,25 +1011,13 @@ export class Desk implements DeskLike {
         'hold',
       );
     }
-    // A person in control of this customer: nothing automated reaches them, so no specialist runs
-    // and no reply is composed. The turn is on the file and its photos are still described, because
-    // the person reading the thread needs them. Nothing is held: the switch is not an item, and only
-    // a person moves it back.
-    const controlled = controlOn(file);
     if (controlled) {
-      if (changesQuotedScope(turn.body)) await reviewAmendment();
-      if (turn.media.length)
-        calls.push(
-          ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
-        );
       return this.nothing(file, party.personId, runId, calls, controlRefusal(controlled));
     }
 
     // 0. Nothing stops a conversation whole (rulings 247, 254). A conversation held because the
     // customer asked us to stop is silent, exactly as on the turn they asked.
-    const optedOut = optOutItem(file);
     if (optedOut) {
-      if (changesQuotedScope(turn.body)) await reviewAmendment();
       noteOnItem(file, optedOut.id, { note: OPT_OUT_HELD });
       return this.nothing(file, party.personId, runId, calls, OPT_OUT_HELD, 'hold');
     }

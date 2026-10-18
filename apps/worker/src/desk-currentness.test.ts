@@ -1,6 +1,6 @@
 /** Production queue + authoritative scope writer/price writer; synthetic people and captured transport. */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { DESK_APPROVER, type ModelClient } from '@handy-os/agents';
 import {
   FakeModelClient,
@@ -40,11 +40,11 @@ let t: TestDatabase;
 let seeded: SeededBusinesses;
 let at = new Date('2026-10-15T10:00:00Z');
 const now = () => at;
-beforeAll(async () => {
+beforeEach(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
 });
-afterAll(() => t.close());
+afterEach(() => t.close());
 let serial = 960;
 function fixture() {
   const phone = `+447700900${serial++}`;
@@ -320,39 +320,70 @@ it('production queue refuses a late draft result after newer relevant input', as
   ).toHaveLength(0);
 });
 
-it('returns the actual earlier send receipt after newer input, while refusing a fresh obsolete send', async () => {
-  const { providers, writes } = fixture();
-  const lead = await writes('I need one blind fitted.');
-  await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
-  const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
-  const assertCurrent = deskInputGuard(
-    { assertCurrent: async () => {} },
-    { held: held!, turnIds: [lead.turnId], holder: randomUUID() },
-  );
-  const gate = createDeskGate(t.db, seeded.first, { providers, now, assertCurrent });
-  const message = {
-    sender: 'agent.desk' as const,
-    approver: DESK_APPROVER,
-    toPartyId: lead.partyId,
-    channel: 'whatsapp' as const,
-    body: 'Thanks for the details.',
-    lines: [],
-    idempotencyKey: `test:receipt:${randomUUID()}`,
-    runId: `run_${randomUUID()}`,
-    contactRevision: held!.file.contactRevision,
-    jobId: held!.jobId!,
-  };
-  const first = await gate.send(message);
-  expect(first.outcome).toBe('sent');
-  const sent = providers.messaging.sent.map((send) => send.body);
-  await writes('Actually two blinds. Please do not call me.');
-  const receipt = await gate.send({ ...message, body: 'Obsolete rewritten words.' });
-  expect(receipt).toMatchObject({ outcome: 'sent', duplicate: true, body: message.body });
-  await expect(
-    gate.send({ ...message, idempotencyKey: `${message.idempotencyKey}:new` }),
-  ).rejects.toMatchObject({ code: 'stale_desk_input' });
-  expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
-});
+it.each(['sent', 'unknown', 'pending'] as const)(
+  'returns the actual %s receipt after newer input, while refusing a fresh obsolete send',
+  async (outcome) => {
+    const { providers, writes } = fixture();
+    const lead = await writes('I need one blind fitted.');
+    await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
+    const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+    const assertCurrent = deskInputGuard(
+      { assertCurrent: async () => {} },
+      { held: held!, turnIds: [lead.turnId], holder: randomUUID() },
+    );
+    const sentBefore = providers.messaging.sent.length;
+    if (outcome === 'unknown') {
+      const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
+      providers.messaging.sendWhatsApp = async (wire) => {
+        await accept(wire);
+        throw Error('synthetic response lost');
+      };
+    }
+    let lost = false;
+    const db =
+      outcome === 'pending'
+        ? new Proxy(t.db, {
+            get(target, key) {
+              if (key === 'transaction')
+                return (...args: Parameters<typeof t.db.transaction>) => {
+                  if (!lost && providers.messaging.sent.length > sentBefore) {
+                    lost = true;
+                    throw Error('synthetic settlement lost');
+                  }
+                  return target.transaction(...args);
+                };
+              const value: unknown = Reflect.get(target, key);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          })
+        : t.db;
+    const gate = createDeskGate(db, seeded.first, { providers, now, assertCurrent });
+    const message = {
+      sender: 'agent.desk' as const,
+      approver: DESK_APPROVER,
+      toPartyId: lead.partyId,
+      channel: 'whatsapp' as const,
+      body: 'Thanks for the details.',
+      lines: [],
+      idempotencyKey: `test:receipt:${randomUUID()}`,
+      runId: `run_${randomUUID()}`,
+      contactRevision: held!.file.contactRevision,
+      jobId: held!.jobId!,
+    };
+    if (outcome === 'pending') await expect(gate.send(message)).rejects.toThrow('synthetic settlement lost');
+    const first = await gate.send(message);
+    expect(first.outcome).toBe(outcome);
+    const sent = providers.messaging.sent.map((send) => send.body);
+    await writes('Actually two blinds. Please do not call me.');
+    const receipt = await gate.send({ ...message, body: 'Obsolete rewritten words.' });
+    expect(receipt).toMatchObject({ outcome, duplicate: true });
+    if (outcome === 'sent') expect(receipt).toMatchObject({ body: message.body });
+    await expect(
+      gate.send({ ...message, idempotencyKey: `${message.idempotencyKey}:new` }),
+    ).rejects.toMatchObject({ code: 'stale_desk_input' });
+    expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
+  },
+);
 
 it.each(['Does the quote include fitting into tiles?', 'Does fitting through brick change the quote?'])(
   'unchanged inclusion question preserves authoritative quote and approvals: %s',

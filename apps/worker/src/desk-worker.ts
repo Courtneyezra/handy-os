@@ -161,13 +161,11 @@ export async function workDeskQueue(
 ): Promise<QueuePass> {
   const client = deps.desk?.client ?? modelLayer();
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
-  await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   const queueDeps: QueueDeps = {
     callTurn: (turnId, claim) =>
       handleCallTurn(db, context, turnId, {
         client,
-        claim,
         claim,
         providers: deps.providers,
         now: deps.now ?? (() => new Date()),
