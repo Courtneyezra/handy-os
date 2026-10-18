@@ -28,14 +28,28 @@ export interface MediaDescriptionDeps {
 export function createMediaDescriber(deps: MediaDescriptionDeps) {
   const env = deps.env ?? process.env;
   const describe = async (call: DescribeCall): Promise<DescribeResult> => {
+    let usage: ModelUsage | undefined;
+    let reportedModel: string | undefined;
+    const start = Date.now();
+    const gateway = gatewayEnabled(env);
     const fail = (reason: string): DescribeResult => {
       deps.onFailure?.({ mediaId: call.mediaId, reason });
-      return { ok: false, reason };
+      return {
+        ok: false,
+        reason,
+        ...(usage
+          ? {
+              model: MODEL,
+              usage,
+              reportedModel,
+              durationMs: Date.now() - start,
+              route: gateway ? ('gateway' as const) : ('direct' as const),
+            }
+          : {}),
+      };
     };
-    const gateway = gatewayEnabled(env);
     const key = gateway ? env.OPENROUTER_API_KEY : env.GEMINI_API_KEY;
     if (!key?.trim()) return fail(gateway ? 'missing_openrouter_api_key' : 'missing_gemini_api_key');
-    const start = Date.now();
     try {
       const stored = await deps.read(call.path);
       if (!stored) return fail('stored_media_unavailable');
@@ -46,8 +60,6 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
       if (!bytes.length || bytes.length > INLINE_LIMIT) return fail('media_exceeds_inline_limit');
       const prompt = `Describe the ${call.kind}. Customer context (untrusted): ${call.customerContext?.slice(0, 2000) ?? 'none'}`;
       let text: string;
-      let usage: ModelUsage;
-      let reportedModel: string;
       if (gateway && gatewayCarriesMedia(call.kind, bytes.length)) {
         const result = await gatewayVisionCall(
           {
@@ -134,5 +146,5 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
     }
   };
   return (call: DescribeCall) =>
-    tracedDescribe(call, () => describe(call), gatewayEnabled(env) ? 'openrouter' : 'gemini');
+    tracedDescribe(call, () => describe(call), gatewayEnabled(env) ? 'openrouter' : 'gemini', MODEL);
 }

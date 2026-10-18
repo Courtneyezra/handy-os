@@ -6,7 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { FakeModelClient } from './clients';
-import { tracedAgentClient, tracedDescribe, tracedModelClient } from './traced';
+import {
+  tracedAgentClient,
+  tracedDescribe,
+  tracedModelClient,
+  tracedTranscribe,
+  tracedRecording,
+} from './traced';
 
 const schema = z.object({ reply: z.string() });
 const call = {
@@ -119,4 +125,34 @@ describe('traced model calls', () => {
       input: { mediaId: 'm1' },
     });
   });
+});
+
+it('keeps transcription attributes on failed results and thrown recording errors', async () => {
+  const trace = new TraceCollector();
+  await withTrace(trace, async () => {
+    expect(
+      await tracedTranscribe(
+        { bytes: Buffer.from('invented'), mime: 'audio/ogg', filename: 'note.ogg' },
+        async () => ({ ok: false, reason: 'unavailable' }),
+      ),
+    ).toEqual({ ok: false, reason: 'unavailable' });
+    expect(
+      await tracedRecording(async () => ({ ok: false as const, reason: 'unavailable' }), 'nova-2'),
+    ).toEqual({ ok: false, reason: 'unavailable' });
+    await expect(
+      tracedRecording(async () => {
+        throw new Error('unavailable');
+      }, 'nova-2'),
+    ).rejects.toThrow('unavailable');
+  });
+  expect(trace.since()).toHaveLength(3);
+  for (const span of trace.since()) {
+    expect(span).toMatchObject({
+      error: expect.stringContaining('unavailable'),
+      metadata: { 'gen_ai.operation.name': 'transcribe', 'gen_ai.provider.name': 'deepgram' },
+    });
+  }
+  for (const span of trace.since().slice(1)) {
+    expect(span.metadata['gen_ai.request.model']).toBe('nova-2');
+  }
 });

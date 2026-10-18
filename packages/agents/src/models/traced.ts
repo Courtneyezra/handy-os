@@ -87,6 +87,7 @@ export function tracedDescribe(
   call: DescribeCall,
   run: () => Promise<DescribeResult>,
   provider?: string,
+  model: string | null = null,
 ): Promise<DescribeResult> {
   if (!tracing()) return run();
   return span(
@@ -94,7 +95,7 @@ export function tracedDescribe(
     `describe ${call.kind}`,
     async (s) => {
       const res = await run();
-      if (res.ok) {
+      if (res.ok || res.usage) {
         const usage = {
           inputTokens: res.usage?.inputTokens ?? 0,
           outputTokens: res.usage?.outputTokens ?? 0,
@@ -103,15 +104,18 @@ export function tracedDescribe(
         };
         // A description served from the cache called no provider and cost nothing.
         s.set({
-          output: { description: res.description, confidence: res.confidence },
+          output: res.ok ? { description: res.description, confidence: res.confidence } : null,
+          error: res.ok ? null : res.reason,
           metadata: modelCallAttributes({
             operation: 'describe',
             provider: provider ?? providerOf(res.route),
             responseModel: res.reportedModel,
-            requestModel: res.model,
+            requestModel: res.model ?? model,
             ...usage,
             cached: res.cached ?? false,
-            costPence: res.cached ? 0 : computeCallCostPence(usage, res.model, 0, res.usage?.cacheWriteTtl),
+            costPence: res.cached
+              ? 0
+              : computeCallCostPence(usage, res.model ?? model, 0, res.usage?.cacheWriteTtl),
             route: res.route ?? null,
             durationMs: res.durationMs,
           }),
@@ -120,6 +124,11 @@ export function tracedDescribe(
       return res;
     },
     {
+      metadata: modelCallAttributes({
+        operation: 'describe',
+        provider: provider ?? 'anthropic',
+        requestModel: model,
+      }),
       input: {
         mediaId: call.mediaId,
         kind: call.kind,
@@ -145,17 +154,19 @@ export function tracedTranscribe(
         res.ok
           ? {
               output: { text: res.text },
-              metadata: modelCallAttributes({
-                operation: 'transcribe',
-                provider: 'deepgram',
-                requestModel: null,
-              }),
             }
           : { output: null, error: res.reason },
       );
       return res;
     },
-    { input: { mime: call.mime, bytes: call.bytes.length } },
+    {
+      input: { mime: call.mime, bytes: call.bytes.length },
+      metadata: modelCallAttributes({
+        operation: 'transcribe',
+        provider: 'deepgram',
+        requestModel: null,
+      }),
+    },
   );
 }
 

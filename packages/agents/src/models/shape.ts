@@ -126,7 +126,16 @@ export type DescribeResult =
       reportedModel?: string | null;
       cached?: true;
     }
-  | { ok: false; reason: string };
+  | {
+      ok: false;
+      reason: string;
+      model?: string;
+      usage?: ModelUsage | null;
+      durationMs?: number;
+      route?: ModelRoute;
+      reportedModel?: string | null;
+      cached?: true;
+    };
 
 // ---------------------------------------------------------------- transcribe: audio, in words
 
