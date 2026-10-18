@@ -44,6 +44,7 @@ import {
 const {
   bridgeCalls,
   calls,
+  checkouts,
   caseFiles,
   contractorProfiles,
   conversations,
@@ -195,7 +196,7 @@ async function eligibility(
 ): Promise<Extract<ErasureOutcome, { outcome: 'refused' }> | null> {
   const { tx, businessId } = scope;
   const work = await tx
-    .select({ stage: jobs.stage })
+    .select({ id: jobs.id, stage: jobs.stage })
     .from(jobs)
     .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)))
     .orderBy(jobs.id)
@@ -224,6 +225,23 @@ async function eligibility(
     profiles.length
   )
     return { outcome: 'refused', reason: 'not_a_customer' };
+  const [payable] = work.length
+    ? await tx
+        .select({ id: checkouts.id })
+        .from(checkouts)
+        .where(
+          and(
+            eq(checkouts.businessId, businessId),
+            inArray(
+              checkouts.jobId,
+              work.map((job) => job.id),
+            ),
+            eq(checkouts.status, 'open'),
+          ),
+        )
+        .limit(1)
+    : [];
+  if (payable) return { outcome: 'refused', reason: 'work_in_hand' };
   if (work.some((job) => WORK_IN_HAND.some((stage) => stage === job.stage)))
     return { outcome: 'refused', reason: 'work_in_hand' };
   return null;
