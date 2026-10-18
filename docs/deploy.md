@@ -106,13 +106,9 @@ The worker hosts DBOS Transact as a library (`apps/worker/src/dbos/`): its syste
 the guards like `queue.jobs`. Follow [the worker guide's versioning policy](../apps/worker/README.md#durable-workflows-dbos-transact)
 when deploying workflow changes.
 
-Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload. It does
-nothing until an OTLP destination is configured: `OTEL_EXPORTER_OTLP_ENDPOINT` for every signal, or
-`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and
-`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` each with its own `_HEADERS` (traces to Railway's receiver,
-logs and metrics to Grafana Cloud or Axiom). A span carries the business, the event and a model
-call's token and cache counts, never a person's words; see
-[the telemetry guide](../packages/telemetry/README.md).
+Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload.
+Configure destinations and credentials using [the telemetry guide](../packages/telemetry/README.md#destinations),
+which also owns the exported-data and URL-redaction contract. Without an endpoint, nothing is exported.
 
 Prompt-cache pre-warm is an explicitly authorized production deploy call outside `beginGuard`;
 for its opt-in configuration and test/CI exclusion, see

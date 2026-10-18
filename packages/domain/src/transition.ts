@@ -9,7 +9,7 @@
  * done and closed; a paid job may skip `quoted` where the quote was approved on the customer's page
  * and the stage never recorded it; a date may be released (`scheduled` back to `accepted`); a
  * verification that fails sends the job back to `in_progress`; a job may be cancelled at any stage
- * before the work starts. `closed` and `cancelled` are terminal.
+ * before it is done. `closed` and `cancelled` are terminal.
  */
 
 /** The stages, in the order the journey walks them; `cancelled` is apart from the walk. */

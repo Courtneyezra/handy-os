@@ -66,6 +66,11 @@ and tool inputs. [Structured-output regressions](src/models/structured-output.te
 serialized requests on both routes, including the estimator tools; the
 [provider-tool tests](src/models/provider-tools.test.ts) cover schema normalization.
 
+Direct and gateway text requests put a one-hour cache breakpoint on the system prompt and the
+last tool definition when tools are present. [Structured-output regressions](src/models/structured-output.test.ts)
+check the serialized cache controls; provider cache eligibility still determines reuse. Deployment
+warm-up configuration belongs to [the worker guide](../../apps/worker/README.md#the-prompt-cache).
+
 The estimator step is one object with a tool name and declared argument fields. Inactive fields
 can be omitted or null; null fields are removed before the selected tool validates its own input
 and executes. Tools must have object input schemas with no shared argument names; otherwise the

@@ -1,8 +1,8 @@
 /**
  * The prompt-cache pre-warm at deploy (TECHNICAL-DECISIONS.md, 8): one small call per stable system
- * prompt on the model it runs on, so the first customer turn after a deploy reads the hour-long cache
- * rather than writing it. Each call is the cheapest the shape allows (a one-field answer, a few output
- * tokens); what it writes is the prefix every later call shares.
+ * prompt on the model it runs on, requesting the same hour-long cache breakpoint as customer calls.
+ * Reuse depends on a matching prefix and provider cache eligibility; warming does not guarantee a
+ * cache hit. Each call requests a neutral answer using that prompt's normal output schema.
  *
  * The worker runs it once at start, off the critical path: a prompt that fails to warm is reported
  * and the desk starts anyway. It is opt-in and never runs in tests or CI.
