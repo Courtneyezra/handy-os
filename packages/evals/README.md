@@ -111,9 +111,9 @@ operator, saw and when, and nothing else:
 | `eventRecordIntact`                         | every event recorded before the beat is still there, unchanged                                                                                                                     |
 | `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                                  |
 | `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                     |
-| `handymanPay`                               | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                       |
-| `payoutRun`                                 | what Ben sees of the week's run: `reconciled` to the ledger, `unreconciled`, or `none` has gone                                                                                |
-| `deductionStatement`                        | the handyman has his payment and deduction statement for the last tax month in his app (`issued`), or not yet (`none`)                                                         |
+| `handymanPay`                               | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                           |
+| `payoutRun`                                 | what Ben sees of the week's run: `reconciled` to the ledger, `unreconciled`, or `none` has gone                                                                                    |
+| `deductionStatement`                        | the handyman has his payment and deduction statement for the last tax month in his app (`issued`), or not yet (`none`)                                                             |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.
