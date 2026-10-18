@@ -1,5 +1,6 @@
 import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { checkFixtureFile } from './fixture-gate';
 import { photoFormat, photoMetadata, stripPhotoMetadata, UnsupportedPhotoError } from './photo-metadata';
 
 const text = (value: string) => [...new TextEncoder().encode(value)];
@@ -96,6 +97,31 @@ describe('photo metadata', () => {
     expect(cleanText).toContain('ICC_PROFILE');
     // The image data and end marker are unchanged.
     expect([...clean.slice(-6)]).toEqual([...photo.slice(-6)]);
+  });
+
+  it('detects and strips metadata between progressive JPEG scans without changing scan bytes', () => {
+    const header = [0xff, 0xd8, ...segment(0xc2, [8, 0, 1, 0, 1, 1, 1, 0x11, 0])];
+    const firstScan = [...segment(0xda, [1, 1, 0, 0, 0, 0]), 0x12, 0xff, 0x00, 0xfe, 0xff, 0xd0, 0x34];
+    const secondScan = [...segment(0xda, [1, 1, 0, 1, 63, 0]), 0x56, 0xff, 0x00, 0xe1, 0xff, 0xd7, 0x78];
+    const colour = segment(0xe2, [...text('ICC_PROFILE'), 0, 1, 1, 9, 9]);
+    const clean = Uint8Array.from([...header, ...firstScan, ...colour, ...secondScan, 0xff, 0xd9]);
+    const photo = Uint8Array.from([
+      ...header,
+      ...firstScan,
+      ...segment(0xfe, text('Invented Person at 8 Imaginary Lane')),
+      ...segment(0xe1, [...text('Exif'), 0, 0, ...text('GPS')]),
+      ...colour,
+      ...secondScan,
+      ...segment(0xed, text('caption')),
+      ...segment(0xe2, text('FlashPix identifying data')),
+      0xff,
+      0xd9,
+    ]);
+    expect(photoMetadata(photo)).toEqual(['comment', 'exif', 'iptc', 'app2']);
+    expect(checkFixtureFile('progressive.jpg', photo, '2026-10-18')).toHaveLength(1);
+    expect(stripPhotoMetadata(photo)).toEqual(clean);
+    expect(photoMetadata(clean)).toEqual([]);
+    expect(checkFixtureFile('progressive.jpg', clean, '2026-10-18')).toEqual([]);
   });
 
   it('finds and strips text, EXIF and time chunks from a PNG, keeping the rest byte for byte', () => {

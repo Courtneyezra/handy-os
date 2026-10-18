@@ -67,9 +67,27 @@ function walkJpeg(bytes: Uint8Array): Walk {
     if (length < 2 || end > bytes.length)
       throw new UnsupportedPhotoError('a JPEG segment runs past the end of the file');
     if (marker === 0xda) {
-      // The image data follows to the end; nothing after it is metadata a reader trusts.
-      for (let i = at; i < bytes.length; i += 1) out.push(bytes[i]!);
-      break;
+      for (let i = at; i < end; i += 1) out.push(bytes[i]!);
+      let scanEnd = end;
+      while (scanEnd < bytes.length) {
+        if (bytes[scanEnd] !== 0xff) {
+          scanEnd += 1;
+          continue;
+        }
+        const next = bytes[scanEnd + 1];
+        if (next === 0x00 || (next !== undefined && next >= 0xd0 && next <= 0xd7)) {
+          scanEnd += 2;
+          continue;
+        }
+        if (next === 0xff) {
+          scanEnd += 1;
+          continue;
+        }
+        break;
+      }
+      for (let i = end; i < scanEnd; i += 1) out.push(bytes[i]!);
+      at = scanEnd;
+      continue;
     }
     const isApp = marker >= 0xe0 && marker <= 0xef;
     const keep =

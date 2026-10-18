@@ -8,10 +8,15 @@ import { createFakeVoiceProvider } from '@handy-os/comms/testing';
  * After each beat the door looks at what Ben could still read of the customer, in every row and in
  * the file store, and at whether every event recorded before the beat is still there unchanged.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { API_ROUTES, BUSINESS_HEADER, systemActor } from '@handy-os/contracts';
-import { noteBridgeRecording, receiveMessage } from '@handy-os/comms';
+import {
+  noteBridgeRecording,
+  receiveMessage,
+  recordCallRecording,
+  storeCallRecording,
+} from '@handy-os/comms';
 import { eraseParty, RETENTION_ENABLED_SETTING, sweepRetention } from '@handy-os/compliance';
 import { seedCustomerHistory, type CustomerHistory } from '@handy-os/compliance/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -329,6 +334,115 @@ it('discards transcription returning after erasure without creating a transcript
   await pending;
   expect(await t.admin('select body from turns where id = $1', [bridge.turn_id])).toEqual([{ body: '' }]);
   expect(
+    await recordCallRecording(t.db, business, {
+      providerCallId: call!.provider_call_id,
+      recordingId: 'REaftererasure',
+    }),
+  ).toEqual({ outcome: 'refused', reason: 'erased' });
+  expect(
     await t.admin('select id from documents where party_id = $1 order by id', [history.partyId]),
   ).toEqual(before);
 });
+
+it.each(['party', 'bridge', 'turn'] as const)(
+  'refuses delayed recording admission and copying after %s erasure',
+  async (erased) => {
+    const index = ['party', 'bridge', 'turn'].indexOf(erased);
+    const files = memoryObjectStore({ durability: 'stored' });
+    const history = await seedCustomerHistory(t.db, business.businessId, {
+      name: 'Marlow Fenwick',
+      phone: `+44770090089${index}`,
+      email: `marlow${index}@example.invalid`,
+      street: `${20 + index} Imaginary Lane`,
+      postcode: 'DE72 3ZZ',
+      at: START,
+      files,
+    });
+    const [bridge] = await t.admin<{ id: string; call_id: string; turn_id: string }>(
+      'select id, call_id, turn_id from bridge_calls where customer_party_id = $1',
+      [history.partyId],
+    );
+    if (!bridge) throw new Error('no bridge');
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.documents)
+        .set({ durability: 'local_only' })
+        .where(eq(schema.documents.id, history.documents.recording.id));
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: systemActor('test'),
+        subjectId: history.documents.recording.id,
+        payload: { kind: 'call_recording' },
+        idempotencyKey: `pending:${history.documents.recording.id}`,
+      });
+      if (erased === 'party') {
+        await scope.tx
+          .update(schema.parties)
+          .set({ erasedAt: START })
+          .where(eq(schema.parties.id, history.partyId));
+        await appendEvent(scope, {
+          type: 'party.erased',
+          actor: systemActor('test'),
+          subjectId: history.partyId,
+          payload: { reason: 'erasure' },
+          idempotencyKey: `erased:${history.partyId}`,
+        });
+      } else if (erased === 'bridge') {
+        await scope.tx
+          .update(schema.bridgeCalls)
+          .set({ redactedAt: START })
+          .where(eq(schema.bridgeCalls.id, bridge.id));
+        await appendEvent(scope, {
+          type: 'bridge.redacted',
+          actor: systemActor('test'),
+          subjectId: bridge.id,
+          payload: { reason: 'erasure' },
+          idempotencyKey: `erased:${bridge.id}`,
+        });
+      } else {
+        await scope.tx
+          .update(schema.turns)
+          .set({ redactedAt: START, body: '' })
+          .where(eq(schema.turns.id, bridge.turn_id));
+        await appendEvent(scope, {
+          type: 'turn.redacted',
+          actor: systemActor('test'),
+          subjectId: bridge.turn_id,
+          payload: { reason: 'erasure' },
+          idempotencyKey: `erased:${bridge.turn_id}`,
+        });
+      }
+    });
+    const [call] = await t.admin<{ provider_call_id: string }>(
+      'select provider_call_id from calls where id = $1',
+      [bridge.call_id],
+    );
+    const before = await t.admin('select id from documents where party_id = $1 order by id', [
+      history.partyId,
+    ]);
+    const queueBefore = await t.admin(
+      "select id from queue.jobs where type = 'call.recording.store' order by id",
+    );
+    expect(
+      await recordCallRecording(t.db, business, {
+        providerCallId: call!.provider_call_id,
+        recordingId: `REdelayed${index}`,
+      }),
+    ).toEqual({ outcome: 'refused', reason: 'erased' });
+    expect(
+      await t.admin('select id from documents where party_id = $1 order by id', [history.partyId]),
+    ).toEqual(before);
+    expect(
+      await t.admin("select id from queue.jobs where type = 'call.recording.store' order by id"),
+    ).toEqual(queueBefore);
+    const read = vi.fn(async () => ({ bytes: new Uint8Array([1]), contentType: 'audio/wav' }));
+    const put = vi.fn(async () => {});
+    await storeCallRecording(t.db, business, history.documents.recording.id, {
+      store: { durability: 'stored', put, get: async () => null },
+      provider: { read },
+      bridge: { voice: createFakeVoiceProvider(), publicBaseUrl: ORIGIN },
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  },
+);

@@ -55,6 +55,7 @@ import {
 } from '@handy-os/identity';
 import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
 import { and, asc, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
+import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
 import {
@@ -1117,6 +1118,13 @@ async function rememberTranscript(
   now: Date,
 ): Promise<void> {
   if (row.redactedAt) return;
+  if (row.callId) {
+    const [call] = await scope.tx
+      .select()
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, row.callId)));
+    if (call && !(await callContentAllowed(scope, call))) return;
+  }
   if (row.customerPartyId) {
     const [party] = await scope.tx
       .select({ erasedAt: parties.erasedAt })

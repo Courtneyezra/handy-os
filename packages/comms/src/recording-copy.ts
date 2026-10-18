@@ -10,6 +10,7 @@ import {
 } from '@handy-os/db';
 import { raiseCallToReconcile } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
+import { callContentAllowed } from './call-content';
 import { noteBridgeRecording, type BridgeDeps } from './call-bridge';
 import type { RecordingStore } from './inbound';
 
@@ -62,6 +63,11 @@ export async function storeCallRecording(
 ): Promise<void> {
   const { documents, calls } = schema;
   const available = await withBusiness(db, context, async (scope) => {
+    const [call] = await scope.tx
+      .select()
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
+    if (!call || !(await callContentAllowed(scope, call))) return false;
     const [row] = await scope.tx
       .select()
       .from(documents)
