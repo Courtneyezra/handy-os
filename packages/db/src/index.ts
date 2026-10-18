@@ -18,5 +18,12 @@ export {
   type Transaction,
 } from './client';
 export { appendEvent, DuplicateEventError, InvalidEventError, type RecordedEvent } from './events';
-export { DEFAULT_MAX_ATTEMPTS, enqueueJob, InvalidQueueJobError, type NewQueueJob } from './queue';
+export {
+  DEFAULT_MAX_ATTEMPTS,
+  enqueueJob,
+  InvalidQueueJobError,
+  listDeadLetters,
+  type DeadLetter,
+  type NewQueueJob,
+} from './queue';
 export { databaseReady } from './ready';

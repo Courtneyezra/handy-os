@@ -20,6 +20,7 @@ import { DeskQuality } from './screens/DeskQuality';
 import { FounderView } from './screens/FounderView';
 import { Gallery } from './screens/Gallery';
 import { DeskManualQuote } from './screens/DeskManualQuote';
+import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanMessages } from './screens/HandymanMessages';
@@ -200,6 +201,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/desk/payouts">
         <Gate me={me} route="deskPayouts">
           <DeskPayouts />
+        </Gate>
+      </Route>
+      <Route path="/desk/queue">
+        <Gate me={me} route="deskDeadLetters">
+          <DeskDeadLetters />
         </Gate>
       </Route>
       <Route path="/desk/jobs">

@@ -6,6 +6,7 @@ import {
   type QueueJobPayload,
   type QueueJobType,
 } from '@handy-os/contracts';
+import { desc, eq, and } from 'drizzle-orm';
 import type { BusinessScope } from './client';
 import { queueJobs } from './queue-schema';
 
@@ -70,4 +71,45 @@ export async function enqueueJob<T extends QueueJobType>(
     .onConflictDoNothing({ target: [queueJobs.businessId, queueJobs.dedupeKey] })
     .returning({ id: queueJobs.id });
   return { enqueued: rows.length > 0 };
+}
+
+/** A job the worker gave up on: on the console's dead-letter list until a person deals with it. */
+export interface DeadLetter {
+  id: string;
+  type: string;
+  /** Ids and state, as the queue vocabulary holds every payload to. */
+  payload: unknown;
+  attempts: number;
+  maxAttempts: number;
+  /** The last failure, in one line: an error's name and message, never a person's words. */
+  lastError: string | null;
+  runAt: Date;
+  createdAt: Date;
+  /** When it was given up on. */
+  diedAt: Date | null;
+}
+
+/** The jobs of this business the worker gave up on, newest death first (TECHNICAL-DECISIONS.md 3). */
+export async function listDeadLetters(
+  scope: BusinessScope,
+  options: { limit?: number } = {},
+): Promise<DeadLetter[]> {
+  const limit = Math.min(Math.max(options.limit ?? 200, 1), 1_000);
+  const rows = await scope.tx
+    .select({
+      id: queueJobs.id,
+      type: queueJobs.type,
+      payload: queueJobs.payload,
+      attempts: queueJobs.attempts,
+      maxAttempts: queueJobs.maxAttempts,
+      lastError: queueJobs.lastError,
+      runAt: queueJobs.runAt,
+      createdAt: queueJobs.createdAt,
+      diedAt: queueJobs.finishedAt,
+    })
+    .from(queueJobs)
+    .where(and(eq(queueJobs.businessId, scope.businessId), eq(queueJobs.status, 'dead')))
+    .orderBy(desc(queueJobs.finishedAt), desc(queueJobs.createdAt))
+    .limit(limit);
+  return rows;
 }

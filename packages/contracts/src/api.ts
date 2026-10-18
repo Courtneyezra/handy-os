@@ -294,6 +294,24 @@ export const PayoutRecipientView = z.object({
   provider: z.enum(BANK_PAYOUT_PROVIDERS),
 });
 export type PayoutRecipientView = z.infer<typeof PayoutRecipientView>;
+/**
+ * The console's dead-letter list: the queued work the worker gave up on after its last attempt
+ * (TECHNICAL-DECISIONS.md 3). A payload is ids and state; an error is one line, never a person's words.
+ */
+export const DeadLetterItem = z.object({
+  id: id,
+  type: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  attempts: count,
+  maxAttempts: z.number().int().positive(),
+  lastError: z.string().nullable(),
+  runAt: at,
+  createdAt: at,
+  diedAt: at.nullable(),
+});
+export type DeadLetterItem = z.infer<typeof DeadLetterItem>;
+export const DeadLetterView = z.object({ jobs: z.array(DeadLetterItem) });
+export type DeadLetterView = z.infer<typeof DeadLetterView>;
 
 export const ManualPayoutRequest = z.object({
   reference: z.string().trim().min(1).max(200),
@@ -1937,6 +1955,8 @@ export const API_ROUTES = {
     response: JobPayView,
   },
   deskPayouts: { path: '/v1/desk/payouts', anyOf: ['desk.view_all'], response: DeskPayoutsView },
+  /** The queued work the worker gave up on, newest first. */
+  deskDeadLetters: { path: '/v1/desk/queue/dead', anyOf: ['desk.view_all'], response: DeadLetterView },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],
