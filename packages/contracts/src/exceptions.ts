@@ -146,6 +146,8 @@ export const EXCEPTION_CONTEXT = {
     amountPence: pence,
     /** An id for the payment, not a sentence about it. */
     paymentKey: z.string().min(1).max(200),
+    quoteVersionId: id.optional(),
+    needsScopeReview: z.boolean().optional(),
   }),
   paid_without_date: z.strictObject({}),
   receipt_to_check: z.strictObject({

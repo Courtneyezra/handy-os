@@ -148,6 +148,11 @@ export interface JobQuote {
 
 /** A job's quote as it stands. Null when the job has none. */
 export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
+  const [job] = await scope.tx
+    .select({ scopeVersion: jobs.scopeVersion })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('no key update');
   const [quote] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)
@@ -160,10 +165,7 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
       inArray(quoteVersions.status, ['draft', 'approved', 'held']),
     ),
   );
-  const [job] = await scope.tx
-    .select({ scopeVersion: jobs.scopeVersion })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+
   const views = [];
   for (const view of await viewsOf(scope, rows))
     if (view.scopeVersion === job?.scopeVersion && !(await hasPendingQuoteInput(scope, jobId, view.id)))
@@ -182,6 +184,27 @@ export async function loadCurrentQuoteVersions(
 ): Promise<Map<string, QuoteVersionView>> {
   const out = new Map<string, QuoteVersionView>();
   if (!jobIds.length) return out;
+  const currentJobs = await scope.tx
+    .select({ id: jobs.id, scopeVersion: jobs.scopeVersion, customerPartyId: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds])))
+    .orderBy(asc(jobs.id))
+    .for('no key update');
+  if (currentJobs.length)
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(
+        and(
+          eq(schema.parties.businessId, scope.businessId),
+          inArray(
+            schema.parties.id,
+            currentJobs.map((job) => job.customerPartyId),
+          ),
+        ),
+      )
+      .orderBy(asc(schema.parties.id))
+      .for('update');
   const rows = await versionWithJob(scope).where(
     and(
       eq(quoteVersions.businessId, scope.businessId),
@@ -189,10 +212,6 @@ export async function loadCurrentQuoteVersions(
       inArray(quoteVersions.status, ['draft', 'approved']),
     ),
   );
-  const currentJobs = await scope.tx
-    .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds])));
   for (const view of await viewsOf(scope, rows))
     if (
       !out.has(view.jobId) &&

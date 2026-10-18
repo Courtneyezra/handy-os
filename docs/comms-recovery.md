@@ -167,6 +167,8 @@ available. A missing version event cannot certify freshness.
 | Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                                                                                                                   |
 | Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                                                                                                                         |
 | Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                           |
+| Payment settlement                                         | `quote-page.test.ts`: signed withdrawal-before-payment, duplicates, completed-booking replay and healthy/superseded-price controls                                                                                 |
+| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, blocked single/bulk readers followed by checkout, and reversed multi-job reads                                                           |
 | New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                 |
 | Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                      |
 | Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                             |
@@ -236,3 +238,34 @@ tests with two workers (70 unrelated cases skipped), including actual API
 withdrawal refusal, scope advancement, repricing, replacement acceptance,
 historical replay and decline/expiry controls. Full/static validation and the
 separate combined journey acceptance remain with the outer pipeline.
+
+New checkout payments for pending customer input or an advanced scope use the
+existing unallocated-receipt ledger and `raiseUnallocatedPayment` recovery. That
+recovery carries the checkout payment key, quote version and scope-review flag;
+the job's persisted inbound record supplies the request context. No new invoice,
+customer acceptance, booking confirmation or automatic refund occurs. Human
+resolution remains the existing operator workflow, outside this automatic path.
+Already paid/unallocated replays retain their original receipts. The existing
+rule for an earlier payment preceding a later price edit remains unchanged.
+
+Current quote reads and payment lookups now acquire job locks before contact or
+checkout locks. Bulk reads lock all jobs in ID order, then customers in ID order,
+before revalidating versions and pending input. Queue claims still precede those
+business locks. There is no schema migration or configuration addition; retain
+0042/0043/0044. Rollback must preserve unallocated receipts/recovery and drain
+pending payment/currentness work before restoring an unfenced accepter.
+
+The first R12/R13 focused run passed 10 cases, including all three real PostgreSQL
+contention schedules. Two new webhook cases exposed missing optional fields in
+the strict unallocated-recovery context schema; declaring those fields made the
+second 12-case run pass. The retained-money assertions also directly check the
+provider's succeeded receipt, sole unallocated ledger entry and zero refund
+requests, rather than inferring absence of refunds from a ledger label.
+
+Final R12/R13 focused verification passed all 12 selected cases across three
+files with two workers (65 unrelated cases skipped), including private real
+PostgreSQL contention, signed payment callbacks and retained-money/no-refund
+assertions. This does not replace outer full/static checks or combined journey
+acceptance. Rollback must retain a reader compatible with the optional recovery
+context fields while those records remain readable; older strict context readers
+will reject the additional metadata.

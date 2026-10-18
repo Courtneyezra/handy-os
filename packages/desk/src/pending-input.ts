@@ -11,7 +11,8 @@ export async function hasPendingQuoteInput(
   const [job] = await scope.tx
     .select({ customerPartyId: jobs.customerPartyId })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('no key update');
   if (!job) return true;
   await scope.tx
     .select({ id: parties.id })

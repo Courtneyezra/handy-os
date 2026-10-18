@@ -533,13 +533,25 @@ export const raiseRefund = (
 /** Money received and not yet on a job. The checkout lane calls this when a payment books nothing. */
 export const raiseUnallocatedPayment = (
   scope: BusinessScope,
-  input: { jobId: string; paymentKey: string; amountPence: number; by: Actor; at?: Date },
+  input: {
+    jobId: string;
+    paymentKey: string;
+    amountPence: number;
+    by: Actor;
+    at?: Date;
+    quoteVersionId?: string;
+    needsScopeReview?: boolean;
+  },
 ) =>
   raiseException(scope, {
     jobId: input.jobId,
     kind: 'unallocated_payment',
     reason: 'unallocated_payment',
-    context: { amountPence: input.amountPence, paymentKey: input.paymentKey },
+    context: {
+      amountPence: input.amountPence,
+      paymentKey: input.paymentKey,
+      ...(input.needsScopeReview ? { quoteVersionId: input.quoteVersionId, needsScopeReview: true } : {}),
+    },
     key: exceptionKey.unallocatedPayment(input.paymentKey),
     by: input.by,
     at: input.at,
