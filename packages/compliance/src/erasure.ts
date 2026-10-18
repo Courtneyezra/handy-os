@@ -38,6 +38,7 @@ import {
   markDocumentErased,
   redactBridgeWhisper,
   redactCaseFile,
+  redactDecisionRationale,
   redactExceptionNote,
   redactProperty,
   redactTurn,
@@ -51,6 +52,7 @@ const {
   caseFiles,
   contractorProfiles,
   conversations,
+  decisionRationales,
   documents,
   erasureRequests,
   exceptions,
@@ -350,6 +352,35 @@ async function completeRequest(
       ),
     );
   await count('case_files', ids(files), (id) => redactCaseFile(scope, id, how));
+
+  // What an agent wrote about their cases. Every case of theirs, redacted or not: a retried erasure
+  // finds the case files already done and must still reach a rationale left behind.
+  const theirCases = ids(
+    await tx
+      .select({ id: caseFiles.id })
+      .from(caseFiles)
+      .where(
+        and(
+          eq(caseFiles.businessId, businessId),
+          theirConversations.length
+            ? or(inArray(caseFiles.partyId, partyIds), inArray(caseFiles.conversationId, theirConversations))
+            : inArray(caseFiles.partyId, partyIds),
+        ),
+      ),
+  );
+  const rationales = theirCases.length
+    ? await tx
+        .select({ id: decisionRationales.id })
+        .from(decisionRationales)
+        .where(
+          and(
+            eq(decisionRationales.businessId, businessId),
+            isNull(decisionRationales.redactedAt),
+            inArray(decisionRationales.caseFileId, theirCases),
+          ),
+        )
+    : [];
+  await count('decision_rationales', ids(rationales), (id) => redactDecisionRationale(scope, id, how));
 
   await count('documents', ids(subject.files), (id) => markDocumentErased(scope, id, how));
 

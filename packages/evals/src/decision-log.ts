@@ -1,8 +1,11 @@
 /**
  * The decision log, as the harness reads it (EVALS.md section 8). Every agent decision is an
  * `agent.decided` event with: agent, case, action, tool and arguments (ids only, no personal data),
- * one-line rationale, the autonomy level at the time, and later the human verdict (`approved`,
- * `edited`, `rejected`, `unreviewed`) with the review time.
+ * the autonomy level at the time, and later the human verdict (`approved`, `edited`, `rejected`,
+ * `unreviewed`) with the review time. Its one-line rationale is words, so it is not in the event: it
+ * is the `decision_rationales` row the event names by `decisionId`, which erasure can empty. The
+ * desk's `readDecisionLog` joins the two and hands over this shape, with the rationale null once
+ * erased.
  *
  * The event type itself is WP0's (`EVENT_REGISTRY` in packages/contracts); this file does not
  * define a competing one. It holds the field list as a schema the event's payload must satisfy,
@@ -37,7 +40,8 @@ export const AgentDecision = z
     action: z.string().min(1).max(80),
     tool: z.enum(AGENT_TOOLS).nullable(),
     args: z.record(z.string(), argValue),
-    rationale: z.string().min(1).max(200),
+    /** From the decision's own row; null once erasure removed it. */
+    rationale: z.string().min(1).max(300).nullable(),
     autonomyLevel: z.enum(AUTONOMY_LEVELS),
     /** The segment the ladder reads per: a job category, a channel, or null. */
     segment: z.string().max(80).nullable().default(null),
@@ -47,7 +51,7 @@ export const AgentDecision = z
     /** A reviewer marked the failure high severity: one in the window blocks promotion. */
     highSeverity: z.boolean().default(false),
   })
-  .refine((d) => contactDetailProblems(JSON.stringify(d.args) + d.rationale).length === 0, {
+  .refine((d) => contactDetailProblems(JSON.stringify(d.args) + (d.rationale ?? '')).length === 0, {
     message: 'a decision carries ids and state, never contact details',
   })
   .refine((d) => (d.verdict === 'unreviewed') === (d.reviewedAt === null), {

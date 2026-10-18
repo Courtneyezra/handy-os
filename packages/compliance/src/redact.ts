@@ -14,8 +14,17 @@ import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 
-const { parties, partyIdentifiers, properties, turns, caseFiles, documents, bridgeCalls, exceptions } =
-  schema;
+const {
+  parties,
+  partyIdentifiers,
+  properties,
+  turns,
+  caseFiles,
+  documents,
+  bridgeCalls,
+  exceptions,
+  decisionRationales,
+} = schema;
 
 /** The name an erased person is shown under. */
 export const ERASED_NAME = 'Erased person';
@@ -42,6 +51,7 @@ async function record(
     | 'document.erased'
     | 'bridge.redacted'
     | 'exception.redacted'
+    | 'agent.rationale_redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -240,6 +250,28 @@ export async function redactExceptionNote(
     .returning({ id: exceptions.id });
   if (!row) return false;
   await record(scope, 'exception.redacted', row.id, how);
+  return true;
+}
+
+/** A model's one-line rationale for a decision on the person's case goes; the decision and its event stay. */
+export async function redactDecisionRationale(
+  scope: BusinessScope,
+  decisionId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(decisionRationales)
+    .set({ rationale: '', redactedAt: how.now })
+    .where(
+      and(
+        eq(decisionRationales.businessId, scope.businessId),
+        eq(decisionRationales.id, decisionId),
+        isNull(decisionRationales.redactedAt),
+      ),
+    )
+    .returning({ id: decisionRationales.id });
+  if (!row) return false;
+  await record(scope, 'agent.rationale_redacted', row.id, how);
   return true;
 }
 

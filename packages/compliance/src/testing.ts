@@ -50,6 +50,8 @@ export interface CustomerHistory {
   callTurnId: string;
   bridgeCallId: string;
   exceptionId: string;
+  /** An agent decision on the case, whose rationale names them. */
+  decisionId: string;
   documents: {
     photo: { id: string; storageKey: string };
     recording: { id: string; storageKey: string };
@@ -60,7 +62,10 @@ export interface CustomerHistory {
   words: string[];
 }
 
-/** Record a customer with messages, a call with its recording and transcript, a photo, a property and a job. */
+/**
+ * Record a customer with messages, a call with its recording and transcript, a photo, a property, a
+ * job, and an agent decision on their case.
+ */
 export async function seedCustomerHistory(
   db: Database,
   businessId: string,
@@ -76,6 +81,7 @@ export async function seedCustomerHistory(
   const transcript = input.transcript ?? `${firstName} here, the tap at ${input.street} drips all night.`;
   const whisper = `Call for ${input.name}, ${input.postcode}.`;
   const note = `Spoke to ${firstName}, sorted.`;
+  const rationale = `${firstName} described the tap at ${input.street}; one question remains.`;
 
   const ids = {
     partyId: randomUUID(),
@@ -92,6 +98,7 @@ export async function seedCustomerHistory(
     callId: randomUUID(),
     bridgeCallId: randomUUID(),
     exceptionId: randomUUID(),
+    decisionId: randomUUID(),
   };
   const doc = (kind: string) => ({
     id: randomUUID(),
@@ -312,6 +319,24 @@ export async function seedCustomerHistory(
       partyId: ids.partyId,
     });
 
+    // What @handy-os/desk's recordAgentDecision writes: the event with ids only, the words in a row.
+    await record('agent.decided', ids.caseFileId, {
+      decisionId: ids.decisionId,
+      agent: 'lead',
+      action: 'send_message',
+      tool: 'send_message',
+      arguments: { channel: 'whatsapp' },
+      autonomy: 'auto',
+      turnId: ids.outboundId,
+    });
+    await tx.insert(s.decisionRationales).values({
+      id: ids.decisionId,
+      businessId,
+      caseFileId: ids.caseFileId,
+      rationale,
+    });
+    await record('agent.rationale_recorded', ids.decisionId, { caseFileId: ids.caseFileId });
+
     await tx.insert(s.exceptions).values({
       id: ids.exceptionId,
       businessId,
@@ -347,6 +372,7 @@ export async function seedCustomerHistory(
     callTurnId: ids.callTurnId,
     bridgeCallId: ids.bridgeCallId,
     exceptionId: ids.exceptionId,
+    decisionId: ids.decisionId,
     documents,
     words: [
       input.name,
@@ -359,6 +385,7 @@ export async function seedCustomerHistory(
       transcript,
       whisper,
       note,
+      rationale,
     ],
   };
 }

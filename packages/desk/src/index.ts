@@ -57,9 +57,11 @@ export * from './uk-clock';
 export * from './enquiry-projection';
 export * from './scoping';
 export {
+  readDecisionLog,
   recordAgentDecision,
   reviewAgentDecision,
   type AgentDecision,
+  type DecisionLogEntry,
   type DecisionReview,
 } from './decision-log';
 export {

@@ -32,6 +32,12 @@ describe('AgentDecision', () => {
     expect(() => AgentDecision.parse({ ...base, tool: 'set_price' })).toThrow();
   });
 
+  it('reads an erased rationale as null, and the ladder still counts the decision', () => {
+    const erased = AgentDecision.parse({ ...base, rationale: null });
+    expect(erased.rationale).toBeNull();
+    expect(ladderMetrics([erased], { action: base.action }).decisions).toBe(1);
+  });
+
   it('a reviewed decision carries its review time, and an unreviewed one none', () => {
     expect(() => AgentDecision.parse({ ...base, verdict: 'approved' })).toThrow(/review time/);
     const reviewed = recordVerdict(AgentDecision.parse(base), 'edited', new Date('2026-11-03T09:30:00.000Z'));

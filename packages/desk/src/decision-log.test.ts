@@ -1,17 +1,19 @@
 /**
- * The decision log: a decision is an event on the case with ids only, a verdict is a later event
- * pointing at it, and words in the arguments are refused by the vocabulary.
+ * The decision log: a decision is an event on the case with ids only, its rationale is a row the
+ * event names, a verdict is a later event pointing at it, and words in the arguments are refused by
+ * the vocabulary.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { recordAgentDecision, reviewAgentDecision } from './decision-log';
+import { readDecisionLog, recordAgentDecision, reviewAgentDecision } from './decision-log';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -80,11 +82,11 @@ describe('the decision log', () => {
         job_id: business.jobId,
         run_id: 'run_1',
         payload: {
+          decisionId: decided.decisionId,
           agent: 'lead',
           action: 'send_message',
           tool: 'send_message',
           arguments: { channel: 'whatsapp', bubbles: 2, template: false },
-          rationale: 'The customer described the job and the location; one question remains.',
           autonomy: 'auto',
           turnId: null,
         },
@@ -98,9 +100,82 @@ describe('the decision log', () => {
         payload: { decisionEventId: decided.id, verdict: 'edited' },
       },
     ]);
+
+    // The words are in the rationale's row, named by the event, and nowhere in the event record.
+    expect(
+      await t.admin('select case_file_id, rationale, redacted_at from decision_rationales where id = $1', [
+        decided.decisionId,
+      ]),
+    ).toEqual([
+      {
+        case_file_id: business.caseFileId,
+        rationale: 'The customer described the job and the location; one question remains.',
+        redacted_at: null,
+      },
+    ]);
+    expect(
+      await t.admin(
+        "select type, subject_id, payload from events where subject_table = 'decision_rationales' and subject_id = $1",
+        [decided.decisionId],
+      ),
+    ).toEqual([
+      {
+        type: 'agent.rationale_recorded',
+        subject_id: decided.decisionId,
+        payload: { caseFileId: business.caseFileId },
+      },
+    ]);
+
+    // The log joins them back together, with the latest verdict.
+    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, business.caseFileId));
+    expect(log.find((entry) => entry.decisionId === decided.decisionId)).toMatchObject({
+      eventId: decided.id,
+      caseId: business.caseFileId,
+      agent: 'lead',
+      action: 'send_message',
+      tool: 'send_message',
+      args: { channel: 'whatsapp', bubbles: 2, template: false },
+      rationale: 'The customer described the job and the location; one question remains.',
+      autonomyLevel: 'auto',
+      verdict: 'edited',
+      reviewedAt: '2026-10-20T09:00:00.000Z',
+    });
   });
 
-  it('refuses a tool outside the vocabulary, words in the arguments, and a rationale of more than one line', async () => {
+  it('reads a decision whose rationale was erased with its rationale as null', async () => {
+    const decided = await withBusiness(t.db, business, (scope) =>
+      recordAgentDecision(scope, {
+        caseFileId: business.caseFileId,
+        agent: 'quote',
+        action: 'draft_quote',
+        rationale: 'Two lines matched the rate card.',
+        autonomy: 'approve',
+        idempotencyKey: 'run_2:step_1',
+      }),
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.decisionRationales)
+        .set({ rationale: '', redactedAt: new Date('2026-10-21T09:00:00Z') })
+        .where(eq(schema.decisionRationales.id, decided.decisionId));
+      await appendEvent(scope, {
+        type: 'agent.rationale_redacted',
+        actor: 'system:test',
+        subjectId: decided.decisionId,
+        payload: { reason: 'erasure' },
+        idempotencyKey: `agent.rationale_redacted:${decided.decisionId}`,
+      });
+    });
+    const log = await withBusiness(t.db, business, (scope) => readDecisionLog(scope, business.caseFileId));
+    expect(log.find((entry) => entry.decisionId === decided.decisionId)).toMatchObject({
+      action: 'draft_quote',
+      rationale: null,
+      verdict: 'unreviewed',
+      reviewedAt: null,
+    });
+  });
+
+  it('refuses a tool outside the vocabulary, words in the arguments, and a rationale of more than one line or none', async () => {
     const base = {
       caseFileId: business.caseFileId,
       agent: 'quote' as const,
@@ -122,6 +197,9 @@ describe('the decision log', () => {
       name: 'InvalidEventError',
     });
     await expect(record({ rationale: 'one\ntwo' }, 'k4')).rejects.toMatchObject({
+      name: 'InvalidEventError',
+    });
+    await expect(record({ rationale: '  ' }, 'k6')).rejects.toMatchObject({
       name: 'InvalidEventError',
     });
     await expect(

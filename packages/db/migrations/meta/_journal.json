@@ -358,6 +358,20 @@
       "when": 1792338477909,
       "tag": "0050_guard_cis_statement_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1792353222934,
+      "tag": "0051_decision_rationales",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1792353225680,
+      "tag": "0052_guard_decision_rationales",
+      "breakpoints": true
     }
   ]
 }

@@ -231,7 +231,8 @@ simulated result never gates (EVALS.md section 1, principle 7). The scripted wri
 changes on their scheduled turn and includes every revealed fact in every persona style
 (`src/simulate.test.ts`). `src/decision-log.ts` holds the
 `agent.decided` field list as a schema (the event type itself is WP0's; no competing type is defined
-here), the review verdict as a pure function, and the autonomy ladder's metrics and promotion rule
+here; the rationale comes from the erasable `decision_rationales` row the event names, joined by the
+desk's `readDecisionLog`, and is null once erased), the review verdict as a pure function, and the autonomy ladder's metrics and promotion rule
 over a list of decisions.
 
 ## The spend cap and the run lock
