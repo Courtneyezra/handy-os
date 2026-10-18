@@ -800,7 +800,7 @@ async function dialPrepared(
 export async function placeBenCall(
   db: Database,
   context: BusinessContext,
-  input: { conversationId: string; runId: string },
+  input: { conversationId: string; runId: string; jobId?: string | null },
   deps: BridgeDeps,
 ): Promise<PlaceCallResult> {
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
@@ -828,13 +828,27 @@ export async function placeBenCall(
       .from(conversations)
       .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, input.conversationId)));
     if (!conversation) return { ok: false as const, reason: 'not_found' as const };
+    const jobId = input.jobId === undefined ? conversation.jobId : input.jobId;
+    if (jobId) {
+      const [job] = await scope.tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.businessId, scope.businessId),
+            eq(jobs.id, jobId),
+            eq(jobs.customerPartyId, conversation.partyId),
+          ),
+        );
+      if (!job) return { ok: false as const, reason: 'not_found' as const };
+    }
     const customerPhone = await phoneOf(scope, conversation.partyId);
     if (!customerPhone || customerPhone === line.number)
       return { ok: false as const, reason: 'no_customer_phone' as const };
     if (await optOutBarring(scope, conversation.partyId, 'service_reply'))
       return { ok: false as const, reason: 'do_not_contact' as const };
     await lockBridgeContact(scope, {
-      jobId: conversation.jobId,
+      jobId,
       customerPartyId: conversation.partyId,
       conversationId: conversation.id,
     });
@@ -844,7 +858,7 @@ export async function placeBenCall(
       businessId: scope.businessId,
       conversationId: conversation.id,
       customerPartyId: conversation.partyId,
-      jobId: conversation.jobId,
+      jobId,
       direction: 'outbound',
       status: 'ringing_assignee',
       runId,

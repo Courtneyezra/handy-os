@@ -2496,7 +2496,8 @@ export const decisionRationales = pgTable(
     id: id(),
     businessId: businessId(),
     /** The case the decision was about, the same as its event's subject. */
-    caseFileId: uuid('case_file_id').notNull(),
+    caseFileId: uuid('case_file_id'),
+    turnId: uuid('turn_id'),
     /** One line. Empty once redacted. */
     rationale: text('rationale').notNull(),
     /** Set when the words were removed under erasure. */
@@ -2510,6 +2511,9 @@ export const decisionRationales = pgTable(
       [t.businessId, t.caseFileId],
       [caseFiles.businessId, caseFiles.id],
     ),
+    within('decision_rationales_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    check('decision_rationales_subject_check', sql`(${t.caseFileId} is null) <> (${t.turnId} is null)`),
+    index('decision_rationales_turn_idx').on(t.businessId, t.turnId),
     index('decision_rationales_case_file_idx').on(t.businessId, t.caseFileId),
     check(
       'decision_rationales_rationale_check',

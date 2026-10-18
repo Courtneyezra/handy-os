@@ -1367,7 +1367,7 @@ export function createV1Door(
     (
       await admin<{ n: number }>(
         `select count(*)::int as n from events
-         where business_id = $1 and type = 'agent.decided' and payload->>'agent' = 'router'
+         where business_id = $1 and type in ('agent.decided', 'router.decided') and payload->>'agent' = 'router'
            and jsonb_typeof(payload->'arguments'->'confidence') = 'number'`,
         [business.businessId],
       )

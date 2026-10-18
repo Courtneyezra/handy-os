@@ -167,6 +167,7 @@ async function readRoute(
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
+  const escalations = escalationsOf({ intent, urgency, toHuman, belts: customer ? belts : NO_BELTS });
   return {
     intent,
     caseId: attached.caseId,
@@ -175,8 +176,8 @@ async function readRoute(
     confidence,
     entities,
     toHuman,
-    escalations: escalationsOf({ intent, urgency, toHuman, belts: customer ? belts : NO_BELTS }),
-    ask: attached.attachment === 'ambiguous' && !toHuman,
+    escalations,
+    ask: attached.attachment === 'ambiguous' && !escalations.length,
     prefiltered: null,
     belts,
     call,

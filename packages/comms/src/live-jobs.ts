@@ -356,6 +356,29 @@ export async function readHeldTurn(
   };
 }
 
+export async function unresolvedJobHolds(scope: BusinessScope, conversationId: string, channel: Channel) {
+  const rows = await scope.tx
+    .select({ turnId: events.subjectId, payload: events.payload })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.held_for_job'),
+        eq(turns.conversationId, conversationId),
+        eq(turns.channel, channel),
+        isNull(turns.jobId),
+      ),
+    )
+    .orderBy(sql`${events.seq} desc`);
+  const held = [];
+  for (const row of rows) {
+    const item = await readHeldTurn(scope, row.turnId);
+    if (item) held.push({ ...item, turnIds: (row.payload as { turnIds: string[] }).turnIds });
+  }
+  return held;
+}
+
 export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';
 
 /**
@@ -365,7 +388,7 @@ export type RouteHeldTurnResult = 'routed' | 'absent' | 'not_listed';
  */
 export async function routeHeldTurn(
   scope: BusinessScope,
-  input: { turnId: string; jobId: string; by: Actor; selected?: boolean },
+  input: { turnId: string; jobId: string; by: Actor },
 ): Promise<RouteHeldTurnResult> {
   const held = await readHeldTurn(scope, input.turnId);
   if (!held) return 'absent';

@@ -501,11 +501,34 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
   }
 
   const smsApproved = await approvedSms(scope, body);
-  if (channel === 'sms' && (!smsApproved || !(await notOnWhatsApp(scope, target.identifierId))))
-    return refuse('not_permitted', 'SMS requires approved copy and evidence the number is not on WhatsApp', {
-      channel,
-      purpose,
-    });
+  const [inboundSms] =
+    channel === 'sms' &&
+    message.sender === 'system.inbound_holding' &&
+    conversation &&
+    message.idempotencyKey === `inbound_holding:${conversation.conversationId}:sms`
+      ? await scope.tx
+          .select({ id: turns.id })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.businessId, scope.businessId),
+              eq(turns.conversationId, conversation.conversationId),
+              eq(turns.partyIdentifierId, target.identifierId),
+              eq(turns.direction, 'inbound'),
+              eq(turns.channel, 'sms'),
+            ),
+          )
+          .limit(1)
+      : [];
+  if (
+    channel === 'sms' &&
+    (!smsApproved || (!inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
+  )
+    return refuse(
+      'not_permitted',
+      'SMS requires approved copy and an inbound holding reply or evidence the number is not on WhatsApp',
+      { channel, purpose },
+    );
 
   if (
     !template &&

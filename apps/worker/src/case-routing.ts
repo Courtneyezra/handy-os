@@ -27,7 +27,13 @@ import {
   type Actor,
   type PrefilterReason,
 } from '@handy-os/contracts';
-import type { CaseRoute, CaseRouterInput, ModelClient, OpenCase } from '@handy-os/agents';
+import {
+  routeCase,
+  type CaseRoute,
+  type CaseRouterInput,
+  type ModelClient,
+  type OpenCase,
+} from '@handy-os/agents';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   NOT_A_CUSTOMER_ROLES,
@@ -37,7 +43,7 @@ import {
   type Role,
   type StoredCaseFile,
 } from '@handy-os/desk';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 const { partyIdentifiers, settings, turns } = schema;
 
@@ -178,6 +184,9 @@ export function caseRouterInput(
 export function decisionArguments(route: CaseRoute): Record<string, string | number | boolean> {
   return {
     intent: route.intent,
+    ...(route.caseId ? { caseId: route.caseId.slice(5) } : {}),
+    ask: route.ask,
+    prefiltered: !!route.prefiltered,
     urgency: route.urgency,
     confidence: Math.round(route.confidence * 100) / 100,
     attachment: route.attachment,
@@ -190,12 +199,10 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
 /** The `agent.decided` row for one routed burst (EVALS.md section 8; PRD.md requirement 1). */
 export async function recordRouting(
   scope: BusinessScope,
-  input: { caseFileId: string; jobId: string | null; turnId: string; route: CaseRoute; at: Date },
+  input: { turnId: string; route: CaseRoute; at: Date },
 ): Promise<void> {
   const { route } = input;
   await recordAgentDecision(scope, {
-    caseFileId: input.caseFileId,
-    jobId: input.jobId,
     turnId: input.turnId,
     agent: 'router',
     action: `route.${route.intent}`,
@@ -207,4 +214,65 @@ export async function recordRouting(
     at: input.at,
     idempotencyKey: `router:${input.turnId}`,
   });
+}
+
+export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask'> & {
+  prefiltered: boolean;
+};
+
+export async function recordedRouting(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
+  const [prior] = await scope.tx
+    .select({
+      payload: schema.events.payload,
+      subjectId: schema.events.subjectId,
+      subjectTable: schema.events.subjectTable,
+    })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        inArray(schema.events.type, ['router.decided', 'agent.decided']),
+        eq(schema.events.idempotencyKey, `agent.decided:router:${turnId}`),
+      ),
+    );
+  if (prior) {
+    const args = (prior.payload as { arguments: Record<string, string | number | boolean> }).arguments;
+    let caseId = typeof args.caseId === 'string' ? `case:${args.caseId}` : null;
+    if (
+      !caseId &&
+      prior.subjectTable === 'case_files' &&
+      ['only_open', 'by_content', 'by_recency'].includes(String(args.attachment))
+    ) {
+      const [file] = await scope.tx
+        .select({ jobId: schema.caseFiles.jobId })
+        .from(schema.caseFiles)
+        .where(
+          and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, prior.subjectId)),
+        );
+      caseId = `case:${file?.jobId ?? prior.subjectId}`;
+    }
+    return {
+      caseId,
+      attachment: args.attachment as CaseRoute['attachment'],
+      ask: args.ask === true,
+      prefiltered: args.prefiltered === true,
+      escalations:
+        typeof args.escalations === 'string' ? (args.escalations.split('.') as CaseRoute['escalations']) : [],
+    };
+  }
+  return null;
+}
+
+export async function classifyBurst(
+  scope: BusinessScope,
+  input: CaseRouterInput,
+  turnId: string,
+  router: CaseRouterDeps,
+  at: Date,
+): Promise<RoutedBurst> {
+  const prior = await recordedRouting(scope, turnId);
+  if (prior) return prior;
+  const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
+  await recordRouting(scope, { turnId, route, at });
+  return { ...route, prefiltered: !!route.prefiltered };
 }

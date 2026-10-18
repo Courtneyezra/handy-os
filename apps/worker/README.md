@@ -43,10 +43,10 @@ Model calls belong inside steps (decision 4); no workflow of this package calls 
 - **SMS and email are not conversational.** Every customer's SMS or email, including messages on live jobs, puts a `held` card (`inbound_sms_email`) on Ben's queue. It also sends the one holding reply,
   "Thanks, we handle enquiries on WhatsApp at <number>; a member of the team will be in touch",
   through the one gate. That is one reply per conversation and channel (@handy-os/comms
-  `sendHoldingReply`). The holding reply is subject to the gate's SMS availability policy; Ben keeps the card when it cannot be sent.
+  `sendHoldingReply`). The approved holding reply has no WhatsApp-availability precondition; a failed or refused reply is recorded on Ben's queue.
 - **Routing.** A WhatsApp burst or a web form is read by the case router (@handy-os/agents
   `routeCase`). It reads against the cases the person had open before it arrived. The decision is
-  recorded first, as `agent.decided` (agent `router`, the intent, urgency, confidence, attachment and
+  recorded first on the inbound turn, as `router.decided` (agent `router`, the intent, urgency, confidence, attachment and
   escalation as ids and short words). An escalation reaches the desk as `TurnOptions.escalation`.
 
 `startWorker` switches routing and the holding reply on (`caseRouter`, `holdingReply` on
@@ -82,3 +82,8 @@ model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
 `pnpm test` runs this package's tests on the embedded Postgres, and the durable workflow test on a
 disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts and removes. No
 service, credential or network is needed.
+
+The router records one decision and erasable rationale before selecting a case, asking which job,
+or stopping a non-customer message; a retry reuses it. Escalated ambiguous messages get only the
+acknowledgement and Ben's card. A clarification selects the case for both the answer and the held
+message and media. Proved by `src/case-routing.test.ts`.

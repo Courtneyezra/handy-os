@@ -102,6 +102,16 @@ export async function openCaseFilesOf(
   return rows.map(stored);
 }
 
+export async function caseFileOfJob(scope: BusinessScope, jobId: string): Promise<StoredCaseFile | null> {
+  const [row] = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
+    .orderBy(desc(caseFiles.isOpen), desc(caseFiles.openedAt), desc(caseFiles.createdAt))
+    .limit(1);
+  return row ? stored(row) : null;
+}
+
 export interface NewCaseFile {
   /** The conversation as `open` made it. Its id is the row's, so it is a uuid. */
   file: CaseFile;

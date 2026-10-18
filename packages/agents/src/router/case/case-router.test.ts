@@ -310,3 +310,19 @@ describe('routeCase', () => {
     expect(r).toMatchObject({ caseId: null, attachment: 'ambiguous', ask: true });
   });
 });
+
+it.each([
+  ['I want to complain about the visit', 'complaint'],
+  ['I can smell gas', 'unclear'],
+  ["I'm locked out", 'unclear'],
+  ['I will take this to small claims court', 'unclear'],
+])('never asks which job for an escalated ambiguous message: %s', async (text, intent) => {
+  const client = new FakeModelClient({ router: () => reading({ intent }) });
+  const route = await routeCase(
+    input(text, { openCases: [open('case:a', 'tap', 'enquiry', 1), open('case:b', 'fence', 'enquiry', 1)] }),
+    client,
+  );
+  expect(route.attachment).toBe('ambiguous');
+  expect(route.escalations.length).toBeGreaterThan(0);
+  expect(route.ask).toBe(false);
+});

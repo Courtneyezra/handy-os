@@ -14,7 +14,7 @@ import {
   type BridgeDeps,
   type CustomerMediaDeps,
 } from '@handy-os/comms';
-import { loadCaseFile, raiseQuoteReview, type EnquiryLocation } from '@handy-os/desk';
+import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type EnquiryLocation } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
@@ -146,7 +146,7 @@ export async function workDeskQueue(
     ...(deps.caseRouter
       ? {
           caseRouter: { client },
-          askWhichJob: async (partyId: string, turnId: string) => {
+          routerReply: async (partyId: string, turnId: string, kind: 'question' | 'acknowledgement') => {
             await sendMessage(
               db,
               context,
@@ -155,8 +155,8 @@ export async function workDeskQueue(
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
                 channel: 'whatsapp',
-                body: 'Which job is this about?',
-                idempotencyKey: `case_question:${turnId}`,
+                body: kind === 'question' ? 'Which job is this about?' : DEFAULT_FIXED_LINES.escalation_ack,
+                idempotencyKey: `case_${kind}:${turnId}`,
               },
               { providers: deps.providers, now: deps.now },
             );

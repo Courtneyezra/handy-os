@@ -46,6 +46,8 @@ import {
   setConversationControl,
   heldForJob,
   holdForWhichJob,
+  unresolvedJobHolds,
+  routeHeldTurn,
   linkConversationJob,
   liveJobsOf,
   openFileOfUnendedJob,
@@ -85,16 +87,17 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
-import { routeCase, type CaseRoute, type OpenCase } from '@handy-os/agents';
+import { type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
+  classifyBurst,
+  recordedRouting,
+  type RoutedBurst,
   holdNotConversational,
-  lowConfidenceFloor,
   openCasesBefore,
   prefilterTurn,
-  recordRouting,
   type CaseRouterDeps,
 } from './case-routing';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
@@ -170,7 +173,7 @@ export interface IntakeDeps {
    * holding reply. Unset, the desk answers them.
    */
   holdingReply?: (reply: HoldingReply) => Promise<void>;
-  askWhichJob?: (partyId: string, turnId: string) => Promise<void>;
+  routerReply?: (partyId: string, turnId: string, kind: 'question' | 'acknowledgement') => Promise<void>;
 }
 
 type TurnRow = typeof turns.$inferSelect;
@@ -184,14 +187,18 @@ const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => (
 type HandymanRoute = { to: string; pickerFirst: boolean };
 
 type Prepared =
-  | { go: false; outcome: IntakeOutcome; questionPartyId?: string }
+  | {
+      go: false;
+      outcome: IntakeOutcome;
+      routerReply?: { partyId: string; kind: 'question' | 'acknowledgement' };
+    }
   | {
       go: true;
       held: StoredCaseFile;
       turnIds: string[];
       holder: string;
       route: HandymanRoute | null;
-      classification?: CaseRoute;
+      classification?: RoutedBurst;
     };
 
 /** A pass that failed after it took a burst: `cause` is what failed, `holder` the burst it held. */
@@ -280,8 +287,8 @@ export async function handleInboundTurn(
     return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter);
   });
   if (!prepared.go) {
-    if ('questionPartyId' in prepared && deps.askWhichJob)
-      await deps.askWhichJob(prepared.questionPartyId!, turnId);
+    if (prepared.routerReply && deps.routerReply)
+      await deps.routerReply(prepared.routerReply.partyId, turnId, prepared.routerReply.kind);
     return prepared.outcome;
   }
 
@@ -549,15 +556,17 @@ async function prepare(
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, handed.turnIds);
     const classification = router
-      ? await routeCase(
+      ? await classifyBurst(
+          scope,
           caseRouterInput(
             customerTurnOf(handed.turnIds.map((id) => standing!.file.turns.find((t) => t.id === id)!)),
             role,
             openCases,
             now,
           ),
-          router.client,
-          { lowConfidence: await lowConfidenceFloor(scope) },
+          handed.turnIds.at(-1)!,
+          router,
+          now,
         )
       : undefined;
     return { go: true, held, turnIds: handed.turnIds, holder, route, classification };
@@ -614,9 +623,10 @@ async function prepare(
     if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
   }
 
-  let classification: CaseRoute | undefined;
+  let classification: RoutedBurst | undefined;
   if (router) {
-    classification = await routeCase(
+    classification = await classifyBurst(
+      scope,
       {
         channel: row.channel as 'whatsapp' | 'sms' | 'email' | 'form',
         text: burst.map(turnWords).join('\n'),
@@ -625,8 +635,9 @@ async function prepare(
         openCases,
         at: now,
       },
-      router.client,
-      { lowConfidence: await lowConfidenceFloor(scope) },
+      burst.at(-1)!.id,
+      router,
+      now,
     );
     if (classification.prefiltered || classification.attachment === 'none') return skipped('prefiltered');
     if (classification.attachment === 'ambiguous') {
@@ -646,7 +657,10 @@ async function prepare(
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: burst.map((t) => t.id), jobIds },
-        ...(classification.ask ? { questionPartyId: from.partyId } : {}),
+        routerReply: {
+          partyId: from.partyId,
+          kind: classification.escalations.length ? 'acknowledgement' : 'question',
+        },
       };
     }
     standing = files.find((f) => `case:${f.jobId ?? f.file.id}` === classification!.caseId) ?? null;
@@ -665,6 +679,36 @@ async function prepare(
           },
         };
     }
+  }
+  if (router && classification?.caseId && !classification.escalations.length) {
+    const jobId = standing?.jobId ?? dateJobId;
+    if (jobId)
+      for (const pending of await unresolvedJobHolds(scope, row.conversationId, row.channel)) {
+        const earlier = await recordedRouting(scope, pending.turnIds.at(-1)!);
+        if (!earlier?.ask || earlier.escalations.length) continue;
+        if (!pending.liveJobIds.includes(jobId)) break;
+        if ((await routeHeldTurn(scope, { turnId: pending.turnId, jobId, by: DESK_INTAKE })) !== 'routed')
+          break;
+        const original = await scope.tx
+          .select()
+          .from(turns)
+          .where(
+            and(
+              eq(turns.businessId, scope.businessId),
+              inArray(
+                turns.id,
+                pending.messages.map((message) => message.id),
+              ),
+            ),
+          );
+        burst.unshift(
+          ...pending.turnIds
+            .map((id) => original.find((turn) => turn.id === id)!)
+            .filter((turn) => turn && !burst.some((t) => t.id === turn.id)),
+        );
+        burst.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+        break;
+      }
   }
   const media = await mediaOf(scope, burst, mediaDeps);
   const [first, ...rest] = burst as [TurnRow, ...TurnRow[]];
@@ -706,14 +750,7 @@ async function prepare(
         });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, wait.turnIds);
-    if (classification)
-      await recordRouting(scope, {
-        caseFileId: file.id,
-        jobId: held.jobId,
-        turnId: wait.turnIds.at(-1)!,
-        route: classification,
-        at: now,
-      });
+
     return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
@@ -740,14 +777,7 @@ async function prepare(
     by: DESK_INTAKE,
   });
   const route = await routeOf(scope, held, live, wait.turnIds);
-  if (classification)
-    await recordRouting(scope, {
-      caseFileId: file.id,
-      jobId: held.jobId,
-      turnId: wait.turnIds.at(-1)!,
-      route: classification,
-      at: now,
-    });
+
   return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
 }
 

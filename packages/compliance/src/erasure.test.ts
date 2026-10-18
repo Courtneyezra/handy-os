@@ -10,6 +10,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { eraseParty, type FileEraser } from './erasure';
+import { recordAgentDecision } from '@handy-os/desk';
 import { ERASED_NAME } from './redact';
 import { seedCustomerHistory, type CustomerHistory } from './testing';
 
@@ -438,4 +439,42 @@ describe('erasing a customer', () => {
     });
     expect(files.kept.has(busy.documents.photo.storageKey)).toBe(true);
   });
+});
+
+it('erases a router rationale recorded on a turn before case selection', async () => {
+  const files = new Files();
+  const customer = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(30), files });
+  const [turn] = await t.admin<{ id: string }>('select id from turns where conversation_id = $1 limit 1', [
+    customer.conversationId,
+  ]);
+  const decision = await withBusiness(t.db, seeded.first, (scope) =>
+    recordAgentDecision(scope, {
+      turnId: turn!.id,
+      agent: 'router',
+      action: 'route.unclear',
+      arguments: { confidence: 0.9, attachment: 'ambiguous' },
+      rationale: 'The customer asked which repair was booked.',
+      autonomy: 'auto',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const result = await eraseParty(
+    t.db,
+    seeded.first,
+    {
+      partyId: customer.partyId,
+      verifiedBy: 'same_number',
+      by: partyActor(seeded.first.parties.operator),
+      now,
+    },
+    { files },
+  );
+  expect(result.outcome).toBe('erased');
+  const [rationale] = await t.admin<{ rationale: string; redacted_at: string | null }>(
+    'select rationale, redacted_at from decision_rationales where id = $1',
+    [decision.decisionId],
+  );
+  expect(rationale!.rationale).toBe('');
+  expect(rationale!.redacted_at).not.toBeNull();
+  expect(await t.admin('select id from events where id = $1', [decision.id])).toHaveLength(1);
 });

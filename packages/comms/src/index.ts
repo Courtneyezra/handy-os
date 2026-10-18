@@ -60,6 +60,7 @@ export {
   readHeldTurn,
   repeatJobIdOf,
   routeHeldTurn,
+  unresolvedJobHolds,
   turnWords,
   whichJobHolds,
   type RouteHeldTurnResult,

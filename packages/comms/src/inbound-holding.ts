@@ -8,6 +8,7 @@
 import { inboundHoldingBody, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { raiseException } from '@handy-os/desk';
 import { senderIdentityFor } from './sender-identities';
 
 export interface HoldingReply {
@@ -32,19 +33,34 @@ export async function sendHoldingReply(
   deps: GateDeps,
 ): Promise<SendResult | { outcome: 'not_sent'; reason: 'no_whatsapp_number' }> {
   const whatsapp = await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'whatsapp'));
-  if (!whatsapp) return { outcome: 'not_sent', reason: 'no_whatsapp_number' };
-  return sendMessage(
-    db,
-    context,
-    {
-      sender: 'system.inbound_holding',
-      approver: systemActor('inbound_holding'),
-      toPartyId: reply.partyId,
-      channel: reply.channel,
-      body: inboundHoldingBody(whatsapp.address),
-      idempotencyKey: holdingReplyKey(reply),
-      ...(reply.jobId ? { jobId: reply.jobId } : {}),
-    },
-    deps,
-  );
+  const result = !whatsapp
+    ? { outcome: 'not_sent' as const, reason: 'no_whatsapp_number' as const }
+    : await sendMessage(
+        db,
+        context,
+        {
+          sender: 'system.inbound_holding',
+          approver: systemActor('inbound_holding'),
+          toPartyId: reply.partyId,
+          channel: reply.channel,
+          body: inboundHoldingBody(whatsapp.address),
+          idempotencyKey: holdingReplyKey(reply),
+          ...(reply.jobId ? { jobId: reply.jobId } : {}),
+        },
+        deps,
+      );
+  if (result.outcome !== 'sent')
+    await withBusiness(db, context, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        key: `held:inbound_holding_failed:${reply.conversationId}:${reply.channel}`,
+        reason: 'inbound_holding_failed',
+        conversationId: reply.conversationId,
+        jobId: reply.jobId ?? null,
+        context: { failures: [result.outcome, ...('reason' in result ? [result.reason] : [])] },
+        by: systemActor('inbound_holding'),
+        at: (deps.now ?? (() => new Date()))(),
+      }),
+    );
+  return result;
 }

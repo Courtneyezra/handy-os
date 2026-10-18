@@ -20,7 +20,7 @@ import {
   fullPostcodeIn,
   landPersonMessage,
   noteScopingBegun,
-  openCaseFileOf,
+  loadCaseFile,
   raiseException,
   resolveException,
   recordFact,
@@ -363,7 +363,7 @@ export async function handleCallTurn(
         by: ACTOR,
         at: deps.now(),
       });
-      const current = await openCaseFileOf(scope, held.partyId);
+      const current = await loadCaseFile(scope, held.file.id);
       if (current?.file.waits?.some((w) => w.holder === holder)) {
         current.file.waits = current.file.waits.filter((w) => w.holder !== holder);
         await saveCaseFile(scope, current, { by: ACTOR, now: deps.now() });
