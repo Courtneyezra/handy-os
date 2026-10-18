@@ -404,13 +404,17 @@ recorded disposition. An empty candidate set does not manufacture attribution.
 The report neither reconciles data nor certifies freshness. Exercise it on synthetic
 fixtures; production reconciliation and deployment are outside this source stage.
 
-Legacy sources without that evidence remain an unresolved acceptance and deployment
-prerequisite. The existing conversation fallback is retained for compatibility; it
-cannot prove that another job is unaffected by an unbound historical input. No
-customer-wide block, guessed candidate backfill or new runtime grant of freshness
-is introduced. Final readiness and merge acceptance remain conditional on an
-explicit legacy decision and the subsequent combined acceptance checks. Recognition
-of material language remains bounded to the retained correction, withdrawal,
-quantity and substrate vocabulary; indirect or unlisted wording is not universally
-interpreted. Historical erased words without a material recovery record do not
-establish a material classification and require separate legacy evidence.
+The approved `legacy-currentness` decision retains this runtime behavior and requires
+Ben's [one-time manual pre-go-live cutover](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic)
+for unprocessed, unattributed legacy sources and empty-candidate UNKNOWNs. The
+existing conversation fallback is retained for compatibility; it cannot prove that
+another job is unaffected by an unbound input. The preflight is read-only evidence,
+not a runtime fence, and universal future-arrival protection is not established for
+empty-candidate UNKNOWNs. No customer-wide block, guessed candidate backfill or
+automatic reconciliation is authorized. The policy decision does not record that
+manual cutover has happened, authorize deployment, or waive the normal PR/CI gates
+and separate combined four-lane journey acceptance. Recognition of material language
+remains bounded to the retained correction, withdrawal, quantity and substrate
+vocabulary; indirect or unlisted wording is not universally interpreted. Historical
+erased words without a material recovery record do not establish a material
+classification and require actual evidence during the manual review.
