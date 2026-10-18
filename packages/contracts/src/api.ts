@@ -142,7 +142,7 @@ export const JobPayView = z.object({
   materialsPence: z.number().int().nonnegative(),
   owedPence: z.number().int().nonnegative(),
   paidPence: z.number().int().nonnegative(),
-  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'paid']),
+  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'sending', 'paid']),
   paidOn: z.iso.date().nullable(),
   taxDeductionPence: z.number().int().nonnegative().optional(),
   vatPence: z.number().int().nonnegative().optional(),

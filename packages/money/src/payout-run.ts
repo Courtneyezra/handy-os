@@ -176,7 +176,13 @@ export async function runWeeklyPayouts(
     return { run, candidates, skipped, alreadyRan: false };
   });
 
-  if (picked.alreadyRan) return finishedReport(db, business, picked.run, weekEndingOn);
+  if (picked.alreadyRan) {
+    const report = await finishedReport(db, business, picked.run, weekEndingOn);
+    report.statements = await withBusiness(db, business, (scope) =>
+      issueCisStatements(scope, { asOf: ukDate(input.now), at: input.now, by }),
+    );
+    return report;
+  }
   const run = picked.run;
 
   // The bank, outside any transaction. A definite refusal is a failure; an answer that never came

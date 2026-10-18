@@ -21,6 +21,7 @@ export function PayAmounts({ pay }: { pay: JobPayView }) {
       {pay.status === 'awaiting_sign_off' && <Muted>Awaiting payout approval; tax is worked out then.</Muted>}
       {!!pay.taxDeductionPence && <Muted>Tax withheld {formatPence(pay.taxDeductionPence)}</Muted>}
       {!!pay.vatPence && <Muted>VAT added {formatPence(pay.vatPence)}</Muted>}
+      {pay.status === 'sending' && <Muted>Bank payment awaiting confirmation.</Muted>}
       {pay.paidOn && <Muted>Paid on {pay.paidOn}</Muted>}
     </div>
   );
@@ -99,7 +100,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
               Approve handyman payout
             </Button>
           )}
-          {money.payoutId && money.status !== 'paid' && canDecide && (
+          {money.payoutId && money.status === 'owed' && canDecide && (
             <form
               className="hs-stack"
               onSubmit={(event) => {

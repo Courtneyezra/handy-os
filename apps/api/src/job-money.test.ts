@@ -7,6 +7,12 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses } from '@handy-os/db/testing';
+import {
+  CisVerificationRequiredError,
+  markPayoutPaid,
+  runWeeklyPayouts,
+  createRecordedBankProvider,
+} from '@handy-os/money';
 import { loadPrincipal } from '@handy-os/identity';
 import {
   deskJobMoney,
@@ -257,4 +263,56 @@ it('batches accumulated work without read locks and retains mutation locks and p
     const queue = await deskPayouts(scope, now);
     expect(queue.jobs.find((job) => job.jobId === first.jobId)?.money.owedPence).toBe(5000);
   });
+  await withBusiness(db, first, async (scope) => {
+    const [verification] = await scope.tx
+      .select()
+      .from(schema.cisVerifications)
+      .where(eq(schema.cisVerifications.partyId, first.parties.contractor));
+    await scope.tx
+      .update(schema.cisVerifications)
+      .set({ partyId: first.parties.landlordAgent })
+      .where(eq(schema.cisVerifications.id, verification!.id));
+    await appendEvent(scope, {
+      type: 'contractor.cis_verified',
+      actor: by,
+      subjectId: verification!.id,
+      payload: {
+        partyId: first.parties.landlordAgent,
+        cisStatus: verification!.cisStatus,
+        rateBps: verification!.rateBps,
+        verifiedOn: verification!.verifiedOn,
+        source: verification!.source,
+      },
+      idempotencyKey: 'test:legacy-unverified',
+    });
+    expect((await deskJobMoney(scope, first.jobId, now)).blockers).toContain('cis_verification_missing');
+    await expect(
+      markPayoutPaid(scope, {
+        payoutId: first.payoutId,
+        provider: 'manual_bank_transfer',
+        providerReference: 'legacy',
+        paidAt: now,
+        by,
+      }),
+    ).rejects.toBeInstanceOf(CisVerificationRequiredError);
+    const principal = (await loadPrincipal(scope, first.parties.operator))!;
+    await expect(
+      recordManualFromDesk(
+        scope,
+        principal,
+        first.jobId,
+        { amountPence: 5000, reference: 'legacy', paidOn: '2026-10-09', verified: true },
+        now,
+      ),
+    ).rejects.toThrow('cis_verification_missing');
+  });
+  const run = await runWeeklyPayouts(
+    db,
+    first,
+    { weekEndingOn: '2026-10-09', now },
+    { provider: createRecordedBankProvider({ provider: 'revolut', transfers: [] }) },
+  );
+  expect(run.skipped).toContainEqual(
+    expect.objectContaining({ payoutId: first.payoutId, reason: 'cis_verification_missing' }),
+  );
 });

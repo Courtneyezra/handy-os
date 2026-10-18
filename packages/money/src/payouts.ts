@@ -308,6 +308,10 @@ export async function markPayoutPaid(
       throw new MoneyRuleError('this payout already has a different payment record');
     return { paid: false, paidOn: payout.paidOn };
   }
+  if (!(await latestCisVerification(scope, payout.contractorPartyId)))
+    throw new CisVerificationRequiredError(payout.contractorPartyId);
+  if (payout.status === 'sending' && input.provider === 'manual_bank_transfer')
+    throw new MoneyRuleError('the bank payment is still in flight');
   const settledFrom =
     input.settledFrom ?? (BANK_SETTLED_PROVIDERS.includes(input.provider) ? 'bank' : 'provider_clearing');
   const { entryId } = await postEntry(scope, {

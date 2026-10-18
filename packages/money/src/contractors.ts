@@ -87,7 +87,8 @@ export async function setContractorTaxProfile(
       !latest ||
       latest.verificationReference !== verificationReference ||
       latest.cisStatus !== profile.cisStatus ||
-      latest.utr !== utr
+      latest.utr !== utr ||
+      latest.verifiedOn !== verifiedOn
     )
       await insertVerification(scope, {
         partyId: profile.partyId,
@@ -99,13 +100,14 @@ export async function setContractorTaxProfile(
         by: profile.by,
       });
   }
+  const standing = await latestCisVerification(scope, profile.partyId);
   const values = {
     legalName: profile.legalName.trim(),
     address: address.data,
-    utr,
-    cisStatus: profile.cisStatus,
-    cisVerificationReference: verificationReference,
-    cisVerifiedAt: profile.cisVerifiedAt ?? null,
+    utr: standing?.utr ?? utr,
+    cisStatus: standing?.cisStatus ?? profile.cisStatus,
+    cisVerificationReference: standing?.verificationReference ?? verificationReference,
+    cisVerifiedAt: standing ? new Date(`${standing.verifiedOn}T12:00:00Z`) : (profile.cisVerifiedAt ?? null),
     vatRegistered: vatNumber !== null,
     vatNumber,
     updatedBy: profile.by,

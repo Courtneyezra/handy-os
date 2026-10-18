@@ -95,13 +95,6 @@ export class CisVerificationRequiredError extends MoneyRuleError {
   }
 }
 
-/** The bank does not know him: no counterparty reference is on record for the configured provider. */
-export class PayoutRecipientRequiredError extends MoneyRuleError {
-  constructor(partyId: string, provider: string) {
-    super(`party ${partyId} has no payout recipient on record with ${provider}`);
-  }
-}
-
 /** The handyman has not accepted an agreement that lets the business produce his paperwork. */
 export class AgreementRequiredError extends MoneyRuleError {
   constructor(partyId: string, clause: string) {

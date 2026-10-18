@@ -201,11 +201,19 @@ function contextOf(item: ExceptionItem, now: Date): Context {
                 : `The bank refused ${item.handymanName}'s payment of ${poundsLabel(item.owedPence)} (${wordsOf(item.failure).toLowerCase()}).`}
           </p>
         ),
-        stopped: `He is still owed it. ${item.attempts} ${item.attempts === 1 ? 'run has' : 'runs have'} tried.`,
+        stopped:
+          item.failure === 'outcome_unknown'
+            ? 'The payment is awaiting bank confirmation.'
+            : `He is still owed it. ${item.attempts} ${item.attempts === 1 ? 'run has' : 'runs have'} tried.`,
         options:
           item.failure === 'unreconciled'
             ? ['Check the bank and the ledger, then resolve']
-            : ['Fix the bank account or balance; the next run tries again', 'Record a bank transfer by hand'],
+            : item.failure === 'outcome_unknown'
+              ? ['Check the existing transfer with the bank; await confirmation before another payment']
+              : [
+                  'Fix the bank account or balance; the next run tries again',
+                  'Record a bank transfer by hand',
+                ],
       };
     case 'below_paid':
       return {

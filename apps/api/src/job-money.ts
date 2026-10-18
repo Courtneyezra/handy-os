@@ -30,6 +30,8 @@ import {
   nextRunOn,
   NotFoundError,
   payoutRecords,
+  payoutLines,
+  pricedLinesOfQuote,
   payoutRecipientFor,
   previewPayout,
   recordCisVerification,
@@ -42,7 +44,8 @@ import {
   ukDate,
   waitingPayouts,
 } from '@handy-os/money';
-import { loadCurrentQuoteVersions, loadQuoteForJob, payOf, type QuoteVersionView } from '@handy-os/quoting';
+import { loadCurrentQuoteVersions, loadQuoteForJob, type QuoteVersionView } from '@handy-os/quoting';
+import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 
@@ -54,8 +57,21 @@ function payAmounts(
 ) {
   const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
-  const approvedPay =
-    version?.status === 'approved' && typeof share === 'number' ? payOf(version, share) : null;
+  const split = version
+    ? payoutLines(pricedLinesOfQuote(version.lines.map((line) => ({ ...line, adjustmentPence: 0 }))))
+    : null;
+  const approvedLabour =
+    version?.status === 'approved' && typeof share === 'number' && split
+      ? handymanPayPence({
+          labourPence: split.labourPence,
+          vatPence: version.lines.reduce(
+            (sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps),
+            0,
+          ),
+          sharePercent: share,
+          receiptCostPence: 0,
+        })
+      : null;
   const receiptCosts = new Map<string, number>();
   for (const line of version?.lines ?? [])
     for (const material of line.materials) {
@@ -90,9 +106,9 @@ function payAmounts(
   const receiptPence = [...receiptCosts.values()].reduce((sum, cost) => sum + cost, 0);
   return {
     blockers,
-    labourPence: approvedPay === null ? null : approvedPay - receiptPence,
+    labourPence: approvedLabour,
     materialsPence: receiptPence + dayMaterials,
-    approvedPayPence: approvedPay === null ? null : approvedPay + dayMaterials,
+    approvedPayPence: approvedLabour === null ? null : approvedLabour + receiptPence + dayMaterials,
   };
 }
 
@@ -173,9 +189,9 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
     if (!(await getContractorTaxProfile(scope, lead.partyId))) blockers.push('tax_profile_missing');
     if (!(await latestAcceptedAgreement(scope, lead.partyId))?.clauses.includes('statements'))
       blockers.push('agreement_missing');
-    // PRD requirement 24: verified with HMRC before his first payment, whatever the job.
-    if (!(await latestCisVerification(scope, lead.partyId))) blockers.push('cis_verification_missing');
   }
+  const payee = payout?.contractorPartyId ?? lead?.partyId;
+  if (payee && !(await latestCisVerification(scope, payee))) blockers.push('cis_verification_missing');
   // The preview runs the money package's own tax, agreement and document rules. Approval fixes
   // those facts on the payout; later recording uses that snapshot, not today's tax profile.
   if (payout) {
@@ -226,7 +242,9 @@ function payView(f: {
     status: paid
       ? 'paid'
       : f.payout
-        ? 'owed'
+        ? f.payout.status === 'sending'
+          ? 'sending'
+          : 'owed'
         : f.approvedPayPence === null
           ? 'not_approved'
           : 'awaiting_sign_off',

@@ -8,6 +8,8 @@
  */
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
 import {
+  issueCisStatements,
+  PAYOUT_RUN_ACTOR,
   nextRunOn,
   runAt,
   runWeekday,
@@ -57,6 +59,9 @@ export async function weeklyPayoutRun(
   provider: PayoutProvider | null,
 ): Promise<WeeklyRunOutcome> {
   if (!provider) {
+    await withBusiness(db, business, (scope) =>
+      issueCisStatements(scope, { asOf: ukDate(now), at: now, by: PAYOUT_RUN_ACTOR }),
+    );
     const { weekEndingOn: next } = await scheduleWeeklyPayoutRun(db, business, now);
     return { outcome: 'no_provider', next };
   }

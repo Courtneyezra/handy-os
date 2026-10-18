@@ -24,13 +24,13 @@ import {
 } from './bank/provider';
 import { cisReturnFor, cisStatementsFor, issueCisStatements } from './cis-statements';
 import { latestCisVerification, recordCisVerification } from './cis-verification';
-import { acceptContractorAgreement, setContractorTaxProfile } from './contractors';
+import { acceptContractorAgreement, getContractorTaxProfile, setContractorTaxProfile } from './contractors';
 import { CisVerificationRequiredError } from './errors';
 import { accountBalance, trialBalance } from './ledger';
 import { setPayoutRecipient } from './payout-recipients';
 import { setMoneySetting } from './settings';
 import { nextRunOn, runAt, runWeeklyPayouts } from './payout-run';
-import { approvePayout } from './payouts';
+import { approvePayout, markPayoutPaid } from './payouts';
 import { BLINDS_LINES, REPAIR_LINES, signedOffJob, TEST, useVat } from './test-support';
 
 let t: TestDatabase;
@@ -403,6 +403,14 @@ describe('the deduction statement', () => {
     // The month still running gets no statement; the one that ended is not issued twice.
     expect(run.statements.issued.map((s) => s.taxMonth.startsOn)).not.toContain('2026-11-06');
     expect(run.statements.alreadyIssued).toBeGreaterThan(0);
+    const retry = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-11-13', now: new Date('2026-11-13T08:00:00Z') },
+      { provider: bank },
+    );
+    expect(retry.alreadyRan).toBe(true);
+    expect(retry.statements.alreadyIssued).toBeGreaterThan(0);
 
     await first(async (scope) => {
       const [statement] = (await cisStatementsFor(scope, handyman)).filter(
@@ -482,4 +490,75 @@ it('a job within the scheme at 30% is worked at the rate the verification set', 
       netPence: 3500,
     });
   });
+});
+
+it('keeps the newest CIS standing when either entry path records history', async () => {
+  await first(async (scope) => {
+    const partyId = seeded.first.parties.contractor;
+    const profile = (await getContractorTaxProfile(scope, partyId))!;
+    await recordCisVerification(scope, {
+      partyId,
+      utr: '0000000000',
+      cisStatus: 'registered_net',
+      verificationReference: 'VNEW',
+      verifiedOn: '2026-10-16',
+      source: 'hmrc_online',
+      by: TEST,
+    });
+    await recordCisVerification(scope, {
+      partyId,
+      utr: '0000000000',
+      cisStatus: 'registered_gross',
+      verificationReference: 'VOLD',
+      verifiedOn: '2026-10-01',
+      source: 'hmrc_online',
+      by: TEST,
+    });
+    expect(await getContractorTaxProfile(scope, partyId)).toMatchObject({
+      cisStatus: 'registered_net',
+      cisVerificationReference: 'VNEW',
+    });
+    await setContractorTaxProfile(scope, {
+      ...profile,
+      partyId,
+      cisStatus: 'registered_gross',
+      cisVerificationReference: 'VOLDER',
+      cisVerifiedAt: new Date('2026-09-01T12:00:00Z'),
+      by: TEST,
+    });
+    expect(await getContractorTaxProfile(scope, partyId)).toMatchObject({
+      cisStatus: 'registered_net',
+      cisVerificationReference: 'VNEW',
+    });
+  });
+});
+
+it('refuses manual settlement while the bank outcome is unknown', async () => {
+  const business = seeded.second;
+  await withBusiness(t.db, business, (scope) =>
+    setPayoutRecipient(scope, {
+      partyId: business.parties.contractor,
+      provider: 'revolut',
+      recipientReference: 'cp_unknown',
+      by: TEST,
+    }),
+  );
+  const report = await runWeeklyPayouts(
+    t.db,
+    business,
+    { weekEndingOn: '2026-10-16', now: RUN_DAY },
+    { provider: createRecordedBankProvider(recording([])) },
+  );
+  expect(report.unknown).toHaveLength(1);
+  await expect(
+    withBusiness(t.db, business, (scope) =>
+      markPayoutPaid(scope, {
+        payoutId: report.unknown[0]!.payoutId,
+        provider: 'manual_bank_transfer',
+        providerReference: 'manual',
+        paidAt: RUN_DAY,
+        by: TEST,
+      }),
+    ),
+  ).rejects.toThrow('still in flight');
 });
