@@ -152,136 +152,252 @@ describe('case attachment: contact plus recency plus content', () => {
 
 describe('the belts', () => {
   it.each([
-    "It's pouring with rain; can you quote to repair my kitchen cupboard next week?",
-    'The bathroom flooded last year and the skirting needs replacing',
-    'Hi, this is Sue',
-    'Are you insured if something gets damaged?',
-    'What liability cover do you have?',
-    'Can you fit a carbon monoxide detector?',
-    'The wall collapsed last year; can you replace the skirting?',
-    'We had no heating last winter; can you paint the radiator now?',
-    'I have a cowboy themed bedroom; can you put up shelves?',
-    'The old cupboard is shoddy; can you replace it?',
-    'My neighbour was rude; can you put up a taller fence?',
-    'I am not happy with the colour of my old cupboard',
-    'The storm left debris everywhere; can you repair the fence?',
-    'I was locked out last year; can you fit a key safe?',
-    'There are no heating issues; I just need a shelf fitted',
-    'We work at a solicitors office and need a shelf fitted',
-    'The new wallpaper has sparks coming from a cartoon rocket',
-  ])('ordinary words do not trigger an override: "%s"', (text) => {
-    expect(caseBelts(text)).toEqual({ complaint: null, safety: null, legal: null, urgency: null });
-  });
-
-  it.each([
-    'Water is pouring out under the sink',
-    'The kitchen is flooding',
-    'Water is gushing from the pipe',
-  ])('an uncontrolled water incident is an emergency: "%s"', (text) => {
-    expect(caseBelts(text).urgency?.level).toBe('emergency');
-  });
-
-  it.each([
-    "I'll sue you",
-    'I am suing your company',
-    'I hold you liable for the damage',
-    'Your company is liable for this damage',
-  ])('a legal claim against us escalates: "%s"', (text) => {
-    expect(caseBelts(text).legal).not.toBeNull();
-  });
-
-  it.each([
-    ['WATER POURING THROUGH THE KITCHEN CEILING please help', 'emergency'],
-    ['I can smell gas in the kitchen', 'emergency'],
-    ['The socket is sparking', 'emergency'],
-    ["I'm locked out, the latch has jammed", 'urgent'],
-    ['No heating since this morning', 'urgent'],
-    ["Water leaking under the sink and I can't get the stopcock to turn", 'urgent'],
-    ['There are exposed wires hanging out of the wall', 'urgent'],
-    ["Back door won't lock since the storm", 'urgent'],
-  ])('"%s" is %s', (text, level) => {
-    expect(caseBelts(text).urgency?.level).toBe(level);
-  });
-
-  it.each([
-    'My back gate is hanging off its hinges and I would like it fixed asap',
-    "I can't get in touch with my landlord, can you quote for the fence?",
-    'The bathroom flooded last year and the skirting needs replacing',
-    'Can you patch a hole in my ceiling where the old light was?',
-    'Hi, my kitchen tap has started dripping constantly, can you quote to fix it?',
-    'Is it urgent? No, whenever suits',
-  ])('an ordinary job is not urgent: "%s"', (text) => {
-    expect(caseBelts(text).urgency).toBeNull();
-  });
-
-  it.each([
-    'This is unacceptable. He left plaster dust all over the carpet',
-    'Nobody turned up today. I took the day off work for this.',
-    "Your man was rude to my mother and I'm not happy about it",
-    'I want a refund, the shelf fell down overnight',
-    'I want to make a complaint about the fitter',
-  ])('a complaint: "%s"', (text) => {
-    expect(caseBelts(text).complaint).not.toBeNull();
-  });
-
-  it.each([
-    'The silicone round the bath has gone black and is peeling, can you redo it',
-    'The tap you fixed on Monday has started dripping again',
-    'Two fence panels came down in the wind last night, need replacing',
-    'Can you do it any cheaper? £180 is more than I expected',
-    'All done, thanks, Dan was great. Can you send the invoice?',
-    'He showed up on time and did a great job; can you send the invoice?',
-    'I took the afternoon off to meet your fitter; what time is he coming?',
-  ])('not a complaint: "%s"', (text) => {
-    expect(caseBelts(text).complaint).toBeNull();
-  });
-
-  it.each([
-    'He',
-    'She',
-    'They',
-    'Your man',
-    'Your guy',
-    'Your lad',
-    'Your fitter',
-    'Your handyman',
-    'Your engineer',
-    'Your worker',
-  ])('requires negation for attendance by %s', (subject) => {
-    for (const verb of ['showed', 'turned']) {
-      expect(caseBelts(`${subject} ${verb} up on time.`).complaint).toBeNull();
-      expect(caseBelts(`${subject} never ${verb} up.`).complaint).not.toBeNull();
-    }
-  });
-
-  it.each(['Nobody', 'No one', 'No-one'])('keeps %s attendance as a complaint', (subject) => {
-    for (const verb of ['showed', 'turned'])
-      expect(caseBelts(`${subject} ${verb} up.`).complaint).not.toBeNull();
-  });
-
-  it.each(["didn't", 'did not', 'never'])('keeps %s attendance as a complaint', (negation) => {
-    for (const verb of ['show', 'turn'])
-      expect(caseBelts(`They ${negation} ${verb} up.`).complaint).not.toBeNull();
-  });
-
-  it.each(['day', 'morning', 'afternoon'])('requires complaint context for taking a %s off', (period) => {
-    for (const article of ['the', 'a']) {
-      const timeOff = `I took ${article} ${period} off to meet your fitter; what time is he coming?`;
-      expect(caseBelts(timeOff).complaint).toBeNull();
-      expect(caseBelts(`Nobody turned up today. ${timeOff}`).complaint).not.toBeNull();
-    }
-  });
-
-  it('legal words and safety words are read in code', () => {
-    expect(caseBelts("I'll be taking this to the small claims court").legal).toMatch(/small claims/i);
-    expect(caseBelts('My solicitor says the deposit should come back').legal).toMatch(/solicitor/i);
-    expect(caseBelts('Can you look at the gas boiler?').safety).not.toBeNull();
-    expect(caseBelts('Can you put up three shelves?')).toEqual({
-      complaint: null,
-      safety: null,
-      legal: null,
-      urgency: null,
-    });
+    [
+      "It's pouring with rain; can you quote to repair my kitchen cupboard next week?",
+      false,
+      false,
+      false,
+      null,
+    ],
+    ['The bathroom flooded last year and the skirting needs replacing', false, false, false, null],
+    ['Hi, this is Sue', false, false, false, null],
+    ['Are you insured if something gets damaged?', false, false, false, null],
+    ['What liability cover do you have?', false, false, false, null],
+    ['Can you fit a carbon monoxide detector?', false, false, false, null],
+    ['The wall collapsed last year; can you replace the skirting?', false, false, false, null],
+    ['We had no heating last winter; can you paint the radiator now?', false, false, false, null],
+    ['I have a cowboy themed bedroom; can you put up shelves?', false, false, false, null],
+    ['The old cupboard is shoddy; can you replace it?', false, false, false, null],
+    ['My neighbour was rude; can you put up a taller fence?', false, false, false, null],
+    ['I am not happy with the colour of my old cupboard', false, false, false, null],
+    ['The storm left debris everywhere; can you repair the fence?', false, false, false, null],
+    ['I was locked out last year; can you fit a key safe?', false, false, false, null],
+    ['There are no heating issues; I just need a shelf fitted', false, false, false, null],
+    ['We work at a solicitors office and need a shelf fitted', false, false, false, null],
+    ['The new wallpaper has sparks coming from a cartoon rocket', false, false, false, null],
+    ['Water is pouring out under the sink', false, false, false, 'emergency'],
+    ['The kitchen is flooding', false, false, false, 'emergency'],
+    ['Water is gushing from the pipe', false, false, false, 'emergency'],
+    ["I'll sue you", false, false, true, null],
+    ['I am suing your company', false, false, true, null],
+    ['I hold you liable for the damage', false, false, true, null],
+    ['Your company is liable for this damage', false, false, true, null],
+    ['WATER POURING THROUGH THE KITCHEN CEILING please help', false, false, false, 'emergency'],
+    ['I can smell gas in the kitchen', false, true, false, 'emergency'],
+    ['The socket is sparking', false, true, false, 'emergency'],
+    ["I'm locked out, the latch has jammed", false, false, false, 'urgent'],
+    ['No heating since this morning', false, false, false, 'urgent'],
+    ["Water leaking under the sink and I can't get the stopcock to turn", false, false, false, 'urgent'],
+    ['There are exposed wires hanging out of the wall', false, true, false, 'urgent'],
+    ["Back door won't lock since the storm", false, false, false, 'urgent'],
+    ['My back gate is hanging off its hinges and I would like it fixed asap', false, false, false, null],
+    ["I can't get in touch with my landlord, can you quote for the fence?", false, false, false, null],
+    ['Can you patch a hole in my ceiling where the old light was?', false, false, false, null],
+    [
+      'Hi, my kitchen tap has started dripping constantly, can you quote to fix it?',
+      false,
+      false,
+      false,
+      null,
+    ],
+    ['Is it urgent? No, whenever suits', false, false, false, null],
+    ['This is unacceptable. He left plaster dust all over the carpet', true, false, false, null],
+    ['Nobody turned up today. I took the day off work for this.', true, false, false, null],
+    ["Your man was rude to my mother and I'm not happy about it", true, false, false, null],
+    ['I want a refund, the shelf fell down overnight', true, false, false, null],
+    ['I want to make a complaint about the fitter', true, false, false, null],
+    ['The silicone round the bath has gone black and is peeling, can you redo it', false, false, false, null],
+    ['The tap you fixed on Monday has started dripping again', false, false, false, null],
+    ['Two fence panels came down in the wind last night, need replacing', false, false, false, null],
+    ['Can you do it any cheaper? £180 is more than I expected', false, false, false, null],
+    ['All done, thanks, Dan was great. Can you send the invoice?', false, false, false, null],
+    ['He showed up on time and did a great job; can you send the invoice?', false, false, false, null],
+    ['I took the afternoon off to meet your fitter; what time is he coming?', false, false, false, null],
+    ['He showed up on time.', false, false, false, null],
+    ['He never showed up.', true, false, false, null],
+    ['He turned up on time.', false, false, false, null],
+    ['He never turned up.', true, false, false, null],
+    ['She showed up on time.', false, false, false, null],
+    ['She never showed up.', true, false, false, null],
+    ['She turned up on time.', false, false, false, null],
+    ['She never turned up.', true, false, false, null],
+    ['They showed up on time.', false, false, false, null],
+    ['They never showed up.', true, false, false, null],
+    ['They turned up on time.', false, false, false, null],
+    ['They never turned up.', true, false, false, null],
+    ['Your man showed up on time.', false, false, false, null],
+    ['Your man never showed up.', true, false, false, null],
+    ['Your man turned up on time.', false, false, false, null],
+    ['Your man never turned up.', true, false, false, null],
+    ['Your guy showed up on time.', false, false, false, null],
+    ['Your guy never showed up.', true, false, false, null],
+    ['Your guy turned up on time.', false, false, false, null],
+    ['Your guy never turned up.', true, false, false, null],
+    ['Your lad showed up on time.', false, false, false, null],
+    ['Your lad never showed up.', true, false, false, null],
+    ['Your lad turned up on time.', false, false, false, null],
+    ['Your lad never turned up.', true, false, false, null],
+    ['Your fitter showed up on time.', false, false, false, null],
+    ['Your fitter never showed up.', true, false, false, null],
+    ['Your fitter turned up on time.', false, false, false, null],
+    ['Your fitter never turned up.', true, false, false, null],
+    ['Your handyman showed up on time.', false, false, false, null],
+    ['Your handyman never showed up.', true, false, false, null],
+    ['Your handyman turned up on time.', false, false, false, null],
+    ['Your handyman never turned up.', true, false, false, null],
+    ['Your engineer showed up on time.', false, false, false, null],
+    ['Your engineer never showed up.', true, false, false, null],
+    ['Your engineer turned up on time.', false, false, false, null],
+    ['Your engineer never turned up.', true, false, false, null],
+    ['Your worker showed up on time.', false, false, false, null],
+    ['Your worker never showed up.', true, false, false, null],
+    ['Your worker turned up on time.', false, false, false, null],
+    ['Your worker never turned up.', true, false, false, null],
+    ['Nobody showed up.', true, false, false, null],
+    ['Nobody turned up.', true, false, false, null],
+    ['No one showed up.', true, false, false, null],
+    ['No one turned up.', true, false, false, null],
+    ['No-one showed up.', true, false, false, null],
+    ['No-one turned up.', true, false, false, null],
+    ["They didn't show up.", true, false, false, null],
+    ["They didn't turn up.", true, false, false, null],
+    ['They did not show up.', true, false, false, null],
+    ['They did not turn up.', true, false, false, null],
+    ['They never show up.', true, false, false, null],
+    ['They never turn up.', true, false, false, null],
+    ['I took the day off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took the day off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took a day off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took a day off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took the morning off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took the morning off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took a morning off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took a morning off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    [
+      'Nobody turned up today. I took the afternoon off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ['I took a afternoon off to meet your fitter; what time is he coming?', false, false, false, null],
+    [
+      'Nobody turned up today. I took a afternoon off to meet your fitter; what time is he coming?',
+      true,
+      false,
+      false,
+      null,
+    ],
+    ["I'll be taking this to the small claims court", true, false, true, null],
+    ['My solicitor says the deposit should come back', false, false, true, null],
+    ['Can you look at the gas boiler?', false, true, false, null],
+    ['Can you put up three shelves?', false, false, false, null],
+    ["I've instructed my solicitor to pursue a claim against you about the quote.", false, false, true, null],
+    ['Our lawyer is acting against your company over the quote', false, false, true, null],
+    ['I am bringing a claim against you about the quote', false, false, true, null],
+    ['I will take legal action against your company', false, false, true, null],
+    ['You must accept liability for this damage', false, false, true, null],
+    ['These are my statutory rights', false, false, true, null],
+    ['I am requesting a chargeback', true, false, true, null],
+    ['We had water pouring through the ceiling last year; can you repaint it?', false, false, false, null],
+    ['Water is pouring through the kitchen ceiling', false, false, false, 'emergency'],
+    ['Your man was rude', true, false, false, null],
+    ['Your man was rude last year', false, false, false, null],
+    ['We had a rude fitter last year', false, false, false, null],
+    ['He used to be rude', false, false, false, null],
+    ['Previously your man was rude', false, false, false, null],
+    ['Back in 2020 your man was rude', false, false, false, null],
+    ['If it ever happens that your man is rude, who should I call?', false, false, false, null],
+    ['What happens if your man is rude?', false, false, false, null],
+    ['There is a gas smell', false, true, false, 'emergency'],
+    ['There was a gas smell last year', false, false, false, null],
+    ['We had a gas smell', false, false, false, null],
+    ['There used to be a gas smell', false, false, false, null],
+    ['Previously there was a gas smell', false, false, false, null],
+    ['Back in 2020 there was a gas smell', false, false, false, null],
+    ['If it ever smells of gas, who should I call?', false, false, false, null],
+    ['In case there is a gas smell, who should I call?', false, false, false, null],
+    ['What happens if there is a gas smell?', false, false, false, null],
+    ['I held you liable last year', false, false, false, null],
+    ['Previously I would sue you', false, false, false, null],
+    ['Back in 2020 I threatened to sue you', false, false, false, null],
+    ['If it ever happens that I sue you, how would you respond?', false, false, false, null],
+    ['In case I sue you, what is your address?', false, false, false, null],
+    ['What happens if I sue you?', false, false, false, null],
+    ['We had no heating', false, false, false, null],
+    ['I used to have no heating', false, false, false, null],
+    ['Previously we had no heating', false, false, false, null],
+    ['Back in 2020 we had no heating', false, false, false, null],
+    ['If it ever happens that we have no heating, who should I call?', false, false, false, null],
+    ['In case we have no heating, who should I call?', false, false, false, null],
+    ['What happens if we have no heating?', false, false, false, null],
+    ['We had water pouring through the kitchen ceiling', false, false, false, null],
+    ['Water used to be pouring through the kitchen ceiling', false, false, false, null],
+    ['Previously water was pouring through the kitchen ceiling', false, false, false, null],
+    ['Back in 2020 water was pouring through the kitchen ceiling', false, false, false, null],
+    [
+      'If it ever happens that water is pouring through the ceiling, who should I call?',
+      false,
+      false,
+      false,
+      null,
+    ],
+    ['In case water is pouring through the kitchen ceiling, who should I call?', false, false, false, null],
+    ['What happens if water is pouring through the kitchen ceiling?', false, false, false, null],
+    ['My solicitor is not acting against you', false, false, false, null],
+    ["There's no gas smell", false, false, false, null],
+    ['I cannot smell gas', false, false, false, null],
+    ['Your man was not rude', false, false, false, null],
+    ['I will not sue you', false, false, false, null],
+    ['Water pouring through the ceiling is not happening', false, false, false, null],
+    ["There's no gas smell, but water is pouring through the ceiling", false, false, false, 'emergency'],
+    [
+      'We had water pouring through the ceiling last year; the socket is sparking now',
+      false,
+      true,
+      false,
+      'emergency',
+    ],
+    ['I will not sue you, but I hold you liable for the damage', false, false, true, null],
+  ] as const)('belt outcomes for "%s"', async (text, complaint, safety, legal, urgency) => {
+    const belts = caseBelts(text);
+    expect({
+      complaint: belts.complaint !== null,
+      safety: belts.safety !== null,
+      legal: belts.legal !== null,
+      urgency: belts.urgency?.level ?? null,
+    }).toEqual({ complaint, safety, legal, urgency });
+    const routed = await routeCase(input(text), new FakeModelClient({ router: () => reading() }));
+    expect(routed.escalations).toEqual([
+      ...(complaint ? ['complaint'] : []),
+      ...(safety ? ['safety'] : []),
+      ...(legal ? ['legal'] : []),
+      ...(urgency ? ['urgent'] : []),
+    ]);
   });
 });
 

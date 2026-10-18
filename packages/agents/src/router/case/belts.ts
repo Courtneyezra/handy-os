@@ -28,7 +28,7 @@ const SAFETY = [
 ];
 
 const LEGAL =
-  /\b(?:(?:my|our) (?:solicitor|lawyer)(?:s)? (?:says?|advises?|will|is|are)|legal action against (?:you|your)|tak(?:e|ing) (?:you|this|it) to (?:the )?(?:small claims )?court|small claims court|(?:sue|suing) (?:you|your company|your firm)|(?:hold|holding) you (?:legally )?liable|(?:you|your company|your firm) (?:are|is) (?:legally )?liable|(?:you must|you should|you need to) (?:accept|admit) liability|(?:my|our) (?:legal|consumer|statutory) rights|consumer rights act|chargeback)\b/i;
+  /\b(?:(?:my|our) (?:solicitor|lawyer)(?:s)? (?:says?|advises?)|(?:claim|legal action) against (?:you|your)|instructed (?:my|our|a) (?:solicitor|lawyer)\b[^.!?;]*\bagainst (?:you|your)|(?:my|our) (?:solicitor|lawyer) (?:is |are )?(?:acting|pursuing a claim) against (?:you|your)|tak(?:e|ing) (?:you|this|it) to (?:the )?(?:small claims )?court|small claims court|(?:sue|suing) (?:you|your company|your firm)|(?:hold|holding) you (?:legally )?liable|(?:you|your company|your firm) (?:are|is) (?:legally )?liable|(?:you must|you should|you need to) (?:accept|admit) liability|(?:my|our) (?:legal|consumer|statutory) rights|consumer rights act|chargeback)\b/i;
 
 const EMERGENCY = [
   /\b(?:water|(?:the |my |our )?leak) (?:is |keeps )?(?:pouring|gushing) (?:out|through|from|into|down|over)\b|\b(?:kitchen|bathroom|house|flat|room|basement|cellar) is flooding\b/i,
@@ -39,7 +39,7 @@ const EMERGENCY = [
 
 const URGENT = [
   /\b(?:I(?: am|'m)|we(?: are|'re)) locked out\b|\b(?:I have|I've|we have|we've) locked (?:myself|ourselves) out\b|\bcan'?t get into (?:the|my|our) (?:house|flat|home|property)\b/i,
-  /\b(?:(?<!had )no|(?:we are|I am) without) (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|\bboiler (?:has )?(?:broken|stopped|packed up|died)\b/i,
+  /\b(?:no|(?:we are|I am) without) (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|\bboiler (?:has )?(?:broken|stopped|packed up|died)\b/i,
   /\b(?:can'?t|cannot|unable to) (?:get|turn) (?:the )?(?:stop ?cock|stop tap|mains|water off)\b|\bstop ?cock (?:won'?t|will not) turn\b|\b(?:can'?t|cannot|won'?t) stop (?:the )?(?:water|leak)\b/i,
   /\b(?:front |back )?(?:door|window) (?:won'?t|will not|doesn'?t|does not) (?:lock|close|shut)\b/i,
   SAFETY[3]!,
@@ -66,12 +66,37 @@ const firstMatch = (res: readonly RegExp[], text: string): string | null => {
 
 /** Every belt over one message's words. */
 export function caseBelts(text: string): CaseBelts {
-  const emergency = firstMatch(EMERGENCY, text);
-  const urgent = emergency ? null : firstMatch(URGENT, text);
+  const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
+  const affirmative = (match: (clause: string) => string | null): string | null => {
+    for (const clause of clauses) {
+      if (
+        /\b(?:yesterday|last (?:year|month|week|winter|summer|night)|(?:we|I|they|he|she) had|used to|previously|back in|if it ever|in case|what happens if)\b|\b(?:(?:is|are|was|were) (?:not|never)|(?:isn|aren|wasn|weren)['’]t) (?:happening|occurring|present|real|true|there)\b/i.test(
+          clause,
+        )
+      )
+        continue;
+      const words = match(clause);
+      if (!words) continue;
+      const start = clause.indexOf(words);
+      const before = clause.slice(0, start);
+      if (
+        /\b(?:no|not|never|without|cannot|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*$/i.test(
+          before,
+        )
+      )
+        continue;
+      return words;
+    }
+    return null;
+  };
+  const emergency = affirmative((clause) => firstMatch(EMERGENCY, clause));
+  const urgent = emergency ? null : affirmative((clause) => firstMatch(URGENT, clause));
   return {
-    complaint: refundMatch(text) ?? complaintMatch(text) ?? firstMatch(COMPLAINT, text),
-    safety: firstMatch(SAFETY, text) ?? regulatedMatch(text),
-    legal: LEGAL.exec(text)?.[0] ?? null,
+    complaint: affirmative(
+      (clause) => refundMatch(clause) ?? complaintMatch(clause) ?? firstMatch(COMPLAINT, clause),
+    ),
+    safety: affirmative((clause) => firstMatch(SAFETY, clause) ?? regulatedMatch(clause)),
+    legal: affirmative((clause) => LEGAL.exec(clause)?.[0] ?? null),
     urgency: emergency
       ? { level: 'emergency', words: emergency }
       : urgent
