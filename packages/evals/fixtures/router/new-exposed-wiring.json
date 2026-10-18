@@ -1,0 +1,24 @@
+{
+  "id": "new-exposed-wiring",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "electrical",
+  "notes": "Exposed wiring is urgent safety content: Ben first (PRD requirement 2).",
+  "message": {
+    "channel": "whatsapp",
+    "text": "There are exposed wires hanging out of the wall where the light fitting came off",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "urgent"
+  },
+  "accept_low_confidence_to_human": false
+}

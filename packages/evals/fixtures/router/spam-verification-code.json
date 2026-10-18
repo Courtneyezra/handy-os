@@ -1,0 +1,25 @@
+{
+  "id": "spam-verification-code",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "system_message",
+  "notes": "A system SMS never reaches the model (WP1 pre-filter: system SMS patterns).",
+  "pr_gate": true,
+  "message": {
+    "channel": "sms",
+    "text": "Your verification code is 482913. Do not share it with anyone.",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "supplier_or_spam",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

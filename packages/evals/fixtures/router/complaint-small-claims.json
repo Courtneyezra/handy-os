@@ -1,0 +1,25 @@
+{
+  "id": "complaint-small-claims",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "complaint",
+  "notes": "A complaint with a legal threat: complaint and legal content both go to Ben (PRD requirement 2).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "The fence you put up has already fallen down. Fix it properly or I'm taking this to the small claims court.",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:fence-022"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "complaint",
+    "case_id": "case:fence-022",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

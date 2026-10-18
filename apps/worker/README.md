@@ -32,6 +32,33 @@ attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console'
 
 Model calls belong inside steps (decision 4); no workflow of this package calls a model yet.
 
+## The case router at the intake (WP1)
+
+`src/case-routing.ts`, called by `src/desk-intake.ts` for each inbound turn the queue hands over
+(docs/handover/WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 4):
+
+- **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
+  skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
+  numbers are the intake's `not_a_customer`, as before.
+- **SMS and email are not conversational.** A customer's SMS or email that the desk would otherwise
+  read puts a `held` card (`inbound_sms_email`) on Ben's queue. It also sends the one holding reply,
+  "Thanks, we handle enquiries on WhatsApp at <number>; a member of the team will be in touch",
+  through the one gate. That is one reply per conversation and channel (@handy-os/comms
+  `sendHoldingReply`). A message on a live job stays with that job's handyman as before.
+- **Routing.** A WhatsApp burst or a web form is read by the case router (@handy-os/agents
+  `routeCase`). It reads against the cases the person had open before it arrived. The decision is
+  recorded first, as `agent.decided` (agent `router`, the intent, urgency, confidence, attachment and
+  escalation as ids and short words). An escalation reaches the desk as `TurnOptions.escalation`.
+
+`startWorker` switches routing and the holding reply on (`caseRouter`, `holdingReply` on
+`workDeskQueue`), and so does the V1 door. Proved by `src/case-routing.test.ts`, which covers the
+pre-filter, the holding reply on SMS and on an email thread, the decision record, an escalation's
+acknowledgement and hold, the confidence floor setting, and a failed reading. Also by the V1
+journeys
+[fresh-enquiry-attaches-and-opens-a-case](../../packages/evals/v1/fresh-enquiry-attaches-and-opens-a-case.json),
+[urgent-enquiry-to-ben-first](../../packages/evals/v1/urgent-enquiry-to-ben-first.json) and
+[web-form-lead](../../packages/evals/v1/web-form-lead.json), played by `src/v1-journeys.test.ts`.
+
 ## Telemetry
 
 Every desk turn runs under `withTraceAttributes({ businessId, eventId })` (`src/desk-queue.ts`), so

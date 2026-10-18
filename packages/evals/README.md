@@ -109,6 +109,8 @@ operator, saw and when, and nothing else:
 | `invoiceIssued`                             | the job has an invoice                                                                                                                                                             |
 | `readable`, `erased`                        | of `name`, `contact`, `address`, `messages`, `photos`, `recordings`, `transcripts`, `invoices`: what Ben can still read of the customer in any row or the file store; what is gone |
 | `eventRecordIntact`                         | every event recorded before the beat is still there, unchanged                                                                                                                     |
+| `caseOpened`, `sameCase`, `openCases`       | a new case was opened for them on the beat; the beat's message went on the case they already had open; how many cases they have open after it (WP1)                                |
+| `decisionRecorded`                          | where the beat's message belongs is on the record with how sure that reading was (PRD.md requirement 1)                                                                            |
 | `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                                  |
 | `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                     |
 | `handymanPay`                               | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                           |
@@ -128,7 +130,19 @@ order of its section 10 and names no agent: each package binds its own (`tools/e
 through `src/binding.ts`), and this package statically imports only contracts and domain among
 workspace packages.
 The runners load the binding module by path; its agents receive recorded tools and a spend guard.
-The default binding currently leaves every suite unbound; live mode alone proves no agent behavior.
+The default binding binds the `router` suite to the case router (WP1, @handy-os/agents `routeCase`),
+every model call metered under the guard the harness began. Every other suite is unbound until its
+package lands. [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts) plays the binding
+with scripted models and no spend:
+
+- a model that reads every fixture right passes every fixture, so the pre-filters, the belts and
+  attachment add no regression to any intent;
+- a model that misses every complaint and urgency still passes every regression case labelled
+  `complaint` or `urgency != none`;
+- a pre-filtered fixture never reaches the model.
+
+The live router line (`pnpm evals:gate --suite router --mode live`) needs a model credential, and
+so does the router's floor in `baselines.json`.
 
 ### A fixture is a file
 
