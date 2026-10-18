@@ -71,13 +71,13 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
 }
 
 export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 'clarify' | null {
-  const scopeEvidence = /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface)\b/i;
+  const scopeEvidence =
+    /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface|measurements?)\b/i;
   const statements = text.split(/[.?!;\n]+/).flatMap((statement) => {
     const normalized = statement
       .trim()
-      .replace(/^(?:actually|instead)[,:]?\s*/i, '')
       .replace(
-        /(?:^|,\s*|\s+(?:and|but)\s+)(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:cancel|withdraw|remove|drop|change|replace)\b[^,]*?(?=,\s*|\s+(?:and|but)\s+|$)/gi,
+        /(?:^|,\s*|\s+(?:and|but)\s+)(?:(?:actually|instead)[,:]?\s*)?(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:cancel|withdraw|remove|drop|change|replace)\b[^,]*?(?=,\s*|\s+(?:and|but)\s+|$)/gi,
         ' ',
       );
     const clauses: string[] = [];
@@ -86,6 +86,7 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
       /,(?!\s*not\b)\s*|\s+(?:and|but)\s+(?=(?:i|you|it|we|they|the|there|this|that|does|do|is|are|can|could|would|will|what|when|where|how|please|cancel|withdraw|remove|drop|replace|change|update|revise|actually|instead)\b)/gi,
     )) {
       const prefix = normalized.slice(start, boundary.index);
+      if (/^(?:actually|instead)$/i.test(prefix.trim())) continue;
       if (
         /\bnot\s+[^,]+,?\s*$/i.test(prefix) &&
         scopeEvidence.test(prefix) &&
@@ -99,6 +100,7 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
     return clauses;
   });
   for (const statement of statements) {
+    const correctionCue = /^(?:actually|instead)\b/i.test(statement.trim());
     const part = statement
       .trim()
       .replace(/^(?:actually|instead)[,:]?\s*/i, '')
@@ -136,7 +138,8 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
       return 'uncertain';
     if (
       !informational &&
-      /\b(?:correction|incorrect(?:ly)?|wrong|instead)\b/i.test(part) &&
+      (/\b(?:correction|incorrect(?:ly)?|wrong|instead)\b/i.test(part) ||
+        (correctionCue && /\b(?:is|are|was|were|needs?|requires?)\b/i.test(part))) &&
       scopeEvidence.test(part)
     )
       return 'uncertain';

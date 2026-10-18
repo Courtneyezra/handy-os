@@ -183,7 +183,48 @@ const unchangedQuestions = [
       'Courtesy after an inclusion query cannot borrow that query’s quote reference as correction evidence.',
   },
 ];
+const retainedCorrections = [
+  {
+    words: 'Actually a pair of blinds needs fitting.',
+    evidence: 'A correction marker introduces a substantive fitting assertion about a pair of scoped blinds.',
+  },
+  {
+    words: 'I may have given the wrong measurements.',
+    evidence: 'Uncertain measurements can invalidate the quoted work and require owner review.',
+  },
+  {
+    words: 'Actually, a pair of blinds needs fitting.',
+    evidence: 'The marker comma does not detach the correction cue from the scoped work assertion.',
+  },
+  {
+    words: 'Instead a pair of blinds needs fitting.',
+    evidence: 'A replacement cue introduces a substantive scoped work assertion.',
+  },
+  {
+    words: "Don't cancel this job, actually a pair of blinds needs fitting.",
+    evidence: 'Negated cancellation does not erase the separate sourced work correction.',
+  },
+  {
+    words: 'Actually the measurements are wrong.',
+    evidence: 'A declarative measurement correction remains material regardless of discourse wording.',
+  },
+];
 const cases = [
+  ...retainedCorrections.map((entry) => ({ ...entry, mode: 'blocked' })),
+  ...retainedCorrections.slice(0, 2).map((entry) => ({ ...entry, mode: 'released' })),
+  ...[
+    'Actually, thanks for your help.',
+    'Actually the quote.',
+    'Actually, does the quote include materials?',
+    'Actually, are the measurements included in the quote?',
+    "Actually don't cancel this job, not a problem.",
+    'Instead, what surface did you allow for?',
+    'Actually, not a problem, does the quote include materials?',
+  ].map((words) => ({
+    words,
+    mode: 'question',
+    evidence: 'Discourse, inclusion or negated cancellation alone provides no substantive work correction.',
+  })),
   ...questionContrasts.map((entry) => ({ ...entry, mode: 'blocked' })),
   ...questionContrasts
     .filter(
