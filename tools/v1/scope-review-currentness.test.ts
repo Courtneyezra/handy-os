@@ -107,7 +107,37 @@ const linkedContrasts = [
   'The wall is not plaster,but tiled.',
   'The wall is not plaster , but the surface is tiled.',
 ];
+const quantityContrasts = [
+  'There are not two blinds, but three.',
+  'There are not two blinds but there are three.',
+  'There are not three blinds, but two.',
+  'There are not three blinds but there are two.',
+  'There are not 2 blinds, but 3.',
+  'There are not 2 blinds but there are 3.',
+  'There are not 3 blinds, but 2.',
+  'There are not 3 blinds but there are 2.',
+  'There are not two blinds, but 3.',
+  'There are not 2 blinds but there are three.',
+  'There are not three blinds, but 2.',
+  'There are not 3 blinds but there are two.',
+  'The blinds are not two, but three.',
+  'The blinds are not 3 but the blinds are 2.',
+  'There are not two blinds but three blinds.',
+  'There are not 3 blinds,but there are 2 blinds.',
+];
 const cases = [
+  ...quantityContrasts.flatMap((words) =>
+    [words, `${courtesy}, ${words}`, `${words} ${question}`, `${negatedCancellation}, ${words}`].map(
+      (words) => ({ mode: 'blocked', words }),
+    ),
+  ),
+  ...[
+    'Are there not two blinds, but three?',
+    'Are there not 2 blinds but there are 3?',
+    'Are the blinds not three, but two?',
+    'Not a problem, but are there two blinds?',
+    "Not a problem, but are there 2 blinds? Don't cancel this job.",
+  ].map((words) => ({ mode: 'question', words })),
   ...linkedContrasts.flatMap((words) =>
     [words, `${courtesy}, ${words}`, `${words} ${question}`, `${negatedCancellation}, ${words}`].map(
       (words) => ({ mode: 'blocked', words }),

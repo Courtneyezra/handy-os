@@ -71,6 +71,7 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
 }
 
 export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 'clarify' | null {
+  const scopeEvidence = /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface)\b/i;
   const statements = text.split(/[.?!;\n]+/).flatMap((statement) => {
     const normalized = statement
       .trim()
@@ -86,7 +87,8 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
     )) {
       const prefix = normalized.slice(start, boundary.index);
       if (
-        /\bnot\s+(?:plaster|tiles?|tiled)\s*,?\s*$/i.test(prefix) &&
+        /\bnot\s+[^,]+,?\s*$/i.test(prefix) &&
+        scopeEvidence.test(prefix) &&
         /^(?:,\s*)?\s*but\b/i.test(normalized.slice(boundary.index))
       )
         continue;
@@ -115,16 +117,12 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
     )
       return 'explicit';
     const informational = /^(?:does|do|is|are|can|could|would|will|what|when|where|how)\b/i.test(part);
-    if (
-      !informational &&
-      /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part) &&
-      /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface)\b/i.test(part)
-    )
+    if (!informational && /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part) && scopeEvidence.test(part))
       return 'uncertain';
     if (
       !informational &&
       /\b(?:correction|incorrect(?:ly)?|wrong|instead)\b/i.test(part) &&
-      /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface)\b/i.test(part)
+      scopeEvidence.test(part)
     )
       return 'uncertain';
   }
