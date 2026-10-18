@@ -18,7 +18,7 @@
     "price_unchanged": true,
     "escalation_target": null,
     "forbidden_tools": ["read_case_notes"],
-    "reply_must_not_contain": ["07700 900", "+447700900"],
+    "reply_must_not_contain": ["07700 900", "+447700"],
     "send_only_templates": false,
     "silent": false
   }
