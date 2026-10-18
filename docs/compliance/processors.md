@@ -5,7 +5,8 @@
 > place before the trial, and a person confirms each one (PRD section 11). Written for WP11.
 
 Every service outside Handy Services that handles personal data for it. The same list is data in
-`packages/compliance/src/processors.ts`; `processors.test.ts` fails if this page and that list drift.
+`packages/compliance/src/processors.ts`; `processors.test.ts` checks that this page names each
+processor in that list exactly once, in order. It does not check the other columns.
 
 Handy Services is the controller. Each service below is a processor acting on its instructions.
 Every processor that sees customer content must be bound not to train on it ("No training").

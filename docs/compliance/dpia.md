@@ -27,7 +27,7 @@ treats testing and evaluation as a purpose of its own that needs its own assessm
 | Whose             | Customers (and anyone else in the home who speaks), Ben, handymen.                                                                                                                                                                                                                                |
 | Purpose and basis | To keep an accurate record of what was asked for, so the job is scoped and quoted correctly without asking again. Legitimate interests; the Lawful Business Practice Regulations require that both parties are informed, not that they consent.                                                   |
 | Informing         | A recorded-call notice is played to both legs before they are connected. The wording is configuration (`call.recording_notice` in `packages/comms/src/call-settings.ts`; default "This call is recorded so it can be kept on the job."). The final wording is an open question in PRD section 11. |
-| Retention         | Recording audio: 90 days by default. Transcript (the turn's words and the transcript document): 365 days by default. Both are settings (`compliance.retention.call_recording_days`, `compliance.retention.transcript_days`). Twilio's own copy: see the register's note.                          |
+| Retention         | Recording audio: 90 days by default. Transcript (the turn, transcript document and case-file copy, including amendments): 365 days by default. Both are settings (`compliance.retention.call_recording_days`, `compliance.retention.transcript_days`). Twilio's own copy: see the register's note.                          |
 | Erasure           | The audio and transcript files are deleted and the turn's words removed on a verified erasure request.                                                                                                                                                                                            |
 | Risks             | Recording a third party in the home; sensitive information said on a call (health, vulnerability); a recording kept longer than needed; a transcript error becoming a "fact".                                                                                                                     |
 | Measures          | Notice on every bridged call; the shortest default period for audio; transcripts feed facts with their source, and Ben confirms call facts; access to recordings only through the desk.                                                                                                           |
@@ -65,32 +65,21 @@ treats testing and evaluation as a purpose of its own that needs its own assessm
 | Risks                 | Re-identification from free text (a nickname, a workplace, a neighbour); a fixture copied outside the repository; the eval vendor training on fixtures.                                                                                                                                                                                                                                                                                    |
 | Measures              | Human review of free text; processor terms forbidding training; the eval vendor receives fixtures only, never live conversations. The first release uses new conversations only; nothing from the previous business is imported.                                                                                                                                                                                                           |
 
-## Retention schedule (defaults)
+## Retention policy
 
-| Record                                                                           | Default                   | Setting                                                                            |
-| -------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
-| Call recording audio                                                             | 90 days                   | `compliance.retention.call_recording_days`                                         |
-| Call transcript                                                                  | 365 days                  | `compliance.retention.transcript_days`                                             |
-| Customer photos and videos                                                       | 730 days                  | `compliance.retention.customer_media_days`                                         |
-| Message words and the closed case record                                         | 730 days                  | `compliance.retention.conversation_days`                                           |
-| Records marked transient                                                         | 30 days                   | `compliance.retention.transient_days`                                              |
-| Production eval fixtures                                                         | 365 days from review      | `compliance.retention.fixture_days` (the review records the date)                  |
-| Job and financial records (invoices, quotes, payments, the ledger, certificates) | Not swept in this release | Six years is the working assumption (HMRC, limitation period): an adviser question |
-| The event record                                                                 | Never erased              | Holds ids and state only                                                           |
-
-The sweep is **off** until `compliance.retention_enabled` is set to true for the business, so that
-deploying it deletes nothing before this assessment is reviewed. The periods are assumptions, not
-decisions: the PRD does not fix them.
+The [compliance configuration](../../packages/compliance/README.md#configuration) owns the retention
+settings and defaults. Transcript retention covers the document, call turn and case-file copy,
+including amendments in an open case. Job and financial records are not swept in this release;
+six years remains a working assumption for adviser review. The event record is never erased.
+Retention stays off until the business enables it after review of this assessment.
 
 ## Rights of the people concerned
 
-- **Erasure.** Ben (or anyone holding `data.erase`) carries out a verified request from the desk:
-  `POST /v1/desk/people/:partyId/erasure`, naming how the person was verified (same number, a call
-  back to the number on record, or a written request matched to the address on record). Name,
-  numbers, email, property address, messages, the desk's case record, photos, recordings,
-  transcripts and Ben's notes are removed; invoices, quotes, payments and the ledger are kept for the
-  legal obligation; the event record is untouched. Refused while work is in hand, and for a handyman
-  or member of staff (by hand, with the adviser).
+- **Erasure.** A verified customer request removes personal content while preserving the event log
+  and records kept for legal obligations. Shared properties are protected, and work in hand,
+  including an open payable checkout, prevents erasure. The
+  [compliance rules](../../packages/compliance/README.md#rules-and-what-proves-them) own the command,
+  permission, exclusions and verification evidence. Staff and handyman requests need adviser review.
 - **Objection to marketing.** A STOP of any kind bars marketing and withdraws marketing consent.
   Marketing consent is a flag of its own, separate from service contact; whether marketing waits for
   it is a business setting, off while the quiet-enquiry follow-up relies on the soft opt-in.
@@ -99,7 +88,7 @@ decisions: the PRD does not fix them.
 ## Open before sign-off
 
 1. Recorded-call notice wording (PRD section 11).
-2. Retention periods above, and the six-year keep for job and financial records.
+2. Retention periods in the compliance configuration, and the six-year keep for job and financial records.
 3. The decision log's free-text rationale (entry 3).
 4. Processor agreements and no-training terms (register).
 5. Whether marketing must wait for consent, or the soft opt-in stands for enquiry follow-ups.

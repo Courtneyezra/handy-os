@@ -8,7 +8,8 @@
  * pass twice changes nothing the first one did.
  *
  *   call_recording   a `call_recording` document's file, from when it was recorded
- *   transcript       a `voice_note_transcript` document's file, and the words on a call's turn
+ *   transcript       a `voice_note_transcript` document's file, the words on a call's turn,
+ *                    and the call text and amendments copied into a case file (open or closed)
  *   customer_media   a customer's `customer_photo` and `customer_video` files
  *   conversation     the words of a `conversation` turn, and the desk's record of a closed file,
  *                    from its last change

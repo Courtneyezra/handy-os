@@ -9,7 +9,8 @@
  *              normally bar a reply to the person's own enquiry or a message their job needs
  *              (rulings 196, 213); sender policy is applied by optOutCovers below.
  *   all        "do not contact me", "delete my number". Nothing reaches them, a service reply
- *              included; the one exception is a sender registered to pass it (ruling 214). *
+ *              included; the one exception is a sender registered to pass it (ruling 214).
+ *
  * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
  * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;
  * a STOP of either scope withdraws it. Whether marketing needs it before a send goes is the business's

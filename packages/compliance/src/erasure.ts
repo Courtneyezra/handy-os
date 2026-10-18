@@ -11,11 +11,14 @@
  * What is kept, and why. Invoices, payments, the ledger, quotes and their PDFs, safety certificates
  * and receipts are kept for the legal obligation to keep financial and job records (six years, HMRC
  * and the limitation period); the job rows keep their ids, stages and prices and lose the property
- * address. The event record is untouched: it never held personal data.
+ * address unless another party is linked to that property. The event record is untouched: it never
+ * held personal data.
  *
  * What is refused. A party who is a handyman or a member of staff (their records carry tax and pay
  * obligations: by hand, with the adviser), and a customer with work in hand (accepted, booked, in
- * progress or awaiting sign-off): the work is the contract, so the request waits until it is done.
+ * progress or awaiting sign-off), including an open payable checkout. Eligibility is rechecked
+ * under locks before any file deletion and before redaction; checkout admission shares the locks
+ * and refuses an unfinished erasure or an erased party. Erasure does not cancel a checkout.
  *
  * Proved by the V1 journey `erasure-request-forgets-the-customer` and erasure.test.ts.
  */
