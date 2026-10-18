@@ -15,7 +15,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, raiseException } from '@handy-os/desk';
 import { createRecordedBankProvider, readBankRecording, type BankRecording } from './bank/recorded';
 import {
   bankPayoutProviderFromEnv,
@@ -561,4 +561,109 @@ it('refuses manual settlement while the bank outcome is unknown', async () => {
       }),
     ),
   ).rejects.toThrow('still in flight');
+});
+
+it('clears a bank refusal after manual settlement and preserves reconciliation exceptions on retries', async () => {
+  const business = seeded.second;
+  const partyId = business.parties.contractor;
+  const at = new Date('2026-12-11T07:00:00Z');
+  const prepared = await withBusiness(t.db, business, async (scope) => {
+    await setPayoutRecipient(scope, {
+      partyId,
+      provider: 'revolut',
+      recipientReference: 'cp_manual_after_refusal',
+      by: TEST,
+    });
+    const { jobId } = await signedOffJob(scope, business, {
+      contractorPartyId: partyId,
+      lines: BLINDS_LINES,
+    });
+    const payout = await approve(scope, jobId, partyId, 3000);
+    return { jobId, payoutId: payout.payoutId };
+  });
+  const key = exceptionKey.payoutFailed(prepared.payoutId);
+  const report = await runWeeklyPayouts(
+    t.db,
+    business,
+    { weekEndingOn: '2026-12-11', now: at },
+    {
+      provider: createRecordedBankProvider(
+        recording([
+          {
+            recipient: 'cp_manual_after_refusal',
+            amountPence: 3000,
+            status: 'failed',
+            reference: 'rb_manual_refused',
+            failure: 'insufficient_funds',
+          },
+        ]),
+      ),
+    },
+  );
+  expect(report.failed).toContainEqual(
+    expect.objectContaining({ payoutId: prepared.payoutId, failure: 'insufficient_funds' }),
+  );
+  const payment = {
+    payoutId: prepared.payoutId,
+    provider: 'manual_bank_transfer',
+    providerReference: 'manual_after_refusal',
+    paidAt: at,
+    by: TEST,
+  };
+  await withBusiness(t.db, business, async (scope) => {
+    expect((await listOpenExceptions(scope)).find((e) => e.key === key)).toMatchObject({
+      reason: 'insufficient_funds',
+    });
+    expect(await markPayoutPaid(scope, payment)).toMatchObject({ paid: true });
+    expect((await listOpenExceptions(scope)).some((e) => e.key === key)).toBe(false);
+    expect(await markPayoutPaid(scope, payment)).toMatchObject({ paid: false });
+    await raiseException(scope, {
+      jobId: prepared.jobId,
+      kind: 'payout_failed',
+      reason: 'unreconciled',
+      context: {
+        payoutId: prepared.payoutId,
+        runId: report.runId,
+        attempts: 1,
+        failure: 'unreconciled',
+        sentPence: 3000,
+        postedPence: 0,
+      },
+      key,
+      by: TEST,
+      at,
+    });
+    expect(await markPayoutPaid(scope, payment)).toMatchObject({ paid: false });
+    expect((await listOpenExceptions(scope)).find((e) => e.key === key)).toMatchObject({
+      reason: 'unreconciled',
+    });
+    const { jobId } = await signedOffJob(scope, business, {
+      contractorPartyId: partyId,
+      lines: BLINDS_LINES,
+    });
+    const other = await approve(scope, jobId, partyId, 3000);
+    const otherKey = exceptionKey.payoutFailed(other.payoutId);
+    await raiseException(scope, {
+      jobId,
+      kind: 'payout_failed',
+      reason: 'unreconciled',
+      context: {
+        payoutId: other.payoutId,
+        runId: report.runId,
+        attempts: 1,
+        failure: 'unreconciled',
+        sentPence: 3000,
+        postedPence: 0,
+      },
+      key: otherKey,
+      by: TEST,
+      at,
+    });
+    expect(await markPayoutPaid(scope, { ...payment, payoutId: other.payoutId })).toMatchObject({
+      paid: true,
+    });
+    expect((await listOpenExceptions(scope)).find((e) => e.key === otherKey)).toMatchObject({
+      reason: 'unreconciled',
+    });
+  });
 });

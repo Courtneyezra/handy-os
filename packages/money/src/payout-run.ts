@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { exceptionKey, systemActor, type Actor, type PayoutRunStatus } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { raiseException, resolveException } from '@handy-os/desk';
+import { raiseException } from '@handy-os/desk';
 import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import { BankAdapterNotBuiltError, type BankTransfer, type PayoutProvider } from './bank/provider';
 import { latestCisVerification } from './cis-verification-store';
@@ -241,13 +241,6 @@ export async function runWeeklyPayouts(
         });
         report.sent.push({ ...candidate, reference: transfer.reference });
         report.sentPence += transfer.amountPence;
-        // A refusal from an earlier week is answered: the bank has paid him now.
-        await resolveException(scope, {
-          key: exceptionKey.payoutFailed(candidate.payoutId),
-          resolution: 'cleared',
-          by,
-          at: input.now,
-        });
         const posted = await postedToBank(scope, candidate.payoutId);
         report.postedPence += posted;
         if (posted !== transfer.amountPence || transfer.amountPence !== candidate.netPence) {

@@ -109,7 +109,10 @@ pence; the run row records what was sent against what was posted, and a mismatch
 Ben's queue (`payout_failed`, `unreconciled`) and marks the run `unreconciled`. A bank refusal leaves
 the payout owed, on Ben's queue with the bank's word for it, and the next run asks again under a new
 attempt key; an answer that never came leaves it in flight and the next run asks again under the
-same key, so the bank answers the same. Nothing is reversed without a person. Proved by
+same key, so the bank answers the same. Successful settlement, including a manual transfer after refusal, clears the payment-failure
+exception at `markPayoutPaid`; an `unreconciled` exception stays open for a person to resolve.
+Proved by `payout-run.test.ts` ("clears a bank refusal after manual settlement and preserves
+reconciliation exceptions on retries"). Nothing is reversed without a person. Proved by
 `payout-run.test.ts` and the V1 journeys `weekly-payout-run-reconciles-to-ledger` and
 `deduction-statement-issued` (played by `apps/api/src/v1-journeys.test.ts` with the recorded bank).
 

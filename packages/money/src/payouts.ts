@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { isUuid, type Actor } from '@handy-os/contracts';
+import { exceptionKey, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { openException, resolveException } from '@handy-os/desk';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { latestCisVerification } from './cis-verification-store';
 import { getContractorTaxProfile, latestAcceptedAgreement, selfBillingInForce } from './contractors';
@@ -306,6 +307,7 @@ export async function markPayoutPaid(
         payout.paidOn !== paidOn)
     )
       throw new MoneyRuleError('this payout already has a different payment record');
+    await clearSettledPayoutException(scope, input);
     return { paid: false, paidOn: payout.paidOn };
   }
   if (!(await latestCisVerification(scope, payout.contractorPartyId)))
@@ -347,7 +349,18 @@ export async function markPayoutPaid(
     jobId: payout.jobId,
     partyId: payout.contractorPartyId,
   });
+  await clearSettledPayoutException(scope, input);
   return { paid: true, paidOn };
+}
+
+async function clearSettledPayoutException(
+  scope: BusinessScope,
+  input: Pick<PayoutPaid, 'payoutId' | 'by'>,
+): Promise<void> {
+  const key = exceptionKey.payoutFailed(input.payoutId);
+  const exception = await openException(scope, key);
+  if (exception && exception.reason !== 'unreconciled')
+    await resolveException(scope, { key, resolution: 'cleared', by: input.by });
 }
 
 /**
