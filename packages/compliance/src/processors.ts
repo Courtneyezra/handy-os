@@ -78,26 +78,31 @@ export const PROCESSORS: readonly Processor[] = [
     agreement: 'Requests sent with the no-storage, no-training provider policy',
   },
   {
+    id: 'langfuse',
+    name: 'Langfuse',
+    purpose:
+      'The eval vendor (TECHNICAL-DECISIONS.md decision 21): datasets, nightly experiments and online judging of sampled traces',
+    data: [
+      'invented fixtures and production fixtures that passed the pseudonymisation pipeline',
+      'sampled live traces for online judging',
+    ],
+    location: 'EU (Langfuse Cloud); confirm the data region',
+    noTraining: true,
+    status: 'planned',
+    agreement:
+      'Processor agreement forbidding training on Handy data, before the nightly export (WP10) or online judging is switched on',
+  },
+  {
     id: 'braintrust',
     name: 'Braintrust',
     purpose:
-      'Eval experiments and results (the captain’s later decision, in place of Promptfoo and Langfuse)',
-    data: ['pseudonymised fixtures only; never a live conversation'],
+      'Publishing V1 eval results from the scripts in tools/v1, retired once the Langfuse export is live (WP10)',
+    data: ['results of scripted journeys played as invented people; no live conversation'],
     location: 'United States; UK International Data Transfer Addendum',
     noTraining: true,
     status: 'in_use',
     agreement:
-      'Processor agreement forbidding training on Handy data, before any production-sourced fixture is sent',
-  },
-  {
-    id: 'langfuse',
-    name: 'Langfuse',
-    purpose: 'Named by the handover (decision 21) for datasets and online judging; superseded by Braintrust',
-    data: ['none until adopted'],
-    location: 'EU (Langfuse Cloud) if adopted',
-    noTraining: true,
-    status: 'planned',
-    agreement: 'Not engaged; a processor agreement forbidding training is needed before any use',
+      'Confirm terms forbidding training until the scripts are retired; send no production-sourced fixture',
   },
   {
     id: 'stripe',
