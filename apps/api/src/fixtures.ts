@@ -26,10 +26,11 @@ import {
   type NewEvent,
   type OfferResponse,
 } from '@handy-os/contracts';
-import { appendEvent, schema as s, withBusiness, type Database } from '@handy-os/db';
+import { appendEvent, schema as s, withBusiness, type Database, type BusinessScope } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { raiseUnassigned } from '@handy-os/desk';
 import { assignRole } from '@handy-os/identity';
+import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 
@@ -58,16 +59,20 @@ interface JobSpec {
   escalatedAgo?: number;
 }
 
-/** Add the dashboard fixtures to one seeded business. `now` is the moment the fixtures are relative to. */
+/**
+ * Add the dashboard fixtures to one seeded business. `now` is the moment they are relative to.
+ * A browser fixture may prepare the door quote before its offer captures the current version.
+ */
 export async function seedDashboardFixtures(
   db: Database,
   seeded: SeededBusiness,
   now: Date = new Date(),
+  prepareDoors?: (jobId: string) => Promise<void>,
 ): Promise<DashboardFixtures> {
   const { businessId, parties } = seeded;
   const ago = (minutes: number) => new Date(now.getTime() - minutes * MINUTE);
 
-  return withBusiness(db, { businessId }, async (scope) => {
+  const fixtures = await withBusiness(db, { businessId }, async (scope) => {
     const { tx } = scope;
     const record = <T extends EventType>(
       type: T,
@@ -180,41 +185,6 @@ export async function seedDashboardFixtures(
       return jobId;
     };
 
-    /** One offer in a job's chain: made `offeredAgo` minutes ago, with thirty minutes to answer unless said. */
-    const offer = async (
-      jobId: string,
-      contractorPartyId: string,
-      rank: number,
-      timing: { offeredAgo: number; lastsMinutes?: number; response?: OfferResponse },
-    ): Promise<string> => {
-      await priceTestJob({ tx, businessId }, jobId);
-      const offerId = randomUUID();
-      const offeredAt = ago(timing.offeredAgo);
-      const expiresAt = new Date(offeredAt.getTime() + (timing.lastsMinutes ?? 30) * MINUTE);
-      await tx.insert(s.offers).values({
-        id: offerId,
-        businessId,
-        jobId,
-        contractorPartyId,
-        rank,
-        reasons: { skills: ['general'], distanceMiles: rank + 1 },
-        offeredAt,
-        expiresAt,
-      });
-      await record('offer.made', offerId, { jobId, contractorPartyId, rank }, { jobId });
-      if (timing.response) {
-        // A handyman answers inside the window; an offer that timed out is marked when the window shut.
-        const respondedAt =
-          timing.response === 'timed_out' ? expiresAt : new Date(offeredAt.getTime() + 5 * MINUTE);
-        await tx
-          .update(s.offers)
-          .set({ response: timing.response, respondedAt })
-          .where(and(eq(s.offers.businessId, businessId), eq(s.offers.id, offerId)));
-        await record('offer.responded', offerId, { response: timing.response }, { jobId });
-      }
-      return offerId;
-    };
-
     const assign = async (
       jobId: string,
       contractorPartyId: string,
@@ -251,7 +221,6 @@ export async function seedDashboardFixtures(
       photos: 2,
       createdAgo: 50,
     });
-    const openOfferId = await offer(doors, parties.contractor, 1, { offeredAgo: 10 });
 
     const grout = await job({
       title: 'Re-grout the bathroom tiles',
@@ -273,7 +242,10 @@ export async function seedDashboardFixtures(
     await assign(
       grout,
       parties.contractor,
-      await offer(grout, parties.contractor, 1, { offeredAgo: 25 * 60, response: 'accepted' }),
+      await seedOffer(scope, now, grout, parties.contractor, 1, {
+        offeredAgo: 25 * 60,
+        response: 'accepted',
+      }),
       25 * 60 - 5,
     );
 
@@ -290,7 +262,10 @@ export async function seedDashboardFixtures(
       // It went to the desk once, and the desk assigned it by hand: it needs nobody now.
       escalatedAgo: 2 * 24 * 60 + 30,
     });
-    await offer(worktop, otherHandyman, 1, { offeredAgo: 2 * 24 * 60 + 60, response: 'declined' });
+    await seedOffer(scope, now, worktop, otherHandyman, 1, {
+      offeredAgo: 2 * 24 * 60 + 60,
+      response: 'declined',
+    });
     await assign(worktop, parties.contractor, null, 2 * 24 * 60);
 
     const fence = await job({
@@ -311,8 +286,8 @@ export async function seedDashboardFixtures(
       createdAgo: 4 * 60,
       escalatedAgo: 90,
     });
-    await offer(fence, parties.contractor, 1, { offeredAgo: 150, response: 'declined' });
-    await offer(fence, otherHandyman, 2, { offeredAgo: 120, response: 'timed_out' });
+    await seedOffer(scope, now, fence, parties.contractor, 1, { offeredAgo: 150, response: 'declined' });
+    await seedOffer(scope, now, fence, otherHandyman, 2, { offeredAgo: 120, response: 'timed_out' });
     await raiseUnassigned(scope, {
       jobId: fence,
       reason: 'offers_ran_out',
@@ -353,7 +328,7 @@ export async function seedDashboardFixtures(
     await assign(
       shelves,
       otherHandyman,
-      await offer(shelves, otherHandyman, 1, { offeredAgo: 29 * 60, response: 'accepted' }),
+      await seedOffer(scope, now, shelves, otherHandyman, 1, { offeredAgo: 29 * 60, response: 'accepted' }),
       29 * 60 - 5,
     );
 
@@ -368,9 +343,72 @@ export async function seedDashboardFixtures(
       photos: 0,
       createdAgo: 2 * 60,
     });
-    await offer(gutter, parties.contractor, 1, { offeredAgo: 60, response: 'timed_out' });
-    await offer(gutter, otherHandyman, 2, { offeredAgo: 20 });
+    await seedOffer(scope, now, gutter, parties.contractor, 1, { offeredAgo: 60, response: 'timed_out' });
+    await seedOffer(scope, now, gutter, otherHandyman, 2, { offeredAgo: 20 });
 
-    return { otherHandyman, jobs: { doors, grout, worktop, fence, window, shelves, gutter }, openOfferId };
+    return { otherHandyman, jobs: { doors, grout, worktop, fence, window, shelves, gutter } };
   });
+  await prepareDoors?.(fixtures.jobs.doors);
+  const openOfferId = await withBusiness(db, seeded, (scope) =>
+    seedOffer(scope, now, fixtures.jobs.doors, parties.contractor, 1, { offeredAgo: 10 }),
+  );
+  return { ...fixtures, openOfferId };
+}
+
+/** One offer in a job's chain: made `offeredAgo` minutes ago, with thirty minutes to answer unless said. */
+async function seedOffer(
+  scope: BusinessScope,
+  now: Date,
+  jobId: string,
+  contractorPartyId: string,
+  rank: number,
+  timing: { offeredAgo: number; lastsMinutes?: number; response?: OfferResponse },
+): Promise<string> {
+  const { tx, businessId } = scope;
+  const record = <T extends EventType>(
+    type: T,
+    subjectId: string,
+    payload: EventPayload<T>,
+    about: { jobId: string },
+  ) =>
+    appendEvent(scope, {
+      type,
+      subjectId,
+      payload,
+      actor: FIXTURES,
+      idempotencyKey: `fixtures:${type}:${subjectId}`,
+      ...about,
+    });
+  await priceTestJob({ tx, businessId }, jobId);
+  const offerId = randomUUID();
+  const offeredAt = new Date(now.getTime() - timing.offeredAgo * MINUTE);
+  const expiresAt = new Date(offeredAt.getTime() + (timing.lastsMinutes ?? 30) * MINUTE);
+  await tx.insert(s.offers).values({
+    id: offerId,
+    businessId,
+    jobId,
+    contractorPartyId,
+    rank,
+    reasons: { skills: ['general'], distanceMiles: rank + 1 },
+    offeredAt,
+    expiresAt,
+  });
+  const current = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId)!;
+  await record(
+    'offer.made',
+    offerId,
+    { jobId, contractorPartyId, rank, quoteVersionId: current.id },
+    { jobId },
+  );
+  if (timing.response) {
+    // A handyman answers inside the window; an offer that timed out is marked when the window shut.
+    const respondedAt =
+      timing.response === 'timed_out' ? expiresAt : new Date(offeredAt.getTime() + 5 * MINUTE);
+    await tx
+      .update(s.offers)
+      .set({ response: timing.response, respondedAt })
+      .where(and(eq(s.offers.businessId, businessId), eq(s.offers.id, offerId)));
+    await record('offer.responded', offerId, { response: timing.response }, { jobId });
+  }
+  return offerId;
 }

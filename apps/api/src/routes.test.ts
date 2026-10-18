@@ -2914,14 +2914,46 @@ describe('POST /v1/offers/:offerId/respond', () => {
 
   it('offer acceptance requires provenance for a legacy unanswered offer', async () =>
     isolatedRouteFixtures(async () => {
-      const response = await ask(
-        API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId),
-        { as: 'handyman', method: 'POST', body: { response: 'accepted' } },
-      );
+      const offerId = randomUUID();
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [original] = await scope.tx
+          .select()
+          .from(schema.offers)
+          .where(
+            and(
+              eq(schema.offers.businessId, scope.businessId),
+              eq(schema.offers.id, fixtures.first.openOfferId),
+            ),
+          );
+        await respondToOffer(
+          scope,
+          {
+            offerId: original!.id,
+            response: 'declined',
+            by: (await loadPrincipal(scope, seeded.first.parties.contractor))!,
+          },
+          NOW,
+          { match: async () => [] },
+        );
+        await scope.tx.insert(schema.offers).values({ ...original!, id: offerId, rank: 2 });
+        await appendEvent(scope, {
+          type: 'offer.made',
+          subjectId: offerId,
+          jobId: original!.jobId,
+          actor: systemActor('legacy-offer-fixture'),
+          payload: { jobId: original!.jobId, contractorPartyId: original!.contractorPartyId, rank: 2 },
+          idempotencyKey: `legacy-offer:${offerId}`,
+        });
+      });
+      const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offerId), {
+        as: 'handyman',
+        method: 'POST',
+        body: { response: 'accepted' },
+      });
       expect(response.status).toBe(409);
-      expect(
-        (await t.admin('select response from offers where id=$1', [fixtures.first.openOfferId]))[0],
-      ).toEqual({ response: null });
+      expect((await t.admin('select response from offers where id=$1', [offerId]))[0]).toEqual({
+        response: null,
+      });
     }));
 
   it('lets him accept his own offer, and decline another, without touching the fixture offer', async () => {
