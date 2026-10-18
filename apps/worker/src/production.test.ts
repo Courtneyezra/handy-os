@@ -28,6 +28,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
 };
 const config = (businessId: string): ProductionConfig => ({
   databaseUrl: 'postgres://unused.invalid/handy',
+  applicationVersion: 'test',
   hostMarker: 'test',
   businessId,
   businessSlug: 'test',

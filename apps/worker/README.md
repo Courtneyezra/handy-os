@@ -1,0 +1,47 @@
+# @handy-os/worker
+
+The only process that consumes the queue and runs clocks, agents and the durable workflows. The
+queue's consumer is `src/queue.ts`; `src/handlers.ts` is what it runs for each kind of work; the
+desk's queue is `src/desk-queue.ts`; the production process is `src/production.ts`, started under
+the telemetry preload (`node --import ./dist/telemetry.js dist/worker.js`).
+
+## Durable workflows (DBOS Transact)
+
+TECHNICAL-DECISIONS.md decisions 2, 3 and 4, in `src/dbos/`:
+
+| Here                | What it is                                                                                                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.ts`        | `configureDbos`, `launchDbos`, `shutdownDbos`: the `dbos` schema in the existing Postgres through a pool of the worker's own, `applicationVersion` set explicitly, `enablePatching: true` |
+| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer, `recv` always with a timeout                  |
+
+Rules and their proofs (`src/dbos/case-lifecycle.test.ts`, on a private real PostgreSQL):
+
+- A workflow survives a worker restart mid-step: the worker that replaces one that died inside a
+  step resumes at that step, and the move the first worker already made is not made again (WP0
+  done-when).
+- A second start for the same case is refused; a move signalled to a waiting case is applied; a wait
+  nobody answers ends by its timeout.
+
+What stays on `queue.jobs` (decision 3): stateless jobs and clocks. A job that fails its type's max
+attempts (`queueMaxAttempts` in @handy-os/contracts) is dead and on the console's dead-letter list,
+`GET /v1/desk/queue/dead`, proved by `src/queue.test.ts` and `apps/api/src/dead-letters.test.ts`.
+
+Model calls belong inside steps (decision 4); no workflow of this package calls a model yet.
+
+## Telemetry
+
+Every desk turn runs under `withTraceAttributes({ businessId, eventId })` (`src/desk-queue.ts`), so
+each span of a turn carries the business and the inbound event; a model call's span carries its
+token and cache counts (`@handy-os/agents` `models/traced.ts`). Nothing leaves the process until an
+OTLP destination is configured; see [the telemetry guide](../../packages/telemetry/README.md).
+
+## The prompt cache
+
+`startWorker` warms the stable prompts once (`@handy-os/agents` `models/prewarm.ts`, decision 8), off
+the critical path; `HANDY_PREWARM_PROMPTS=0` skips it. A test process never runs it.
+
+## Running the checks
+
+`pnpm test` runs this package's tests on the embedded Postgres, and the durable workflow test on a
+disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts and removes. No
+service, credential or network is needed.

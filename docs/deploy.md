@@ -99,6 +99,26 @@ The property and full-address rules are owned by the desk's [fresh-enquiry proje
 
 A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
 
+## Durable workflows, telemetry and the prompt cache
+
+The worker hosts DBOS Transact as a library (`apps/worker/src/dbos/`): its system tables live in the
+`dbos` schema of the same database, created at the worker's first launch, outside the event rule and
+the guards like `queue.jobs`. Every workflow is recorded with the deploy's version, so a worker that
+replaces another resumes that deploy's in-flight cases: compose passes `HANDY_IMAGE_TAG` as
+`HANDY_APPLICATION_VERSION`, Railway's `RAILWAY_GIT_COMMIT_SHA` stands in there, and the worker
+refuses to start with neither. See [the worker guide](../apps/worker/README.md).
+
+Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload. It does
+nothing until an OTLP destination is configured: `OTEL_EXPORTER_OTLP_ENDPOINT` for every signal, or
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and
+`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` each with its own `_HEADERS` (traces to Railway's receiver,
+logs and metrics to Grafana Cloud or Axiom). A span carries the business, the event and a model
+call's token and cache counts, never a person's words; see
+[the telemetry guide](../packages/telemetry/README.md).
+
+At start the worker warms the prompt cache once, one small call per stable system prompt, so the
+first turn after a deploy reads the hour-long cache. `HANDY_PREWARM_PROMPTS=0` skips it.
+
 Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.
 
 ## Deploy

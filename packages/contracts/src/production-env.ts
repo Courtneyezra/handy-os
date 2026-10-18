@@ -182,6 +182,12 @@ export interface ProductionConfig {
   openRouterApiKey: string;
   geminiApiKey?: string;
   objectStorage: ObjectStorageConfig;
+  /**
+   * The deploy this process is, `HANDY_APPLICATION_VERSION` or Railway's commit sha: the version the
+   * durable workflow runtime records on every workflow it starts (TECHNICAL-DECISIONS.md 4). The
+   * worker refuses to start without one; the API does not need it.
+   */
+  applicationVersion: string | null;
   port: number;
   workerPort: number;
 }
@@ -290,6 +296,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       accessKeyId: value.OBJECT_STORAGE_ACCESS_KEY_ID,
       secretAccessKey: value.OBJECT_STORAGE_SECRET_ACCESS_KEY,
     },
+    applicationVersion: env.HANDY_APPLICATION_VERSION?.trim() || env.RAILWAY_GIT_COMMIT_SHA?.trim() || null,
     port,
     workerPort: staging ? port : workerPort,
   };

@@ -12,6 +12,8 @@ export const GRANT_APP_ROLE = 'GRANT handy_app TO CURRENT_USER';
 
 export interface ProductionHandle {
   db: Database;
+  /** The same pool, for a caller that needs the driver's own handle. */
+  pool: Pool;
   close(): Promise<void>;
 }
 
@@ -25,7 +27,18 @@ export function openDatabase(databaseUrl: string): ProductionHandle {
   // client; with no listener the process would die on the event.
   pool.on('error', (error) => reportFailure({ about: 'database pool' }, error));
   const db = drizzle(pool, { schema: { ...schema, queueJobs } }) as unknown as Database;
-  return { db, close: () => pool.end() };
+  return { db, pool, close: () => pool.end() };
+}
+
+/**
+ * A second, small pool to the same database for the durable workflow runtime's system schema
+ * (TECHNICAL-DECISIONS.md 2): its own, so its listener and its polling never starve the queries of
+ * the worker, and so each is closed on its own at shutdown.
+ */
+export function openSystemPool(databaseUrl: string, max = 5): Pool {
+  const pool = new Pool({ connectionString: databaseUrl, max });
+  pool.on('error', (error) => reportFailure({ about: 'workflow runtime pool' }, error));
+  return pool;
 }
 
 /**

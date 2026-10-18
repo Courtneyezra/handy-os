@@ -5,8 +5,9 @@
  * `BANK_PAYOUT_PROVIDER`; with none named it runs and pays nothing, and Ben records transfers by
  * hand. The model gateway stays off unless the environment sets `COMMS_MODEL_GATEWAY=1`, which
  * this process does not.
+ * The durable workflow runtime starts here; telemetry is preloaded and flushed on shutdown.
  */
-import { createMediaDescriber } from '@handy-os/agents';
+import { createMediaDescriber, modelLayer, prewarmEnabled, prewarmModelCache } from '@handy-os/agents';
 import {
   createResendProvider,
   createTwilioProvider,
@@ -21,9 +22,15 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
+import {
+  loadProductionConfig,
+  ProductionConfigError,
+  reportFailure,
+  type ProductionConfig,
+} from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
-import { openDatabase } from '@handy-os/db/production';
+import { openDatabase, openSystemPool } from '@handy-os/db/production';
+import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
   bankPayoutProviderFromEnv,
   createStripePaymentProvider,
@@ -31,6 +38,8 @@ import {
   s3ObjectStore,
   documentStoreFromObjectStore,
 } from '@handy-os/money';
+import { registerCaseLifecycle } from './dbos/case-lifecycle';
+import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { createHandymanNotifier } from './handyman-notifier';
 import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers } from './handlers';
@@ -140,8 +149,11 @@ export function workerComposition(
 
 export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const config = loadProductionConfig(env);
+  // The durable workflow runtime records the deploy on every workflow (decision 4): never guessed.
+  if (!config.applicationVersion) throw new ProductionConfigError(['HANDY_APPLICATION_VERSION']);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
+  const system = openSystemPool(config.databaseUrl);
   const { providers, bridge, media, files, scoping, handlers } = workerComposition(
     handle.db,
     config,
@@ -154,6 +166,11 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     db: handle.db,
     started: () => started,
   });
+  // DBOS Transact (decisions 2 and 4): the `dbos` schema in the same Postgres, the in-flight cases
+  // of this version resumed before the queue is worked.
+  configureDbos({ pool: system, applicationVersion: config.applicationVersion });
+  registerCaseLifecycle({ db: handle.db });
+  await launchDbos();
   const worker = createWorker({
     db: handle.db,
     handlers,
@@ -174,6 +191,17 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   worker.start();
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
+  // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
+  // fails to warm is reported and the desk runs anyway.
+  if (prewarmEnabled(env))
+    void prewarmModelCache(modelLayer()).then(
+      (outcomes) => {
+        for (const o of outcomes)
+          if (o.error)
+            reportFailure({ about: 'prompt cache pre-warm', prompt: o.name, model: o.model }, o.error);
+      },
+      (error: unknown) => reportFailure({ about: 'prompt cache pre-warm' }, error),
+    );
   const desk = startDeskLoop((draining) =>
     workDeskQueue(
       handle.db,
@@ -208,7 +236,10 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const retentionStopped = retention.stop();
     server.close(() => {
       void Promise.all([worker.stop(), deskStopped, retentionStopped])
+        .then(() => shutdownDbos({ waitMs: 60_000 }))
+        .then(() => system.end())
         .then(() => handle.close())
+        .then(() => shutdownTelemetry())
         .then(() => process.exit(0));
     });
   };

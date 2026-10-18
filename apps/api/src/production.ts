@@ -12,6 +12,7 @@ import {
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
+import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
@@ -141,7 +142,10 @@ export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<vo
   const server = listenHttp(app, config.port);
   const stop = () => {
     server.close(() => {
-      void handle.close().then(() => process.exit(0));
+      void handle
+        .close()
+        .then(() => shutdownTelemetry())
+        .then(() => process.exit(0));
     });
   };
   process.once('SIGTERM', stop);

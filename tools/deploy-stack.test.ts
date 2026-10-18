@@ -260,7 +260,12 @@ describe('production deploy stack', () => {
       HANDY_MIGRATIONS_DIR: '/app/migrations',
     });
     const cmd = runtime.instructions.find((item) => item.op === 'CMD');
-    expect(JSON.parse(cmd?.args ?? 'null')).toEqual(['node', 'dist/api.js']);
+    expect(JSON.parse(cmd?.args ?? 'null')).toEqual([
+      'node',
+      '--import',
+      './dist/telemetry.js',
+      'dist/api.js',
+    ]);
     const copied = copies(runtime);
     expect(copied).toContainEqual({ from: 'build', sources: ['/app/dist'], dest: '/app/dist' });
     expect(copied).toContainEqual({
@@ -354,7 +359,7 @@ describe('production deploy stack', () => {
     expect(compose.services.worker?.restart).toBe('unless-stopped');
     expect(durationMs(compose.services.worker?.stop_grace_period)).toBe(5 * 60_000);
     expect(durationMs(compose.services.api?.stop_grace_period)).toBeUndefined();
-    expect(commandOf(compose.services.worker!)).toBe('node dist/worker.js');
+    expect(commandOf(compose.services.worker!)).toBe('node --import ./dist/telemetry.js dist/worker.js');
     expect(compose.services.api?.depends_on?.bootstrap?.condition).toBe('service_completed_successfully');
     expect(compose.services.worker?.depends_on?.bootstrap?.condition).toBe('service_completed_successfully');
     expect(compose.services.api?.healthcheck?.test).toEqual([
