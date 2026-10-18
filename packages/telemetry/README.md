@@ -17,7 +17,9 @@ A span exported from production carries ids and state: the kind of step, `handy.
 A span's words (a prompt, a reply, a tool's answer) are kept only inside a collector's `withTrace`,
 which the eval runners use and no production process calls. `src/node.test.ts` proves an exported
 turn carries the business, the event and the GenAI counts and never the words; `src/spans.test.ts`
-proves the collector keeps the shape the runners read.
+proves the collector keeps the shape the runners read. Credential-bearing quote and invoice URL
+segments are replaced with `:token` at the exporter boundary, including automatic HTTP spans;
+`src/http.test.ts` proves incoming requests export redacted URLs while ordinary paths stay unchanged.
 
 ## Destinations
 

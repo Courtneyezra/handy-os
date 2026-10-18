@@ -17,7 +17,7 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import { SimpleLogRecordProcessor, type LogRecordExporter } from '@opentelemetry/sdk-logs';
 import { PeriodicExportingMetricReader, type PushMetricExporter } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { SimpleSpanProcessor, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { SimpleSpanProcessor, type SpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import { markTracingInstalled, markTracingUninstalled } from './spans';
 
@@ -74,6 +74,35 @@ export interface Telemetry {
   shutdown(): Promise<void>;
 }
 
+function redactCredentialPath(value: string): string {
+  return value.replace(
+    /((?:\/public\/v1\/quotes|\/q)\/)[^/?#\s]+|((?:\/public\/v1\/invoices)\/)[^/?#\s]+?(?=\.pdf(?:[/?#\s]|$))/g,
+    (_match, quote: string | undefined, invoice: string | undefined) => `${quote ?? invoice}:token`,
+  );
+}
+
+function credentialSafeExporter(exporter: SpanExporter): SpanExporter {
+  return {
+    export: (spans, done) =>
+      exporter.export(
+        spans.map((span) => {
+          const attributes = { ...span.attributes };
+          for (const key of ['url.path', 'url.full', 'http.target', 'http.url']) {
+            const value = attributes[key];
+            if (typeof value === 'string') attributes[key] = redactCredentialPath(value);
+          }
+          return Object.create(span, {
+            name: { value: redactCredentialPath(span.name), enumerable: true },
+            attributes: { value: attributes, enumerable: true },
+          }) as ReadableSpan;
+        }),
+        done,
+      ),
+    shutdown: () => exporter.shutdown(),
+    ...(exporter.forceFlush ? { forceFlush: () => exporter.forceFlush!() } : {}),
+  };
+}
+
 let started: Telemetry | null = null;
 
 /**
@@ -110,9 +139,9 @@ export function startTelemetry(options: TelemetryOptions): Telemetry | null {
     }),
     // An exporter handed in exports each span as it ends, so a test reads it at once; the OTLP one is batched.
     ...(options.exporters?.traces
-      ? { spanProcessors: [new SimpleSpanProcessor(options.exporters.traces)] }
+      ? { spanProcessors: [new SimpleSpanProcessor(credentialSafeExporter(options.exporters.traces))] }
       : traces
-        ? { traceExporter: traces }
+        ? { traceExporter: credentialSafeExporter(traces) }
         : {}),
     ...(logs ? { logRecordProcessors: [new SimpleLogRecordProcessor({ exporter: logs })] } : {}),
     ...(metrics

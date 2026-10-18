@@ -278,5 +278,7 @@ Tests use mocked SDK operations and the SDK's local webhook signature generator.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).
 
-Prompt pre-warm is a production provider call outside the eval guard, off by default.
-Set `HANDY_PREWARM_PROMPTS=1` with `NODE_ENV=production` to opt in; tests and CI never run it.
+The operator explicitly authorized prompt-cache pre-warm as a production deploy call outside
+`beginGuard`; it is not a test or CI call. `beginGuard` remains the spend guard for test and CI
+model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
+`NODE_ENV=production` to opt in; tests and CI never run it.
