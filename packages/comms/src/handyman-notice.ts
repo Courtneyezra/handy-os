@@ -170,6 +170,7 @@ export async function notifyHandyman(
     return {
       message: {
         sender: 'system.handyman_notice' as const,
+        ...(notice.quoteVersionId ? { quoteVersionId: notice.quoteVersionId } : {}),
         approver: systemActor('handyman_notice'),
         toPartyId: notice.contractorPartyId,
         body,

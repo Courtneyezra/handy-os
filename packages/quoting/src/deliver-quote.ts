@@ -109,6 +109,7 @@ export async function deliverApprovedQuote(
       toPartyId: prepared.customerPartyId,
       body,
       jobId: input.jobId,
+      quoteVersionId: input.versionId,
     };
     const first = await sendMessage(
       db,

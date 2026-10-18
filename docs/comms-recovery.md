@@ -137,3 +137,16 @@ For rollback retain the additive column and compatible reader until retention/er
 do not drop retained evidence or restore the old raw held-reason writer. Recovery owns migration
 0042; the additive fencing claim-token migration follows as 0043. Further parallel migrations must
 retain that order when rebased after recovery lands.
+
+Delayed SMS fallback rechecks the original send's event sequence, job scope version,
+quote version (for quote links and approval notices), ownership and consent before
+reserving the attempt and again under the transport locks. A newer relevant input
+or an unprovable quote commitment leaves the failed receipt and existing recovery
+work visible; it does not create a new business action or rerender the message.
+The `turn.recorded` version 3 payload adds optional scope and quote-version IDs.
+There is no migration or configuration addition. Older consequential sends without
+this provenance require review if their WhatsApp later fails. Before rolling back
+to a gate that lacks these checks, drain delayed callback/fallback work or keep the
+guarded gate serving callback routes until those sends have settled. Stopping only
+the worker does not prevent callback-triggered SMS. Keep
+unknown/pending sends and their recovery work for reconciliation, not replay.

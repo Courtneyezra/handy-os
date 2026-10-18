@@ -428,13 +428,15 @@ export const EVENT_REGISTRY = {
   'conversation.job_linked': { subject: 'conversations', version: 1, payload: z.strictObject({ jobId: id }) },
   'turn.recorded': {
     subject: 'turns',
-    version: 2,
+    version: 3,
     payload: z.strictObject({
       conversationId: id,
       direction: z.enum(TURN_DIRECTIONS),
       channel: z.enum(CHANNELS),
       /** The sender-registry row an outbound turn left under (@handy-os/comms). */
       sender: z.string().min(1).optional(),
+      scopeVersion: z.number().int().nonnegative().optional(),
+      quoteVersionId: id.optional(),
       datePicker: z.boolean().optional(),
       postCallFollowup: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
