@@ -99,3 +99,21 @@ it('with the recorded bank the run pays the approved payout and schedules next w
     WEEKLY_RUN_DEDUPE('2026-10-23'),
   );
 });
+
+it('schedules today before Friday run time and next week at or after it', async () => {
+  const business = seeded.first;
+  const before = await scheduleWeeklyPayoutRun(t.db, business, new Date('2026-12-11T06:00:00Z'));
+  expect(before).toEqual({ weekEndingOn: '2026-12-11', enqueued: true });
+  const today = (await queued(business.businessId)).find(
+    (row) => row.dedupe_key === WEEKLY_RUN_DEDUPE('2026-12-11'),
+  )!;
+  expect(today.run_at.startsWith('2026-12-11 07:00')).toBe(true);
+  expect(await scheduleWeeklyPayoutRun(t.db, business, new Date('2026-12-11T07:00:00Z'))).toEqual({
+    weekEndingOn: '2026-12-18',
+    enqueued: true,
+  });
+  expect(await scheduleWeeklyPayoutRun(t.db, business, new Date('2026-12-11T08:00:00Z'))).toEqual({
+    weekEndingOn: '2026-12-18',
+    enqueued: false,
+  });
+});

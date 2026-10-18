@@ -17,6 +17,7 @@ import { loadPrincipal } from '@handy-os/identity';
 import {
   deskJobMoney,
   deskPayouts,
+  deskPayoutRuns,
   jobPay,
   jobPays,
   recordManualFromDesk,
@@ -46,6 +47,11 @@ it('batches accumulated work without read locks and retains mutation locks and p
   const by = systemActor('test');
   const now = new Date('2026-10-09T12:00:00Z');
   const { first, second } = await seedTestBusinesses(db);
+  await withBusiness(db, first, async (scope) => {
+    expect((await deskPayoutRuns(scope, new Date('2026-10-16T06:00:00Z'))).nextRunOn).toBe('2026-10-16');
+    expect((await deskPayoutRuns(scope, new Date('2026-10-16T07:00:00Z'))).nextRunOn).toBe('2026-10-23');
+    expect((await deskPayoutRuns(scope, new Date('2026-10-16T08:00:00Z'))).nextRunOn).toBe('2026-10-23');
+  });
   const fixture = await seedQuoteFixture(db, first, { handyman: first.parties.contractor });
   const locks = async (scope: BusinessScope) => {
     const rows = await scope.tx.execute(sql`

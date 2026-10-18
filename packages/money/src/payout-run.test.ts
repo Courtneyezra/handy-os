@@ -460,11 +460,13 @@ describe('the deduction statement', () => {
 });
 
 describe('the schedule', () => {
-  it('names the next run day after today and the hour it goes', () => {
-    expect(nextRunOn('2026-10-16', 5)).toBe('2026-10-23');
-    expect(nextRunOn('2026-10-15', 5)).toBe('2026-10-16');
-    expect(nextRunOn('2026-10-16', 1)).toBe('2026-10-19');
-    expect(() => nextRunOn('2026-10-16', 7)).toThrow(RangeError);
+  it('selects the next Friday run still ahead of the current time', () => {
+    expect(nextRunOn(new Date('2026-10-16T06:00:00Z'))).toBe('2026-10-16');
+    expect(nextRunOn(new Date('2026-10-16T07:00:00Z'))).toBe('2026-10-23');
+    expect(nextRunOn(new Date('2026-10-16T08:00:00Z'))).toBe('2026-10-23');
+    expect(nextRunOn(new Date('2026-10-15T23:30:00Z'))).toBe('2026-10-16');
+    expect(nextRunOn(new Date('2026-10-23T06:59:59Z'))).toBe('2026-10-23');
+    expect(nextRunOn(new Date('2026-10-23T07:00:00Z'))).toBe('2026-10-30');
     expect(runAt('2026-10-23').toISOString()).toBe('2026-10-23T07:00:00.000Z');
   });
 });

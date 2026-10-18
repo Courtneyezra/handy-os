@@ -101,7 +101,10 @@ the accepted lines, so a labour figure never carries materials inside it. Proved
 `payout-lines.test.ts`.
 
 **The weekly run** (PRD requirement 25) pays every approved payout through the bank behind the one
-`sendPayout` seam, once a week on the business's run day (`payout.run_weekday`, Friday unless set).
+`sendPayout` seam, every Friday at 07:00 UTC (`PAYOUT_RUN_WEEKDAY`). Startup and the desk include
+today's run while its scheduled time is still ahead; completed runs schedule the following week.
+Proved by `apps/worker/src/payout-run.test.ts`, `apps/api/src/job-money.test.ts`, and
+`payout-run.test.ts` ("the schedule").
 It pays only what Ben approved, for the payout's own net figure, to the counterparty the bank holds
 for him. Each confirmed transfer is posted by `markPayoutPaid` from his payable to `bank`, and the
 run then reconciles: for each transfer the bank made, the ledger must hold one payment of the same

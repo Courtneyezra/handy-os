@@ -12,7 +12,6 @@ import {
   PAYOUT_RUN_ACTOR,
   nextRunOn,
   runAt,
-  runWeekday,
   runWeeklyPayouts,
   ukDate,
   type PayoutProvider,
@@ -21,18 +20,13 @@ import {
 
 export const WEEKLY_RUN_DEDUPE = (weekEndingOn: string) => `payout.weekly_run:${weekEndingOn}`;
 
-/**
- * Make sure a run is on the clock. Called at worker start and after every run: the next run day
- * after today, under a dedupe key that is the day itself, so two workers starting together enqueue
- * one job between them.
- */
 export async function scheduleWeeklyPayoutRun(
   db: Database,
   business: { businessId: string },
   now: Date,
 ): Promise<{ weekEndingOn: string; enqueued: boolean }> {
   return withBusiness(db, business, async (scope) => {
-    const weekEndingOn = nextRunOn(ukDate(now), await runWeekday(scope));
+    const weekEndingOn = nextRunOn(now);
     const { enqueued } = await enqueueJob(
       scope,
       {

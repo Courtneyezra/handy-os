@@ -36,7 +36,6 @@ import {
   previewPayout,
   recordCisVerification,
   renderDocument,
-  runWeekday,
   setPayoutRecipient,
   signOffJob,
   PayoutNotDueError,
@@ -518,7 +517,7 @@ export async function deskPayoutRuns(scope: BusinessScope, now: Date): Promise<D
       sentPence: run.sentPence,
       postedPence: run.postedPence,
     })),
-    nextRunOn: nextRunOn(ukDate(now), await runWeekday(scope)),
+    nextRunOn: nextRunOn(now),
     waiting: await waitingPayouts(scope),
   };
 }

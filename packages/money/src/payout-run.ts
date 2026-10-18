@@ -9,7 +9,6 @@ import { issueCisStatements, type IssuedStatements } from './cis-statements';
 import { addDays, isoDate, ukDate } from './dates';
 import { payoutRecipientFor } from './payout-recipients';
 import { markPayoutFailed, markPayoutPaid, markPayoutSending } from './payouts';
-import { readMoneySetting } from './settings';
 
 const { ledgerPostings, payoutRuns, payouts } = schema;
 
@@ -32,8 +31,7 @@ const { ledgerPostings, payoutRuns, payouts } = schema;
  */
 export const PAYOUT_RUN_ACTOR = systemActor('payout_run');
 
-/** Friday, unless the business sets `payout.run_weekday`. */
-export const DEFAULT_RUN_WEEKDAY = 5;
+export const PAYOUT_RUN_WEEKDAY = 5;
 /** The run goes at seven in the morning UTC: six or seven in the UK. */
 export const RUN_HOUR_UTC = 7;
 
@@ -432,22 +430,16 @@ async function finishedReport(
 
 const weekdayOf = (date: string): number => new Date(`${isoDate(date)}T00:00:00Z`).getUTCDay();
 
-/** The first run day strictly after `today`: next week's run, once today's has gone. */
-export function nextRunOn(today: string, weekday: number = DEFAULT_RUN_WEEKDAY): string {
-  if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new RangeError('a weekday is 0 to 6');
-  let date = addDays(isoDate(today), 1);
-  while (weekdayOf(date) !== weekday) date = addDays(date, 1);
+export function nextRunOn(now: Date): string {
+  let date = ukDate(now);
+  while (weekdayOf(date) !== PAYOUT_RUN_WEEKDAY || runAt(date).getTime() <= now.getTime())
+    date = addDays(date, 1);
   return date;
 }
 
 /** When a run named for a day goes: seven in the morning UTC on that day. */
 export const runAt = (weekEndingOn: string): Date =>
   new Date(`${isoDate(weekEndingOn)}T0${RUN_HOUR_UTC}:00:00Z`);
-
-/** The business's run day, from its settings; Friday unless set. */
-export async function runWeekday(scope: BusinessScope): Promise<number> {
-  return (await readMoneySetting(scope, 'payout.run_weekday')) ?? DEFAULT_RUN_WEEKDAY;
-}
 
 export type PayoutRunRecord = typeof payoutRuns.$inferSelect;
 

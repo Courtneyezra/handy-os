@@ -292,8 +292,6 @@ export const MONEY_SETTINGS = {
   'vat.flat_rate_bps': BasisPoints,
   /** The business's employer reference with HMRC as a scheme contractor; printed on every monthly statement. */
   'cis.employer_reference': z.string().min(1),
-  /** The day of the week the payout run goes, 0 Sunday to 6 Saturday. Unset means Friday. */
-  'payout.run_weekday': z.number().int().min(0).max(6),
   /**
    * The approved WhatsApp template for the balance invoice, with its variables. Unset until the
    * captain submits that template. Outside the 24-hour window the invoice goes as this template.
