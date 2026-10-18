@@ -44,6 +44,10 @@ The [real writer regressions](../../apps/worker/src/quote-draft.test.ts) exercis
 replacement, withdrawal, version history and late results; [price-writer checks](src/price-writer.test.ts)
 cover approved history and retry receipts.
 
+`scopeReviewLineTitles` reads only titles from the named job/quote's current scope versions for the
+desk's quantity comparison. Pending input still fences actions; this review evidence reader does not
+hide the work being reviewed or return prices to a model.
+
 This change adds optional fields to the existing case JSON and no schema migration or feature flag.
 Deploy it with the related queue fencing/recovery changes only after their migrations and worker
 drain requirements are met. A rollback must drain workers first; the additional JSON fields and

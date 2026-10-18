@@ -146,6 +146,39 @@ export interface JobQuote {
   held: QuoteVersionView | null;
 }
 
+/** Scope-review evidence only: pending inbound fences actions, but must not hide what was quoted. */
+export async function scopeReviewLineTitles(
+  scope: BusinessScope,
+  jobId: string,
+  quoteId: string,
+): Promise<string[]> {
+  const rows = await scope.tx
+    .selectDistinct({ title: quoteLines.description })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        eq(quotes.id, quoteId),
+        eq(quoteVersions.scopeVersion, jobs.scopeVersion),
+        inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
+      ),
+    );
+  return rows.map((row) => row.title);
+}
+
 /** A job's quote as it stands. Null when the job has none. */
 export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
   const [job] = await scope.tx

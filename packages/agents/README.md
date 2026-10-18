@@ -91,8 +91,14 @@ They are sourced before lane selection. Post-draft scope amendments become revie
 [quote writer contract](../quoting/README.md#the-rules) owns version invalidation and pending-only
 review semantics. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
 paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
-use scripted readings; semantic extraction can still miss an ask or an amendment without a recognized
-cue. Service/Diary query capabilities and cross-case preference transfer are not added here.
+use scripted readings. Recognized full-source amendment evidence triggers review even when the router
+omits its hint; uncertainty is read from the full source rather than the model's excerpt. A quantity
+contrast can also match the old quantity and noun phrase on a current quoted line. The worker supplies
+only those line titles for comparison, without exposing a quote-reading model tool.
+The [real-service regressions](../../tools/v1/scope-review-currentness.test.ts) cover omitted hints,
+lossy excerpts, owner disposition and signed payment retries. Semantic extraction can still miss an
+ask or an amendment without a recognized cue or matching quoted quantity contrast. Service/Diary
+query capabilities and cross-case preference transfer are not added here.
 
 ## No model is called by a check
 

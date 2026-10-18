@@ -318,6 +318,8 @@ export interface DeskDeps extends CaseFileDeps {
     turn: Turn,
     review?: { pendingOnly: boolean; item: HeldItem | null },
   ) => Promise<void>;
+  /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
+  scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
@@ -989,8 +991,13 @@ export class Desk implements DeskLike {
     const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
     const controlled = controlOn(file);
     const optedOut = optOutItem(file);
+    const sourceScopeEvidence = async () =>
+      restrictedScopeReview(turn.body) ??
+      (file.job.quoteRef && this.deps.scopeReviewLineTitles
+        ? restrictedScopeReview(turn.body, await this.deps.scopeReviewLineTitles(file))
+        : null);
     if (optOut || controlled || optedOut) {
-      const evidence = restrictedScopeReview(turn.body);
+      const evidence = await sourceScopeEvidence();
       if (evidence) await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
     }
     if (optOut) {
@@ -1151,12 +1158,14 @@ export class Desk implements DeskLike {
     keepRoute(file, turn, route, this.fileDeps());
     if (route.companyName?.trim() && party.companyName !== route.companyName.trim())
       party.companyName = route.companyName.trim();
+    const scopeEvidence = file.job.quoteRef ? await sourceScopeEvidence() : null;
     const amendmentItem =
-      file.job.quoteRef && route.scopeAmendment
+      file.job.quoteRef && (scopeEvidence || route.scopeAmendment)
         ? await reviewAmendment(
-            /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(
-              route.scopeAmendment.words,
-            ),
+            scopeEvidence
+              ? scopeEvidence !== 'explicit'
+              : /\b(?:may|might|maybe|perhaps|possibly|unsure|uncertain|not\s+sure)\b|\?/i.test(turn.body),
+            scopeEvidence === 'clarify',
           )
         : null;
     if (file.scopeReviewTurnId === turn.id) {

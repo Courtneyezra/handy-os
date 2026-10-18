@@ -77,7 +77,36 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
   });
 }
 
-export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 'clarify' | null {
+/** Compare only a sourced quantity contrast with the same quantity/noun phrase on a quoted line. */
+function quotedQuantityChanged(text: string, lineTitles: readonly string[]): boolean {
+  const numbers = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const quantity = `(?:[0-9]+|${numbers.join('|')})`;
+  const normalized = (value: string) => {
+    const word = numbers.indexOf(value.toLowerCase());
+    return word < 0 ? Number(value) : word;
+  };
+  const contrast = new RegExp(
+    `\\b(${quantity})\\s+([a-z]+(?:[ -][a-z]+)*?),\\s*not\\s+(${quantity})\\b`,
+    'gi',
+  );
+  for (const match of text.matchAll(contrast)) {
+    if (normalized(match[1]!) === normalized(match[3]!)) continue;
+    const subject = match[2]!.replace(/[ -]+/g, '[ -]+');
+    const quoted = new RegExp(`\\b(${quantity})\\s+${subject}\\b`, 'gi');
+    if (
+      lineTitles.some((title) =>
+        [...title.matchAll(quoted)].some((old) => normalized(old[1]!) === normalized(match[3]!)),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
+export function restrictedScopeReview(
+  text: string,
+  quotedLineTitles: readonly string[] = [],
+): 'explicit' | 'uncertain' | 'clarify' | null {
   const scopeEvidence =
     /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface|measurements?)\b/i;
   const statements = text.split(/[.?!;\n]+/).flatMap((statement) => {
@@ -149,6 +178,7 @@ export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 
     )
       return 'uncertain';
     const informational = /^(?:does|do|is|are|can|could|would|will|what|when|where|how)\b/i.test(part);
+    if (quotedQuantityChanged(part, quotedLineTitles)) return 'uncertain';
     if (!informational && /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part) && scopeEvidence.test(part))
       return 'uncertain';
     if (

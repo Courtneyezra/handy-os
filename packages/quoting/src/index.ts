@@ -179,6 +179,7 @@ export {
   loadCurrentQuoteVersions,
   loadQuoteForJob,
   loadQuoteVersion,
+  scopeReviewLineTitles,
   onSiteMinutes,
   type DraftedQuote,
   type JobQuote,

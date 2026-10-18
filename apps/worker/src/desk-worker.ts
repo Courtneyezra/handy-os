@@ -15,7 +15,7 @@ import {
   type CustomerMediaDeps,
 } from '@handy-os/comms';
 import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type EnquiryLocation } from '@handy-os/desk';
-import { reviewQuoteScope } from '@handy-os/quoting';
+import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
@@ -77,6 +77,13 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,
+    scopeReviewLineTitles: (file) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        return stored?.jobId && file.job.quoteRef
+          ? scopeReviewLineTitles(scope, stored.jobId, file.job.quoteRef)
+          : [];
+      }),
     reviewCustomerMedia: true,
     reviewScopeChange: (file, turn, review) =>
       withBusiness(db, context, async (scope) => {

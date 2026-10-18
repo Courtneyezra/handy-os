@@ -240,6 +240,53 @@ const polarityCases = [
 ];
 const cases = [
   {
+    mode: 'blocked',
+    words: 'Please withdraw all the work',
+    variant: 'missing amendment hint',
+    automated: true,
+    scopeHint: null,
+    advancesScope: true,
+  },
+  {
+    mode: 'blocked',
+    words: 'Please remove all the work and replace it with tap repair.',
+    variant: 'missing amendment hint',
+    automated: true,
+    scopeHint: undefined,
+    advancesScope: true,
+  },
+  {
+    mode: 'blocked',
+    words: 'Actually four shelves, not three.',
+    variant: 'missing amendment hint',
+    automated: true,
+    scopeHint: null,
+    advancesScope: false,
+  },
+  ...['blocked', 'released'].map((mode) => ({
+    mode,
+    words: 'I may have given the wrong measurements.',
+    variant: 'lossy amendment excerpt',
+    automated: true,
+    scopeHint: 'wrong measurements',
+    advancesScope: false,
+  })),
+  ...[
+    'Does my quote include materials?',
+    'Actually, the quote needs no changes.',
+    'Does the quote include four shelves?',
+    'Actually four chairs, not three.',
+    'Actually three shelves, not three.',
+    'Actually four shelves, not two.',
+  ].map((words) => ({
+    mode: 'question',
+    words,
+    variant: 'missing amendment hint control',
+    automated: true,
+    scopeHint: null,
+    advancesScope: false,
+  })),
+  {
     mode: 'released',
     words: 'I may have given the wrong measurements.',
     variant: 'routed mixed',
@@ -460,8 +507,14 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   );
   if (correction.outcome !== 'recorded') throw new Error(correction.outcome);
   const models = vi.fn(() => {
-    if (automated)
-      return routerReading({ intent: 'after_quote', proposedStage: 'quoted', scopeAmendment: { words } });
+    if (automated) {
+      const hint = 'scopeHint' in entry ? entry.scopeHint : words;
+      return routerReading({
+        intent: 'after_quote',
+        proposedStage: 'quoted',
+        ...(hint === undefined ? {} : { scopeAmendment: hint === null ? null : { words: hint } }),
+      });
+    }
     throw new Error('human control must not call models');
   });
   await workDeskQueue(t.db, business, {
@@ -486,6 +539,15 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
       ]),
     ).toEqual(beforeScope);
   const item = stored.file.held.find((item) => item.reason.startsWith('scope_changed:'));
+  if ('advancesScope' in entry) {
+    expect(
+      await t.admin('select scope_version from jobs where business_id=$1 and id=$2', [
+        business.businessId,
+        quoted.jobId,
+      ]),
+    ).toEqual([{ scope_version: Number(beforeScope[0]!.scope_version) + (entry.advancesScope ? 1 : 0) }]);
+    if (mode !== 'question') expect(item?.asked).toBe(words);
+  }
   if (followupWords) {
     const followup = await receiveMessage(
       t.db,
