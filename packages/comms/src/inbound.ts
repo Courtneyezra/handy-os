@@ -60,6 +60,7 @@ import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
+import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
@@ -346,32 +347,6 @@ const header = (email: ReceivedEmail, name: string): string | null => {
   return null;
 };
 
-/** `Karen Doyle <karen@example.invalid>` as its name and its address. */
-export function parseMailbox(raw: string): { name: string | null; address: string | null } {
-  const angled = /^\s*"?([^"<]*?)"?\s*<([^<>]+)>\s*$/.exec(raw);
-  const address = parseEmail(angled ? angled[2] : raw);
-  const name = angled?.[1]?.trim() || null;
-  return { name: name && !name.includes('=?') ? name : null, address };
-}
-
-const AUTOMATED_SENDER = /^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster)$/i;
-const IGNORED_PRECEDENCE = new Set(['bulk', 'list', 'junk']);
-
-/**
- * Why a received email must not become a customer's turn, or null when it may. The reason is a fixed
- * label, never a value from the email. Ported from handyservices-app `resend-inbound.ts`.
- */
-export function ignoredReason(email: ReceivedEmail): string | null {
-  const autoSubmitted = (header(email, 'auto-submitted') ?? '').split(';')[0]!.trim().toLowerCase();
-  if (autoSubmitted && autoSubmitted !== 'no') return 'auto_submitted';
-  const precedence = (header(email, 'precedence') ?? '').trim().toLowerCase();
-  if (IGNORED_PRECEDENCE.has(precedence)) return `precedence_${precedence}`;
-  const { address } = parseMailbox(header(email, 'from') ?? email.from);
-  if (!address) return null;
-  const local = address.split('@')[0]!.split('+')[0]!;
-  return AUTOMATED_SENDER.test(local) ? 'automated_sender' : null;
-}
-
 /** An email's words: its text part, or its HTML with the markup taken off. */
 function emailText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
@@ -498,6 +473,9 @@ export interface FormEnquiry {
   /** The job, in the customer's words. */
   message: string;
   postcode?: string | null;
+  /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
+  honeypot?: string | null;
+  elapsedMs?: number | null;
 }
 
 /**
@@ -513,6 +491,9 @@ export async function receiveForm(
   deps: InboundDeps = {},
 ): Promise<InboundOutcome> {
   const at = clock(deps);
+  // A bot's form never becomes a turn, and the route answers it as it answers a person's (prefilter.ts).
+  const bot = formBotReason(form);
+  if (bot) return { outcome: 'ignored', reason: `form_bot_${bot}` };
   const phone = form.phone?.trim() ? parsePhone(form.phone) : null;
   if (form.phone?.trim() && !phone) return { outcome: 'refused', reason: 'unparseable_phone' };
   const email = form.email?.trim() ? parseEmail(form.email) : null;

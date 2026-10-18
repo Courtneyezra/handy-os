@@ -5,6 +5,9 @@
  *
  * A missing postcode or an empty description is said in plain words, and what she typed stays.
  * The success view does not read her number back.
+ *
+ * One field is hidden from people and left empty: a bot that fills in every field fills it in, and
+ * the form route drops the submission without saying so (the router's pre-filter, WP1).
  */
 import type { FormEnquiryRequest } from '@handy-os/contracts';
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
@@ -28,6 +31,7 @@ const FIELD = {
 
 export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPageProps) {
   const submissionId = useRef(globalThis.crypto.randomUUID());
+  const honeypot = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -77,6 +81,7 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(phone.trim() ? { phone: phone.trim() } : {}),
       ...(email.trim() ? { email: email.trim() } : {}),
+      ...(honeypot.current?.value.trim() ? { honeypot: honeypot.current.value.trim() } : {}),
     };
     send.mutate(request);
   }
@@ -159,6 +164,16 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
                   onChange={(event) => setMessage(event.target.value)}
                 />
               </Field>
+              <input
+                ref={honeypot}
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                defaultValue=""
+                style={{ position: 'absolute', left: '-10000px', width: '1px', height: '1px', opacity: 0 }}
+              />
               {problems.length > 0 && (
                 <div role="alert" className="hs-alert">
                   {problems.map((line) => (

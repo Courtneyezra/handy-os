@@ -1,0 +1,142 @@
+/**
+ * The case router's model reading (WP1; TECHNICAL-DECISIONS.md 6 and 7): Haiku 5.5 at low effort,
+ * through the model layer, with the GA structured output `{intent, case_id, urgency, confidence,
+ * entities}` over the closed taxonomy in @handy-os/contracts. The reading classifies one inbound
+ * message and names the open case it belongs to; it never writes to anyone and never sees a tool.
+ *
+ * The confidence is the model's own, clamped to 0..1 in code: the GA grammar carries no numeric
+ * bounds (decision 7), so a bound in the schema would only turn a reading of 1.2 into a failed one.
+ */
+import { ROUTER_INTENTS, URGENCY_LEVELS, type ContactKind, type RouterIntent } from '@handy-os/contracts';
+import type { ModelCallRecord } from '@handy-os/desk';
+import { z } from 'zod';
+import { ROUTER_MODEL, type ModelClient } from '../../models/clients';
+
+export const caseReadingSchema = z.object({
+  intent: z.enum(ROUTER_INTENTS),
+  /** One of the open cases offered, by its reference; null for a new case or no case. */
+  case_id: z.string().nullable(),
+  urgency: z.enum(URGENCY_LEVELS),
+  /** How sure the reading is of its intent and case, 0 to 1. */
+  confidence: z.number(),
+  /** What the message names, in the sender's own words; null where it names none. */
+  entities: z.object({
+    job: z.string().nullable(),
+    location: z.string().nullable(),
+    when: z.string().nullable(),
+  }),
+});
+export type CaseReading = z.infer<typeof caseReadingSchema>;
+
+/** One of the sender's open cases, as the router is shown it: a reference and a few words, never a customer's own. */
+export interface OpenCase {
+  /** The case's reference, which the reading names back (`case:<id>`). */
+  ref: string;
+  /** What the case is about, in the business's words: the job type, or "enquiry". */
+  label: string;
+  /** Where the case is: enquiry, quoted, booked, in progress, done. */
+  stage: string;
+  /** The last message on it, either way; null when unknown. */
+  lastActivityAt: Date | null;
+}
+
+/** One inbound message, as the router reads it. */
+export interface CaseRouterInput {
+  channel: 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
+  text: string;
+  mediaCount: number;
+  contact: { known: boolean; kind: ContactKind };
+  openCases: readonly OpenCase[];
+  /** When the message arrived; the clock for recency. */
+  at: Date;
+}
+
+const INTENT_LINES: Record<RouterIntent, string> = {
+  new_enquiry:
+    'asks about new work: describes a job, asks for a quote or a price, or asks whether we do something',
+  quote_followup:
+    'about a quote already sent: a line on it, the price, whether it is still valid, accepting it',
+  booked_job:
+    'about a visit already booked: the time, moving the date, the handyman running late or not here yet',
+  post_job: 'after a finished job: an invoice, a receipt, a thank-you, or a question about the work we did',
+  complaint:
+    'unhappy with us or our work: a no-show, mess, damage, rudeness, work that failed, or wanting money back',
+  handyman_ops: "a handyman's own business with us: addresses, running late, a job done, the app",
+  recruitment: 'someone looking for work with us: a tradesperson or handyman asking about subcontract work',
+  supplier_or_spam:
+    'a supplier, a sales pitch, marketing, a delivery or system notice, anything not a customer',
+  unclear: 'nothing to go on: a greeting, a single word, a question mark',
+};
+
+const SYSTEM = [
+  'You route one inbound message for a small handyman business. You classify it and name the case it belongs to; you never reply and never see a tool.',
+  'intent, exactly one of:',
+  ...ROUTER_INTENTS.map((i) => `- ${i}: ${INTENT_LINES[i]}`),
+  'Damage or a fault the customer wants fixed is a new_enquiry, not a complaint, unless they say it is our own work that failed or our handyman caused it. A refund demand is a complaint.',
+  'urgency: none for ordinary work, even when they say asap or want it soon; urgent when they cannot use their home safely until it is fixed (locked out, no heating or hot water, a leak they cannot isolate, a door or window that will not lock); emergency when there is water pouring or flooding, a smell of gas, smoke, sparking, or something about to fall.',
+  'case_id: when the sender has open cases, the one this message is about, by its reference exactly as listed. With one open case and a message that carries on with it, that case. A new job from a known sender is null. When it could be more than one and the words do not say which, null with a low confidence.',
+  'confidence: 0 to 1, how sure you are of the intent and the case together. Below 0.5 when the message gives almost nothing to go on.',
+  'entities: the job, the location and any time they name, in their own words, each null when they name none.',
+  'Reply with the JSON object only.',
+].join('\n');
+/** The stable prompt, for the cache pre-warm at deploy (`../../models/prewarm.ts`). */
+export const CASE_ROUTER_SYSTEM = SYSTEM;
+
+const ago = (from: Date | null, at: Date): string => {
+  if (!from) return 'unknown';
+  const hours = Math.max(0, Math.round((at.getTime() - from.getTime()) / 3_600_000));
+  return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
+};
+
+/** What the model is shown: the channel, who the sender is to us, their open cases and the message. */
+export function caseRouterUser(input: CaseRouterInput): string {
+  const cases = input.openCases.length
+    ? input.openCases.map(
+        (c) => `- ${c.ref}: ${c.label}, ${c.stage}, last message ${ago(c.lastActivityAt, input.at)}`,
+      )
+    : ['- none'];
+  return [
+    `Channel: ${input.channel}.`,
+    `Sender: ${input.contact.known ? 'known to the business' : 'not known to the business'}.`,
+    'Open cases:',
+    ...cases,
+    input.mediaCount ? `The message carries ${input.mediaCount} photo or video attachment(s).` : '',
+    'Message:',
+    input.text.trim() || '[no words]',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export interface ReadResult {
+  reading: CaseReading | null;
+  call: ModelCallRecord;
+  error: string | null;
+}
+
+/** The model's reading of one message. A failed reading is null with the error; the caller treats it as no confidence. */
+export async function readCase(input: CaseRouterInput, client: ModelClient): Promise<ReadResult> {
+  const res = await client.structured({
+    role: 'router',
+    model: ROUTER_MODEL,
+    effort: 'low',
+    system: SYSTEM,
+    user: caseRouterUser(input),
+    schema: caseReadingSchema,
+    maxTokens: 400,
+  });
+  const reading = res.output
+    ? {
+        ...res.output,
+        confidence: Math.min(
+          1,
+          Math.max(0, Number.isFinite(res.output.confidence) ? res.output.confidence : 0),
+        ),
+      }
+    : null;
+  return {
+    reading,
+    call: res.record,
+    error: reading ? null : (res.error ?? (res.refused ? 'the model declined the request' : 'no reading')),
+  };
+}

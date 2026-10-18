@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
+    "@handy-os/comms": "workspace:*",
     "@handy-os/contracts": "workspace:*",
     "@handy-os/desk": "workspace:*",
     "@handy-os/quoting": "workspace:*",

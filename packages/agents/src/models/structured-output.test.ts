@@ -15,7 +15,7 @@ import {
   createFixtureSkuLookup,
 } from '@handy-os/quoting/testing';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import { routerOutputSchema } from '../router';
+import { caseReadingSchema, routerOutputSchema } from '../router';
 import { specialistOutputSchema, kbPickSchema } from '../scoping-specialist';
 import { intakeOutputSchema } from '../quoting-specialist';
 import { composerOutputSchema } from '../composer';
@@ -42,6 +42,7 @@ function assertGaContract(value: unknown): void {
 
 const outputs: Record<string, z.ZodType> = {
   router: routerOutputSchema,
+  caseRouter: caseReadingSchema,
   scoping: specialistOutputSchema,
   knowledge: kbPickSchema,
   intake: intakeOutputSchema,

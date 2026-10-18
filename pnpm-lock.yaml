@@ -444,6 +444,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^0.135.0
         version: 0.135.0(zod@4.6.5)
+      '@handy-os/comms':
+        specifier: workspace:*
+        version: link:../comms
       '@handy-os/contracts':
         specifier: workspace:*
         version: link:../contracts

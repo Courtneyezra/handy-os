@@ -1,5 +1,6 @@
 /**
- * The router, by net: the lane router the desk runs on a turn of a chosen conversation (`./read.ts`,
+ * The routers: the case router that puts an inbound message on a case and says what goes to Ben
+ * first (`./case`), and, by net, the lane router the desk runs on a turn of a chosen conversation (`./read.ts`,
  * each safety net in `./nets`), and its stored record (`./store.ts`).
  */
 export { route } from './read';
@@ -47,3 +48,24 @@ export {
 export { openBookingOf } from './nets/r8-open-booking';
 export { jobLaneInHand, THE_JOB_IN_HAND } from './nets/r12-job-in-hand';
 export { isSalesMessageTurn, isSalesRoute, keepRoute, onlySalesMessages, quotingOnlyRoute } from './store';
+export {
+  attachCase,
+  CASE_ROUTER_SYSTEM,
+  caseBelts,
+  caseReadingSchema,
+  caseRouterUser,
+  escalationsOf,
+  higherUrgency,
+  readCase,
+  RECENCY_WINDOW_MS,
+  routeCase,
+  type AttachInput,
+  type Attached,
+  type CaseBelts,
+  type CaseReading,
+  type CaseRoute,
+  type CaseRouterInput,
+  type CaseRouterOptions,
+  type EscalationInput,
+  type OpenCase,
+} from './case';

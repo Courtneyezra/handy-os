@@ -1,0 +1,181 @@
+/**
+ * The case router (WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 3): one inbound message
+ * in, the case it belongs to and what happens before any reply out. It runs before the desk, which
+ * then runs the lane router (`../read.ts`) on the conversation this one chose.
+ *
+ *   1. pre-filter   a known handyman, supplier or staff number, or a system SMS, never reaches the
+ *                   model (@handy-os/comms `prefilter`)
+ *   2. read         Haiku 5.5 names the intent, the case, the urgency, its confidence and the
+ *                   entities (`./reading.ts`)
+ *   3. belts        a complaint, safety or legal content and an urgent job are read in code too, and
+ *                   only ever raise the reading (`./belts.ts`)
+ *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
+ *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
+ *                   any reply beyond an acknowledgement (`./escalate.ts`)
+ *
+ * A reading that fails is a reading with no confidence: the message goes to Ben, never to an
+ * ordinary reply on a guess. The rules each cite their proof in the package README.
+ */
+import { prefilter, type Prefiltered } from '@handy-os/comms';
+import {
+  DEFAULT_ROUTER_LOW_CONFIDENCE,
+  type CaseAttachment,
+  type RouterEscalation,
+  type RouterIntent,
+  type UrgencyLevel,
+} from '@handy-os/contracts';
+import type { ModelCallRecord } from '@handy-os/desk';
+import { span, tracing } from '@handy-os/telemetry';
+import type { ModelClient } from '../../models/clients';
+import { attachCase } from './attach';
+import { caseBelts, higherUrgency, type CaseBelts } from './belts';
+import { escalationsOf } from './escalate';
+import { readCase, type CaseReading, type CaseRouterInput } from './reading';
+
+export { attachCase, RECENCY_WINDOW_MS, type AttachInput, type Attached } from './attach';
+export { caseBelts, higherUrgency, type CaseBelts } from './belts';
+export { escalationsOf, type EscalationInput } from './escalate';
+export {
+  CASE_ROUTER_SYSTEM,
+  caseReadingSchema,
+  caseRouterUser,
+  readCase,
+  type CaseReading,
+  type CaseRouterInput,
+  type OpenCase,
+} from './reading';
+
+/** The intents a message from a customer can carry; a belt may raise one of these to a complaint. */
+const CUSTOMER_INTENTS: ReadonlySet<RouterIntent> = new Set<RouterIntent>([
+  'new_enquiry',
+  'quote_followup',
+  'booked_job',
+  'post_job',
+  'complaint',
+  'unclear',
+]);
+
+export interface CaseRoute {
+  intent: RouterIntent;
+  /** The open case it attaches to; null for a new case or no case. */
+  caseId: string | null;
+  attachment: CaseAttachment;
+  urgency: UrgencyLevel;
+  /** The reading's confidence, 0 when it failed; 1 for a message the pre-filter stopped. */
+  confidence: number;
+  /** What the message names, in the sender's words. Never put on an event. */
+  entities: Partial<Record<keyof CaseReading['entities'], string>>;
+  /** Below the confidence floor with no belt deciding it: a person reads it, not the desk. */
+  toHuman: boolean;
+  /** Why it goes to Ben's queue before any reply beyond an acknowledgement; empty when it does not. */
+  escalations: RouterEscalation[];
+  /** Several open cases and nothing says which: the sender is asked. */
+  ask: boolean;
+  /** The pre-filter stopped it before the model; null when it reached the model. */
+  prefiltered: Prefiltered | null;
+  belts: CaseBelts;
+  /** The model call, or null when none was made. */
+  call: ModelCallRecord | null;
+  error: string | null;
+}
+
+export interface CaseRouterOptions {
+  /** The confidence floor (PRD.md requirement 2); the business's setting, else the default. */
+  lowConfidence?: number;
+}
+
+const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
+
+export async function routeCase(
+  input: CaseRouterInput,
+  client: ModelClient,
+  options: CaseRouterOptions = {},
+): Promise<CaseRoute> {
+  if (!tracing()) return readRoute(input, client, options);
+  return span(
+    'router',
+    'case_router',
+    async (s) => {
+      const r = await readRoute(input, client, options);
+      s.set({
+        output: {
+          intent: r.intent,
+          urgency: r.urgency,
+          confidence: r.confidence,
+          attachment: r.attachment,
+          escalations: r.escalations,
+          prefiltered: r.prefiltered?.reason ?? null,
+        },
+        flag: r.error
+          ? 'the reading failed, so the message goes to Ben'
+          : r.escalations.length
+            ? `to Ben first: ${r.escalations.join(', ')}`
+            : null,
+      });
+      return r;
+    },
+    { input: { channel: input.channel, media: input.mediaCount, openCases: input.openCases.length } },
+  );
+}
+
+async function readRoute(
+  input: CaseRouterInput,
+  client: ModelClient,
+  options: CaseRouterOptions,
+): Promise<CaseRoute> {
+  const stopped = prefilter({ channel: input.channel, text: input.text, contactKind: input.contact.kind });
+  if (stopped)
+    return {
+      intent: stopped.intent,
+      caseId: null,
+      attachment: 'none',
+      urgency: 'none',
+      confidence: 1,
+      entities: {},
+      toHuman: false,
+      escalations: [],
+      ask: false,
+      prefiltered: stopped,
+      belts: NO_BELTS,
+      call: null,
+      error: null,
+    };
+  const { reading, call, error } = await readCase(input, client);
+  const belts = caseBelts(input.text);
+  const read: RouterIntent = reading?.intent ?? 'unclear';
+  const raisedToComplaint = !!belts.complaint && CUSTOMER_INTENTS.has(read);
+  const intent: RouterIntent = raisedToComplaint ? 'complaint' : read;
+  const customer = CUSTOMER_INTENTS.has(intent);
+  const urgency = customer
+    ? higherUrgency(reading?.urgency ?? 'none', belts.urgency?.level ?? 'none')
+    : (reading?.urgency ?? 'none');
+  const confidence = reading?.confidence ?? 0;
+  // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
+  const beltDecided = customer && (raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal);
+  const toHuman = confidence < (options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE) && !beltDecided;
+  const attached = attachCase({
+    intent,
+    readCaseId: reading?.case_id ?? null,
+    text: input.text,
+    openCases: input.openCases,
+    at: input.at,
+  });
+  const entities: CaseRoute['entities'] = {};
+  for (const [k, v] of Object.entries(reading?.entities ?? {}))
+    if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
+  return {
+    intent,
+    caseId: attached.caseId,
+    attachment: attached.attachment,
+    urgency,
+    confidence,
+    entities,
+    toHuman,
+    escalations: escalationsOf({ intent, urgency, toHuman, belts: customer ? belts : NO_BELTS }),
+    ask: attached.attachment === 'ambiguous' && !toHuman,
+    prefiltered: null,
+    belts,
+    call,
+    error,
+  };
+}
