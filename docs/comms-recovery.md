@@ -156,8 +156,10 @@ unknown/pending sends and their recovery work for reconciliation, not replay.
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable
 Desk's existing `handledBy`/reply coverage as processing receipts. It takes the
-customer lock used by inbound recording. An unprocessed customer turn on that
-job's conversation is conservatively pending; this is not language interpretation.
+customer lock used by inbound recording. Job relevance and routing holds follow the
+[arrival-attribution rules below](#arrival-attribution-and-staged-legacy-readiness),
+including their legacy evidence limits and cutover prerequisite; this is not
+language interpretation.
 Acknowledged informational turns cease blocking; material amendments still need
 scope reconciliation or explicit owner review. Historical version reads remain
 available. A missing version event cannot certify freshness.
