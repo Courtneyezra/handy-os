@@ -152,6 +152,44 @@ describe('case attachment: contact plus recency plus content', () => {
 
 describe('the belts', () => {
   it.each([
+    ['There is no gas smell although the socket is sparking', false, true, false, 'emergency'],
+    ['We had an electrician here today because the socket is sparking', false, true, false, 'emergency'],
+    ['I am not going to sue you', false, false, false, null],
+    ['I am not making a complaint', false, false, false, null],
+    ["we're not going to take this to court", false, false, false, null],
+    [
+      'There is no gas smell although there is a gas smell in the kitchen now',
+      false,
+      true,
+      false,
+      'emergency',
+    ],
+    ['I am not making a complaint although your man was rude', true, false, false, null],
+    ['I am not going to sue you although I hold you liable for the damage', false, false, true, null],
+    [
+      'We had no heating last year because the boiler stopped last year; I have no heating now',
+      false,
+      false,
+      false,
+      'urgent',
+    ],
+    ['The socket is sparking although there is no gas smell', false, true, false, 'emergency'],
+    [
+      'We had a gas smell last year because of the cooker; water is pouring out now',
+      false,
+      false,
+      false,
+      'emergency',
+    ],
+    ['I am not going to complain although I want a refund', true, false, false, null],
+    ['I am not going to request a refund', false, false, false, null],
+    ["I'm not saying the socket is sparking", false, false, false, null],
+    ["I'm not saying water is pouring through the ceiling", false, false, false, null],
+    ["I'm not saying there is no heating", false, false, false, null],
+    ['The stopcock will not turn', false, false, false, 'urgent'],
+    ['Your man did not turn up', true, false, false, null],
+    ['No heating because the gas boiler has stopped', false, true, false, 'urgent'],
+
     [
       "It's pouring with rain; can you quote to repair my kitchen cupboard next week?",
       false,

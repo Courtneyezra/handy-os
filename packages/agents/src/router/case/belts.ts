@@ -9,7 +9,7 @@
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
  */
-import { complaintMatch, refundMatch, regulatedMatch } from '@handy-os/desk';
+import { RE_COMPLAINT, RE_REFUND, RE_REGULATED } from '@handy-os/desk';
 import type { UrgencyLevel } from '@handy-os/contracts';
 
 const COMPLAINT = [
@@ -56,47 +56,38 @@ export interface CaseBelts {
   urgency: { level: Exclude<UrgencyLevel, 'none'>; words: string } | null;
 }
 
-const firstMatch = (res: readonly RegExp[], text: string): string | null => {
-  for (const re of res) {
-    const m = re.exec(text);
-    if (m) return m[0];
-  }
-  return null;
-};
-
 /** Every belt over one message's words. */
 export function caseBelts(text: string): CaseBelts {
-  const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
-  const affirmative = (match: (clause: string) => string | null): string | null => {
-    for (const clause of clauses) {
-      if (
-        /\b(?:yesterday|last (?:year|month|week|winter|summer|night)|(?:we|I|they|he|she) had|used to|previously|back in|if it ever|in case|what happens if)\b|\b(?:(?:is|are|was|were) (?:not|never)|(?:isn|aren|wasn|weren)['’]t) (?:happening|occurring|present|real|true|there)\b/i.test(
-          clause,
-        )
-      )
-        continue;
-      const words = match(clause);
-      if (!words) continue;
-      const start = clause.indexOf(words);
-      const before = clause.slice(0, start);
-      if (
-        /\b(?:no|not|never|without|cannot|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*$/i.test(
-          before,
-        )
-      )
-        continue;
-      return words;
+  const propositions = text.split(/[.!?;,\n]|\b(?:but|and|however|although|because|whereas|while|yet)\b/i);
+  const affirmative = (patterns: readonly RegExp[]): string | null => {
+    for (const proposition of propositions) {
+      for (const pattern of patterns) {
+        for (const match of proposition.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
+          if (
+            /\b(?:yesterday|last (?:year|month|week|winter|summer|night)|(?:we|I|they|he|she) had|used to|previously|back in|if it ever|in case|what happens if)\b|\b(?:(?:is|are|was|were) (?:not|never)|(?:isn|aren|wasn|weren)['’]t) (?:happening|occurring|present|real|true|there)\b/i.test(
+              proposition,
+            )
+          )
+            continue;
+          const scope = proposition.slice(0, match.index + match[0].length);
+          const denied = [...scope.matchAll(/\b(?:no|not|never|without|cannot|\w+n['’]t)\b/gi)].some(
+            (negation) =>
+              !/^(?:no (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|no[- ]show|no[- ]?one (?:showed|turned) up|not (?:happy|satisfied|impressed|good enough|acceptable|working|lock|close|shut|turn)|(?:never|not) (?:turn|show|turned|showed) up|(?:didn['’]t) (?:turn|show) up|without (?:heating|hot water|heat)|(?:can['’]t|cannot|won['’]t) (?:stop (?:the )?(?:water|leak)|get into (?:the|my|our) (?:house|flat|home|property)|(?:get|turn) (?:the )?(?:stop ?cock|stop tap|mains|water off))|(?:won['’]t|doesn['’]t) (?:lock|close|shut|turn))\b/i.test(
+                proposition.slice(negation.index),
+              ),
+          );
+          if (!denied) return match[0];
+        }
+      }
     }
     return null;
   };
-  const emergency = affirmative((clause) => firstMatch(EMERGENCY, clause));
-  const urgent = emergency ? null : affirmative((clause) => firstMatch(URGENT, clause));
+  const emergency = affirmative(EMERGENCY);
+  const urgent = emergency ? null : affirmative(URGENT);
   return {
-    complaint: affirmative(
-      (clause) => refundMatch(clause) ?? complaintMatch(clause) ?? firstMatch(COMPLAINT, clause),
-    ),
-    safety: affirmative((clause) => firstMatch(SAFETY, clause) ?? regulatedMatch(clause)),
-    legal: affirmative((clause) => LEGAL.exec(clause)?.[0] ?? null),
+    complaint: affirmative([RE_REFUND, RE_COMPLAINT, ...COMPLAINT]),
+    safety: affirmative([...SAFETY, RE_REGULATED]),
+    legal: affirmative([LEGAL]),
     urgency: emergency
       ? { level: 'emergency', words: emergency }
       : urgent

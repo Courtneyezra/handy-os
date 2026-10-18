@@ -107,7 +107,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   customer intent, the urgency to its own level. So recall on complaints and urgent jobs rests on
   code. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), including the
   ordinary jobs a belt must not fire on (an "asap" gate, a past flood, "can't get in touch"). All
-  belts share a clause filter for denied, historical and hypothetical conditions; the same outcome
+  belts check each candidate occurrence within its proposition for denied, historical and hypothetical
+  conditions; the same outcome
   table covers active legal claims, including an instructed solicitor acting against the business. The
   binding test also plays a model that misses every complaint and urgency, and every regression case
   labelled `complaint` or `urgency != none` still passes.
