@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { createMediaDescriber } from './media-description';
 import type { DescribeCall } from './shape';
 
@@ -126,7 +127,79 @@ describe('the stored-media description route', () => {
       fetch: async () => response(),
       onFailure,
     })(call);
-    expect(result).toEqual({ ok: false, reason });
+    expect(result).toMatchObject({ ok: false, reason });
     expect(onFailure).toHaveBeenCalledExactlyOnceWith({ mediaId: call.mediaId, reason });
+  });
+});
+
+it.each(['image', 'video'] as const)('keeps known attributes on a failed %s provider call', async (kind) => {
+  const trace = new TraceCollector();
+  const mimeType = kind === 'image' ? 'image/jpeg' : 'video/mp4';
+  const describe = createMediaDescriber({
+    env: { GEMINI_API_KEY: 'invented' },
+    read: async () => ({ ...stored, contentType: mimeType }),
+    fetch: async () => {
+      return new Response(null, { status: 500 });
+    },
+  });
+  expect(await withTrace(trace, () => describe({ ...call, kind, mimeType }))).toEqual({
+    ok: false,
+    reason: 'provider_http_500',
+  });
+  expect(trace.since()[0]).toMatchObject({
+    error: 'provider_http_500',
+    metadata: {
+      'gen_ai.operation.name': 'describe',
+      'gen_ai.provider.name': 'gemini',
+      'gen_ai.request.model': 'gemini-3.6-flash',
+    },
+  });
+});
+
+it.each([
+  { gateway: false, text: 'not JSON' },
+  { gateway: false, text: '{"description":""}' },
+  { gateway: true, text: 'not JSON' },
+  { gateway: true, text: '{"description":""}' },
+])('retains billed usage after invalid output ($gateway, $text)', async ({ gateway, text }) => {
+  const trace = new TraceCollector();
+  const describe = createMediaDescriber({
+    env: gateway
+      ? { COMMS_MODEL_GATEWAY: '1', OPENROUTER_API_KEY: 'invented' }
+      : { GEMINI_API_KEY: 'invented' },
+    read: async () => stored,
+    fetch: async () =>
+      Response.json(
+        gateway
+          ? {
+              choices: [{ message: { content: text } }],
+              usage: { prompt_tokens: 12, completion_tokens: 27 },
+              model: 'served-vision',
+            }
+          : {
+              candidates: [{ content: { parts: [{ text }] } }],
+              usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 20, thoughtsTokenCount: 7 },
+              modelVersion: 'served-vision',
+            },
+      ),
+  });
+  const result = await withTrace(trace, () => describe(call));
+  expect(result).toMatchObject({
+    ok: false,
+    reason: text === 'not JSON' ? 'description_failed' : 'invalid_description',
+    model: 'gemini-3.6-flash',
+    usage: { inputTokens: 12, outputTokens: 27 },
+    reportedModel: 'served-vision',
+  });
+  expect(trace.since()[0]!.output).toBeUndefined();
+  expect(trace.since()[0]).toMatchObject({
+    metadata: {
+      'gen_ai.operation.name': 'describe',
+      'gen_ai.provider.name': gateway ? 'openrouter' : 'gemini',
+      'gen_ai.request.model': 'gemini-3.6-flash',
+      'gen_ai.response.model': 'served-vision',
+      'gen_ai.usage.input_tokens': 12,
+      'gen_ai.usage.output_tokens': 27,
+    },
   });
 });

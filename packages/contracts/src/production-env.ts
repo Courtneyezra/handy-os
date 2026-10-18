@@ -182,6 +182,7 @@ export interface ProductionConfig {
   openRouterApiKey: string;
   geminiApiKey?: string;
   objectStorage: ObjectStorageConfig;
+  prewarmPrompts?: boolean;
   port: number;
   workerPort: number;
 }
@@ -258,6 +259,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     .filter(Boolean);
   const origin = `https://${value.SITE_ADDRESS}`;
   return {
+    prewarmPrompts: env.HANDY_PREWARM_PROMPTS?.trim() === '1' && env.NODE_ENV === 'production' && !env.CI,
     staging,
     ...(staging ? { stagingAllowlist } : {}),
     databaseUrl: value.DATABASE_URL,

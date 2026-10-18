@@ -34,7 +34,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseBelowPaid } from '@handy-os/desk';
+import { raiseBelowPaid, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { extendInvoice } from '@handy-os/money';
@@ -206,30 +206,30 @@ async function markInProgress(
   job: Assigned,
   actor: Actor,
 ): Promise<void> {
-  const patch: { progressStep: ProgressStep; stage?: JobStage } = { progressStep: job.progressStep! };
-  if (!ALREADY_WORKING.has(job.stage)) patch.stage = 'in_progress';
-  await scope.tx
-    .update(jobs)
-    .set(patch)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const step = job.progressStep!;
+  if (ALREADY_WORKING.has(job.stage)) {
+    await scope.tx
+      .update(jobs)
+      .set({ progressStep: step })
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  } else {
+    // The first tap starts the work: the stage moves with the tap, through the one stage writer.
+    await transitionJobStage(scope, {
+      jobId,
+      to: 'in_progress',
+      by: actor,
+      evidence: `progress:${step}`,
+      columns: { progressStep: step },
+    });
+  }
   await appendEvent(scope, {
     type: 'job.progress_reported',
     actor,
     subjectId: jobId,
-    payload: { step: job.progressStep! },
-    idempotencyKey: `progress:${jobId}:${job.progressStep}`,
+    payload: { step },
+    idempotencyKey: `progress:${jobId}:${step}`,
     jobId,
   });
-  if (patch.stage) {
-    await appendEvent(scope, {
-      type: 'job.stage_changed',
-      actor,
-      subjectId: jobId,
-      payload: { from: job.stage, to: 'in_progress' },
-      idempotencyKey: `job.stage_changed:${jobId}:in_progress`,
-      jobId,
-    });
-  }
 }
 
 /**
@@ -396,24 +396,19 @@ export async function completeJob(
       idempotencyKey: `job.handyman_signed_off:${input.jobId}`,
       jobId: input.jobId,
     });
-    await scope.tx
-      .update(jobs)
-      .set({ stage: 'verifying', progressStep: 'complete' })
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    await transitionJobStage(scope, {
+      jobId: input.jobId,
+      to: 'verifying',
+      by: actor,
+      evidence: `job.handyman_signed_off:${completionId}`,
+      columns: { progressStep: 'complete' },
+    });
     await appendEvent(scope, {
       type: 'job.progress_reported',
       actor,
       subjectId: input.jobId,
       payload: { step: 'complete' },
       idempotencyKey: `progress:${input.jobId}:complete`,
-      jobId: input.jobId,
-    });
-    await appendEvent(scope, {
-      type: 'job.stage_changed',
-      actor,
-      subjectId: input.jobId,
-      payload: { from: job.stage, to: 'verifying' },
-      idempotencyKey: `job.stage_changed:${input.jobId}:verifying`,
       jobId: input.jobId,
     });
     return { words, toPartyId: job.customerPartyId, send: true as const };

@@ -390,3 +390,7 @@ export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
  */
 export const CHECKOUT_STATUSES = ['open', 'paid', 'abandoned', 'failed', 'expired', 'superseded'] as const;
 export type CheckoutStatus = (typeof CHECKOUT_STATUSES)[number];
+
+/** The agents that decide (PRD.md section 6): the router, the lead agent and the quote agent. */
+export const AGENT_NAMES = ['router', 'lead', 'quote'] as const;
+export type AgentName = (typeof AGENT_NAMES)[number];

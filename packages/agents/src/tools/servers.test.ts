@@ -9,6 +9,7 @@ import { boundedScope } from '../testing';
  * tools. Those two servers exist here and carry no tool until their lanes are built. Quoting
  * lists the jobs the thread named; drafting is not a tool.
  */
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { MemoryCaseFileStore, customerTurnOf, open, recordFact, type CaseFile } from '@handy-os/desk';
@@ -73,7 +74,13 @@ describe('which servers each connector reaches (answer 178)', () => {
   it("a call to another lane's tool is refused and recorded as refused", async () => {
     const file = fixture('Leaking tap');
     const conn = await ToolConnection.open('quoting', quotingContexts(file));
-    const out = await conn.call('readiness', { caseFileId: file.id });
+    const trace = new TraceCollector();
+    const out = await withTrace(trace, () => conn.call('readiness', { caseFileId: file.id }));
+    expect(trace.since()[0]?.metadata).toMatchObject({
+      'gen_ai.operation.name': 'execute_tool',
+      'gen_ai.tool.name': 'readiness',
+      'gen_ai.tool.type': 'function',
+    });
     expect(isRefusal(out) && out.reason).toMatch(
       /readiness is on the scoping server; the quoting connection reaches only the quoting and shared servers/,
     );

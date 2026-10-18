@@ -180,7 +180,8 @@ describe('a structured call through the gateway', () => {
     expect(modelServedAs('anthropic/claude-sonnet-5-20260101')).toBe('claude-sonnet-5');
     expect(modelServedAs('anthropic/claude-sonnet-5-2026-01-01')).toBe('claude-sonnet-5');
     expect(modelServedAs('anthropic/claude-haiku-4.5:beta')).toBe('claude-haiku-4-5');
-    expect(modelServedAs('anthropic/claude-sonnet-5.5')).toBeNull();
+    expect(modelServedAs('anthropic/claude-sonnet-5.5')).toBe('claude-sonnet-5-5');
+    expect(modelServedAs('anthropic/claude-sonnet-5.5-20260901')).toBe('claude-sonnet-5-5');
     expect(modelServedAs('anthropic/claude-sonnet-5-lite')).toBeNull();
     expect(modelServedAs(null)).toBeNull();
   });
@@ -202,7 +203,7 @@ describe('a structured call through the gateway', () => {
     await new GatewayModelClient({ fetch: f, apiKey: 'test-key' }).structured(call({ system: 'be Ben' }));
     expect((seen[0]!.body.messages as unknown[])[0]).toEqual({
       role: 'system',
-      content: [{ type: 'text', text: 'be Ben', cache_control: { type: 'ephemeral' } }],
+      content: [{ type: 'text', text: 'be Ben', cache_control: { type: 'ephemeral', ttl: '1h' } }],
     });
   });
 
@@ -224,14 +225,14 @@ describe('a structured call through the gateway', () => {
   });
 
   it('lets the router and the specialists fall back to another model, and never the composer', () => {
-    expect(structuredBody(call({ role: 'router' }), 'anthropic/claude-haiku-4.5').models).toEqual([
-      'anthropic/claude-haiku-4.5',
-      'anthropic/claude-sonnet-5',
+    expect(structuredBody(call({ role: 'router' }), 'anthropic/claude-haiku-5.5').models).toEqual([
+      'anthropic/claude-haiku-5.5',
+      'anthropic/claude-sonnet-5.5',
     ]);
     expect(
-      structuredBody(call({ role: 'specialist', model: 'claude-sonnet-5' }), 'anthropic/claude-sonnet-5')
+      structuredBody(call({ role: 'specialist', model: 'claude-sonnet-5-5' }), 'anthropic/claude-sonnet-5.5')
         .models,
-    ).toEqual(['anthropic/claude-sonnet-5', 'anthropic/claude-haiku-4.5']);
+    ).toEqual(['anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5']);
     expect(
       structuredBody(call({ role: 'composer', model: 'claude-sonnet-5' }), 'anthropic/claude-sonnet-5')
         .models,
@@ -396,6 +397,15 @@ describe('the silent standby behind the gateway (answer 198)', () => {
   });
 });
 
+/** The SDK's `messages.parse` over a scripted answer: the text block parsed with the request's own format. */
+function parsing(create: () => Promise<unknown>) {
+  return async (request: { output_config: { format: { parse: (text: string) => unknown } } }) => {
+    const res = (await create()) as { content?: Array<{ type: string; text?: string }> };
+    const text = res.content?.find((b) => b.type === 'text')?.text;
+    return { ...res, parsed_output: text == null ? null : request.output_config.format.parse(text) };
+  };
+}
+
 describe('what the balance sink is told (ruling 198)', () => {
   /** A direct client whose SDK client is a scripted one: no key is read and nothing leaves the process. */
   function direct(
@@ -406,7 +416,7 @@ describe('what the balance sink is told (ruling 198)', () => {
     const client = new AnthropicModelClient(road, (signal) => {
       told.push(signal);
     });
-    Object.assign(client, { client: { messages: { create } } });
+    Object.assign(client, { client: { messages: { parse: parsing(create) } } });
     return client;
   }
 
@@ -500,6 +510,9 @@ describe('what the gateway carries, and how it spells a model', () => {
   });
 
   it('knows the gateway spelling of every model the product runs, and nothing else', () => {
+    expect(gatewaySlug('claude-haiku-5-5')).toBe('anthropic/claude-haiku-5.5');
+    expect(gatewaySlug('claude-sonnet-5-5')).toBe('anthropic/claude-sonnet-5.5');
+    expect(gatewaySlug('claude-opus-5-5')).toBe('anthropic/claude-opus-5.5');
     expect(gatewaySlug('claude-haiku-4-5')).toBe('anthropic/claude-haiku-4.5');
     expect(gatewaySlug('claude-sonnet-5')).toBe('anthropic/claude-sonnet-5');
     expect(gatewaySlug('gemini-3.6-flash')).toBe('google/gemini-3.6-flash');

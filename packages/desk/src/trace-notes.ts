@@ -1,12 +1,10 @@
 /**
- * What a held item and the guards say of themselves on the desk's trace (./trace): each reduced to
- * what a person reading a failed journey needs. Both are a pass-through while no trace is being
- * taken, which is every production call. The router's, a specialist's and the composer's own views
- * are beside them in @handy-os/agents.
- *
- * Lifted from handyservices-app `server/comms-v2/desk/trace-views.ts`.
+ * What a held item and the guards say of themselves on the desk's trace (@handy-os/telemetry):
+ * each reduced to what a person reading a failed journey needs. Both are a pass-through while no
+ * provider is installed. The router's, a specialist's and the composer's own views are beside them
+ * in @handy-os/agents.
  */
-import { note } from './trace';
+import { note } from '@handy-os/telemetry';
 import type { HeldItem } from './case-file';
 import type { GuardOutcome } from './guards';
 

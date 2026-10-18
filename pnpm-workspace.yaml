@@ -18,3 +18,5 @@ minimumReleaseAgeExclude:
 allowBuilds:
   esbuild: true
   '@embedded-postgres/linux-x64': true
+  # protobufjs (an OTLP exporter dependency) only prepares its own CLI in postinstall; nothing of ours needs it.
+  protobufjs: false

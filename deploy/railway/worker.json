@@ -5,7 +5,7 @@
     "dockerfilePath": "deploy/Dockerfile"
   },
   "deploy": {
-    "startCommand": "node dist/worker.js",
+    "startCommand": "node --import ./dist/telemetry.js dist/worker.js",
     "healthcheckPath": "/ready",
     "healthcheckTimeout": 300,
     "restartPolicyType": "ON_FAILURE",

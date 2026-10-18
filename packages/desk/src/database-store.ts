@@ -22,6 +22,7 @@ import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
+import { transitionJobStage } from './transition';
 
 const { caseFiles, events, invoices, jobs, objectives } = schema;
 
@@ -316,16 +317,13 @@ export async function noteScopingBegun(
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId));
   const [job] = await scope.tx.select({ stage: jobs.stage }).from(jobs).where(mine).for('update');
   if (job?.stage !== 'enquiry') return { moved: false };
-  await scope.tx.update(jobs).set({ stage: 'scoping' }).where(mine);
-  await appendEvent(scope, {
-    type: 'job.stage_changed',
-    actor: by,
-    subjectId: held.jobId,
-    payload: { from: 'enquiry', to: 'scoping' },
-    idempotencyKey: `job.stage_changed:${held.jobId}:scoping`,
+  const { moved } = await transitionJobStage(scope, {
     jobId: held.jobId,
+    to: 'scoping',
+    by,
+    evidence: `conversation:${held.conversationId}`,
   });
-  return { moved: true };
+  return { moved };
 }
 
 /** The stages a job reaches only once it has been quoted. */

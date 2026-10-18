@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { QueueJobType } from '@handy-os/contracts';
-import { enqueueJob, withBusiness } from '@handy-os/db';
+import { enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -299,6 +299,18 @@ describe('work that fails', () => {
       attempts: 2,
       finished_at: after(MINUTE),
     });
+    // And it is on the console's dead-letter list, for its business only (WP0 done-when).
+    const listed = await withBusiness(t.db, seeded.first, (scope) => listDeadLetters(scope));
+    expect(listed).toMatchObject([
+      {
+        type: 'offer.notify',
+        attempts: 2,
+        maxAttempts: 2,
+        lastError: 'TypeError: no such offer',
+        diedAt: after(MINUTE),
+      },
+    ]);
+    expect(await withBusiness(t.db, seeded.second, (scope) => listDeadLetters(scope))).toEqual([]);
     // Dead is the end: it is not picked up again.
     clock.set(after(24 * 60 * MINUTE));
     expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 0 });

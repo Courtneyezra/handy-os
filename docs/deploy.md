@@ -99,6 +99,21 @@ The property and full-address rules are owned by the desk's [fresh-enquiry proje
 
 A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`.
 
+## Durable workflows, telemetry and the prompt cache
+
+The worker hosts DBOS Transact as a library (`apps/worker/src/dbos/`): its system tables live in the
+`dbos` schema of the same database, created at the worker's first launch, outside the event rule and
+the guards like `queue.jobs`. Follow [the worker guide's versioning policy](../apps/worker/README.md#durable-workflows-dbos-transact)
+when deploying workflow changes.
+
+Both processes start under `node --import ./dist/telemetry.js`, the OpenTelemetry preload.
+Configure destinations and credentials using [the telemetry guide](../packages/telemetry/README.md#destinations),
+which also owns the exported-data and URL-redaction contract. Without an endpoint, nothing is exported.
+
+Prompt-cache pre-warm is an explicitly authorized production deploy call outside `beginGuard`;
+for its opt-in configuration and test/CI exclusion, see
+[the worker guide](../apps/worker/README.md#the-prompt-cache).
+
 Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.
 
 ## Deploy

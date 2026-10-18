@@ -820,7 +820,15 @@ describe('the payment provider’s webhook', () => {
       `select actor, payload from events where type = 'job.stage_changed' and subject_id = $1`,
       [jobId],
     );
-    expect(moved).toEqual({ actor: 'system:payment-provider', payload: { from: 'quoted', to: 'scheduled' } });
+    // The move was made through the one stage writer, on the evidence of the payment.
+    expect(moved).toEqual({
+      actor: 'system:payment-provider',
+      payload: {
+        from: 'quoted',
+        to: 'scheduled',
+        evidence: expect.stringMatching(/^payment\.received:[0-9a-f-]{36}$/),
+      },
+    });
 
     // The customer's page: accepted, with the date and what is left to pay.
     // Trust is absent until a later test sets it: this database is shared by the file.

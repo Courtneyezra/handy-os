@@ -45,8 +45,6 @@
  * Nothing is read at import time: no key, no client, no network. The suite runs with no
  * credentials present, and `OPENROUTER_API_KEY` is never logged.
  */
-import type { ZodType } from 'zod';
-import { z } from 'zod';
 import {
   emptyRecord,
   recordFromUsage,
@@ -57,11 +55,12 @@ import {
   type ModelClient,
   type ModelRoute,
 } from './shape';
+import { cacheWriteTtlOf } from './cost';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import { tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall } from './spend-meter';
 import { type ModelCallRecord } from '@handy-os/desk';
-import { flatOutputSchema } from './output-schema';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 
 export const GATEWAY_NAME = 'openrouter';
 export const GATEWAY_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -73,6 +72,9 @@ export const GATEWAY_TIMEOUT_MS = 90_000;
  * the gateway knows each by. One table, because a call site never names either.
  */
 export const GATEWAY_SLUGS: Record<string, string> = {
+  'claude-haiku-5-5': 'anthropic/claude-haiku-5.5',
+  'claude-sonnet-5-5': 'anthropic/claude-sonnet-5.5',
+  'claude-opus-5-5': 'anthropic/claude-opus-5.5',
   'claude-haiku-4-5': 'anthropic/claude-haiku-4.5',
   'claude-sonnet-5': 'anthropic/claude-sonnet-5',
   'claude-opus-5': 'anthropic/claude-opus-5',
@@ -91,8 +93,8 @@ export function gatewaySlug(model: string): string | null {
  * gets one.
  */
 export const GATEWAY_FALLBACKS: Partial<Record<ModelCallRecord['role'], string[]>> = {
-  router: ['claude-sonnet-5'],
-  specialist: ['claude-haiku-4-5'],
+  router: ['claude-sonnet-5-5'],
+  specialist: ['claude-haiku-5-5'],
 };
 
 /** The roles whose fallback list the gateway is allowed to be given. The composer is not one of them. */
@@ -219,6 +221,7 @@ export async function gatewayPost(
       model: String(parsed?.model ?? (body as { model?: unknown } | null)?.model ?? 'unknown'),
       shape: gatewayCallShape(body),
       usage: usageOf(parsed?.usage),
+      cacheWriteTtl: cacheWriteTtlOf(body),
       response: parsed,
     });
     upstreamError(parsed, text);
@@ -313,7 +316,8 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
   const fallbacks = fallbacksFor(call.role)
     .map(gatewaySlug)
     .filter((s): s is string => !!s && s !== slug);
-  const schema = flatOutputSchema(z.toJSONSchema(call.schema as ZodType, { io: 'output' }));
+  // The SDK's own rendering of the schema, the one the direct route sends (decision 7).
+  const schema = zodOutputFormat(call.schema as unknown as Parameters<typeof zodOutputFormat>[0]).schema;
   const effort = supportsEffort(call.model) ? call.effort : null;
   return {
     model: slug,
@@ -324,10 +328,25 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
     messages: [
       {
         role: 'system',
-        content: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral' } }],
+        content: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
       },
       { role: 'user', content: call.user },
     ],
+    ...(call.tools?.length
+      ? {
+          tools: call.tools.map((tool, i) => ({
+            type: 'function',
+            function: {
+              name: tool.name,
+              description: tool.description,
+              parameters: tool.input_schema,
+              strict: tool.strict,
+            },
+            ...(i === call.tools!.length - 1 ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}),
+          })),
+          tool_choice: 'none',
+        }
+      : {}),
     response_format: {
       type: 'json_schema',
       json_schema: { name: 'answer', ...strictness(schema), schema },
@@ -385,7 +404,7 @@ export class GatewayModelClient implements ModelClient {
         call.role,
         servedAs ?? call.model,
         call.effort,
-        usageOf(res?.usage),
+        { ...usageOf(res?.usage), cacheWriteTtl: '1h' },
         Date.now() - t0,
         call.context,
       );

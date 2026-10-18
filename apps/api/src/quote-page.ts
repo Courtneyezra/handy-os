@@ -66,8 +66,8 @@ import {
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { raiseComplaint, raisePaidWithoutDate, resolveException } from '@handy-os/desk';
+import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { raiseComplaint, raisePaidWithoutDate, resolveException, transitionJobStage } from '@handy-os/desk';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -657,34 +657,22 @@ async function startCheckout(
   }
 }
 
-/** Move a job forward to a stage. A job already there, or past it, is left where it is. */
+/** Move a job forward to a stage on a payment. A job already there, or past it, is left where it is. */
 async function advanceJob(
   scope: BusinessScope,
   jobId: string,
   to: JobStage,
   by: Actor,
   at: Date,
+  evidence: string,
 ): Promise<void> {
   const [job] = await scope.tx
-    .select({ stage: jobs.stage, customerPartyId: jobs.customerPartyId })
+    .select({ stage: jobs.stage })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job || JOB_STAGES.indexOf(job.stage) >= JOB_STAGES.indexOf(to)) return;
-  await scope.tx
-    .update(jobs)
-    .set({ stage: to })
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  await appendEvent(scope, {
-    type: 'job.stage_changed',
-    actor: by,
-    subjectId: jobId,
-    payload: { from: job.stage, to },
-    idempotencyKey: `job.stage_changed:${jobId}:${to}`,
-    occurredAt: at,
-    jobId,
-    partyId: job.customerPartyId,
-  });
+  await transitionJobStage(scope, { jobId, to, by, evidence, at });
 }
 
 // ---------------------------------------------------------------- the routes
@@ -1013,6 +1001,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         booked ? 'scheduled' : 'accepted',
         PROVIDER_ACTOR,
         event.occurredAt,
+        `payment.received:${settled.paymentId}`,
       );
       if (booked) confirmationFor = bookingId;
       if (!settled.recorded) return 'already_settled';

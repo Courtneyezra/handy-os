@@ -123,6 +123,7 @@ import {
   signOffFromDesk,
 } from './job-money';
 import { deskBrief } from './views/brief';
+import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import { deskHandymen } from './views/handymen';
 import { mountObjectRoutes } from './object-routes';
@@ -379,6 +380,7 @@ export function createApp({
       }
     });
   }
+  serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
   serve('deskJobMoney', async ({ scope, params, now }) => {
     if (!isUuid(params.jobId)) return null;
     try {

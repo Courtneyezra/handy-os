@@ -14,6 +14,7 @@ export { seedTestBusinesses, type SeededBusiness, type SeededBusinesses } from '
 export { FIXTURE_MATERIAL_SKUS, FIXTURE_SERVICE_SKUS, FIXTURE_SKUS, type SkuFixture } from './sku-fixtures';
 
 export { MIGRATIONS_FOLDER };
+export { realPostgres, type RealPostgres } from './real-postgres';
 
 export interface TestDatabase {
   db: Database;

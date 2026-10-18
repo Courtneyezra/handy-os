@@ -4,4 +4,10 @@
  */
 export { ensureBusiness, type BusinessBootstrap } from './bootstrap';
 export { migrationsFolder } from './migrations-folder';
-export { GRANT_APP_ROLE, openDatabase, runMigrations, type ProductionHandle } from './postgres';
+export {
+  GRANT_APP_ROLE,
+  openDatabase,
+  openSystemPool,
+  runMigrations,
+  type ProductionHandle,
+} from './postgres';

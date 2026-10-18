@@ -16,7 +16,15 @@ The conversation record, and everything that keeps a reply safe without calling 
 | `src/call-offer.ts`                          | The call offer: who is offered a call, when, what an answer to it means, and its one nudge (rulings 250, 258, 259)                                    |
 | `src/person-reply.ts`                        | A person's own words to a customer: the operator's, and the assigned handyman's with the desk's full checks (ruling 262)                              |
 | `src/route-types.ts`, `src/lane-registry.ts` | The router's vocabulary as the record stores it, and which lane answers which intent                                                                  |
-| `src/trace.ts`                               | The trace a journey is read by; a pass-through unless a collector is installed                                                                        |
+
+Tracing now belongs to [@handy-os/telemetry](../telemetry/README.md).
+
+`transitionJobStage` in `src/transition.ts` owns stage writes, validating moves through
+`@handy-os/domain` before writing the row and `job.stage_changed` in the caller's transaction.
+[Transition tests](src/transition.test.ts) prove refusals leave no write and retries are idempotent;
+[domain tests](../domain/src/transition.test.ts) prove the allowed moves and terminal stages.
+`src/decision-log.ts` records decisions and human reviews through the event path;
+[decision-log tests](src/decision-log.test.ts) prove validation, retry handling and business isolation.
 
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
 row), projects confirmed enquiry facts into the service property and job through

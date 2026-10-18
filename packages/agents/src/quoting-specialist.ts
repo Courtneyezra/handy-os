@@ -122,6 +122,8 @@ const INTAKE_SYSTEM = [
   'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>" or "gas or asbestos: <the work>". Nothing else; empty when there is none.',
   'Reply with the JSON object only.',
 ].join('\n');
+/** The stable prompt, for the cache pre-warm at deploy (`./models/prewarm.ts`). */
+export const QUOTING_INTAKE_SYSTEM = INTAKE_SYSTEM;
 
 /** What the desk hands the lane. The drafter prices; this package never opens a table. */
 export interface DraftInput {

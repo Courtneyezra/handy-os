@@ -58,9 +58,8 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { gatewayEnabled } from './gateway-switch';
 import { readsAsDryAccount, tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall, providerSpendGuardActive } from './spend-meter';
-import { tracedDescribe, tracedStructured, tracedTranscribe } from './traced';
+import { tracedDescribe, tracedStructured, tracedTranscribe, tracedRecording } from './traced';
 import { type ModelCallRecord } from '@handy-os/desk';
-import { flatOutputSchema } from './output-schema';
 
 /** The three calls that sit inside a customer's turn, and so have the standby behind them (answer 198). */
 const IN_TURN_ROLES: ReadonlySet<ModelCallRecord['role']> = new Set<ModelCallRecord['role']>([
@@ -94,35 +93,52 @@ export class AnthropicModelClient implements ModelClient {
     const effort = supportsEffort(call.model) ? call.effort : null;
     // What the model actually wrote (`StructuredResult.raw`), kept by `keepingRawText` below.
     let raw: string | null = null;
+    // Why the answer did not fit the schema, kept by `neverThrowing` so the tokens it cost are still metered.
+    let misfit: string | null = null;
     try {
       const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod');
       const client = await this.get();
+      // The GA structured output (decision 7): the SDK renders the schema and parses the answer.
       // The helper is declared over zod v3's type and implemented over zod/v4's; the schema is v4.
-      const original = zodOutputFormat(call.schema as unknown as Parameters<typeof zodOutputFormat>[0]);
-      const format = keepingRawText({ ...original, schema: flatOutputSchema(original.schema) }, (text) => {
-        raw = text;
-      });
-      // Created and then parsed here, not by the SDK's `parse`, so a schema misfit is metered with the tokens it was billed.
+      const format = neverThrowing(
+        keepingRawText(
+          zodOutputFormat(call.schema as unknown as Parameters<typeof zodOutputFormat>[0]),
+          (text) => {
+            raw = text;
+          },
+        ),
+        (reason) => {
+          misfit = reason;
+        },
+      );
       beforeProviderCall();
-      const res = await client.messages.create(
+      const res = await client.messages.parse(
         {
           model: call.model,
           max_tokens: call.maxTokens ?? 4000,
-          system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral' } }],
+          // One breakpoint over the stable system prompt, kept for an hour: a customer's next turn
+          // is usually more than five minutes away (decision 8).
+          system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+          ...(call.tools?.length
+            ? {
+                tools: call.tools.map((tool, i) => ({
+                  ...tool,
+                  ...(i === call.tools!.length - 1
+                    ? { cache_control: { type: 'ephemeral' as const, ttl: '1h' as const } }
+                    : {}),
+                })),
+                tool_choice: { type: 'none' as const },
+              }
+            : {}),
           messages: [{ role: 'user', content: call.user }],
           output_config: { format, ...(effort ? { effort } : {}) },
         },
         providerSpendGuardActive() ? { maxRetries: 0 } : undefined,
       );
+      const usage = usageOf(res.usage);
+      const { cacheWriteTtl, ...tokens } = usage;
       const record = {
-        ...recordFromUsage(
-          call.role,
-          call.model,
-          call.effort,
-          usageOf(res.usage),
-          Date.now() - t0,
-          call.context,
-        ),
+        ...recordFromUsage(call.role, call.model, call.effort, usage, Date.now() - t0, call.context),
         route: this.route,
       };
       // The eval runners' spend meter (./spend-meter.ts): a no-op unless this process switched it on.
@@ -130,26 +146,23 @@ export class AnthropicModelClient implements ModelClient {
         provider: 'anthropic',
         model: call.model,
         shape: 'structured',
-        usage: usageOf(res.usage),
+        usage: tokens,
+        cacheWriteTtl,
         response: res,
       });
       tell(this.balance, { source: 'anthropic', dry: false, detail: 'a direct call was paid for' });
       if (res.stop_reason === 'refusal')
         return { output: null, record, refused: true, error: 'the model declined the request' };
-      const text = res.content.find((b) => b.type === 'text')?.text;
-      let output: T | null;
-      try {
-        output = text == null ? null : ((format.parse(text) ?? null) as T | null);
-      } catch (err) {
+      if (misfit)
         return {
           output: null,
           record,
           refused: false,
-          error: `Failed to parse structured output: ${String(err)}`,
+          error: `Failed to parse structured output: ${misfit}`,
           failure: 'output',
           raw,
         };
-      }
+      const output = (res.parsed_output ?? null) as T | null;
       if (output == null)
         return {
           output: null,
@@ -181,6 +194,28 @@ export class AnthropicModelClient implements ModelClient {
       };
     }
   }
+}
+
+/**
+ * The SDK's output format with a parse that never throws: a schema misfit is reported to `report`
+ * and the answer is left unparsed (`parsed_output` null), so `messages.parse` still hands back the
+ * message with its usage and the misfit is metered with the tokens it was billed.
+ */
+export function neverThrowing<F extends { parse: (content: string) => unknown }>(
+  format: F,
+  report: (reason: string) => void,
+): F {
+  return {
+    ...format,
+    parse: (content: string) => {
+      try {
+        return format.parse(content);
+      } catch (err) {
+        report(String((err as { message?: unknown } | null | undefined)?.message ?? err));
+        return null;
+      }
+    },
+  };
 }
 
 /**
@@ -223,6 +258,7 @@ function usageOf(
     outputTokens: usage?.output_tokens,
     cacheReadTokens: usage?.cache_read_input_tokens,
     cacheWriteTokens: usage?.cache_creation_input_tokens,
+    cacheWriteTtl: '1h' as const,
   };
 }
 
@@ -334,7 +370,7 @@ class TranslatingModelLayer implements ModelLayer {
   }
   async transcribeRecording(call: TranscribeRecordingCall): Promise<TranscribeRecordingResult> {
     const route = this.routes.transcribeRecording;
-    return route ? route(call) : { ok: false, reason: NO_TRANSCRIBE_ROUTE };
+    return tracedRecording(async () => (route ? route(call) : { ok: false, reason: NO_TRANSCRIBE_ROUTE }));
   }
 }
 

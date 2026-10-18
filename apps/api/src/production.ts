@@ -1,4 +1,5 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
+import { tracedRecording } from '@handy-os/agents';
 import {
   createDeepgramCallTranscriber,
   createResendProvider,
@@ -12,6 +13,7 @@ import {
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
+import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
@@ -63,7 +65,7 @@ export function createProductionApp(
           returnUrl: config.webBaseUrl,
         })
       : null;
-  const transcriber = createDeepgramCallTranscriber({
+  const recordingTranscriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
     readAudio: async ({ recordingDocumentId }) =>
@@ -85,6 +87,9 @@ export function createProductionApp(
           )
         : null,
   });
+  const transcriber: typeof recordingTranscriber = {
+    transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), 'nova-2'),
+  };
   const auth = createAuthFromEnv(db, {
     NODE_ENV: 'production',
     CLERK_JWT_KEY: config.clerkJwtKey,
@@ -141,7 +146,10 @@ export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<vo
   const server = listenHttp(app, config.port);
   const stop = () => {
     server.close(() => {
-      void handle.close().then(() => process.exit(0));
+      void handle
+        .close()
+        .then(() => shutdownTelemetry())
+        .then(() => process.exit(0));
     });
   };
   process.once('SIGTERM', stop);

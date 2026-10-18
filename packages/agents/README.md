@@ -58,13 +58,18 @@ provider is named until a call is made, so the suite runs with no credentials. T
 [on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses the production
 model layer under the [shared spend guard](../evals/README.md#the-spend-cap-and-the-run-lock).
 
-The text-model boundary sends a plain object schema on both direct and gateway routes.
-`models/output-schema.ts` inlines local definitions and writes nullable values as type arrays
-(for example `type: ["string", "null"]`, supported by the
-[provider's structured-output contract](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
-It sends no `anyOf`, `oneOf`, `$defs` or references; alternative object shapes and recursive
-references fail before a provider request. The original Zod schema still parses the response,
-so existing validation and raw-output/accounting behaviour remain in place.
+The text-model boundary uses the SDK's `zodOutputFormat` on both direct and gateway routes.
+Strict tool definitions are rendered by `models/provider-tools.ts` using the SDK's supported-schema
+transformation: unsupported constraints move into descriptions, objects are closed, and optional
+properties become required nullable properties. Local Zod validation remains in place for outputs
+and tool inputs. [Structured-output regressions](src/models/structured-output.test.ts) cover the
+serialized requests on both routes, including the estimator tools; the
+[provider-tool tests](src/models/provider-tools.test.ts) cover schema normalization.
+
+Direct and gateway text requests put a one-hour cache breakpoint on the system prompt and the
+last tool definition when tools are present. [Structured-output regressions](src/models/structured-output.test.ts)
+check the serialized cache controls; provider cache eligibility still determines reuse. Deployment
+warm-up configuration belongs to [the worker guide](../../apps/worker/README.md#the-prompt-cache).
 
 The estimator step is one object with a tool name and declared argument fields. Inactive fields
 can be omitted or null; null fields are removed before the selected tool validates its own input
@@ -118,3 +123,5 @@ If an assessed task with assumptions cannot be associated with exactly one intak
 line matching only that task, drafting fails for Ben's review. The worker supplies no imported job
 history. [The media guide](../../docs/object-storage.md) owns description-route wiring and
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.
+
+Media override telemetry is proved by `apps/worker/src/production.test.ts`; recording spans are proved there and in `models/layer.test.ts`. Both use the existing trace collector with scripted providers.

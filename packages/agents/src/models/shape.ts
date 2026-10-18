@@ -20,8 +20,9 @@
  * Nothing in this file names a provider, and nothing in it reads a key or opens a client: a module
  * that only describes a call must load in a test run with no credentials present.
  */
+import type { ProviderToolDefinition } from './provider-tools';
 import type { ZodType } from 'zod';
-import { computeCostUsd, USD_TO_GBP } from './cost';
+import { computeCostUsd, USD_TO_GBP, type CacheWriteTtl } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
 
 export type Effort = 'low' | 'medium' | 'high';
@@ -41,6 +42,7 @@ export interface ModelUsage {
   outputTokens?: number | null;
   cacheReadTokens?: number | null;
   cacheWriteTokens?: number | null;
+  cacheWriteTtl?: CacheWriteTtl;
 }
 
 // ---------------------------------------------------------------- structured: text in, an object out
@@ -67,6 +69,7 @@ export interface StructuredCall<T> {
   system: string;
   user: string;
   schema: ZodType<T>;
+  tools?: ProviderToolDefinition[];
   maxTokens?: number;
   /** The conversation, turn and run the call is for; stamped by the turn's client, never by a call site. */
   context?: CallContext;
@@ -123,7 +126,16 @@ export type DescribeResult =
       reportedModel?: string | null;
       cached?: true;
     }
-  | { ok: false; reason: string };
+  | {
+      ok: false;
+      reason: string;
+      model?: string;
+      usage?: ModelUsage | null;
+      durationMs?: number;
+      route?: ModelRoute;
+      reportedModel?: string | null;
+      cached?: true;
+    };
 
 // ---------------------------------------------------------------- transcribe: audio, in words
 
@@ -197,7 +209,8 @@ export interface ModelLayer extends ModelClient {
 
 /** Haiku 4.5 rejects `effort`; the current-generation models take it. */
 export function supportsEffort(model: string): boolean {
-  return !/haiku/i.test(model);
+  // Haiku 4.5 is the one model of the lineup with no effort control; Haiku 5.5 takes one.
+  return !/haiku-4/i.test(model);
 }
 
 export function emptyRecord(
@@ -247,7 +260,11 @@ export function recordFromUsage(
     cacheReadTokens,
     cacheWriteTokens,
     costPence: fractionalPence(
-      computeCostUsd({ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }, model),
+      computeCostUsd(
+        { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens },
+        model,
+        usage?.cacheWriteTtl,
+      ),
     ),
     durationMs,
     ...withContext(context),

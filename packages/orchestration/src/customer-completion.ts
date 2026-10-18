@@ -8,7 +8,7 @@ import {
   type BusinessContext,
   type Database,
 } from '@handy-os/db';
-import { raiseException } from '@handy-os/desk';
+import { raiseException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
 import { and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
@@ -181,17 +181,11 @@ async function validateCustomerCompletion(
         jobId: job.id,
       });
       if (job.stage !== 'done' && job.stage !== 'closed') {
-        await scope.tx
-          .update(jobs)
-          .set({ stage: 'done' })
-          .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, job.id)));
-        await appendEvent(scope, {
-          type: 'job.stage_changed',
-          actor: validatorActor,
-          subjectId: job.id,
-          payload: { from: job.stage, to: 'done' },
-          idempotencyKey: `job.stage_changed:${job.id}:done`,
+        await transitionJobStage(scope, {
           jobId: job.id,
+          to: 'done',
+          by: validatorActor,
+          evidence: `job.completed:${completion.id}`,
         });
       }
       await enqueueJob(

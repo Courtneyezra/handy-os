@@ -3,9 +3,9 @@
  *
  * Pure business rules with no IO: the pricing engine's arithmetic (guardrails, structural cost
  * buckets, materials, the deposit rule, VAT), the job's time allowances, the handyman's envelope
- * and the figure of his pay. The price lock and what a reissue does to a price are here too. Slot
- * composition, fees and pay tiers are later changes. Imports no workspace package and no node
- * builtin.
+ * and the figure of his pay. The price lock and what a reissue does to a price are here too, and
+ * the job's state machine (`transition`). Slot composition, fees and pay tiers are later changes.
+ * Imports no workspace package and no node builtin.
  */
 export {
   allocateBucketsToLines,
@@ -92,3 +92,16 @@ export {
 export { allocateAllowance, labourBandFromMinutes, scaleLabourToMinutes } from './time-allowance';
 export { VAT_STANDARD_RATE_BPS, vatWithin } from './vat';
 export { validateCompletion } from './completion-validation';
+export {
+  allowedMoves,
+  isTerminalStage,
+  JOB_STAGE_MOVES,
+  JOB_STAGE_ORDER,
+  stageMoveAllowed,
+  TERMINAL_STAGES,
+  transition,
+  type StageTransition,
+  type TransitionOutcome,
+  type TransitionRefusal,
+  type TransitionStage,
+} from './transition';

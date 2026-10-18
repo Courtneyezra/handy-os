@@ -14,7 +14,16 @@ import { ESCALATION_REASONS } from './vocabulary';
  */
 export interface QueueJobDefinition {
   readonly payload: z.ZodType;
+  /**
+   * How many times a job of this type is tried before it is dead and on the console's dead-letter
+   * list (TECHNICAL-DECISIONS.md 3). Absent, `DEFAULT_QUEUE_MAX_ATTEMPTS`. A caller may still give a
+   * job of its own a different number.
+   */
+  readonly maxAttempts?: number;
 }
+
+/** The attempts a job gets unless its type or its caller says otherwise. */
+export const DEFAULT_QUEUE_MAX_ATTEMPTS = 8;
 
 const id = z.uuid();
 
@@ -93,3 +102,8 @@ export type QueueJobPayload<T extends QueueJobType> = z.infer<(typeof QUEUE_REGI
 
 export const isQueueJobType = (value: unknown): value is QueueJobType =>
   typeof value === 'string' && Object.hasOwn(QUEUE_REGISTRY, value);
+
+/** The max-attempts policy of a job type: its own, else the default. */
+export function queueMaxAttempts(type: QueueJobType): number {
+  return (QUEUE_REGISTRY[type] as QueueJobDefinition).maxAttempts ?? DEFAULT_QUEUE_MAX_ATTEMPTS;
+}

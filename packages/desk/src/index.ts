@@ -32,10 +32,39 @@ export * from './route-types';
 export * from './sign-off';
 export * from './sms';
 export * from './store';
-export * from './trace';
+// The desk's trace is OpenTelemetry (@handy-os/telemetry); the names the desk's callers used are kept here.
+export {
+  note,
+  span,
+  SPAN_KINDS,
+  SPAN_TEXT_MAX,
+  TRACE_SPANS_MAX,
+  TraceCollector,
+  traceLabel,
+  traceValue,
+  tracing,
+  withTrace,
+  withTraceAttributes,
+  type SpanFields,
+  type SpanHandle,
+  type SpanKind,
+  type TraceSpan,
+} from '@handy-os/telemetry';
 export * from './trace-notes';
 export * from './turn-window';
 export * from './uk-clock';
 
 export * from './enquiry-projection';
 export * from './scoping';
+export {
+  recordAgentDecision,
+  reviewAgentDecision,
+  type AgentDecision,
+  type DecisionReview,
+} from './decision-log';
+export {
+  JobStageRefusedError,
+  transitionJobStage,
+  type TransitionInput,
+  type TransitionResult,
+} from './transition';

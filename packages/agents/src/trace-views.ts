@@ -1,13 +1,11 @@
 /**
- * What the model-calling steps of a turn say of themselves on the desk's trace (@handy-os/desk
- * trace.ts): the router's reading, a lane's specialist and the composer, each reduced to what a
- * person reading a failed journey needs. Every function here is a pass-through while no trace is
- * being taken, which is every production call. The guards' and a held item's views are in
- * @handy-os/desk.
- *
- * Lifted from handyservices-app `server/comms-v2/desk/trace-views.ts`.
+ * What the model-calling steps of a turn say of themselves on the desk's trace
+ * (@handy-os/telemetry): the router's reading, a lane's specialist and the composer, each reduced to
+ * what a person reading a failed journey needs. Every function here is a pass-through while no
+ * provider is installed. The guards' and a held item's views are in @handy-os/desk.
  */
-import { span, tracing, type SpecialistReturn, type Turn } from '@handy-os/desk';
+import type { SpecialistReturn, Turn } from '@handy-os/desk';
+import { span, tracing } from '@handy-os/telemetry';
 import type { Route } from './router';
 import type { StructuredResult } from './models/shape';
 

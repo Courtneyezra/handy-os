@@ -425,13 +425,21 @@ it.each([false, true])(
 it('books both safely priced fallback responses once and disables opaque standby retries', async () => {
   enableSpendMeter();
   const location = dir();
-  const create = vi.fn(async (_request: unknown, _options?: unknown) => ({
-    content: [{ type: 'text', text: JSON.stringify({ status: 'approved', payPence: 100, sent: true }) }],
-    stop_reason: 'end_turn',
-    usage: { input_tokens: 100, output_tokens: 50 },
-  }));
+  const text = JSON.stringify({ status: 'approved', payPence: 100, sent: true });
+  // The SDK's `messages.parse`: the text block parsed with the request's own format.
+  const create = vi.fn(
+    async (
+      request: { output_config: { format: { parse: (text: string) => unknown } } },
+      _options?: unknown,
+    ) => ({
+      content: [{ type: 'text', text }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 100, output_tokens: 50 },
+      parsed_output: request.output_config.format.parse(text),
+    }),
+  );
   const standby = new AnthropicModelClient('standby');
-  Object.assign(standby, { client: { messages: { create } } });
+  Object.assign(standby, { client: { messages: { parse: create } } });
   const result = await runQuality({
     runId: 'safe-fallback',
     dir: location,

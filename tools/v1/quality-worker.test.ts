@@ -43,7 +43,7 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
             lines: [{ ...boundedScope.lines[0]!, task: 'Hang one small shelf', category: 'shelving' }],
           },
         });
-      if (call.system.includes('submit_build:'))
+      if (call.tools?.some((tool) => tool.name === 'submit_build'))
         return {
           tool: 'submit_build',
           input: {
@@ -79,7 +79,7 @@ it('runs a selected scenario through intake, the actual estimator/engine and per
       if (
         call.role === 'specialist' &&
         !call.system.includes('Scoping specialist') &&
-        !call.system.includes('submit_build:') &&
+        !call.tools?.some((tool) => tool.name === 'submit_build') &&
         !call.user.startsWith('Customer:')
       ) {
         for (const task of ['price_lines', 'polish_description', 'proposal_summary'] as const) {

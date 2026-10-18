@@ -24,6 +24,7 @@ COPY packages/money/package.json packages/money/package.json
 COPY packages/orchestration/package.json packages/orchestration/package.json
 COPY packages/quoting/package.json packages/quoting/package.json
 COPY packages/scheduling/package.json packages/scheduling/package.json
+COPY packages/telemetry/package.json packages/telemetry/package.json
 COPY packages/ui/package.json packages/ui/package.json
 RUN pnpm install --frozen-lockfile
 COPY . .
@@ -57,6 +58,7 @@ COPY packages/money/package.json packages/money/package.json
 COPY packages/orchestration/package.json packages/orchestration/package.json
 COPY packages/quoting/package.json packages/quoting/package.json
 COPY packages/scheduling/package.json packages/scheduling/package.json
+COPY packages/telemetry/package.json packages/telemetry/package.json
 COPY packages/ui/package.json packages/ui/package.json
 # The bundle imports npm packages by name. A hoisted linker puts them where
 # Node resolves them, next to the bundle. The dev install stays isolated.
@@ -71,4 +73,4 @@ ENV NODE_ENV=production
 ENV HANDY_HOST=production
 ENV HANDY_MIGRATIONS_DIR=/app/migrations
 USER handy
-CMD ["node", "dist/api.js"]
+CMD ["node", "--import", "./dist/telemetry.js", "dist/api.js"]

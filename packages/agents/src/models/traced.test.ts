@@ -1,14 +1,18 @@
 /**
  * A model call as a span of the desk's trace (./traced.ts): untraced it is the call itself, traced
- * it carries the prompt, the output, the tokens and the cost.
- *
- * Lifted from handyservices-app `server/comms-v2/models/traced.test.ts`.
+ * it carries the prompt, the output, the GenAI counts and the cost.
  */
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { TraceCollector, withTrace } from '@handy-os/desk';
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { FakeModelClient } from './clients';
-import { tracedAgentClient, tracedDescribe, tracedModelClient } from './traced';
+import {
+  tracedAgentClient,
+  tracedDescribe,
+  tracedModelClient,
+  tracedTranscribe,
+  tracedRecording,
+} from './traced';
 
 const schema = z.object({ reply: z.string() });
 const call = {
@@ -38,17 +42,19 @@ describe('traced model calls', () => {
     const [span] = trace.since();
     expect(span).toMatchObject({
       kind: 'model',
-      name: 'composer claude-sonnet-5',
+      name: 'chat claude-sonnet-5',
       input: { system: 'SYSTEM', user: 'USER' },
       output: { reply: 'Hi' },
       error: null,
     });
     expect(span!.metadata).toMatchObject({
-      role: 'composer',
-      model: 'claude-sonnet-5',
-      inputTokens: 100,
-      outputTokens: 50,
-      refused: false,
+      'gen_ai.operation.name': 'chat',
+      'gen_ai.provider.name': 'anthropic',
+      'gen_ai.request.model': 'claude-sonnet-5',
+      'gen_ai.usage.input_tokens': 100,
+      'gen_ai.usage.output_tokens': 50,
+      'handy.role': 'composer',
+      'handy.refused': false,
     });
   });
 
@@ -106,7 +112,11 @@ describe('traced model calls', () => {
     expect(agent).toMatchObject({
       kind: 'model',
       name: 'agent claude-sonnet-5',
-      metadata: { inputTokens: 10, outputTokens: 4, stopReason: 'end_turn' },
+      metadata: {
+        'gen_ai.usage.input_tokens': 10,
+        'gen_ai.usage.output_tokens': 4,
+        'handy.stop_reason': 'end_turn',
+      },
     });
     expect(describe).toMatchObject({
       kind: 'model',
@@ -115,4 +125,34 @@ describe('traced model calls', () => {
       input: { mediaId: 'm1' },
     });
   });
+});
+
+it('keeps transcription attributes on failed results and thrown recording errors', async () => {
+  const trace = new TraceCollector();
+  await withTrace(trace, async () => {
+    expect(
+      await tracedTranscribe(
+        { bytes: Buffer.from('invented'), mime: 'audio/ogg', filename: 'note.ogg' },
+        async () => ({ ok: false, reason: 'unavailable' }),
+      ),
+    ).toEqual({ ok: false, reason: 'unavailable' });
+    expect(
+      await tracedRecording(async () => ({ ok: false as const, reason: 'unavailable' }), 'nova-2'),
+    ).toEqual({ ok: false, reason: 'unavailable' });
+    await expect(
+      tracedRecording(async () => {
+        throw new Error('unavailable');
+      }, 'nova-2'),
+    ).rejects.toThrow('unavailable');
+  });
+  expect(trace.since()).toHaveLength(3);
+  for (const span of trace.since()) {
+    expect(span).toMatchObject({
+      error: expect.stringContaining('unavailable'),
+      metadata: { 'gen_ai.operation.name': 'transcribe', 'gen_ai.provider.name': 'deepgram' },
+    });
+  }
+  for (const span of trace.since().slice(1)) {
+    expect(span.metadata).toMatchObject({ 'gen_ai.request.model': 'nova-2' });
+  }
 });

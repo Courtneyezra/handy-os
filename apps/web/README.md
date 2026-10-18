@@ -135,6 +135,11 @@ tracker and the web form:
   that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
   the provider.
 
+**Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
+last error and payload identifiers. It offers no retry action. The
+[screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;
+[the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns the exhaustion policy.
+
 ## Ben's call facts
 
 Above the exceptions queue at `/desk`, **Your calls** shows Ben's active calls and completed calls

@@ -53,8 +53,11 @@ const result = await build({
     migrate: 'apps/api/src/migrate.ts',
     bootstrap: 'apps/api/src/bootstrap.ts',
     'staging-seed': 'apps/api/src/staging-seed.ts',
+    // The preload both processes start under: `node --import ./dist/telemetry.js dist/<process>.js`.
+    telemetry: 'packages/telemetry/src/preload.ts',
   },
   bundle: true,
+  splitting: true,
   platform: 'node',
   target: 'node24',
   format: 'esm',

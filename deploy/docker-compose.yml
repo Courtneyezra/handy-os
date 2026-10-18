@@ -47,6 +47,7 @@ services:
         VITE_CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY}
     env_file:
       - .env
+    environment:
     restart: unless-stopped
     depends_on:
       bootstrap:
@@ -65,7 +66,9 @@ services:
     pull_policy: never
     env_file:
       - .env
-    command: ['node', 'dist/worker.js']
+    environment:
+      # The deploy the durable workflow runtime records on every workflow it starts.
+    command: ['node', '--import', './dist/telemetry.js', 'dist/worker.js']
     restart: unless-stopped
     stop_grace_period: 5m
     depends_on:

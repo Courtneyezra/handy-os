@@ -1,15 +1,23 @@
 /**
- * A model call as a span of the desk's trace (server/comms-v2/trace.ts).
+ * A model call as a span of the desk's trace (@handy-os/telemetry), with the GenAI attributes
+ * hand-written on it: the operation, the provider, the model asked for and the one that answered,
+ * the tokens in and out, the cache reads and writes, and what the call cost in pence.
  *
  * The model layer is where every call is made, so it is where every call is traced: the layer wraps
- * each of its routes in one of these, and the shared agent runner's client (server/agent-runner/
- * model-client.ts) is wrapped the same way for the two agents that reach a model through it. With no
- * trace collector installed, which is every production call, each wrapper calls straight through.
+ * each of its routes in one of these, and the agent runner's client is wrapped the same way. With no
+ * provider installed each wrapper calls straight through. The prompt and the answer are the span's
+ * words: kept for an eval runner's collector, never exported from production.
  *
- * Nothing here names a provider or reads a key.
+ * Nothing here names a provider's key or reads one.
  */
-import { computeCallCostPence, webSearchRequestsOf } from './cost';
-import { span, tracing } from '@handy-os/desk';
+import {
+  modelCallAttributes,
+  modelSpanName,
+  span,
+  tracing,
+  type ModelCallAttributes,
+} from '@handy-os/telemetry';
+import { computeCallCostPence, webSearchRequestsOf, cacheWriteTtlOf } from './cost';
 import type {
   DescribeCall,
   DescribeResult,
@@ -18,7 +26,16 @@ import type {
   StructuredResult,
   TranscribeCall,
   TranscribeResult,
+  TranscribeRecordingResult,
 } from './shape';
+
+/** How many web searches a call ran, beside the conventions. */
+export const ATTR_HANDY_WEB_SEARCH_REQUESTS = 'handy.web_search_requests';
+export const ATTR_HANDY_STOP_REASON = 'handy.stop_reason';
+
+/** Which provider served a road of the layer: the gateway, or Anthropic directly (the default road and its standby). */
+const providerOf = (route: string | null | undefined): string =>
+  route === 'gateway' ? 'openrouter' : 'anthropic';
 
 /** One structured call, traced: the prompt in, the object out, the record's tokens, cost and road. */
 export function tracedStructured<T>(
@@ -28,27 +45,30 @@ export function tracedStructured<T>(
   if (!tracing()) return run();
   return span(
     'model',
-    `${call.role} ${call.model}`,
+    modelSpanName('chat', call.model),
     async (s) => {
       const res = await run();
       const r = res.record;
+      const attributes: ModelCallAttributes = {
+        operation: 'chat',
+        provider: providerOf(r?.route),
+        requestModel: call.model,
+        responseModel: (r as { reportedModel?: string | null } | undefined)?.reportedModel ?? null,
+        inputTokens: r?.inputTokens ?? 0,
+        outputTokens: r?.outputTokens ?? 0,
+        cacheReadTokens: r?.cacheReadTokens ?? 0,
+        cacheWriteTokens: r?.cacheWriteTokens ?? 0,
+        costPence: r?.costPence ?? null,
+        role: call.role,
+        route: r?.route ?? null,
+        effort: call.effort,
+        refused: res.refused,
+        failure: res.failure ?? null,
+        durationMs: r?.durationMs ?? null,
+      };
       s.set({
         output: res.output ?? (res.raw ? { raw: res.raw } : null),
-        metadata: {
-          role: call.role,
-          model: call.model,
-          effort: call.effort,
-          route: r?.route ?? null,
-          reportedModel: (r as { reportedModel?: string | null } | undefined)?.reportedModel ?? null,
-          inputTokens: r?.inputTokens ?? 0,
-          outputTokens: r?.outputTokens ?? 0,
-          cacheReadTokens: r?.cacheReadTokens ?? 0,
-          cacheWriteTokens: r?.cacheWriteTokens ?? 0,
-          costPence: r?.costPence ?? null,
-          durationMs: r?.durationMs ?? null,
-          refused: res.refused,
-          failure: res.failure ?? null,
-        },
+        metadata: modelCallAttributes(attributes),
         error: res.refused ? 'the model declined the request' : res.error,
       });
       return res;
@@ -66,6 +86,8 @@ export function tracedModelClient(inner: ModelClient): ModelClient {
 export function tracedDescribe(
   call: DescribeCall,
   run: () => Promise<DescribeResult>,
+  provider?: string,
+  model: string | null = null,
 ): Promise<DescribeResult> {
   if (!tracing()) return run();
   return span(
@@ -73,7 +95,7 @@ export function tracedDescribe(
     `describe ${call.kind}`,
     async (s) => {
       const res = await run();
-      if (res.ok) {
+      if (res.ok || res.usage) {
         const usage = {
           inputTokens: res.usage?.inputTokens ?? 0,
           outputTokens: res.usage?.outputTokens ?? 0,
@@ -82,21 +104,31 @@ export function tracedDescribe(
         };
         // A description served from the cache called no provider and cost nothing.
         s.set({
-          output: { description: res.description, confidence: res.confidence },
-          metadata: {
-            model: res.model,
-            route: res.route ?? null,
+          output: res.ok ? { description: res.description, confidence: res.confidence } : null,
+          error: res.ok ? null : res.reason,
+          metadata: modelCallAttributes({
+            operation: 'describe',
+            provider: provider ?? providerOf(res.route),
+            responseModel: res.reportedModel,
+            requestModel: res.model ?? model,
+            ...usage,
             cached: res.cached ?? false,
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens,
-            costPence: res.cached ? 0 : computeCallCostPence(usage, res.model),
+            costPence: res.cached
+              ? 0
+              : computeCallCostPence(usage, res.model ?? model, 0, res.usage?.cacheWriteTtl),
+            route: res.route ?? null,
             durationMs: res.durationMs,
-          },
+          }),
         });
       } else s.set({ output: null, error: res.reason });
       return res;
     },
     {
+      metadata: modelCallAttributes({
+        operation: 'describe',
+        provider: provider ?? 'anthropic',
+        requestModel: model,
+      }),
       input: {
         mediaId: call.mediaId,
         kind: call.kind,
@@ -118,10 +150,49 @@ export function tracedTranscribe(
     'transcribe voice note',
     async (s) => {
       const res = await run();
-      s.set(res.ok ? { output: { text: res.text } } : { output: null, error: res.reason });
+      s.set(
+        res.ok
+          ? {
+              output: { text: res.text },
+            }
+          : { output: null, error: res.reason },
+      );
       return res;
     },
-    { input: { mime: call.mime, bytes: call.bytes.length } },
+    {
+      input: { mime: call.mime, bytes: call.bytes.length },
+      metadata: modelCallAttributes({
+        operation: 'transcribe',
+        provider: 'deepgram',
+        requestModel: null,
+      }),
+    },
+  );
+}
+
+export function tracedRecording<T extends TranscribeRecordingResult | string | null>(
+  run: () => Promise<T>,
+  model: string | null = null,
+): Promise<T> {
+  if (!tracing()) return run();
+  return span(
+    'model',
+    'transcribe recording',
+    async (s) => {
+      const result = await run();
+      s.set({
+        output: typeof result === 'string' ? { text: result } : result?.ok ? { text: result.text } : null,
+        error: result && typeof result === 'object' && !result.ok ? result.reason : null,
+      });
+      return result;
+    },
+    {
+      metadata: modelCallAttributes({
+        operation: 'transcribe',
+        provider: 'deepgram',
+        requestModel: model,
+      }),
+    },
   );
 }
 
@@ -138,7 +209,7 @@ function agentInput(body: AgentRequest): { system: unknown; messages: unknown; t
   };
 }
 
-/** The shared agent runner's client, as that runner holds it. */
+/** The agent runner's client, as that runner holds it. */
 interface MessagesClient {
   messages: { create(body: unknown, options?: unknown): Promise<unknown> };
 }
@@ -150,6 +221,7 @@ type AgentAnswer =
   | {
       content?: unknown;
       stop_reason?: unknown;
+      model?: unknown;
       usage?: {
         input_tokens?: number | null;
         output_tokens?: number | null;
@@ -161,11 +233,11 @@ type AgentAnswer =
   | undefined;
 
 /**
- * The agent runner's client with each `messages.create` traced. Asked while a trace is being taken
- * only: untraced, the caller is handed back the very client it gave. `what` names the span: the
+ * The agent runner's client with each `messages.create` traced. Asked while a provider is installed
+ * only: otherwise the caller is handed back the very client it gave. `what` names the span: the
  * runner's own loop is `agent`, and the estimator's web search, a request of its own with the billed
- * search tool (server/estimator/estimator-tools.ts), is `web search`. The span carries the call's
- * price, the search fee included, so a trace shows what each of them cost.
+ * search tool, is `web search`. The span carries the call's price, the search fee included, so a
+ * trace shows what each of them cost.
  */
 export function tracedAgentClient<C extends MessagesClient>(client: C, what = 'agent'): C {
   if (!tracing()) return client;
@@ -188,11 +260,16 @@ export function tracedAgentClient<C extends MessagesClient>(client: C, what = 'a
         s.set({
           output: res?.content ?? null,
           metadata: {
-            model: body?.model ?? null,
-            stopReason: res?.stop_reason ?? null,
-            ...usage,
-            webSearchRequests,
-            costPence: computeCallCostPence(usage, model, webSearchRequests),
+            ...modelCallAttributes({
+              operation: 'chat',
+              provider: 'anthropic',
+              requestModel: model,
+              responseModel: typeof res?.model === 'string' ? res.model : null,
+              ...usage,
+              costPence: computeCallCostPence(usage, model, webSearchRequests, cacheWriteTtlOf(body)),
+            }),
+            [ATTR_HANDY_WEB_SEARCH_REQUESTS]: webSearchRequests,
+            [ATTR_HANDY_STOP_REASON]: res?.stop_reason ?? null,
           },
         });
         return answer;
