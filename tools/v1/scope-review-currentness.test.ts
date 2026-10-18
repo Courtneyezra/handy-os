@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { workDeskQueue } from '@handy-os/worker';
@@ -8,9 +11,9 @@ import { receiveMessage, setConversationControl, linkConversationJob } from '@ha
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore, accountBalance } from '@handy-os/money';
 import { QUOTE_PAGE_ROUTES, partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { schema, withBusiness } from '@handy-os/db';
 import {
-  createTestDatabase,
+  MIGRATIONS_FOLDER,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
@@ -36,15 +39,67 @@ import {
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 const NOW = new Date('2026-10-06T10:00:00Z');
+let baseline: Blob;
+beforeAll(async () => {
+  const client = new PGlite();
+  const db = drizzle(client, { schema });
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  seeded = await seedTestBusinesses(db);
+  baseline = await client.dumpDataDir();
+  await client.close();
+});
 beforeEach(async () => {
-  t = await createTestDatabase();
-  seeded = await seedTestBusinesses(t.db);
+  const client = new PGlite({ loadDataDir: baseline });
+  const db = drizzle(client, { schema });
+  t = {
+    db,
+    admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
+      (await client.query<T>(query, params)).rows,
+    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER }),
+    close: () => client.close(),
+  };
 });
 afterEach(async () => {
   vi.restoreAllMocks();
   await t.close();
 });
+const courtesy = 'Not a problem';
+const question = 'does the quote include materials?';
+const negatedCancellation = "Don't cancel this job";
+const separators = [', ', '. ', '; ', '\n', ' and ', ' but '];
+function permutations(parts: string[]): string[][] {
+  if (!parts.length) return [[]];
+  return parts.flatMap((part, index) =>
+    permutations(parts.filter((_, other) => other !== index)).map((rest) => [part, ...rest]),
+  );
+}
+const negativeCompositions = [
+  [courtesy],
+  [question],
+  [negatedCancellation],
+  ...permutations([courtesy, question]),
+  ...permutations([courtesy, negatedCancellation]),
+  ...permutations([question, negatedCancellation]),
+  ...permutations([courtesy, question, negatedCancellation]),
+];
+const compositionCases = [
+  ...negativeCompositions.flatMap((parts) =>
+    [parts, parts.map((part) => part.replace(/\?$/, ''))].flatMap((form) =>
+      separators.map((separator) => ({ mode: 'question', words: form.join(separator) })),
+    ),
+  ),
+  ...['Cancel everything', 'The wall is tiled, not plaster'].flatMap((positive) =>
+    [
+      [positive, courtesy],
+      [positive, negatedCancellation],
+      [positive, courtesy, negatedCancellation],
+    ]
+      .flatMap(permutations)
+      .flatMap((parts) => separators.map((separator) => ({ mode: 'blocked', words: parts.join(separator) }))),
+  ),
+].filter((entry, index, all) => all.findIndex((other) => other.words === entry.words) === index);
 const cases = [
+  ...compositionCases,
   { mode: 'blocked', words: 'The wall is tiled, not plaster' },
   { mode: 'released', words: 'The wall is tiled, not plaster' },
   { mode: 'question', words: 'Does the quote include fitting into tiles?' },
@@ -62,6 +117,8 @@ const cases = [
     'Actually there are two blinds, not one?',
     'I may have given the wrong number of blinds.',
     'Plaster was wrong.',
+    'The wall is not plaster but tiled.',
+    "Don't cancel this job, not plaster but tiled.",
     'Cancel both jobs.',
     'Cancel the other job.',
     'Stop messaging me. Cancel everything!',
@@ -82,6 +139,8 @@ const cases = [
     'Actually, what time is the visit?',
     'Is this the wrong phone number?',
     'Do not cancel either job.',
+    "Actually don't cancel this job, not a problem.",
+    "  Don't cancel this job, not a problem.",
   ].map((words) => ({ mode: 'question', words })),
 ];
 it.each(cases)('restricted processed scope review: $mode $words', async ({ mode, words }) => {
@@ -168,6 +227,7 @@ it.each(cases)('restricted processed scope review: $mode $words', async ({ mode,
     openCaseFileOf(scope, business.parties.customer),
   ))!;
   expect(stored.file.turns.find((turn) => turn.id === correction.turnId)?.handledBy).toBeTruthy();
+  expect(stored.file.turns.find((turn) => turn.id === correction.turnId)?.body).toBe(words.trim());
   expect(models).not.toHaveBeenCalled();
   expect(providers.messaging.sent).toHaveLength(0);
   const item = stored.file.held.find((item) => item.reason.startsWith('scope_changed:'));
