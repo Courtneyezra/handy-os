@@ -65,7 +65,7 @@ describe('the navigation', () => {
       owner: ['The week', 'Needs you', 'Owed money', 'All jobs'],
       admin: ['Needs you', 'Owed money', 'All jobs'],
       operator: ['Needs you', 'Owed money', 'All jobs'],
-      contractor: ['Work', 'Today', 'Messages'],
+      contractor: ['Work', 'Today', 'Messages', 'Statements'],
       customer: [],
       landlord: [],
       tenant: [],
@@ -77,7 +77,12 @@ describe('the navigation', () => {
     expect(navFor(['desk.view_all']).map((item) => item.label)).toEqual(['Owed money', 'All jobs']);
     expect(navFor(['approvals.decide']).map((item) => item.label)).toEqual(['Needs you']);
     expect(navFor(['offers.respond']).map((item) => item.label)).toEqual(['Work', 'Today']);
-    expect(navFor(['jobs.view_assigned']).map((item) => item.label)).toEqual(['Work', 'Today', 'Messages']);
+    expect(navFor(['jobs.view_assigned']).map((item) => item.label)).toEqual([
+      'Work',
+      'Today',
+      'Messages',
+      'Statements',
+    ]);
     expect(navFor(['business.manage']).map((item) => item.label)).toEqual(['The week']);
   });
 });
