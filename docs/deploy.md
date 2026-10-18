@@ -250,3 +250,9 @@ Contractor payouts are not implemented by this adapter; `sendPayout` refuses rat
 Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).
+
+CIS statement correction policy (include in the WP8 PR description): a late-recorded payment
+produces a superseding statement version on the next issuance or weekly run. Issued rows and text
+are preserved; the app labels the latest version current and older ones superseded. The monthly
+return uses the same payout figures. This policy requires the tax adviser's confirmation before
+payouts go live.

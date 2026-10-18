@@ -1018,6 +1018,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     };
     await tx.insert(s.cisStatements).values({
       id: cisStatementId,
+      version: 1,
       businessId,
       partyId: parties.contractor,
       taxMonthStartsOn: '2026-09-06',
@@ -1057,6 +1058,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       cisStatementId,
       {
         partyId: parties.contractor,
+        version: 1,
         taxMonthStartsOn: '2026-09-06',
         dueOn: '2026-10-19',
         grossPence: 0,

@@ -664,6 +664,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       partyId: id,
+      version: z.number().int().positive().default(1),
       taxMonthStartsOn: IsoDate,
       dueOn: IsoDate,
       grossPence: Pence,

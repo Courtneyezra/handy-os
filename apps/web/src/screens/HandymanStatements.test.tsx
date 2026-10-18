@@ -9,6 +9,8 @@ const statements: HandymanStatementsView = {
   monthly: [
     {
       statementId: '55555555-5555-4555-8555-555555555555',
+      version: 1,
+      current: true,
       taxMonthStartsOn: '2026-10-06',
       taxMonthEndsOn: '2026-11-05',
       dueOn: '2026-11-19',
@@ -87,4 +89,31 @@ it('says when no statement has been issued yet', async () => {
   });
   expect(await screen.findByText('No monthly statement yet')).toBeInTheDocument();
   expect(screen.getByText('No job statements yet')).toBeInTheDocument();
+});
+
+it('labels the corrected version current and retains the superseded statement', async () => {
+  const original = statements.monthly[0]!;
+  renderApp({
+    at: '/statements',
+    answers: {
+      ...answer('me', meAs('contractor')),
+      ...answer('handymanStatements', {
+        monthly: [
+          {
+            ...original,
+            statementId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            version: 2,
+            current: true,
+            grossPence: 7200,
+          },
+          { ...original, current: false },
+        ],
+        jobs: [],
+      }),
+    },
+  });
+  expect(await screen.findByText('Version 2 · Current')).toBeInTheDocument();
+  expect(screen.getByText('Version 1 · Superseded')).toBeInTheDocument();
+  expect(screen.getByText(/Gross £72.00/)).toBeInTheDocument();
+  expect(screen.getByText(/Gross £62.00/)).toBeInTheDocument();
 });

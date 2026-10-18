@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type MonthlyCisStatementDocument } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
@@ -7,7 +8,7 @@ import { cisReturn, monthlyCisStatement, type CisReturn } from './documents';
 import { renderDocument } from './render';
 import { loadIssuer, loadSubcontractor, payoutRecords } from './statements';
 
-const { cisStatements, payouts } = schema;
+const { cisStatements, payouts, parties } = schema;
 
 /**
  * Issuing the monthly payment and deduction statement (PRD requirements 24 and 25). A contractor
@@ -24,7 +25,7 @@ const { cisStatements, payouts } = schema;
 export const STATEMENT_DUE_DAYS = 14;
 export const statementDueOn = (taxMonth: DateSpan): string => addDays(taxMonth.endsOn, STATEMENT_DUE_DAYS);
 
-export type IssuedCisStatement = typeof cisStatements.$inferSelect;
+export type IssuedCisStatement = typeof cisStatements.$inferSelect & { current: boolean };
 
 export interface IssuedStatements {
   issued: Array<{ statementId: string; partyId: string; taxMonth: DateSpan; dueOn: string }>;
@@ -62,12 +63,17 @@ export async function issueCisStatements(
   if (!months.size) return result;
   const issuer = await loadIssuer(scope);
   for (const { partyId, taxMonth } of [...months.values()].sort((a, b) =>
-    a.taxMonth.startsOn === b.taxMonth.startsOn
-      ? a.partyId.localeCompare(b.partyId)
-      : a.taxMonth.startsOn.localeCompare(b.taxMonth.startsOn),
+    a.partyId === b.partyId
+      ? a.taxMonth.startsOn.localeCompare(b.taxMonth.startsOn)
+      : a.partyId.localeCompare(b.partyId),
   )) {
+    await scope.tx
+      .select({ id: parties.id })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)))
+      .for('update');
     const [held] = await scope.tx
-      .select({ id: cisStatements.id })
+      .select()
       .from(cisStatements)
       .where(
         and(
@@ -75,17 +81,26 @@ export async function issueCisStatements(
           eq(cisStatements.partyId, partyId),
           eq(cisStatements.taxMonthStartsOn, taxMonth.startsOn),
         ),
-      );
-    if (held) {
-      result.alreadyIssued += 1;
-      continue;
-    }
+      )
+      .orderBy(desc(cisStatements.version))
+      .limit(1);
     const document = monthlyCisStatement(
       issuer,
       await loadSubcontractor(scope, partyId),
       await payoutRecords(scope, partyId),
       taxMonth.startsOn,
     );
+    if (
+      held &&
+      isDeepStrictEqual(
+        [...held.document.payments].sort((a, b) => a.payoutId.localeCompare(b.payoutId)),
+        [...document.payments].sort((a, b) => a.payoutId.localeCompare(b.payoutId)),
+      )
+    ) {
+      result.alreadyIssued += 1;
+      continue;
+    }
+    const version = (held?.version ?? 0) + 1;
     const dueOn = statementDueOn(taxMonth);
     const statementId = randomUUID();
     const kept: MonthlyCisStatementDocument = document;
@@ -93,6 +108,7 @@ export async function issueCisStatements(
       id: statementId,
       businessId: scope.businessId,
       partyId,
+      version,
       taxMonthStartsOn: taxMonth.startsOn,
       taxMonthEndsOn: taxMonth.endsOn,
       dueOn,
@@ -111,13 +127,14 @@ export async function issueCisStatements(
       subjectId: statementId,
       payload: {
         partyId,
+        version,
         taxMonthStartsOn: taxMonth.startsOn,
         dueOn,
         grossPence: document.grossPence,
         deductedPence: document.deductedPence,
         payments: document.payments.length,
       },
-      idempotencyKey: `cis.statement_issued:${partyId}:${taxMonth.startsOn}`,
+      idempotencyKey: `cis.statement_issued:${partyId}:${taxMonth.startsOn}:${version}`,
       occurredAt: input.at,
       partyId,
     });
@@ -129,11 +146,17 @@ export async function issueCisStatements(
 /** The statements issued to one handyman, newest month first. */
 export async function cisStatementsFor(scope: BusinessScope, partyId: string): Promise<IssuedCisStatement[]> {
   if (!isUuid(partyId)) return [];
-  return scope.tx
+  const rows = await scope.tx
     .select()
     .from(cisStatements)
     .where(and(eq(cisStatements.businessId, scope.businessId), eq(cisStatements.partyId, partyId)))
-    .orderBy(desc(cisStatements.taxMonthStartsOn));
+    .orderBy(desc(cisStatements.taxMonthStartsOn), desc(cisStatements.version));
+  const seen = new Set<string>();
+  return rows.map((row) => {
+    const current = !seen.has(row.taxMonthStartsOn);
+    seen.add(row.taxMonthStartsOn);
+    return { ...row, current };
+  });
 }
 
 /**

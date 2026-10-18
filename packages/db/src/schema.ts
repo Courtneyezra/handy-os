@@ -2383,6 +2383,7 @@ export const cisStatements = pgTable(
     id: id(),
     businessId: businessId(),
     partyId: uuid('party_id').notNull(),
+    version: integer('version').notNull().default(1),
     taxMonthStartsOn: date('tax_month_starts_on').notNull(),
     taxMonthEndsOn: date('tax_month_ends_on').notNull(),
     dueOn: date('due_on').notNull(),
@@ -2400,7 +2401,7 @@ export const cisStatements = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('cis_statements_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
-    unique('cis_statements_month_key').on(t.businessId, t.partyId, t.taxMonthStartsOn),
+    unique('cis_statements_month_key').on(t.businessId, t.partyId, t.taxMonthStartsOn, t.version),
     notNegative(
       'cis_statements_amounts_check',
       t.grossPence,
@@ -2409,6 +2410,7 @@ export const cisStatements = pgTable(
       t.payablePence,
       t.payments,
     ),
+    check('cis_statements_version_check', sql`${t.version} > 0`),
     check('cis_statements_payable_check', sql`${t.payablePence} = ${t.grossPence} - ${t.deductedPence}`),
     check('cis_statements_due_check', sql`${t.dueOn} = ${t.taxMonthEndsOn} + 14`),
     check('cis_statements_issued_check', sql`${t.issuedAt} is not null`),

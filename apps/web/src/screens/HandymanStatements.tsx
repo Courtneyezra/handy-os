@@ -33,6 +33,9 @@ export function HandymanStatements() {
                     <h2 className="hs-big">
                       Tax month {statement.taxMonthStartsOn} to {statement.taxMonthEndsOn}
                     </h2>
+                    <Chip tone={statement.current ? undefined : 'a'}>
+                      Version {statement.version} · {statement.current ? 'Current' : 'Superseded'}
+                    </Chip>
                     <p>
                       Gross {formatPence(statement.grossPence)} · Materials{' '}
                       {formatPence(statement.materialsPence)} · Deducted{' '}

@@ -465,6 +465,8 @@ export async function handymanStatements(
   return {
     monthly: monthly.map((row) => ({
       statementId: row.id,
+      version: row.version,
+      current: row.current,
       taxMonthStartsOn: row.taxMonthStartsOn,
       taxMonthEndsOn: row.taxMonthEndsOn,
       dueOn: row.dueOn,

@@ -168,6 +168,8 @@ export type DeskPayoutsView = z.infer<typeof DeskPayoutsView>;
 /** His payment and deduction statement for one tax month, as it was issued: the figures and the words. */
 export const CisStatementCard = z.object({
   statementId: id,
+  version: z.number().int().positive(),
+  current: z.boolean(),
   taxMonthStartsOn: z.iso.date(),
   taxMonthEndsOn: z.iso.date(),
   /** The 19th: fourteen days after the tax month ends. */
