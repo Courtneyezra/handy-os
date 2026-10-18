@@ -91,7 +91,10 @@ export async function playTrial(suite: SuiteName, id: string, trial: number, mod
     };
   }
   const verdict = run.guard.add(played.spentPence ?? 0);
-  if (verdict.stop) run.stopped = verdict.stop;
+  if (verdict.stop) {
+    run.stopped = verdict.stop;
+    return { ...played, error: `stopped: ${verdict.stop}` };
+  }
   return played;
 }
 

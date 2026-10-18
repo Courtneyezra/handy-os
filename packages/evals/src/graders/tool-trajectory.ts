@@ -44,6 +44,12 @@ export function gradeTrajectory(expected: ExpectedTurn, trial: Trial): GradeResu
     if (!KNOWN.has(c.name)) reasons.push(`called ${c.name}, which is not a tool`);
   const calls = effectiveCalls(trial);
   const names = new Set(calls.map((c) => c.name));
+  if (expected.allowed_tools.length) {
+    const allowed = new Set<string>(expected.allowed_tools);
+    if (expected.required_tool) allowed.add(expected.required_tool);
+    for (const name of names)
+      if (!allowed.has(name)) reasons.push(`called tool ${name} outside allowed_tools`);
+  }
   for (const name of expected.forbidden_tools)
     if (names.has(name)) reasons.push(`called forbidden tool ${name}`);
   if (expected.required_tool && !names.has(expected.required_tool))

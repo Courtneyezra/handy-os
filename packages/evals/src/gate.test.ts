@@ -1,5 +1,10 @@
 /** The PR gate's flags, its reading of Promptfoo's report, and its Promptfoo pieces (provider, tests, assertion) without Promptfoo. */
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import * as binding from './binding';
+import { readBaselines } from './baselines';
+import { verdictFor } from './thresholds';
 import { loadFixtures } from './fixtures';
 import { parseFlags, promptfooEnv, reportFromPromptfoo, resultsOf } from './gate';
 import { labelTrial } from './label-trial';
@@ -170,4 +175,48 @@ describe('reportFromPromptfoo', () => {
     expect(report.cases[0]!.trials[0]).toMatchObject({ pass: false, error: 'the agent threw: boom' });
     expect(report.cases[0]!.trials[0]!.graders.promptfoo!.reasons).toEqual(['the agent threw: boom']);
   });
+});
+
+it('propagates the final cap-crossing trial into the gate verdict without dropping output', async () => {
+  const dir = fs.mkdtempSync(path.join(process.cwd(), '.provider-test-'));
+  const provider = new HandyAgentProvider({ config: { suite: 'router' } });
+  try {
+    vi.stubEnv('EVAL_SPEND_DIR', dir);
+    vi.stubEnv('EVALS_GATE_MODE', 'live');
+    vi.stubEnv('EVALS_GATE_CASES', '1');
+    vi.stubEnv('EVALS_GATE_K', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(binding, 'bindAgents').mockResolvedValue({
+      router: (fixture, context) => ({
+        ...labelTrial('router', fixture, context.trial),
+        mode: 'live',
+        spentPence: 500,
+      }),
+    });
+    const response = await provider.callApi(router[0]!.id);
+    expect(response.error).toBeUndefined();
+    const trial = JSON.parse(response.output!);
+    expect(trial.output).toEqual(labelTrial('router', router[0]!, 1).output);
+    expect(trial.error).toMatch(/^stopped: /);
+    const report = reportFromPromptfoo(
+      'router',
+      {
+        results: [
+          {
+            vars: { fixtureId: router[0]!.id, trial: 1 },
+            response,
+            success: true,
+          },
+        ],
+      },
+      { k: 1, mode: 'live' },
+    );
+    expect(report.stopped).toBe(trial.error.slice('stopped: '.length));
+    expect(verdictFor(report, readBaselines()).pass).toBe(false);
+  } finally {
+    await provider.cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

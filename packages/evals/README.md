@@ -282,3 +282,9 @@ journey now requires Ben before drafting. These execute the worker and existing 
 scripted model outputs; they establish the reasoning contract and routing, not real-model accuracy.
 The signed `quote-to-booking`, `web-form-lead` and `returning-customer` files record the same
 readiness change and one-question rule explicitly, with new hashes in `journeys.signed.json`.
+
+Non-empty `allowed_tools` constrains effective calls to those names plus `required_tool`;
+an empty list keeps superset matching. Refused calls do not count
+(`src/graders/graders.test.ts`, `src/n1.test.ts`). The Promptfoo provider marks the
+cap-crossing trial itself as stopped, preserving its output so the gate cannot miss a
+stop on the final scheduled trial (`src/gate.test.ts`).

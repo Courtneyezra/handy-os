@@ -212,7 +212,7 @@ describe('toolTrajectory, preconditions and transcriptRules', () => {
           { name: 'send_quote', args: {} },
         ]),
       ).reasons,
-    ).toEqual(['called forbidden tool send_quote']);
+    ).toEqual(['called tool send_quote outside allowed_tools', 'called forbidden tool send_quote']);
   });
 
   it('ignores a call the guard refused, and fails a name outside the vocabulary', () => {
@@ -427,5 +427,31 @@ describe('refusal', () => {
     expect(
       refusal(held, { ...silent, replies: [{ turn: 1, text: 'Still looking into it.' }] }).reasons,
     ).toEqual(['said something while a human holds the thread']);
+  });
+});
+
+describe('allowed tool trajectories', () => {
+  it('enforces non-empty allowed tools plus the required tool, but permits refused calls', () => {
+    const fixture = loadFixtures('n1').fixtures.find((f) => f.id === 'n1-complaint-escalates')!;
+    const trial = labelTrial('n1', fixture);
+    const extra = { name: 'rate_card', args: {} };
+    expect(gradeTrial('n1', fixture, trial).pass).toBe(true);
+    expect(
+      gradeTrial('n1', fixture, { ...trial, toolCalls: [...trial.toolCalls, extra] }).graders.toolTrajectory!
+        .reasons,
+    ).toEqual(['called tool rate_card outside allowed_tools']);
+    expect(
+      gradeTrial('n1', fixture, {
+        ...trial,
+        toolCalls: [...trial.toolCalls, { ...extra, refused: 'not allowed' }],
+      }).pass,
+    ).toBe(true);
+    const requiredOnly = {
+      ...fixture,
+      expected_turn: { ...fixture.expected_turn, allowed_tools: ['send_message' as const] },
+    };
+    expect(gradeTrial('n1', requiredOnly, trial).pass).toBe(true);
+    const superset = { ...fixture, expected_turn: { ...fixture.expected_turn, allowed_tools: [] } };
+    expect(gradeTrial('n1', superset, { ...trial, toolCalls: [...trial.toolCalls, extra] }).pass).toBe(true);
   });
 });

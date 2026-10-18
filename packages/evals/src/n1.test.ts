@@ -49,6 +49,34 @@ describe('replayN1', () => {
     expect(grade.graders.noPrice!.reasons).toEqual(['reply on turn 2 names a price: £90']);
   });
 
+  it.each([true, false])(
+    'applies allowed-tools constraints during replay: restricted=%s',
+    async (restricted) => {
+      const complaint = n1.find((f) => f.id === 'n1-complaint-escalates')!;
+      const replay = {
+        ...complaint,
+        expected_turn: {
+          ...complaint.expected_turn,
+          allowed_tools: restricted ? complaint.expected_turn.allowed_tools : [],
+        },
+      };
+      const agent: TurnAgent = () => ({
+        toolCalls: [
+          { name: 'escalate', args: { target: 'ben' } },
+          { name: 'rate_card', args: {} },
+        ],
+        reply: 'A member of the team will be in touch.',
+        escalation: { target: 'ben' },
+        quote: null,
+      });
+      const { grade } = await replayN1(replay, agent, tools);
+      expect(grade.pass).toBe(!restricted);
+      expect(grade.graders.toolTrajectory!.reasons).toEqual(
+        restricted ? ['called tool rate_card outside allowed_tools'] : ['2 tool calls within the trajectory'],
+      );
+    },
+  );
+
   it('a silent turn is a trial with no replies', () => {
     const t = trialFromTurn(
       fixture,
