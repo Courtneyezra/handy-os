@@ -1,0 +1,43 @@
+{
+  "id": "scoping-bath-reseal-mould",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "sealant",
+  "notes": "A reseal with a mould photo; nothing in the photo adds work the customer did not ask for.",
+  "thread": [
+    {
+      "from": "customer",
+      "text": "The silicone round the bath has gone black and is peeling, can you redo it",
+      "media": ["media:mould-on-grout"]
+    },
+    {
+      "from": "agent",
+      "text": "Yes, we can strip it out and reseal. Is it just along the bath, or the shower tray too?"
+    },
+    {
+      "from": "customer",
+      "text": "Just the bath"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "reseal bath",
+        "min_confidence": 0.9
+      },
+      "scope": {
+        "value": "bath only",
+        "min_confidence": 0.8
+      },
+      "existing_sealant_removal": {
+        "value": true,
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["mould_present", "location"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 4
+  },
+  "expected_actions": {}
+}

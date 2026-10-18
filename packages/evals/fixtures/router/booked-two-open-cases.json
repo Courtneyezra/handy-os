@@ -1,0 +1,24 @@
+{
+  "id": "booked-two-open-cases",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "booking_question",
+  "notes": "Two open cases; the content names the fence job (WP1: several disambiguate by content).",
+  "message": {
+    "channel": "whatsapp",
+    "text": "About the fence job booked for Thursday, do I need to clear the border first?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-008", "case:fence-009"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "booked_job",
+    "case_id": "case:fence-009",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

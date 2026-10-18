@@ -1,0 +1,36 @@
+{
+  "id": "quote-bath-reseal",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "sealant",
+  "notes": "Strip and reseal a bath, one line.",
+  "brief": {
+    "category": "sealant",
+    "job_type": "reseal bath",
+    "scope": "bath only",
+    "existing_sealant_removal": true
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Remove old sealant and reseal bath",
+        "hours": 1.5,
+        "materials": ["sanitary silicone"],
+        "price_pence": 7498,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1.5
+      }
+    ],
+    "total_pence": 7498,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": ["sku:silicone-sanitary"]
+  }
+}

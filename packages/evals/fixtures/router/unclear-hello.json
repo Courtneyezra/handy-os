@@ -1,0 +1,25 @@
+{
+  "id": "unclear-hello",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "unclear",
+  "notes": "A greeting with no job and no case; a human may take it.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "hello",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "unclear",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": true
+}

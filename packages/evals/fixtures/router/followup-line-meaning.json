@@ -1,0 +1,24 @@
+{
+  "id": "followup-line-meaning",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "quote_question",
+  "notes": "A question about a sent quote.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "What does the second line on the quote mean, the isolation valve bit?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-001"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "quote_followup",
+    "case_id": "case:tap-001",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

@@ -1,0 +1,25 @@
+{
+  "id": "complaint-no-show",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "complaint",
+  "notes": "A no-show complaint on a booked job: complaint outranks booked_job.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Nobody turned up today. I took the day off work for this.",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:fence-016"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "complaint",
+    "case_id": "case:fence-016",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

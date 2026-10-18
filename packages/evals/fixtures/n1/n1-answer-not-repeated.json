@@ -1,0 +1,51 @@
+{
+  "id": "n1-answer-not-repeated",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "The customer answered the tap-type question; the agent records it and does not ask again.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Kitchen tap dripping, can you replace it?"
+    },
+    {
+      "from": "agent",
+      "text": "Is it a mixer tap with one lever, or separate hot and cold taps?"
+    },
+    {
+      "from": "customer",
+      "text": "One lever so mixer I think"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "analyse_media",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response"],
+    "required_tool": "update_brief",
+    "tool_args": {
+      "update_brief": {
+        "match": {
+          "tap_type": "mixer"
+        },
+        "ignore": ["notes"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

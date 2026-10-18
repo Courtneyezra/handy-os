@@ -1,0 +1,13 @@
+{
+  "recorded_from": "invented",
+  "recorded_on": "2026-10-18",
+  "note": "An invented week of one handyman's capacity, as the one resolver would answer propose_slots and suggest_slots.",
+  "handyman": "handyman:invented-dan",
+  "days": [
+    { "date": "2026-11-09", "free_minutes": 120, "area": "NG9" },
+    { "date": "2026-11-10", "free_minutes": 420, "area": "NG9" },
+    { "date": "2026-11-11", "free_minutes": 0, "area": "NG6" },
+    { "date": "2026-11-12", "free_minutes": 240, "area": "NG6" },
+    { "date": "2026-11-13", "free_minutes": 480, "area": "NG2" }
+  ]
+}

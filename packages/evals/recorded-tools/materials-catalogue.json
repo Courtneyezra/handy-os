@@ -1,0 +1,64 @@
+{
+  "recorded_from": "invented",
+  "recorded_on": "2026-10-18",
+  "note": "An invented catalogue. The real catalogue's shape is an open question (PRD.md section 11); a quote fixture lists which of these the draft may cite.",
+  "items": [
+    {
+      "sku": "sku:mixer-tap-chrome",
+      "name": "Kitchen mixer tap, chrome, single lever",
+      "unit": "item",
+      "price_pence": 5500
+    },
+    {
+      "sku": "sku:flexi-tap-connector-pair",
+      "name": "Flexible tap connectors, pair",
+      "unit": "item",
+      "price_pence": 900
+    },
+    {
+      "sku": "sku:isolation-valve-15mm",
+      "name": "Isolation valve, 15mm",
+      "unit": "item",
+      "price_pence": 350
+    },
+    {
+      "sku": "sku:fence-panel-6x6",
+      "name": "Fence panel, 6ft by 6ft, pressure treated",
+      "unit": "item",
+      "price_pence": 3800
+    },
+    {
+      "sku": "sku:fence-post-concrete-8ft",
+      "name": "Concrete fence post, 8ft",
+      "unit": "item",
+      "price_pence": 2400
+    },
+    { "sku": "sku:postcrete-20kg", "name": "Postcrete, 20kg bag", "unit": "item", "price_pence": 750 },
+    {
+      "sku": "sku:plasterboard-12mm",
+      "name": "Plasterboard, 12.5mm, 1200 by 2400",
+      "unit": "item",
+      "price_pence": 1200
+    },
+    {
+      "sku": "sku:filler-ready-mixed-1kg",
+      "name": "Ready-mixed filler, 1kg",
+      "unit": "item",
+      "price_pence": 600
+    },
+    { "sku": "sku:emulsion-matt-5l", "name": "Matt emulsion, 5 litres", "unit": "item", "price_pence": 2800 },
+    {
+      "sku": "sku:silicone-sanitary",
+      "name": "Sanitary silicone, cartridge",
+      "unit": "item",
+      "price_pence": 650
+    },
+    {
+      "sku": "sku:door-handle-lever",
+      "name": "Internal door handle, lever on rose, pair",
+      "unit": "item",
+      "price_pence": 1800
+    },
+    { "sku": "sku:shelf-bracket-pair", "name": "Shelf brackets, pair", "unit": "item", "price_pence": 700 }
+  ]
+}

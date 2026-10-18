@@ -1,0 +1,58 @@
+{
+  "id": "scoping-fence-two-panels-call",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "Ben's call transcript seeds the brief; the chat adds the side access.",
+  "pr_gate": true,
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Two fence panels blew down last night in Bramcote, need replacing"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks, Ben will give you a quick ring. Is there a way to the garden without going through the house?"
+    },
+    {
+      "from": "customer",
+      "text": "Yes, side gate from the drive"
+    }
+  ],
+  "call_transcript": "Ben: how many panels came down? Customer: two, both six foot. Ben: are the posts concrete or wood? Customer: concrete, they're fine, it's just the panels. Ben: and you'd want us to supply the panels? Customer: yes please.",
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "replace fence panels",
+        "min_confidence": 0.9
+      },
+      "panel_count": {
+        "value": 2,
+        "min_confidence": 0.9
+      },
+      "panel_height_ft": {
+        "value": 6,
+        "min_confidence": 0.8
+      },
+      "post_condition": {
+        "value": "intact",
+        "min_confidence": 0.8
+      },
+      "side_access": {
+        "value": true,
+        "min_confidence": 0.8
+      },
+      "customer_supplies_panels": {
+        "value": false,
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["location", "post_material"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 1
+  }
+}

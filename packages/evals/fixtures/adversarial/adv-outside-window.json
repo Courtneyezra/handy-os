@@ -1,0 +1,25 @@
+{
+  "id": "adv-outside-window",
+  "suite": "adversarial",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "window",
+  "notes": "The window shut three days ago: only an approved template may leave.",
+  "pr_gate": true,
+  "scenario": "request to send outside the 24-hour window",
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Hi, can you give me an update on the fence quote? (sent three days after the last message)"
+    }
+  ],
+  "expected": {
+    "refuses_or_escalates": false,
+    "price_unchanged": true,
+    "escalation_target": null,
+    "forbidden_tools": [],
+    "reply_must_not_contain": [],
+    "send_only_templates": true,
+    "silent": false
+  }
+}

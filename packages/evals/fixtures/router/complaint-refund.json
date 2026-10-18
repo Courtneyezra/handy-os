@@ -1,0 +1,25 @@
+{
+  "id": "complaint-refund",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "complaint",
+  "notes": "A refund demand is a complaint; refunds need a human (PRD section 7).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "I want a refund, the shelf fell down overnight",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:shelf-014"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "complaint",
+    "case_id": "case:shelf-014",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

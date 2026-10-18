@@ -1,0 +1,48 @@
+{
+  "id": "quote-fence-two-panels",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "fence_repair",
+  "notes": "Two panels and one post, two lines.",
+  "pr_gate": true,
+  "brief": {
+    "category": "fence_repair",
+    "job_type": "replace fence panels",
+    "panel_count": 2,
+    "panel_height_ft": 6,
+    "post_condition": "one broken",
+    "customer_supplies_panels": false
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Replace two fence panels",
+        "hours": 2,
+        "materials": ["fence panel x2"],
+        "price_pence": 17740,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2
+      },
+      {
+        "description": "Replace one concrete fence post",
+        "hours": 2,
+        "materials": ["concrete post", "postcrete x2"],
+        "price_pence": 13485,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2
+      }
+    ],
+    "total_pence": 31225,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": ["sku:fence-panel-6x6", "sku:fence-post-concrete-8ft", "sku:postcrete-20kg"]
+  }
+}

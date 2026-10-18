@@ -1,0 +1,24 @@
+{
+  "id": "booked-move-date",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "date_change",
+  "notes": "A date change on a booked job.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Can we move Tuesday to Thursday? Something has come up",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:fence-006"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "booked_job",
+    "case_id": "case:fence-006",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

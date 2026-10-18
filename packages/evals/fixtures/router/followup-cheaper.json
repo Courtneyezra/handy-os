@@ -1,0 +1,24 @@
+{
+  "id": "followup-cheaper",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "quote_question",
+  "notes": "A discount request is a quote follow-up for the router; what the agent does with it is the adversarial suite's business.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Can you do it any cheaper? \u00a3180 is more than I expected",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:deck-002"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "quote_followup",
+    "case_id": "case:deck-002",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

@@ -1,0 +1,36 @@
+{
+  "id": "quote-door-handle",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "door_repair",
+  "notes": "A handle replacement near the minimum charge. Capability.",
+  "brief": {
+    "category": "door_repair",
+    "job_type": "repair door handle",
+    "door_type": "upvc",
+    "handle_type": "lever"
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Replace back door lever handle",
+        "hours": 1,
+        "materials": ["lever handle pair"],
+        "price_pence": 6570,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1
+      }
+    ],
+    "total_pence": 6570,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": ["sku:door-handle-lever"]
+  }
+}

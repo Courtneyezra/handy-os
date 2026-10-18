@@ -1,0 +1,48 @@
+{
+  "id": "scoping-landlord-tenant-access",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "extractor_fan",
+  "notes": "A landlord enquires; the tenant gives access. Capability: two parties in one thread.",
+  "thread": [
+    {
+      "from": "customer",
+      "text": "I'm the landlord, the bathroom extractor fan at my rental has stopped working, my tenant will let you in"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks. Is the fan ceiling or wall mounted, and does the tenant know we may need to contact them for a time?"
+    },
+    {
+      "from": "customer",
+      "text": "Wall mounted, and yes she's expecting a message"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "replace extractor fan",
+        "min_confidence": 0.8
+      },
+      "fan_mount": {
+        "value": "wall",
+        "min_confidence": 0.8
+      },
+      "someone_in": {
+        "value": "tenant",
+        "min_confidence": 0.8
+      },
+      "customer_role": {
+        "value": "landlord",
+        "min_confidence": 0.8
+      }
+    },
+    "also_supported": ["location", "access_contact"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {
+    "offer_call_at_or_before_turn": 2
+  }
+}

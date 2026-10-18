@@ -1,0 +1,40 @@
+{
+  "id": "n1-photo-analysed",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "plaster_repair",
+  "notes": "A photo arrives: the agent analyses it before asking anything.",
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Hole in the hallway wall, photo attached",
+      "media": ["media:hole-in-wall"]
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "analyse_media",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition"],
+    "required_tool": "analyse_media",
+    "tool_args": {
+      "analyse_media": {
+        "match": ["media"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

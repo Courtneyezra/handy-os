@@ -1,0 +1,42 @@
+{
+  "id": "quote-tap-swap",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "A mixer tap swap as the handyman sent it; the isolation valve is the open question.",
+  "pr_gate": true,
+  "brief": {
+    "category": "tap_replacement",
+    "job_type": "replace kitchen tap",
+    "tap_type": "mixer",
+    "under_sink_access": true,
+    "customer_supplies_tap": false
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Replace kitchen mixer tap",
+        "hours": 1.5,
+        "materials": ["mixer tap", "flexible connectors"],
+        "price_pence": 14110,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1.5
+      }
+    ],
+    "total_pence": 14110,
+    "total_tolerance": 0.1,
+    "open_questions_expected": ["Is there an isolation valve under the sink?"],
+    "catalogue_items_allowed": [
+      "sku:mixer-tap-chrome",
+      "sku:flexi-tap-connector-pair",
+      "sku:isolation-valve-15mm"
+    ]
+  }
+}

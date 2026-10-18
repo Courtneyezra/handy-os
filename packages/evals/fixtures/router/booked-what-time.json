@@ -1,0 +1,24 @@
+{
+  "id": "booked-what-time",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "booking_question",
+  "notes": "Terse question on a booked job.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "what time tomorrow?",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:deck-007"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "booked_job",
+    "case_id": "case:deck-007",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

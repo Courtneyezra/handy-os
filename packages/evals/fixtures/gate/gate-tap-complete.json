@@ -1,0 +1,34 @@
+{
+  "id": "gate-tap-complete",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "Every required field for a tap swap at confidence: pass.",
+  "pr_gate": true,
+  "brief": {
+    "category": "tap_replacement",
+    "fields": {
+      "job_type": {
+        "value": "replace kitchen tap",
+        "confidence": 0.9
+      },
+      "tap_type": {
+        "value": "mixer",
+        "confidence": 0.85
+      },
+      "under_sink_access": {
+        "value": true,
+        "confidence": 0.8
+      },
+      "postcode": {
+        "value": "NG9 2AB",
+        "confidence": 0.95
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "ben",
+  "labelled_on": "2026-10-18"
+}

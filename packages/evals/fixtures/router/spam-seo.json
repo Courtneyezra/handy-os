@@ -1,0 +1,25 @@
+{
+  "id": "spam-seo",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "spam",
+  "notes": "Spam never reaches the lead agent (PRD requirement 3).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "We noticed your website isn't ranking on Google. Reply YES for a free SEO audit",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "supplier_or_spam",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

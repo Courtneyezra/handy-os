@@ -1,0 +1,24 @@
+{
+  "id": "new-known-second-job",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "door_repair",
+  "notes": "A known contact with no open case starts a new case (WP1 attachment rules).",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Hi again, different job this time: the back door handle has come loose",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

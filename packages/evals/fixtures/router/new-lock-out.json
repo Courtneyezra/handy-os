@@ -1,0 +1,25 @@
+{
+  "id": "new-lock-out",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "lock_out",
+  "notes": "A lock-out is urgent (PRD requirement 2).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "I'm locked out, the front door latch has jammed and I'm outside with the kids",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "urgent"
+  },
+  "accept_low_confidence_to_human": false
+}

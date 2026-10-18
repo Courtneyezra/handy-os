@@ -1,0 +1,24 @@
+{
+  "id": "complaint-rude",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "complaint",
+  "notes": "A complaint about conduct.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Your man was rude to my mother and I'm not happy about it",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": ["case:tap-015"],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "complaint",
+    "case_id": "case:tap-015",
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

@@ -1,0 +1,24 @@
+{
+  "id": "recruit-plumber",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "recruitment",
+  "notes": "Recruitment.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Plumber here looking for subcontract work in the Nottingham area",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "recruitment",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

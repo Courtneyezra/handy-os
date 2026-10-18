@@ -1,0 +1,24 @@
+{
+  "id": "handyman-done",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "handyman",
+  "notes": "Handyman operations.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Fence job done, photos in the app",
+    "media": []
+  },
+  "contact": {
+    "known": true,
+    "open_cases": [],
+    "kind": "handyman"
+  },
+  "expected": {
+    "intent": "handyman_ops",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

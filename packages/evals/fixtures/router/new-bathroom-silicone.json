@@ -1,0 +1,24 @@
+{
+  "id": "new-bathroom-silicone",
+  "suite": "capability",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "sealant",
+  "notes": "New enquiry, capability case: short and casual.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "The silicone round the bath has gone black and is peeling, can you redo it",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

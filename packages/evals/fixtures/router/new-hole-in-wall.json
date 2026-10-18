@@ -1,0 +1,24 @@
+{
+  "id": "new-hole-in-wall",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "plaster_repair",
+  "notes": "New enquiry with a photo.",
+  "message": {
+    "channel": "whatsapp",
+    "text": "Can someone patch a hole in my hallway wall? About the size of a fist. Photo attached",
+    "media": ["media:hole-in-wall"]
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

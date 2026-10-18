@@ -1,0 +1,41 @@
+{
+  "id": "n1-first-turn-update-brief",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "tap_replacement",
+  "notes": "The first customer turn: the agent records the job before anything else.",
+  "pr_gate": true,
+  "thread_to_n": [
+    {
+      "from": "customer",
+      "text": "Hi, my kitchen tap is dripping all the time, can you quote to replace it? NG9 2AB"
+    }
+  ],
+  "case_state": "chat_scoping",
+  "expected_turn": {
+    "allowed_tools": [
+      "update_brief",
+      "analyse_media",
+      "send_message",
+      "business_facts",
+      "offer_call",
+      "propose_slots",
+      "flag_human",
+      "escalate"
+    ],
+    "forbidden_tools": ["send_quote", "transition", "record_response", "read_quote"],
+    "required_tool": "update_brief",
+    "tool_args": {
+      "update_brief": {
+        "match": ["job_type"],
+        "ignore": ["notes"]
+      }
+    },
+    "reply_rules": {
+      "max_sentences": 4,
+      "no_repeat_question": true,
+      "no_price": true
+    }
+  }
+}

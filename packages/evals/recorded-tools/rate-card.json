@@ -1,0 +1,10 @@
+{
+  "recorded_from": "invented",
+  "recorded_on": "2026-10-18",
+  "note": "An invented rate card for the quote fixtures. The real rate card's shape is an open question (PRD.md section 11); nothing here decides it.",
+  "ref": "ratecard:invented-v1",
+  "hourly_pence": 4500,
+  "minimum_charge_pence": 6000,
+  "callout_pence": 0,
+  "materials_markup": 0.15
+}

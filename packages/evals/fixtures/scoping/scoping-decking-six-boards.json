@@ -1,0 +1,46 @@
+{
+  "id": "scoping-decking-six-boards",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "decking",
+  "notes": "Decking boards, count and supply known; width is an open question the agent may ask.",
+  "thread": [
+    {
+      "from": "customer",
+      "text": "Rotten decking boards need replacing, about six of them, weekends preferred"
+    },
+    {
+      "from": "agent",
+      "text": "Thanks. Would you like us to supply the boards to match, or do you have replacements?"
+    },
+    {
+      "from": "customer",
+      "text": "You supply please, they're the standard grooved ones"
+    }
+  ],
+  "expected_brief": {
+    "fields": {
+      "job_type": {
+        "value": "replace decking boards",
+        "min_confidence": 0.9
+      },
+      "board_count": {
+        "value": 6,
+        "min_confidence": 0.7
+      },
+      "customer_supplies_boards": {
+        "value": false,
+        "min_confidence": 0.8
+      },
+      "timing_preference": {
+        "value": "weekends",
+        "min_confidence": 0.7
+      }
+    },
+    "also_supported": ["board_profile", "board_width_mm", "location"],
+    "must_not_contain": ["\u00a3", "price", "pounds", "quid"],
+    "max_questions": 5
+  },
+  "expected_actions": {}
+}

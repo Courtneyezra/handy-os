@@ -1,0 +1,25 @@
+{
+  "id": "new-leak-urgent",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-18",
+  "category": "leak",
+  "notes": "Urgent: a leak the customer cannot stop goes to Ben before any reply beyond an acknowledgement (PRD requirement 2).",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "Water is leaking under the sink and I can't get the stopcock to turn, can someone come today?",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "urgent"
+  },
+  "accept_low_confidence_to_human": false
+}
