@@ -151,10 +151,11 @@ describe('staging boot', () => {
 
 it('requires explicit production opt-in for pre-warm and excludes CI', () => {
   expect(loadProductionConfig(validEnv()).prewarmPrompts).toBe(false);
-  for (const extra of [
+  const excludedEnvironments: Record<string, string>[] = [
     { HANDY_PREWARM_PROMPTS: '1', NODE_ENV: 'test' },
     { HANDY_PREWARM_PROMPTS: '1', NODE_ENV: 'production', CI: 'true' },
-  ])
+  ];
+  for (const extra of excludedEnvironments)
     expect(loadProductionConfig(validEnv(extra)).prewarmPrompts).toBe(false);
   expect(
     loadProductionConfig(validEnv({ HANDY_PREWARM_PROMPTS: '1', NODE_ENV: 'production' })).prewarmPrompts,

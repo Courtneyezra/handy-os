@@ -343,7 +343,7 @@ it.each(['system', 'tools', 'messages'] as const)(
     await withTrace(trace, () =>
       tracedAgentClient({
         messages: {
-          create: async () => ({
+          create: async (_body: unknown) => ({
             content: [],
             usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1000 },
           }),
