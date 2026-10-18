@@ -36,6 +36,32 @@ jobs:
       # The web app builds: what a person would be served is what was checked.
       - run: pnpm web:build
 
+  eval-gate:
+    # The agent evals' PR gate (docs/handover/EVALS.md section 6): every suite's Promptfoo config
+    # with the repository's code graders. With no model credential the gate runs in label mode,
+    # every fixture's label through its graders, and says so; with ANTHROPIC_API_KEY set as a
+    # repository secret it runs the bound agents live under the spend guard, pass^3 on the PR subset.
+    name: eval PR gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm evals:gate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-gate-reports
+          path: eval-results/gate/
+          retention-days: 14
+
   iphone:
     name: iPhone Safari browser journeys
     runs-on: ubuntu-latest

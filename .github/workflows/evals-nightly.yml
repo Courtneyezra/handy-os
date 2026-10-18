@@ -1,0 +1,43 @@
+name: Evals nightly
+
+# The nightly run (docs/handover/EVALS.md section 6): every suite, every fixture, five trials a
+# case, through the bound agents under the spend guard, each suite's report written to Langfuse as
+# an experiment. Needs ANTHROPIC_API_KEY and the LANGFUSE_* secrets; without them the run reports
+# in label mode and keeps its reports as artifacts, and says which credential it lacked.
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: full suites, pass^5, Langfuse export
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm evals:nightly
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-nightly-reports
+          path: eval-results/nightly/
+          retention-days: 30
