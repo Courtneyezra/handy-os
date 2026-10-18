@@ -22,7 +22,7 @@ export interface DeskInputSnapshot {
   holder: string;
 }
 
-export function deskInputGuard(claim: DeskClaimGuard, burst: DeskInputSnapshot) {
+export function deskInputGuard(claim: DeskClaimGuard, burst: DeskInputSnapshot, allowHumanReview = false) {
   // Capture, never consult the mutable file the models are currently changing.
   const seen = burst.held.file.turns.filter((t) => t.direction === 'inbound').map((t) => t.id);
   const { partyId, conversationId, revision, jobId } = burst.held;
@@ -65,7 +65,7 @@ export function deskInputGuard(claim: DeskClaimGuard, burst: DeskInputSnapshot) 
     if (
       !stored ||
       stored.revision !== revision ||
-      contact.control === 'human' ||
+      (!allowHumanReview && contact.control === 'human') ||
       (contactRevision && contact.revision !== contactRevision)
     )
       throw new StaleDeskInputError();

@@ -1619,3 +1619,24 @@ it('preserves an approved price after scope withdrawal, bars new delivery, and r
   ).toBe(false);
   expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
 });
+
+it('returns scope review references on replay and preserves approved scope for pending review', async () => {
+  const quoted = await draftedJob();
+  await approveOrEditQuote(t.db, seeded.first, {
+    versionId: quoted.versionId,
+    byPartyId: seeded.first.parties.contractor,
+  });
+  const historical = await version(seeded.first, quoted.versionId);
+  const input = { jobId: quoted.jobId, turnId: randomUUID(), by: TEST };
+  const review = (pendingOnly: boolean) =>
+    withBusiness(t.db, seeded.first, (scope) => reviewQuoteScope(scope, { ...input, pendingOnly }));
+  const pending = await review(true);
+  expect(pending).toEqual([expect.objectContaining({ id: quoted.versionId, quoteId: quoted.quoteId })]);
+  expect(await review(true)).toEqual(pending);
+  expect((await jobQuote(seeded.first, quoted.jobId))?.current).toEqual(historical);
+  const changed = await review(false);
+  expect(changed).toEqual(pending);
+  expect(await review(false)).toEqual(changed);
+  expect((await jobQuote(seeded.first, quoted.jobId))?.current).toBeNull();
+  expect(await version(seeded.first, quoted.versionId)).toEqual(historical);
+});

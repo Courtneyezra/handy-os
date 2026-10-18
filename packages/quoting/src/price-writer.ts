@@ -2959,14 +2959,36 @@ export class StaleQuoteScopeError extends Error {
 /** A sourced amendment invalidates the priced scope, while preserving its words and price history. */
 export async function reviewQuoteScope(
   scope: BusinessScope,
-  input: { jobId: string; turnId: string; by: Actor },
-): Promise<void> {
+  input: { jobId: string; turnId: string; by: Actor; pendingOnly?: boolean },
+): Promise<Array<{ id: string; quoteId: string }>> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'quoted', 'accepted'].includes(job.stage)) return;
+  if (!job) return [];
+  const versions = await scope.tx
+    .select({
+      id: quoteVersions.id,
+      quoteId: quoteVersions.quoteId,
+      status: quoteVersions.status,
+      scopeVersion: quoteVersions.scopeVersion,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quotes.jobId, job.id)));
+  if (!['enquiry', 'scoping', 'quoted', 'accepted'].includes(job.stage)) return versions;
+  if (
+    input.pendingOnly &&
+    !versions.some(
+      (version) =>
+        version.scopeVersion === job.scopeVersion && ['draft', 'offered', 'held'].includes(version.status),
+    )
+  )
+    return versions;
   const previous = job.scope as Record<string, unknown>;
   const sources = Array.isArray(previous.scopeReviewTurnIds) ? previous.scopeReviewTurnIds : [];
-  if (sources.includes(input.turnId)) return;
+  if (sources.includes(input.turnId)) return versions;
   const scopeVersion = job.scopeVersion + 1;
   await scope.tx
     .update(jobs)
@@ -2975,20 +2997,7 @@ export async function reviewQuoteScope(
       scope: { ...previous, scopeReviewTurnIds: [...sources, input.turnId] },
     })
     .where(mine);
-  const affected = await scope.tx
-    .select({ id: quoteVersions.id })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(
-      and(
-        eq(quoteVersions.businessId, scope.businessId),
-        eq(quotes.jobId, job.id),
-        eq(quoteVersions.scopeVersion, job.scopeVersion),
-      ),
-    );
+  const affected = versions.filter((version) => version.scopeVersion === job.scopeVersion);
   for (const version of affected)
     await closeCheckoutsOfVersion(scope, { quoteVersionId: version.id, by: input.by });
   await appendEvent(scope, {
@@ -2999,4 +3008,5 @@ export async function reviewQuoteScope(
     jobId: job.id,
     idempotencyKey: `job.scope_review:${job.id}:${input.turnId}`,
   });
+  return versions;
 }
