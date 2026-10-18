@@ -64,8 +64,8 @@ export function createBankPayoutProvider(options: {
 
 /**
  * Read the bank configuration from the environment. Null when no bank is configured: the weekly run
- * then does nothing and Ben records transfers by hand, as before. A named bank without its key is
- * refused at boot like any other missing variable.
+ * sends no transfers; statement issuance continues for payments Ben records by hand. A named bank
+ * without its key is refused at boot like any other missing variable.
  */
 export function bankPayoutProviderFromEnv(env: Record<string, string | undefined>): PayoutProvider | null {
   const name = env[BANK_PAYOUT_PROVIDER_ENV]?.trim();

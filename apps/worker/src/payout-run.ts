@@ -1,7 +1,7 @@
 /**
  * The weekly payout run on the queue. The clock is the queue row: a `payout.weekly_run` job named
- * for its run day, which, once run, enqueues the next week's. With no bank configured the run does
- * nothing and Ben records transfers by hand, as before; the clock still ticks on.
+ * for its run day, which, once run, enqueues the next week's. With no bank configured the run sends
+ * no transfers; it still issues CIS statements for recorded payments and schedules the next run.
  *
  * This is the narrow seam for WP0's durable scheduled workflow: when that lands, the schedule
  * replaces the self-enqueue below and calls the same `runWeeklyPayouts`.

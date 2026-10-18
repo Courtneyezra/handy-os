@@ -115,8 +115,9 @@ attempt key; an answer that never came leaves it in flight and the next run asks
 same key, so the bank answers the same. Successful settlement, including a manual transfer after refusal, clears the payment-failure
 exception at `markPayoutPaid`; an `unreconciled` exception stays open for a person to resolve.
 Proved by `payout-run.test.ts` ("clears a bank refusal after manual settlement and preserves
-reconciliation exceptions on retries"). An open payout exception keeps its row and raised time while its reason and context follow the
-latest bank outcome, including refusal to unknown and unknown to refusal. Proved by
+reconciliation exceptions on retries"). An open payout exception keeps its row, raised time and assignment while its reason and context
+follow the latest bank outcome, including refusal to unknown and unknown to refusal. Each refresh
+records `exception.context_changed` in the same transaction. Proved by
 `payout-run.test.ts` ("refreshes the same payout exception across refusal and unknown outcomes").
 Nothing is reversed without a person. Proved by
 `payout-run.test.ts` and the V1 journeys `weekly-payout-run-reconciles-to-ledger` and

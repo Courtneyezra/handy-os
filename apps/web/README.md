@@ -189,7 +189,7 @@ Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md)
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
 Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
 and the founder view use slate and amber. The handyman uses the dark shell with Work, Today and Messages
-bottom tabs and an avatar account sheet containing My work and sign-out; the other internal
+bottom tabs and an avatar account sheet containing My work, Statements and sign-out; the other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
 [the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
 on invented data; it is not in the navigation.

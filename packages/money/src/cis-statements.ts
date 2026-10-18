@@ -14,8 +14,8 @@ const { cisStatements, payouts, parties } = schema;
  * Issuing the monthly payment and deduction statement (PRD requirements 24 and 25). A contractor
  * gives each subcontractor it paid under deduction in a tax month (the 6th to the 5th) a statement
  * within 14 days of the month's end, so by the 19th (CIS 340 para 3.15). The weekly run issues
- * them for every tax month that has ended, once; the statement is kept as issued, with its words,
- * and the handyman reads it in his app.
+ * them for every tax month that has ended. Issued rows and words are preserved; changed payment
+ * figures produce a superseding version, which the handyman reads as current in his app.
  *
  * Proved by: the V1 journey deduction-statement-issued and packages/money/src/payout-run.test.ts
  * "issues the deduction statement for a tax month that has ended, by the 19th".
@@ -29,14 +29,15 @@ export type IssuedCisStatement = typeof cisStatements.$inferSelect & { current: 
 
 export interface IssuedStatements {
   issued: Array<{ statementId: string; partyId: string; taxMonth: DateSpan; dueOn: string }>;
-  /** (party, tax month) pairs that already had their statement. */
+  /** (party, tax month) pairs whose latest issued payment figures are unchanged. */
   alreadyIssued: number;
 }
 
 /**
  * Issue every statement that is due: for each handyman paid under the scheme in a tax month that
- * ended before `asOf`, one statement for that month, unless he already has it. Nothing is issued
- * for the month still running, and a month with no scheme payment to him gets no statement.
+ * ended before the current tax month, issue an initial or corrected version when its payment
+ * figures differ from the latest issued version. Nothing is issued for the month still running,
+ * and a month with no scheme payment to him gets no statement.
  */
 export async function issueCisStatements(
   scope: BusinessScope,
