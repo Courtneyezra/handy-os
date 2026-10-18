@@ -409,6 +409,11 @@ describe('the census: the set is exactly what the provenance tables say', () => 
   }));
   const missing: Missing = { kind: 'row', name: x('Missing.name') };
   const held: HeldItem = {
+    scopeReview: {
+      jobId: x('Held.scopeReview.jobId'),
+      sourceTurnId: x('Held.scopeReview.sourceTurnId'),
+      versionIds: [x('Held.scopeReview.versionId')],
+    },
     requestId: x('Held.requestId'),
     id: x('Held.id'),
     asked: x('Held.asked'),

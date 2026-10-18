@@ -396,6 +396,7 @@ export interface Missing {
  * (answer 247), and gas and regulated work are answered (answer 254).
  */
 export interface HeldItem {
+  scopeReview?: { jobId: string; sourceTurnId: string; versionIds: string[] };
   requestId?: string;
   id: string;
   /** What was asked: the customer's words for the part held, or what the desk was doing. */

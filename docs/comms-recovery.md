@@ -162,21 +162,22 @@ Acknowledged informational turns cease blocking; material amendments still need
 scope reconciliation or explicit owner review. Historical version reads remain
 available. A missing version event cannot certify freshness.
 
-| Boundary                                                   | Executable synthetic proof                                                                                                                                                                                         |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                                                                                                                   |
-| Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                                                                                                                         |
-| Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                           |
-| Payment settlement                                         | `quote-page.test.ts`: signed withdrawal-before-payment, duplicates, completed-booking replay and healthy/superseded-price controls                                                                                 |
-| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, blocked single/bulk readers followed by checkout, and reversed multi-job reads                                                           |
-| New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                 |
-| Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                      |
-| Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                             |
-| Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                                                                                                              |
-| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, input/scope/owner changes and healthy/duplicate controls                                                                                                         |
-| Message preparation-to-transport                           | `claim-fencing.test.ts`: real queued correction/claim loss, zero transport, failed receipt and no aged unknown recovery; `delivery-uncertainty.test.ts`: guarded accepted/unknown and post-ack settlement controls |
-| Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call                                                                                                        |
-| Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                          |
+| Boundary                                                   | Executable synthetic proof                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                                                                                                                                                                                                               |
+| Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                                                                                                                                                                                                                     |
+| Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                                                                                                                       |
+| Unresolved material review after processing                | `scope-review-currentness.test.ts`: human takeover, real Desk handling, preserved approved history, named-owner release, unrelated resolution and normal-question controls, signed payment and duplicate receipts; shared predicate covers quote mutation/current-read/delivery/notice/offer/payment consumers |
+| Payment settlement                                         | `quote-page.test.ts`: signed withdrawal-before-payment, duplicates, completed-booking replay and healthy/superseded-price controls                                                                                                                                                                             |
+| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, blocked single/bulk readers followed by checkout, and reversed multi-job reads                                                                                                                                                       |
+| New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                                                                                                             |
+| Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                                                                                                                  |
+| Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                                                                                                                         |
+| Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                                                                                                                                                                                                          |
+| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, input/scope/owner changes and healthy/duplicate controls                                                                                                                                                                                                     |
+| Message preparation-to-transport                           | `claim-fencing.test.ts`: real queued correction/claim loss, zero transport, failed receipt and no aged unknown recovery; `delivery-uncertainty.test.ts`: guarded accepted/unknown and post-ack settlement controls                                                                                             |
+| Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call                                                                                                                                                                                                    |
+| Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                                                                                                                      |
 
 Definitely unattempted obsolete calls transition through the existing failed
 bridge state before the obsolete-work error escapes. An attempted call is not
@@ -269,3 +270,36 @@ assertions. This does not replace outer full/static checks or combined journey
 acceptance. Rollback must retain a reader compatible with the optional recovery
 context fields while those records remain readable; older strict context readers
 will reject the additional metadata.
+
+Handled input is not reconciliation: `hasPendingQuoteInput` also checks durable
+open `scope_changed:` items on the job's case files before the handled/answered
+exemption. This applies to new versions as well as the original version. New
+review items retain structured job, source-turn and authoritative version IDs in
+the existing held-item record; older open material reviews remain blocked.
+Historical approval status/prices are not revoked. Actionable current reads are
+withheld until explicit reconciliation.
+
+The existing named-owner `resolveCommunicationRecovery` path releases that exact
+item with the owner's disposition and saves the case file. The owner comparison
+recognizes both stored party-ID and `party:<id>` representations of the same
+person. Handling input, resolving an unrelated hold or writing a quote does not
+release a material review. An owner's explicit confirmation that existing work is
+unchanged can release it; actual changed work still requires authoritative scope
+and price review. No automatic reprice or refund authority is added.
+
+There is no database migration or configuration addition. Rollback must retain
+the material-review fence and compatible held-item/census metadata while reviews
+remain open; existing money receipts and 0042/0043/0044 stay intact. The first
+focused R14 run passed 15 cases and exposed the existing owner representation
+mismatch in its release case; that comparison is corrected at the existing
+resolution boundary.
+
+R14 final focused verification passed 45 tests across the scope-review queue/API
+journey, Desk currentness regressions and internal-string guard tests with two
+workers. The exact starting head was 9575d4aed77bc26390735285239d43736e03797a;
+its unprocessed-input payment fence and R13 locking remain intact. The new cases
+prove handled-but-unresolved review still blocks new acceptance, exact-owner
+release restores eligibility, unrelated closure cannot clear the block, and
+received money/duplicate receipts retain the existing unallocated semantics.
+These results are focused evidence; outer full/static checks and separately
+identified combined journey acceptance remain required.

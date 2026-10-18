@@ -48,11 +48,17 @@ export async function hasPendingQuoteInput(
         gt(events.seq, boundary.seq),
       ),
     );
-  if (!inbound.length) return false;
   const records = await scope.tx
     .select({ conversationId: caseFiles.conversationId, record: caseFiles.record })
     .from(caseFiles)
     .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)));
+  if (
+    records.some((record) => {
+      const file = upgradeCaseFile(record.record as unknown as CaseFile);
+      return file.held.some((item) => item.reason.startsWith('scope_changed:'));
+    })
+  )
+    return true;
   return inbound.some(
     (input) =>
       !records.some((record) => {

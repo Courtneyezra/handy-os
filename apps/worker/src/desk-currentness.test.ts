@@ -475,7 +475,7 @@ it.each([
     await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, quote!.current!.id)),
   ).toEqual(historical);
   const current = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
-  if (material && !approved) {
+  if (material) {
     expect(current!.current).toBeNull();
     await expect(
       approveOrEditQuote(t.db, seeded.first, {

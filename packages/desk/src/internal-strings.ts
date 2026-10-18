@@ -321,6 +321,11 @@ export const MISSING: Census<Missing> = {
 };
 
 export const HELD_ITEM: Census<HeldItem> = {
+  scopeReview: {
+    kind: 'minted',
+    why: 'authoritative scope review provenance',
+    read: (review) => [review.jobId, review.sourceTurnId, ...review.versionIds],
+  },
   requestId: { kind: 'minted', why: 'source request identity' },
   id: { kind: 'minted', why: "the held item's id" },
   asked: { kind: 'value', why: "the customer's words for the part held" },

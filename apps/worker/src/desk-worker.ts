@@ -14,7 +14,7 @@ import {
   type BridgeDeps,
   type CustomerMediaDeps,
 } from '@handy-os/comms';
-import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type DeskLike, type EnquiryLocation } from '@handy-os/desk';
+import { loadCaseFile, raiseQuoteReview, DEFAULT_FIXED_LINES, type EnquiryLocation } from '@handy-os/desk';
 import { reviewQuoteScope } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
@@ -25,7 +25,7 @@ import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import { quotingLane } from './quote-draft';
-import { deskInputGuard, type DeskClaimGuard, type DeskInputSnapshot } from './desk-currentness';
+import { deskInputGuard } from './desk-currentness';
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -59,6 +59,7 @@ export interface DeskWorkerDeps {
    */
   holdingReply?: boolean;
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
+  assertReviewCurrent?: (scope: BusinessScope) => Promise<void>;
 }
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
@@ -77,16 +78,28 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
     ...(deps.now ? { now: deps.now } : {}),
     client,
     reviewCustomerMedia: true,
-    reviewScopeChange: (file, turn) =>
+    reviewScopeChange: (file, turn, review) =>
       withBusiness(db, context, async (scope) => {
-        await deps.assertCurrent?.(scope);
+        await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
         const stored = await loadCaseFile(scope, file.id);
         if (!stored?.jobId) throw new Error('scope review needs a durable job');
-        await reviewQuoteScope(scope, {
+        const versions = await reviewQuoteScope(scope, {
           jobId: stored.jobId,
           turnId: turn.id,
           by: systemActor('desk-scope-review'),
+          pendingOnly: review?.pendingOnly,
         });
+        if (review?.item) {
+          review.item.scopeReview = {
+            jobId: stored.jobId,
+            sourceTurnId: turn.id,
+            versionIds: versions.map((version) => version.id),
+          };
+          review.item.missing.name =
+            versions
+              .map((version) => `quote ${version.quoteId}, version ${version.id}, source ${turn.id}`)
+              .join('; ') || 'the current scope and quote version';
+        }
       }),
     recordPriceReview: (file, item) =>
       withBusiness(db, context, async (scope) => {
@@ -148,23 +161,33 @@ export async function workDeskQueue(
 ): Promise<QueuePass> {
   const client = deps.desk?.client ?? modelLayer();
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
+  await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
-  const queueDeps: QueueDeps & {
-    deskForClaim: (claim: DeskClaimGuard, burst: DeskInputSnapshot) => DeskLike;
-  } = {
+  const queueDeps: QueueDeps = {
     callTurn: (turnId, claim) =>
       handleCallTurn(db, context, turnId, {
         client,
+        claim,
         claim,
         providers: deps.providers,
         now: deps.now ?? (() => new Date()),
       }),
     deskForClaim: (claim, burst) => {
       const assertCurrent = deskInputGuard(claim, burst);
-      const scoped = deskFor(db, context, { ...deps, assertCurrent });
+      const scoped = deskFor(db, context, {
+        ...deps,
+        assertCurrent,
+        assertReviewCurrent: deskInputGuard(claim, burst, true),
+      });
       return {
         handleTurn: async (file, turn, options) => {
-          await withBusiness(db, context, assertCurrent);
+          // An already human-owned snapshot is consumed silently by Desk. Service guards still
+          // reject automated effects; the preflight must not keep that silent turn pending forever.
+          await withBusiness(db, context, (scope) =>
+            file.parties.find((party) => party.personId === turn.partyId)?.control
+              ? claim.assertCurrent(scope)
+              : assertCurrent(scope),
+          );
           return scoped.handleTurn(file, turn, options);
         },
         clockPass: (file) => scoped.clockPass(file),

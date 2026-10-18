@@ -278,7 +278,8 @@ export async function resolveCommunicationRecovery(
     if (stored && item) {
       if (
         item.approver.kind !== 'human' ||
-        (item.approver.id !== BEN.id && item.approver.id !== input.by.slice('party:'.length))
+        (item.approver.id !== BEN.id &&
+          item.approver.id.replace(/^party:/, '') !== input.by.slice('party:'.length))
       )
         throw new TypeError('the held item still needs its named approver');
       // The route's permission check authorizes the operator; preserve the held item's approver
