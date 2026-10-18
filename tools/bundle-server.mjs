@@ -57,6 +57,7 @@ const result = await build({
     telemetry: 'packages/telemetry/src/preload.ts',
   },
   bundle: true,
+  splitting: true,
   platform: 'node',
   target: 'node24',
   format: 'esm',

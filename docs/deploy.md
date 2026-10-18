@@ -117,7 +117,7 @@ call's token and cache counts, never a person's words; see
 [the telemetry guide](../packages/telemetry/README.md).
 
 At start the worker warms the prompt cache once, one small call per stable system prompt, so the
-first turn after a deploy reads the hour-long cache. `HANDY_PREWARM_PROMPTS=0` skips it.
+first turn after a deploy reads the hour-long cache. `HANDY_PREWARM_PROMPTS=1` enables it.
 
 Automated tests use embedded databases. Follow the [data-protection rules](../AGENTS.md#data-protection) and the separate [staging procedure](staging.md) for non-production data.
 
@@ -276,3 +276,6 @@ Contractor payouts are not implemented by this adapter; `sendPayout` refuses rat
 Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).
+
+Prompt pre-warm is a production provider call outside the eval guard, off by default.
+Set `HANDY_PREWARM_PROMPTS=1` with `NODE_ENV=production` to opt in; tests and CI never run it.

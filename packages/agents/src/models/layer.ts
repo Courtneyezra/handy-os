@@ -119,6 +119,17 @@ export class AnthropicModelClient implements ModelClient {
           // One breakpoint over the stable system prompt, kept for an hour: a customer's next turn
           // is usually more than five minutes away (decision 8).
           system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+          ...(call.tools?.length
+            ? {
+                tools: call.tools.map((tool, i) => ({
+                  ...tool,
+                  ...(i === call.tools!.length - 1
+                    ? { cache_control: { type: 'ephemeral' as const, ttl: '1h' as const } }
+                    : {}),
+                })),
+                tool_choice: { type: 'none' as const },
+              }
+            : {}),
           messages: [{ role: 'user', content: call.user }],
           output_config: { format, ...(effort ? { effort } : {}) },
         },

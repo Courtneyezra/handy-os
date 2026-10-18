@@ -5,13 +5,18 @@
  * tokens); what it writes is the prefix every later call shares.
  *
  * The worker runs it once at start, off the critical path: a prompt that fails to warm is reported
- * and the desk starts anyway. A test process never runs it (`HANDY_PREWARM_PROMPTS=0`).
+ * and the desk starts anyway. It is opt-in and never runs in tests or CI.
  */
-import { z } from 'zod';
-import { COMPOSER_SYSTEM } from '../composer';
-import { QUOTING_INTAKE_SYSTEM } from '../quoting-specialist';
-import { ROUTER_SYSTEM } from '../router';
-import { SCOPING_KB_PICK_SYSTEM, SCOPING_SYSTEM } from '../scoping-specialist';
+import type { ZodType } from 'zod';
+import { COMPOSER_SYSTEM, composerOutputSchema } from '../composer';
+import { QUOTING_INTAKE_SYSTEM, intakeOutputSchema } from '../quoting-specialist';
+import { ROUTER_SYSTEM, routerOutputSchema } from '../router';
+import {
+  SCOPING_KB_PICK_SYSTEM,
+  SCOPING_SYSTEM,
+  specialistOutputSchema,
+  kbPickSchema,
+} from '../scoping-specialist';
 import { COMPOSER_MODEL, QUOTE_MODEL, ROUTER_MODEL, SPECIALIST_MODEL } from './clients';
 import type { ModelCallRecord } from '@handy-os/desk';
 import type { Effort, ModelClient } from './shape';
@@ -22,17 +27,33 @@ export interface StablePrompt {
   model: string;
   effort: Effort;
   system: string;
+  schema: ZodType;
 }
 
 /** Every stable prompt the desk sends, on the model it runs on. */
 export const STABLE_PROMPTS: readonly StablePrompt[] = [
-  { role: 'router', name: 'router', model: ROUTER_MODEL, effort: 'low', system: ROUTER_SYSTEM },
-  { role: 'specialist', name: 'scoping', model: SPECIALIST_MODEL, effort: 'medium', system: SCOPING_SYSTEM },
+  {
+    role: 'router',
+    name: 'router',
+    model: ROUTER_MODEL,
+    effort: 'low',
+    schema: routerOutputSchema,
+    system: ROUTER_SYSTEM,
+  },
+  {
+    role: 'specialist',
+    name: 'scoping',
+    model: SPECIALIST_MODEL,
+    effort: 'medium',
+    schema: specialistOutputSchema,
+    system: SCOPING_SYSTEM,
+  },
   {
     role: 'specialist',
     name: 'knowledge',
     model: SPECIALIST_MODEL,
     effort: 'medium',
+    schema: kbPickSchema,
     system: SCOPING_KB_PICK_SYSTEM,
   },
   {
@@ -40,14 +61,21 @@ export const STABLE_PROMPTS: readonly StablePrompt[] = [
     name: 'quoting intake',
     model: QUOTE_MODEL,
     effort: 'medium',
+    schema: intakeOutputSchema,
     system: QUOTING_INTAKE_SYSTEM,
   },
-  { role: 'composer', name: 'composer', model: COMPOSER_MODEL, effort: 'medium', system: COMPOSER_SYSTEM },
+  {
+    role: 'composer',
+    name: 'composer',
+    model: COMPOSER_MODEL,
+    effort: 'medium',
+    schema: composerOutputSchema,
+    system: COMPOSER_SYSTEM,
+  },
 ];
 
-const WARM_ANSWER = z.object({ ready: z.boolean() });
 /** The user turn of a warm-up: nothing a person wrote, nothing to answer. */
-export const WARM_USER = 'Deployment warm-up. Answer {"ready": true} and nothing else.';
+export const WARM_USER = 'Deployment warm-up. Return an empty or neutral answer matching the output schema.';
 
 export interface PrewarmOutcome {
   name: string;
@@ -56,11 +84,6 @@ export interface PrewarmOutcome {
   cacheWriteTokens: number;
   cacheReadTokens: number;
   error: string | null;
-}
-
-/** Whether the process should warm the cache at start: on unless the environment says `0`. */
-export function prewarmEnabled(env: NodeJS.ProcessEnv): boolean {
-  return env.HANDY_PREWARM_PROMPTS?.trim() !== '0';
 }
 
 /** Warm every stable prompt, one call each in order, and say what each wrote. Never throws. */
@@ -77,8 +100,8 @@ export async function prewarmModelCache(
         effort: prompt.effort,
         system: prompt.system,
         user: WARM_USER,
-        schema: WARM_ANSWER,
-        maxTokens: 32,
+        schema: prompt.schema,
+        maxTokens: 1024,
       });
       out.push({
         name: prompt.name,

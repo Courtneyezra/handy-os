@@ -213,8 +213,8 @@ function attributesOf(kind: SpanKind, fields: SpanFields, words: boolean): Attri
     const attribute = attributeValue(value);
     if (attribute !== undefined) out[metadataAttribute(key)] = attribute;
   }
-  if (fields.error) out[ATTR_ERROR] = fields.error;
-  if (fields.flag) out[ATTR_FLAG] = fields.flag;
+  if (fields.error) out[ATTR_ERROR] = words ? fields.error : 'error';
+  if (fields.flag) out[ATTR_FLAG] = words ? fields.flag : 'flagged';
   if (words) {
     const input = attributeValue(fields.input);
     const output = attributeValue(fields.output);
@@ -228,7 +228,11 @@ function finish(otel: OtelSpan, kind: SpanKind, fields: SpanFields, words: boole
   // A span that cannot be kept must never be what fails the step it watched.
   try {
     otel.setAttributes(attributesOf(kind, fields, words));
-    if (fields.error) otel.setStatus({ code: SpanStatusCode.ERROR, message: fields.error.slice(0, 500) });
+    if (fields.error)
+      otel.setStatus({
+        code: SpanStatusCode.ERROR,
+        ...(words ? { message: fields.error.slice(0, 500) } : {}),
+      });
     otel.end();
   } catch {
     /* not kept */

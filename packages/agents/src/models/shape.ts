@@ -20,6 +20,7 @@
  * Nothing in this file names a provider, and nothing in it reads a key or opens a client: a module
  * that only describes a call must load in a test run with no credentials present.
  */
+import type { ProviderToolDefinition } from './provider-tools';
 import type { ZodType } from 'zod';
 import { computeCostUsd, USD_TO_GBP } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
@@ -67,6 +68,7 @@ export interface StructuredCall<T> {
   system: string;
   user: string;
   schema: ZodType<T>;
+  tools?: ProviderToolDefinition[];
   maxTokens?: number;
   /** The conversation, turn and run the call is for; stamped by the turn's client, never by a call site. */
   context?: CallContext;

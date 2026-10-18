@@ -330,6 +330,21 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
       },
       { role: 'user', content: call.user },
     ],
+    ...(call.tools?.length
+      ? {
+          tools: call.tools.map((tool, i) => ({
+            type: 'function',
+            function: {
+              name: tool.name,
+              description: tool.description,
+              parameters: tool.input_schema,
+              strict: tool.strict,
+            },
+            ...(i === call.tools!.length - 1 ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}),
+          })),
+          tool_choice: 'none',
+        }
+      : {}),
     response_format: {
       type: 'json_schema',
       json_schema: { name: 'answer', ...strictness(schema), schema },

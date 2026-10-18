@@ -14,6 +14,7 @@ import {
   ATTR_INPUT,
   ATTR_KIND,
   span,
+  note,
   tracing,
   withTraceAttributes,
 } from './spans';
@@ -84,6 +85,8 @@ describe('the SDK', () => {
             (s) => {
               s.set({
                 output: { reply: 'a customer-facing reply' },
+                error: 'private address in guard failure',
+                flag: 'private address in specialist flag',
                 metadata: modelCallAttributes({
                   operation: 'chat',
                   provider: 'anthropic',
@@ -102,8 +105,9 @@ describe('the SDK', () => {
         { metadata: { caseId: 'case-1' } },
       ),
     );
+    note('hold', 'held', { flag: 'private address in held reason' });
     const spans = exporter.getFinishedSpans();
-    expect(spans.map((s) => s.name)).toEqual(['chat claude-sonnet-5-5', 'turn: message on whatsapp']);
+    expect(spans.map((s) => s.name)).toEqual(['chat claude-sonnet-5-5', 'turn: message on whatsapp', 'held']);
     const [model, turn] = spans;
     expect(model!.resource.attributes[ATTR_SERVICE_NAME]).toBe('handy-worker');
     expect(model!.parentSpanContext?.spanId).toBe(turn!.spanContext().spanId);
@@ -122,6 +126,7 @@ describe('the SDK', () => {
       expect(s.attributes[ATTR_INPUT]).toBeUndefined();
       expect(s.attributes['handy.output']).toBeUndefined();
       expect(JSON.stringify(s.attributes)).not.toContain('a person wrote');
+      expect(JSON.stringify({ attributes: s.attributes, status: s.status })).not.toContain('private address');
     }
     await started!.shutdown();
     expect(tracing()).toBe(false);

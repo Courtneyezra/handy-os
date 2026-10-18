@@ -38,10 +38,13 @@ OTLP destination is configured; see [the telemetry guide](../../packages/telemet
 ## The prompt cache
 
 `startWorker` warms the stable prompts once (`@handy-os/agents` `models/prewarm.ts`, decision 8), off
-the critical path; `HANDY_PREWARM_PROMPTS=0` skips it. A test process never runs it.
+the critical path; `HANDY_PREWARM_PROMPTS=1` enables it. A test process never runs it.
 
 ## Running the checks
 
 `pnpm test` runs this package's tests on the embedded Postgres, and the durable workflow test on a
 disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts and removes. No
 service, credential or network is needed.
+
+Prompt pre-warm is a production provider call outside the eval guard, off by default.
+Set `HANDY_PREWARM_PROMPTS=1` with `NODE_ENV=production` to opt in; tests and CI never run it.

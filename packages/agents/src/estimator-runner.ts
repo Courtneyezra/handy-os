@@ -3,6 +3,9 @@
  * tool loop and the engine's structured call. Nothing here prices: the price is written only by
  * the quoting package's price writer.
  */
+import { span, toolExecutionAttributes } from '@handy-os/telemetry';
+import type { ToolInputSchema } from './tools/servers';
+import { providerToolDefinition } from './models/provider-tools';
 import { z } from 'zod';
 import type {
   AgentRunner,
@@ -34,17 +37,6 @@ export function asQuotingModel(client: ModelClient): QuotingModel {
   };
 }
 
-/** Every tool's name, description and input schema, as the model reads them. */
-function toolsPrompt(tools: AgentRunRequest['tools']): string {
-  return [
-    'Each step is one call: {"tool": <name>, "input": <an object of that tool\'s input schema>}. The tools:',
-    ...tools.map(
-      (t) =>
-        `${t.name}: ${t.description}\nInput schema: ${JSON.stringify(z.toJSONSchema(t.inputSchema, { io: 'input' }))}`,
-    ),
-  ].join('\n\n');
-}
-
 /**
  * The estimator's tool loop. Each step names one tool. The model reads every tool's schema, and
  * every call it made with what came back. A thrown refusal is handed back as `{ refused }`.
@@ -68,7 +60,7 @@ export function asEstimatorRunner(client: ModelClient): AgentRunner {
         tool: z.enum(request.tools.map((tool) => tool.name)),
         input: z.object(fields),
       });
-      const system = `${request.system}\n\n${toolsPrompt(request.tools)}\n\nUse only the selected tool's input fields. Omit other tools' fields or set them to null.`;
+      const system = `${request.system}\n\nEach step is one call: {"tool": <name>, "input": <arguments>}.\n\nUse only the selected tool's input fields. Omit other tools' fields or set them to null.`;
       const transcript: string[] = [request.goal];
       for (let turns = 1; turns <= request.maxTurns; turns++) {
         const res = await client.structured({
@@ -78,6 +70,13 @@ export function asEstimatorRunner(client: ModelClient): AgentRunner {
           system,
           user: transcript.join('\n\n'),
           schema: stepSchema,
+          tools: request.tools.map((tool) =>
+            providerToolDefinition({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: z.toJSONSchema(tool.inputSchema, { io: 'input' }) as ToolInputSchema,
+            }),
+          ),
           maxTokens: request.maxTokens,
         });
         if (res.output == null) throw new Error(res.error ?? 'the model returned nothing');
@@ -93,7 +92,9 @@ export function asEstimatorRunner(client: ModelClient): AgentRunner {
         try {
           const input = Object.fromEntries(Object.entries(step.input).filter(([, value]) => value !== null));
           tool.inputSchema.parse(input);
-          const result = await tool.run(input);
+          const result = await span('tool', tool.name, () => tool.run(input), {
+            metadata: toolExecutionAttributes({ name: tool.name }),
+          });
           if (step.tool === 'submit_build') return { finalText: 'submitted', turns, model: SPECIALIST_MODEL };
           transcript.push(`Tool ${step.tool} returned: ${JSON.stringify(result)}`);
         } catch (error) {

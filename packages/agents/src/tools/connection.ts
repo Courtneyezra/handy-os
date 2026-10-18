@@ -24,6 +24,7 @@ import {
 import { QUOTING_TOOLS, type QuotingContext } from './quoting-server';
 import { SCOPING_TOOLS, type ScopingContext } from './scoping-server';
 import { SHARED_TOOLS, type SharedReadContext } from './shared-server';
+import { toolExecutionAttributes } from '@handy-os/telemetry';
 import { span, type ToolCallRecord } from '@handy-os/desk';
 
 export type { ToolCallRecord };
@@ -154,7 +155,7 @@ export class ToolConnection {
         });
         return res;
       },
-      { input: args },
+      { input: args, metadata: toolExecutionAttributes({ name: tool }) },
     );
   }
 

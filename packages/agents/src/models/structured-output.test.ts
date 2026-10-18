@@ -4,6 +4,7 @@
  * every object in it, the system prompt under a one-hour cache breakpoint (decision 8), and an
  * answer that does not fit the schema kept with the tokens it was billed.
  */
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildEstimatorBelt } from '@handy-os/quoting';
@@ -21,6 +22,7 @@ import { composerOutputSchema } from '../composer';
 import { callReadingSchema } from '../call-reading';
 import { AnthropicModelClient } from './layer';
 import { structuredBody } from './gateway';
+import { providerToolDefinition } from './provider-tools';
 import { asEstimatorRunner } from '../estimator-runner';
 
 /** Every object in the wire schema is closed, and nothing in it is a constraint the grammar refuses. */
@@ -165,16 +167,56 @@ describe('every model output goes to the provider as the SDK renders it', () => 
         },
       },
     });
-    const result = await asEstimatorRunner(direct).run({
-      name: 'quote-estimator',
-      system: 'Estimate.',
-      goal: 'Replace a tap cartridge.',
-      tools: belt.tools,
-      maxTurns: 3,
-      maxTokens: 1000,
-    });
+    const trace = new TraceCollector();
+    const result = await withTrace(trace, () =>
+      asEstimatorRunner(direct).run({
+        name: 'quote-estimator',
+        system: 'Estimate.',
+        goal: 'Replace a tap cartridge.',
+        tools: belt.tools,
+        maxTurns: 3,
+        maxTokens: 1000,
+      }),
+    );
+    expect(
+      trace
+        .since()
+        .filter((s) => s.kind === 'tool')
+        .map((s) => s.metadata),
+    ).toEqual(
+      replies.map((reply) => ({
+        'gen_ai.operation.name': 'execute_tool',
+        'gen_ai.tool.name': reply.tool,
+        'gen_ai.tool.type': 'function',
+      })),
+    );
     expect(result.turns).toBe(2);
     expect(belt.getBuild()).toEqual(build);
     expect(sent).toBe(2);
+  });
+});
+
+it('serializes strict cached tool definitions on both provider routes', async () => {
+  const tool = providerToolDefinition({
+    name: 'lookup',
+    description: 'Look up an item',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  });
+  const call = { ...specialist(z.object({ ok: z.boolean() })), tools: [tool] };
+  const { direct, requests } = answering('{"ok":true}');
+  await direct.structured(call);
+  expect(requests[0]).toMatchObject({
+    tools: [{ ...tool, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+    tool_choice: { type: 'none' },
+  });
+  expect(structuredBody(call, 'anthropic/claude-sonnet-5-5')).toMatchObject({
+    tools: [
+      {
+        type: 'function',
+        function: { name: tool.name, parameters: tool.input_schema, strict: true },
+        cache_control: { type: 'ephemeral', ttl: '1h' },
+      },
+    ],
+    tool_choice: 'none',
   });
 });

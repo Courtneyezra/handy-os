@@ -7,7 +7,7 @@
  * this process does not.
  * The durable workflow runtime starts here; telemetry is preloaded and flushed on shutdown.
  */
-import { createMediaDescriber, modelLayer, prewarmEnabled, prewarmModelCache } from '@handy-os/agents';
+import { createMediaDescriber, modelLayer, prewarmModelCache } from '@handy-os/agents';
 import {
   createResendProvider,
   createTwilioProvider,
@@ -193,7 +193,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
   // fails to warm is reported and the desk runs anyway.
-  if (prewarmEnabled(env))
+  if (config.prewarmPrompts)
     void prewarmModelCache(modelLayer()).then(
       (outcomes) => {
         for (const o of outcomes)
