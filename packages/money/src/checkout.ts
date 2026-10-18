@@ -31,7 +31,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raisePaidVersionReplaced, raiseUnallocatedPayment } from '@handy-os/desk';
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
 import {
   InvalidLinesError,
   InvoiceExistsError,
@@ -48,6 +48,39 @@ import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentPlan, type PaymentTerms 
 const { checkouts, invoices, jobs, quoteVersions } = schema;
 
 export type CheckoutRow = typeof checkouts.$inferSelect;
+
+export class CheckoutCustomerUnavailableError extends MoneyRuleError {}
+
+export async function assertCheckoutCustomer(scope: BusinessScope, jobId: string) {
+  const [job] = await scope.tx
+    .select({ id: jobs.id, customerPartyId: jobs.customerPartyId, stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('update');
+  if (!job) throw new NotFoundError('job', jobId);
+  const [party] = await scope.tx
+    .select({ erasedAt: schema.parties.erasedAt, mergedIntoPartyId: schema.parties.mergedIntoPartyId })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)))
+    .for('update');
+  const [erasure] = await scope.tx
+    .select({ id: schema.erasureRequests.id })
+    .from(schema.erasureRequests)
+    .where(
+      and(
+        eq(schema.erasureRequests.businessId, scope.businessId),
+        or(
+          eq(schema.erasureRequests.partyId, job.customerPartyId),
+          party?.mergedIntoPartyId ? eq(schema.erasureRequests.partyId, party.mergedIntoPartyId) : undefined,
+        ),
+        isNull(schema.erasureRequests.completedAt),
+      ),
+    )
+    .limit(1);
+  if (!party || party.erasedAt || erasure)
+    throw new CheckoutCustomerUnavailableError('customer unavailable for checkout');
+  return job;
+}
 
 /** What closes a checkout on the queue's clock. */
 export const CHECKOUT_CLOCK = systemActor('checkout-clock');
@@ -134,13 +167,7 @@ export async function openCheckout(
   if (!(input.expiresAt instanceof Date) || !(input.expiresAt.getTime() > now.getTime()))
     throw new MoneyRuleError('a checkout is opened only while its price is held');
 
-  // One checkout is opened for a job at a time.
-  const [job] = await scope.tx
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
-    .for('update');
-  if (!job) throw new NotFoundError('job', input.jobId);
+  await assertCheckoutCustomer(scope, input.jobId);
   if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 

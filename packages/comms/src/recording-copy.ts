@@ -10,6 +10,7 @@ import {
 } from '@handy-os/db';
 import { raiseCallToReconcile } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
+import { callContentAllowed } from './call-content';
 import { noteBridgeRecording, type BridgeDeps } from './call-bridge';
 import type { RecordingStore } from './inbound';
 
@@ -61,7 +62,12 @@ export async function storeCallRecording(
   deps: { store: RecordingCopyStore; provider: RecordingProvider; bridge: BridgeDeps },
 ): Promise<void> {
   const { documents, calls } = schema;
-  const doc = await withBusiness(db, context, async (scope) => {
+  const available = await withBusiness(db, context, async (scope) => {
+    const [call] = await scope.tx
+      .select()
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.recordingDocumentId, documentId)));
+    if (!call || !(await callContentAllowed(scope, call))) return false;
     const [row] = await scope.tx
       .select()
       .from(documents)
@@ -71,27 +77,21 @@ export async function storeCallRecording(
           eq(documents.id, documentId),
           eq(documents.kind, 'call_recording'),
         ),
-      );
-    return row;
-  });
-  if (!doc) throw new Error('recording document not found');
-  if (doc.durability !== 'stored') {
-    if (deps.store.durability !== 'stored') throw new Error('recordings require durable storage');
-    const recordingId = doc.storageKey.split('/').at(-1)!;
-    const audio = await deps.provider.read(recordingId);
-    if (!audio.bytes.length) throw new Error('recording is empty');
-    const key = doc.storageKey;
-    await deps.store.put(key, audio.bytes, audio.contentType);
-    const copied = await deps.store.get(key);
-    if (!copied || hash(copied.bytes) !== hash(audio.bytes))
-      throw new Error('recording copy verification failed');
-    await withBusiness(db, context, async (scope) => {
-      const [current] = await scope.tx
-        .select()
-        .from(documents)
-        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)))
-        .for('update');
-      if (current?.durability === 'stored') return;
+      )
+      .for('update');
+    const doc = row;
+    if (!doc) throw new Error('recording document not found');
+    if (doc.erasedAt) return false;
+    if (doc.durability !== 'stored') {
+      if (deps.store.durability !== 'stored') throw new Error('recordings require durable storage');
+      const recordingId = doc.storageKey.split('/').at(-1)!;
+      const audio = await deps.provider.read(recordingId);
+      if (!audio.bytes.length) throw new Error('recording is empty');
+      const key = doc.storageKey;
+      await deps.store.put(key, audio.bytes, audio.contentType);
+      const copied = await deps.store.get(key);
+      if (!copied || hash(copied.bytes) !== hash(audio.bytes))
+        throw new Error('recording copy verification failed');
       await scope.tx
         .update(documents)
         .set({ durability: 'stored', contentHash: hash(audio.bytes) })
@@ -103,8 +103,10 @@ export async function storeCallRecording(
         payload: { durability: 'stored' },
         idempotencyKey: `document.stored:${documentId}`,
       });
-    });
-  }
+    }
+    return true;
+  });
+  if (!available) return;
   const call = await withBusiness(db, context, async (scope) => {
     const [row] = await scope.tx
       .select()

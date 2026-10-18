@@ -52,6 +52,7 @@ import {
   DOCUMENT_DURABILITIES,
   DOCUMENT_KINDS,
   DOMAIN_TABLES,
+  ERASURE_VERIFICATIONS,
   E164_PATTERN,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
@@ -173,6 +174,8 @@ export const parties = pgTable(
     /** Set when this party was merged into another; the other is the one to use. */
     mergedIntoPartyId: uuid('merged_into_party_id'),
     createdFrom: text('created_from', { enum: PARTY_SOURCES }).notNull(),
+    /** Set when the person's personal data was erased (@handy-os/compliance); the name is gone. */
+    erasedAt: at('erased_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -197,6 +200,11 @@ export const partyIdentifiers = pgTable(
     provenAt: at('proven_at'),
     source: text('source').notNull(),
     isPrimary: boolean('is_primary').notNull().default(false),
+    /**
+     * Set when the address was erased: `value` no longer holds it (`erased:<id>`), so nothing can
+     * reach or match the person by it.
+     */
+    erasedAt: at('erased_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -207,8 +215,16 @@ export const partyIdentifiers = pgTable(
     oneOf('party_identifiers_kind_check', t.kind, IDENTIFIER_KINDS),
     oneOf('party_identifiers_proven_on_check', t.provenOn, CHANNELS),
     // One phone identity: a phone is stored as E.164 and an email lower case, or not at all.
-    check('party_identifiers_phone_check', sql`${t.kind} <> 'phone_e164' or ${isE164(t.value)}`),
-    check('party_identifiers_email_check', sql`${t.kind} <> 'email' or ${isEmail(t.value)}`),
+    // An erased address holds `erased:<its id>` instead, and nothing else does.
+    check(
+      'party_identifiers_phone_check',
+      sql`${t.kind} <> 'phone_e164' or ${t.erasedAt} is not null or ${isE164(t.value)}`,
+    ),
+    check(
+      'party_identifiers_email_check',
+      sql`${t.kind} <> 'email' or ${t.erasedAt} is not null or ${isEmail(t.value)}`,
+    ),
+    check('party_identifiers_erased_check', sql`(${t.erasedAt} is null) = (${t.value} not like 'erased:%')`),
     check('party_identifiers_proven_check', sql`(${t.provenOn} is null) = (${t.provenAt} is null)`),
   ],
 );
@@ -357,6 +373,8 @@ export const properties = pgTable(
     ownerPartyId: uuid('owner_party_id'),
     /** The agent or manager, when it is not the owner. */
     managingPartyId: uuid('managing_party_id'),
+    /** Set when the address and notes were removed under erasure (@handy-os/compliance). */
+    redactedAt: at('redacted_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -776,6 +794,8 @@ export const turns = pgTable(
      * not whichever job the conversation was last linked to.
      */
     jobId: uuid('job_id'),
+    /** Set when the words were removed, under erasure or because their retention period ran out. */
+    redactedAt: at('redacted_at'),
     occurredAt: at('occurred_at').notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -836,6 +856,8 @@ export const caseFiles = pgTable(
     /** One more on every write. A write that read an older one is refused, so two never overwrite each other. */
     revision: integer('revision').notNull().default(1),
     retentionClass: text('retention_class', { enum: RETENTION_CLASSES }).notNull().default('conversation'),
+    /** Set when the record's words were removed, under erasure or retention. The file is closed then. */
+    redactedAt: at('redacted_at'),
     openedAt: at('opened_at').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
     createdAt: createdAt(),
@@ -876,6 +898,8 @@ export const documents = pgTable(
     taskId: uuid('task_id'),
     /** Who it came from. */
     partyId: uuid('party_id'),
+    /** Set when the stored file was deleted, under erasure or retention. The row stays as the record. */
+    erasedAt: at('erased_at'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1004,6 +1028,8 @@ export const bridgeCalls = pgTable(
     runId: text('run_id'),
     /** Why it did not connect. A code, never a phone number or words a person said. */
     error: text('error'),
+    /** Set when the whisper was removed under erasure. */
+    redactedAt: at('redacted_at'),
     occurredAt: at('occurred_at').notNull().defaultNow(),
     updatedAt: at('updated_at').notNull().defaultNow(),
     endedAt: at('ended_at'),
@@ -2290,6 +2316,38 @@ export const exceptions = pgTable(
       'exceptions_resolved_check',
       sql`(${t.resolvedAt} is null) = (${t.resolvedBy} is null) and (${t.resolvedAt} is null) = (${t.resolution} is null)`,
     ),
+  ],
+);
+
+// ---------------------------------------------------------------- erasure
+
+/**
+ * One verified request to erase a person's personal data (@handy-os/compliance, `eraseParty`). The
+ * row is the record that it was asked for and carried out: who asked on the person's behalf, how they
+ * were shown to be that person, and how many rows were redacted or kept for a legal obligation.
+ * It holds no personal data itself.
+ */
+export const erasureRequests = pgTable(
+  'erasure_requests',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    requestedBy: text('requested_by').notNull(),
+    verifiedBy: text('verified_by', { enum: ERASURE_VERIFICATIONS }).notNull(),
+    requestedAt: at('requested_at').notNull(),
+    completedAt: at('completed_at'),
+    /** Rows redacted and kept, by kind: counts only. */
+    summary: jsonb('summary').$type<{ redacted: Record<string, number>; kept: Record<string, number> }>(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('erasure_requests_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    index('erasure_requests_party_idx').on(t.businessId, t.partyId),
+    oneOf('erasure_requests_verified_by_check', t.verifiedBy, ERASURE_VERIFICATIONS),
+    isActor('erasure_requests_requested_by_check', t.requestedBy),
+    check('erasure_requests_completed_check', sql`(${t.completedAt} is null) = (${t.summary} is null)`),
   ],
 );
 

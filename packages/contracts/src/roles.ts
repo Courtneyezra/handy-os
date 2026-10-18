@@ -35,6 +35,8 @@ export const CAPABILITIES = [
   'desk.reply',
   /** Decide what is held for a person: a price outside guardrails, a complaint, a refund. */
   'approvals.decide',
+  /** Carry out a verified request to erase a person's personal data. Cannot be undone. */
+  'data.erase',
   /** Accept or decline an offer of a job. */
   'offers.respond',
   /** See the jobs one is assigned to, with their thread and call log. */
@@ -62,12 +64,13 @@ const STAFF: readonly Capability[] = [
   'desk.view_all',
   'desk.reply',
   'approvals.decide',
+  'data.erase',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
   owner: ['business.manage', ...STAFF],
   admin: STAFF,
-  operator: ['desk.view_all', 'desk.reply', 'approvals.decide'],
+  operator: ['desk.view_all', 'desk.reply', 'approvals.decide', 'data.erase'],
   contractor: [
     'offers.respond',
     'jobs.view_assigned',

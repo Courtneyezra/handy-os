@@ -5,7 +5,7 @@
  * this file only checks that report against the beat's checkpoints. A journey with `pending` is
  * reported and not played.
  */
-import type { Beat, Checkpoint, Journey } from './journey-schema';
+import type { Beat, Checkpoint, Journey, PersonalRecord } from './journey-schema';
 
 /** A line of the customer's quote, as the door read it back. */
 export interface ObservedQuoteLine {
@@ -40,6 +40,10 @@ export interface BeatObservation {
   quoteAmounts: number[];
   hasQuoteLink: boolean;
   recordedOnJob: boolean;
+  /** The customer's personal records Ben can still read after the beat, when the door looks. */
+  readable?: PersonalRecord[];
+  /** Every event recorded before the beat is still there, unchanged, when the door looks. */
+  eventRecordIntact?: boolean;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -269,6 +273,21 @@ export function scoreCheckpoint(
     fail(
       checkpoint.recordedOnJob ? 'the message was not kept on the job' : 'the message was kept on the job',
     );
+
+  if (checkpoint.readable || checkpoint.erased) {
+    if (!observed.readable) fail('the door did not look at the customer’s records');
+    else {
+      for (const record of checkpoint.readable ?? [])
+        if (!observed.readable.includes(record)) fail(`their ${record} can no longer be read`);
+      for (const record of checkpoint.erased ?? [])
+        if (observed.readable.includes(record)) fail(`their ${record} can still be read`);
+    }
+  }
+  if (
+    checkpoint.eventRecordIntact !== undefined &&
+    observed.eventRecordIntact !== checkpoint.eventRecordIntact
+  )
+    fail(checkpoint.eventRecordIntact ? 'the event record changed' : 'the event record did not change');
 
   if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
     fail('the accepted job has no invoice');

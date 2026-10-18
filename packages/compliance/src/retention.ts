@@ -1,0 +1,242 @@
+/**
+ * RETENTION: the scheduled removal of records that have outlived their period (retention-policy.ts).
+ *
+ * One pass, for one business: find what has aged out, delete its stored files, then redact its rows
+ * in place with an event each (`reason: 'retention'`). The rows the events point at lose their
+ * personal content; the event record is untouched. A pass takes at most `limit` records of each sort,
+ * so a backlog is worked off over several passes rather than in one long transaction, and running a
+ * pass twice changes nothing the first one did.
+ *
+ *   call_recording   a `call_recording` document's file, from when it was recorded
+ *   transcript       a `voice_note_transcript` document's file, the words on a call's turn,
+ *                    and the call text and amendments copied into a case file (open or closed)
+ *   customer_media   a customer's `customer_photo` and `customer_video` files
+ *   conversation     the words of a `conversation` turn, and the desk's record of a closed file,
+ *                    from its last change
+ *   transient        anything recorded as `transient`
+ *
+ * Nothing runs while the policy is switched off (`compliance.retention_enabled`), which is the
+ * default. Proved by the V1 journey `retention-ages-out-recordings-and-media` and retention.test.ts.
+ */
+import { appendEvent } from '@handy-os/db';
+import { systemActor, type Actor, type DocumentKind } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
+import type { FileEraser } from './erasure';
+import { markDocumentErased, redactCaseFile, redactTurn, type Redaction } from './redact';
+import {
+  loadRetentionPolicy,
+  retentionCutoff,
+  type RetentionKind,
+  type RetentionPolicy,
+} from './retention-policy';
+
+const { caseFiles, documents, turns } = schema;
+
+export const RETENTION_ACTOR: Actor = systemActor('retention');
+
+const DOCUMENT_KINDS_BY_RETENTION: ReadonlyArray<[RetentionKind, readonly DocumentKind[]]> = [
+  ['call_recording', ['call_recording']],
+  ['transcript', ['voice_note_transcript']],
+  ['customer_media', ['customer_photo', 'customer_video']],
+];
+
+export interface RetentionReport {
+  /** False when the policy is switched off and nothing was looked at. */
+  ran: boolean;
+  documents: number;
+  turns: number;
+  caseFiles: number;
+}
+
+interface Due {
+  documents: Array<{ id: string; storageKey: string }>;
+  turns: string[];
+  caseFiles: string[];
+}
+
+/**
+ * One retention pass for one business at `now`. `policy` replaces the stored one (a test, or a run
+ * an operator starts by hand); without it the business's settings decide, and an unswitched policy
+ * runs nothing.
+ */
+export async function sweepRetention(
+  db: Database,
+  context: BusinessContext,
+  deps: { files: FileEraser; now: Date; policy?: RetentionPolicy; limit?: number },
+): Promise<RetentionReport> {
+  const limit = deps.limit ?? 500;
+  const found = await withBusiness(db, context, async (scope) => {
+    const policy = deps.policy ?? (await loadRetentionPolicy(scope));
+    return policy.enabled
+      ? {
+          ...(await due(scope, policy, deps.now, limit)),
+          transcriptCutoff: retentionCutoff(policy, 'transcript', deps.now),
+        }
+      : null;
+  });
+  if (!found) return { ran: false, documents: 0, turns: 0, caseFiles: 0 };
+
+  const transcriptCount = await withBusiness(db, context, async (scope) => {
+    const cutoff = found.transcriptCutoff.toISOString();
+    const records = await scope.tx
+      .select()
+      .from(caseFiles)
+      .where(
+        and(
+          eq(caseFiles.businessId, scope.businessId),
+          isNull(caseFiles.redactedAt),
+          found.caseFiles.length ? notInArray(caseFiles.id, found.caseFiles) : undefined,
+          sql`exists (
+        select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'turns', '[]'::jsonb)) as t
+        where t->>'channel' = 'call' and (t->>'at')::timestamptz < ${cutoff}::timestamptz
+        and (
+          coalesce(t->>'body', '') <> '' or coalesce(t->>'text', '') <> '' or coalesce(t->>'summary', '') <> ''
+          or exists (
+            select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'amendments', '[]'::jsonb)) as a
+            where a->>'turnId' = t->>'id' and (
+              coalesce(a->>'body', '') <> '' or coalesce(a->>'text', '') <> '' or coalesce(a->>'summary', '') <> ''
+            )
+          )
+        )
+      )`,
+        ),
+      )
+      .orderBy(asc(caseFiles.id))
+      .limit(Math.max(0, limit - found.caseFiles.length))
+      .for('update', { skipLocked: true });
+    let count = 0;
+    for (const file of records) {
+      const data = structuredClone(file.record);
+      const expired = new Set<string>();
+      if (Array.isArray(data.turns))
+        for (const turn of data.turns) {
+          if (
+            turn &&
+            typeof turn === 'object' &&
+            turn.channel === 'call' &&
+            new Date(turn.at) < found.transcriptCutoff
+          )
+            expired.add(turn.id);
+        }
+      let changed = false;
+      for (const key of ['turns', 'amendments']) {
+        if (!Array.isArray(data[key])) continue;
+        data[key] = data[key].map((item: Record<string, unknown>) => {
+          if (!expired.has(String(key === 'turns' ? item.id : item.turnId))) return item;
+          const next = { ...item };
+          for (const field of ['body', 'text', 'summary'])
+            if (typeof next[field] === 'string' && next[field] !== '') {
+              next[field] = '';
+              changed = true;
+            }
+          return next;
+        });
+      }
+      if (!changed) continue;
+      count += 1;
+      await scope.tx
+        .update(caseFiles)
+        .set({ record: data, revision: file.revision + 1 })
+        .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, file.id)));
+      await appendEvent(scope, {
+        type: 'casefile.redacted',
+        actor: RETENTION_ACTOR,
+        subjectId: file.id,
+        payload: { reason: 'retention' },
+        idempotencyKey: `casefile.transcripts:${file.id}:${file.revision}`,
+        occurredAt: deps.now,
+      });
+    }
+    return count;
+  });
+  return withBusiness(db, context, async (scope) => {
+    const how: Redaction = { reason: 'retention', actor: RETENTION_ACTOR, now: deps.now };
+    let documentCount = 0;
+    let turnCount = 0;
+    let fileCount = transcriptCount;
+    for (const file of found.documents) {
+      const [current] = await scope.tx
+        .select()
+        .from(documents)
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, file.id)))
+        .for('update');
+      if (current && !current.erasedAt) {
+        await deps.files.delete(current.storageKey);
+        if (current.kind === 'customer_photo' || current.kind === 'customer_video')
+          await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
+        if (await markDocumentErased(scope, file.id, how)) documentCount += 1;
+      }
+    }
+    for (const id of found.turns) if (await redactTurn(scope, id, how)) turnCount += 1;
+    for (const id of found.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
+    return { ran: true, documents: documentCount, turns: turnCount, caseFiles: fileCount };
+  });
+}
+
+async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, limit: number): Promise<Due> {
+  const { tx, businessId } = scope;
+  const cutoff = (kind: RetentionKind) => retentionCutoff(policy, kind, now);
+
+  const files: Due['documents'] = [];
+  const documentsWhere = (...conditions: Parameters<typeof and>) =>
+    tx
+      .select({ id: documents.id, storageKey: documents.storageKey })
+      .from(documents)
+      .where(and(eq(documents.businessId, businessId), isNull(documents.erasedAt), ...conditions))
+      .orderBy(asc(documents.createdAt))
+      .limit(limit);
+  for (const [kind, kinds] of DOCUMENT_KINDS_BY_RETENTION)
+    files.push(
+      ...(await documentsWhere(inArray(documents.kind, [...kinds]), lt(documents.createdAt, cutoff(kind)))),
+    );
+  files.push(
+    ...(await documentsWhere(
+      eq(documents.retentionClass, 'transient'),
+      lt(documents.createdAt, cutoff('transient')),
+    )),
+  );
+
+  const turnsWhere = (...conditions: Parameters<typeof and>) =>
+    tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.businessId, businessId), isNull(turns.redactedAt), ...conditions))
+      .orderBy(asc(turns.occurredAt))
+      .limit(limit);
+  const turnIds = [
+    ...(await turnsWhere(
+      eq(turns.channel, 'call'),
+      ne(turns.body, ''),
+      lt(turns.occurredAt, cutoff('transcript')),
+    )),
+    ...(await turnsWhere(
+      eq(turns.retentionClass, 'conversation'),
+      ne(turns.channel, 'call'),
+      lt(turns.occurredAt, cutoff('conversation')),
+    )),
+    ...(await turnsWhere(eq(turns.retentionClass, 'transient'), lt(turns.occurredAt, cutoff('transient')))),
+  ].map((row) => row.id);
+
+  const fileIds = await tx
+    .select({ id: caseFiles.id })
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, businessId),
+        isNull(caseFiles.redactedAt),
+        eq(caseFiles.isOpen, false),
+        eq(caseFiles.retentionClass, 'conversation'),
+        lt(caseFiles.updatedAt, cutoff('conversation')),
+      ),
+    )
+    .orderBy(asc(caseFiles.updatedAt))
+    .limit(limit);
+
+  const unique = new Map(files.map((file) => [file.id, file]));
+  return {
+    documents: [...unique.values()],
+    turns: [...new Set(turnIds)],
+    caseFiles: fileIds.map((row) => row.id),
+  };
+}

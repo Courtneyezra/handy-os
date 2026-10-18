@@ -17,6 +17,7 @@ import {
   DOCUMENT_DURABILITIES,
   DOCUMENT_KINDS,
   ENVELOPE_BREACH_KINDS,
+  ERASURE_VERIFICATIONS,
   JOB_CATEGORIES,
   JOB_STAGES,
   OFFER_RESPONSES,
@@ -1637,6 +1638,22 @@ export const API_ROUTES = {
       amountPence: z.number().int().positive().optional(),
     }),
     response: ExceptionActionResult,
+  },
+  /**
+   * Carry out a customer's verified request to erase their personal data (@handy-os/compliance
+   * `eraseParty`). Cannot be undone. 409 `not_a_customer` for a handyman or staff, 409
+   * `work_in_hand` while a job of theirs is accepted, booked, in progress or awaiting sign-off.
+   */
+  erasePerson: {
+    path: '/v1/desk/people/:partyId/erasure',
+    method: 'POST',
+    anyOf: ['data.erase'],
+    body: z.object({ verifiedBy: z.enum(ERASURE_VERIFICATIONS) }),
+    response: z.object({
+      requestId: id,
+      redacted: z.record(z.string(), z.number().int().min(0)),
+      kept: z.record(z.string(), z.number().int().min(0)),
+    }),
   },
   reassignException: {
     path: '/v1/desk/exceptions/:exceptionId/reassign',

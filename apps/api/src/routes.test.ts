@@ -302,7 +302,7 @@ describe('GET /v1/me', () => {
 
     const operator = await read('me', { as: 'operator', in: seeded.second });
     expect(operator).toMatchObject({ businessName: 'Second Test Business', roles: ['operator'] });
-    expect(operator.capabilities).toEqual(['desk.view_all', 'desk.reply', 'approvals.decide']);
+    expect(operator.capabilities).toEqual(['desk.view_all', 'desk.reply', 'approvals.decide', 'data.erase']);
   });
 });
 

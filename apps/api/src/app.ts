@@ -43,6 +43,7 @@ import {
   type ApiRouteKey,
   reportFailure,
 } from '@handy-os/contracts';
+import { eraseParty } from '@handy-os/compliance';
 import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
@@ -690,6 +691,30 @@ export function createApp({
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
   );
+
+  const erase = API_ROUTES.erasePerson;
+  app.post(erase.path, async (c) => {
+    const principal = c.get('principal');
+    if (!erase.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const partyId = c.req.param('partyId') ?? '';
+    if (!isUuid(partyId)) return refuse(404, 'not_found');
+    const body = erase.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'bad_request');
+    const outcome = await eraseParty(
+      auth.db,
+      principal,
+      {
+        partyId,
+        verifiedBy: body.data.verifiedBy,
+        by: partyActor(principal.partyId),
+        now: auth.now?.() ?? new Date(),
+      },
+      { files: photos },
+    );
+    if (outcome.outcome === 'refused')
+      return refuse(outcome.reason === 'not_found' ? 404 : 409, outcome.reason);
+    return c.json(erase.response.parse(outcome));
+  });
 
   const place = API_ROUTES.placeCall;
   app.post(place.path, async (c) => {

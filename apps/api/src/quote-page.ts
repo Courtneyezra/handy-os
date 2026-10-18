@@ -93,6 +93,8 @@ import {
   loadPaidCheckout,
   loadVatAccounting,
   openCheckout,
+  assertCheckoutCustomer,
+  CheckoutCustomerUnavailableError,
   paymentPlan,
   pricedLinesOfQuote,
   readMoneySetting,
@@ -586,7 +588,8 @@ async function startCheckout(
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
-  if (!NOT_YET_ACCEPTED.includes(standing.stage)) throw new CheckoutRefused('already_accepted');
+  const customer = await assertCheckoutCustomer(scope, standing.jobId);
+  if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
   const { version, handyman } = standing;
   if (!version || !handyman) throw new CheckoutRefused('quote_changed');
   // Pressing pay is an open, if nothing else was: the price is held from here.
@@ -813,6 +816,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         startCheckout(scope, token, parsed.data, payments.minSessionMinutes, now, payments.name === 'stripe'),
       );
     } catch (error) {
+      if (error instanceof CheckoutCustomerUnavailableError)
+        return json(409, { error: 'quote_changed' }, cors);
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
       if (error instanceof ServiceAddressRequiredError)
         return json(409, { error: 'service_address_required' }, cors);

@@ -316,6 +316,20 @@
       "when": 1792281102891,
       "tag": "0044_delivery_unknown",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1792331714263,
+      "tag": "0045_erasure_and_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1792331724755,
+      "tag": "0046_guard_erasure_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -14,7 +14,14 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addIdentifier, createParty, recordOptOut } from '@handy-os/identity';
+import {
+  addIdentifier,
+  createParty,
+  hasMarketingConsent,
+  MARKETING_CONSENT_SETTING,
+  recordMarketingConsent,
+  recordOptOut,
+} from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
 import { conversationOf, setConversationControl } from './conversations';
 import { deliveryReported, sendMessage, smsBody, type OutboundMessage, type SendResult } from './gate';
@@ -733,6 +740,57 @@ describe('the opt-out ledger at the gate', () => {
       seeded.second,
     );
     expect(elsewhere).toMatchObject({ outcome: 'sent', channel: 'sms' });
+  });
+
+  it('marketing waits for consent where the business requires it, and a STOP withdraws the consent', async () => {
+    const business = seeded.second;
+    const setRequirement = (value: boolean) =>
+      withBusiness(t.db, business, async (s) => {
+        const [row] = await s.tx
+          .insert(schema.settings)
+          .values({ businessId: business.businessId, key: MARKETING_CONSENT_SETTING, value, changedBy: TEST })
+          .onConflictDoUpdate({ target: [schema.settings.businessId, schema.settings.key], set: { value } })
+          .returning({ id: schema.settings.id });
+        await appendEvent(s, {
+          type: 'setting.changed',
+          actor: TEST,
+          subjectId: row!.id,
+          payload: { key: MARKETING_CONSENT_SETTING },
+          idempotencyKey: `test:${MARKETING_CONSENT_SETTING}:${value}`,
+        });
+      });
+    const customer = await whatsappCustomer(business);
+    const benReply = reply(customer.partyId, { approver: partyActor(business.parties.operator) });
+    // Off by default: the follow-up goes on the soft opt-in, as it did before.
+    expect((await send(marketing(customer.partyId), business)).outcome).toBe('sent');
+
+    await setRequirement(true);
+    try {
+      expectRefused(await send(marketing(customer.partyId), business), 'no_marketing_consent');
+      expect((await send(benReply, business)).outcome).toBe('sent');
+
+      await withBusiness(t.db, business, (s) =>
+        recordMarketingConsent(s, {
+          partyId: customer.partyId,
+          identifierId: customer.identifierId,
+          channel: 'whatsapp',
+          by: partyActor(customer.partyId),
+        }),
+      );
+      expect(await withBusiness(t.db, business, (s) => hasMarketingConsent(s, customer.partyId))).toBe(true);
+      expect((await send(marketing(customer.partyId), business)).outcome).toBe('sent');
+
+      await optOut(customer, 'marketing', business);
+      expect(await withBusiness(t.db, business, (s) => hasMarketingConsent(s, customer.partyId))).toBe(false);
+      const [lifted] = await t.admin<{ lifted_at: Date | null }>(
+        `select lifted_at from consents where party_identifier_id = $1 and kind = 'consent'`,
+        [customer.identifierId],
+      );
+      expect(lifted?.lifted_at).not.toBeNull();
+      expectRefused(await send(marketing(customer.partyId), business), 'opted_out');
+    } finally {
+      await setRequirement(false);
+    }
   });
 });
 

@@ -47,6 +47,11 @@ export interface ObjectStore {
   head(storageKey: string): Promise<{ byteLength: number; contentType: string } | null>;
   put(storageKey: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(storageKey: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
+  /**
+   * Remove the object for good: erasure and retention (@handy-os/compliance). Removing one that is
+   * already absent is not an error, so a retried erasure finishes. A store error is thrown.
+   */
+  delete(storageKey: string): Promise<void>;
 }
 
 export interface MemoryObjectStore extends ObjectStore {
@@ -120,6 +125,9 @@ export function memoryObjectStore(options?: {
     async get(storageKey) {
       const object = objects.get(storageKey);
       return object ? { bytes: Uint8Array.from(object.bytes), contentType: object.contentType } : null;
+    },
+    async delete(storageKey) {
+      objects.delete(storageKey);
     },
     async receive(grant, bytes, contentType) {
       const upload = uploads.get(grant);
@@ -261,7 +269,7 @@ function s3Target(config: S3Config, key: string): { host: string; canonicalUri: 
 
 function authorizationHeader(
   config: S3Config,
-  method: 'GET' | 'PUT' | 'HEAD',
+  method: 'GET' | 'PUT' | 'HEAD' | 'DELETE',
   canonicalUri: string,
   host: string,
   payloadHash: string,
@@ -292,7 +300,7 @@ function authorizationHeader(
 
 async function s3Call(
   config: S3Config,
-  method: 'GET' | 'PUT' | 'HEAD',
+  method: 'GET' | 'PUT' | 'HEAD' | 'DELETE',
   key: string,
   body: Uint8Array | null,
   contentType: string | null,
@@ -394,6 +402,12 @@ export function s3ObjectStore(config: {
         .split(';')[0]!
         .trim();
       return { bytes, contentType };
+    },
+    async delete(storageKey) {
+      // S3 answers 204 whether or not the key was there; some stores answer 404 for an absent one.
+      const response = await s3Call(resolved, 'DELETE', storageKey, null, null);
+      if (response.status === 404) return;
+      if (!response.ok) throw new ObjectStoreError(`the file store answered ${response.status} for a delete`);
     },
   };
 }

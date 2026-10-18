@@ -3,6 +3,10 @@
 The one ledger, and the money rules around it: VAT, the deposit, the Construction Industry Scheme,
 what a handyman is paid, and every document he needs.
 
+Checkout admission also respects customer erasure: see the
+[compliance rules](../compliance/README.md#rules-and-what-proves-them) for the shared lock, refusal
+conditions and regression evidence.
+
 ## The working assumption
 
 Set 6 Oct 2026, **pending a UK tax adviser's confirmation**. Everything here is built on it.

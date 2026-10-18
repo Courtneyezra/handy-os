@@ -56,6 +56,7 @@ import {
 } from '@handy-os/identity';
 import { raiseException } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
+import { callContentAllowed } from './call-content';
 import { ensureConversation, noteEmailThread } from './conversations';
 import { liveJobsOf, repeatJobIdOf, unendedJob } from './live-jobs';
 import { detectOptOut } from './opt-out-detect';
@@ -80,7 +81,8 @@ export type InboundRefusal =
   | 'unparseable_email'
   | 'unknown_business'
   /** A recording for a call there is no record of. */
-  | 'unknown_call';
+  | 'unknown_call'
+  | 'erased';
 
 export type InboundOutcome =
   | {
@@ -704,11 +706,16 @@ export async function recordCallRecording(
 ): Promise<CallOutcome> {
   return withBusiness(db, context, async (scope) => {
     const [call] = await scope.tx
-      .select({ id: calls.id, partyId: calls.partyId })
+      .select()
       .from(calls)
-      .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, report.providerCallId)))
-      .for('update');
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, report.providerCallId)));
     if (!call) return { outcome: 'refused', reason: 'unknown_call' };
+    if (!(await callContentAllowed(scope, call))) return { outcome: 'refused', reason: 'erased' };
+    await scope.tx
+      .select({ id: calls.id })
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, call.id)))
+      .for('update');
     const storageKey = `provider/twilio/recordings/${report.recordingId}`;
     const [kept] = await scope.tx
       .select({ id: documents.id })

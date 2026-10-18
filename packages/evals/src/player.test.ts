@@ -2,7 +2,7 @@
  * The player scores a door's report. No database and no model: a fake door returns what a beat showed.
  */
 import { describe, expect, it } from 'vitest';
-import { loadV1Journeys, validateJourney, type Journey } from './journey-schema';
+import { loadV1Journeys, validateJourney, type Journey, type PersonalRecord } from './journey-schema';
 import { playJourney, scoreCheckpoint, type BeatObservation, type JourneyDoor } from './player';
 
 const blank = (over: Partial<BeatObservation> = {}): BeatObservation => ({
@@ -170,6 +170,8 @@ describe('the V1 journeys', () => {
         'handyman-calls-through-bridge',
         'inbound-call-routed-to-assignee-then-missed-call-text',
         'date-change',
+        'erasure-request-forgets-the-customer',
+        'retention-ages-out-recordings-and-media',
         'fresh-enquiry-job-pack',
         'fresh-enquiry-unplaced-location',
         'handyman-declines-next-then-ben',
@@ -195,5 +197,43 @@ describe('the V1 journeys', () => {
       (row) => !['lead-to-handyman-approved-quote', 'ben-manual-quote-to-deposit'].includes(row.id),
     ))
       expect(item.kind).toBe('regression');
+  });
+});
+
+describe('scoring what can still be read of a customer', () => {
+  const observed = (readable?: PersonalRecord[], eventRecordIntact?: boolean): BeatObservation => ({
+    received: [],
+    channel: null,
+    template: null,
+    elapsedMs: 0,
+    quote: 'none',
+    booked: false,
+    forBen: false,
+    notices: [],
+    quoteLines: [],
+    quoteAmounts: [],
+    hasQuoteLink: false,
+    recordedOnJob: false,
+    ...(readable ? { readable } : {}),
+    ...(eventRecordIntact === undefined ? {} : { eventRecordIntact }),
+  });
+
+  it('holds readable and erased records, and the event record, against what the door saw', () => {
+    const checkpoint = {
+      id: 'c',
+      title: 'Only the invoice is left',
+      readable: ['invoices'] as PersonalRecord[],
+      erased: ['photos', 'messages'] as PersonalRecord[],
+      eventRecordIntact: true,
+    };
+    expect(scoreCheckpoint(checkpoint, observed(['invoices'], true), [])).toEqual([]);
+    expect(scoreCheckpoint(checkpoint, observed(['photos'], false), [])).toEqual([
+      'their invoices can no longer be read',
+      'their photos can still be read',
+      'the event record changed',
+    ]);
+    expect(scoreCheckpoint(checkpoint, observed(undefined, true), [])).toEqual([
+      'the door did not look at the customer’s records',
+    ]);
   });
 });

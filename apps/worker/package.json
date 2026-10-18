@@ -10,6 +10,7 @@
   "dependencies": {
     "@handy-os/agents": "workspace:*",
     "@handy-os/comms": "workspace:*",
+    "@handy-os/compliance": "workspace:*",
     "@handy-os/contracts": "workspace:*",
     "@handy-os/db": "workspace:*",
     "@handy-os/desk": "workspace:*",
@@ -18,7 +19,7 @@
     "@handy-os/money": "workspace:*",
     "@handy-os/orchestration": "workspace:*",
     "@handy-os/quoting": "workspace:*",
-    "drizzle-orm": "^0.45.3",
-    "@handy-os/scheduling": "workspace:*"
+    "@handy-os/scheduling": "workspace:*",
+    "drizzle-orm": "^0.45.3"
   }
 }

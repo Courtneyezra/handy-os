@@ -63,6 +63,8 @@ import {
   isUkNonMobile,
   loadPrincipal,
   optOutBarring,
+  hasMarketingConsent,
+  marketingNeedsConsent,
   type PartyIdentifier,
 } from '@handy-os/identity';
 import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
@@ -444,6 +446,16 @@ async function decide(scope: BusinessScope, message: OutboundMessage, now: Date)
       barring.scope === 'all'
         ? 'this person asked not to be contacted at all; nothing may be sent to them'
         : 'this person opted out of marketing; a reply to their own enquiry may still go',
+      { channel: requested, purpose },
+    );
+  if (
+    purpose === 'marketing' &&
+    (await marketingNeedsConsent(scope)) &&
+    !(await hasMarketingConsent(scope, message.toPartyId))
+  )
+    return refuse(
+      'no_marketing_consent',
+      'this business sends marketing only with consent, and this person has not given it',
       { channel: requested, purpose },
     );
 

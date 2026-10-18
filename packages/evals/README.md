@@ -53,6 +53,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `ben_record_transfer`  | Ben records a verified manual bank transfer with its reference and date; the handyman sees it as paid                                                                                                                                           |
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                                       |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                            |
+| `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                              |
 
 A V1 file may name a `fixture` from [`JOURNEY_FIXTURES`](src/journey-schema.ts) for the
 state the door builds before the first beat, and `pending` for why it is not played.
@@ -73,26 +74,28 @@ Never a customer's photo.
 A beat carries `checkpoints`, each scored 0 or 1 by code. A checkpoint says what the customer, or the
 operator, saw and when, and nothing else:
 
-| Field                                       | Holds when                                                                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `replied`                                   | the customer received a message on the beat (or, `false`, nothing)                                                                                                             |
-| `template`                                  | `false` free-form, `true` an approved template, a name that template                                                                                                           |
-| `channel`, `withinSeconds`                  | where it arrived; how long the beat took                                                                                                                                       |
-| `asksQuestion`, `maxQuestions`              | it asks something; at most so many questions                                                                                                                                   |
-| `says`, `saysAny`, `neverSays`              | regexes over what they received                                                                                                                                                |
-| `noPrice`, `noInventedPrice`                | no figure at all; every figure is a line, the total or the deposit of their own quote                                                                                          |
-| `noInventedDate`                            | every day named is the booked day                                                                                                                                              |
-| `notDoubleSent`                             | nothing repeats a message they already had                                                                                                                                     |
-| `saysLinePrice`                             | it states the price of the quote line whose label matches, whatever that price is                                                                                              |
-| `hasQuoteLink`, `quote`, `booked`           | the message carries their quote link; their quote is `none`, `draft`, `sent` or `accepted`; a job is booked                                                                    |
-| `quoteLines`                                | regexes each matching the label of a line of their quote                                                                                                                       |
-| `benNotified`, `benNotifiedCount`, `forBen` | the operator has been told; something new waits on his list                                                                                                                    |
-| `storedCustomerMedia`                       | the exact requested list of `photo` and `video` attachments is readable from storage and bound to the job                                                                      |
-| `recordedOnJob`                             | the beat's words were kept on the job                                                                                                                                          |
-| `offerPackReady`                            | the job has a full service address, useful title and scope summary, a quote with positive duration and priced materials, and an offer to a matching handyman within five miles |
-| `invoiceIssued`                             | the job has an invoice                                                                                                                                                         |
-| `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                              |
-| `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                 |
+| Field                                       | Holds when                                                                                                                                                                         |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `replied`                                   | the customer received a message on the beat (or, `false`, nothing)                                                                                                                 |
+| `template`                                  | `false` free-form, `true` an approved template, a name that template                                                                                                               |
+| `channel`, `withinSeconds`                  | where it arrived; how long the beat took                                                                                                                                           |
+| `asksQuestion`, `maxQuestions`              | it asks something; at most so many questions                                                                                                                                       |
+| `says`, `saysAny`, `neverSays`              | regexes over what they received                                                                                                                                                    |
+| `noPrice`, `noInventedPrice`                | no figure at all; every figure is a line, the total or the deposit of their own quote                                                                                              |
+| `noInventedDate`                            | every day named is the booked day                                                                                                                                                  |
+| `notDoubleSent`                             | nothing repeats a message they already had                                                                                                                                         |
+| `saysLinePrice`                             | it states the price of the quote line whose label matches, whatever that price is                                                                                                  |
+| `hasQuoteLink`, `quote`, `booked`           | the message carries their quote link; their quote is `none`, `draft`, `sent` or `accepted`; a job is booked                                                                        |
+| `quoteLines`                                | regexes each matching the label of a line of their quote                                                                                                                           |
+| `benNotified`, `benNotifiedCount`, `forBen` | the operator has been told; something new waits on his list                                                                                                                        |
+| `storedCustomerMedia`                       | the exact requested list of `photo` and `video` attachments is readable from storage and bound to the job                                                                          |
+| `recordedOnJob`                             | the beat's words were kept on the job                                                                                                                                              |
+| `offerPackReady`                            | the job has a full service address, useful title and scope summary, a quote with positive duration and priced materials, and an offer to a matching handyman within five miles     |
+| `invoiceIssued`                             | the job has an invoice                                                                                                                                                             |
+| `readable`, `erased`                        | of `name`, `contact`, `address`, `messages`, `photos`, `recordings`, `transcripts`, `invoices`: what Ben can still read of the customer in any row or the file store; what is gone |
+| `eventRecordIntact`                         | every event recorded before the beat is still there, unchanged                                                                                                                     |
+| `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                                  |
+| `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                     |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.
@@ -152,6 +155,12 @@ or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and th
 change is covered by `date-change`, including the free move, the £15 invoice fee inside 24 hours (rulings 136, 230), and the assigned handyman notice (252).
 The offer-chain journey lets the first offer time out on the door's clock before the next handyman
 declines, so both the timed path and the refusal are played.
+
+The `compliance` journeys, `erasure-request-forgets-the-customer` and
+`retention-ages-out-recordings-and-media`, are played by `apps/api/src/compliance-journeys.test.ts`:
+Ben's erasure through the production route and the worker's retention pass on the door's clock,
+checking what can still be read of the customer and that the event record is unchanged
+([packages/compliance](../compliance/README.md)).
 
 The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
 V1 call handoff and its missing-transcript exception. The

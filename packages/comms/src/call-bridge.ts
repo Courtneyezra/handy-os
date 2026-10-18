@@ -55,6 +55,7 @@ import {
 } from '@handy-os/identity';
 import { raiseException, raiseCallToReconcile, resolveException } from '@handy-os/desk';
 import { and, asc, desc, eq, inArray, isNull, like, notInArray, or } from 'drizzle-orm';
+import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
 import { nextInboundLeg } from './call-routing';
 import {
@@ -1116,13 +1117,23 @@ async function rememberTranscript(
   text: string | null,
   now: Date,
 ): Promise<void> {
-  const said = text?.trim() || '';
-  let conversationId = row.conversationId;
-  if (!conversationId && row.customerPartyId) {
-    const conversation = await ensureConversation(scope, row.customerPartyId, BRIDGE);
-    conversationId = conversation.conversationId;
-    if (row.jobId) await linkConversationJob(scope, { conversationId, jobId: row.jobId, by: BRIDGE });
+  if (row.redactedAt) return;
+  if (row.callId) {
+    const [call] = await scope.tx
+      .select()
+      .from(calls)
+      .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, row.callId)));
+    if (call && !(await callContentAllowed(scope, call))) return;
   }
+  if (row.customerPartyId) {
+    const [party] = await scope.tx
+      .select({ erasedAt: parties.erasedAt })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.customerPartyId)))
+      .for('update');
+    if (party?.erasedAt) return;
+  }
+  const said = text?.trim() || '';
   let turnId = row.turnId;
   if (!turnId && row.callId) {
     const [call] = await scope.tx
@@ -1131,6 +1142,20 @@ async function rememberTranscript(
       .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, row.callId)))
       .limit(1);
     turnId = call?.turnId ?? null;
+  }
+  const [existingTurn] = turnId
+    ? await scope.tx
+        .select({ body: turns.body, redactedAt: turns.redactedAt })
+        .from(turns)
+        .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)))
+        .for('update')
+    : [];
+  if (existingTurn?.redactedAt) return;
+  let conversationId = row.conversationId;
+  if (!conversationId && row.customerPartyId) {
+    const conversation = await ensureConversation(scope, row.customerPartyId, BRIDGE);
+    conversationId = conversation.conversationId;
+    if (row.jobId) await linkConversationJob(scope, { conversationId, jobId: row.jobId, by: BRIDGE });
   }
   let documentId = row.transcriptDocumentId;
   if (said && !documentId) {
@@ -1157,12 +1182,7 @@ async function rememberTranscript(
     });
   }
   if (turnId && said) {
-    const [turn] = await scope.tx
-      .select({ body: turns.body })
-      .from(turns)
-      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)))
-      .limit(1);
-    if (turn && !turn.body.trim()) {
+    if (existingTurn && !existingTurn.body.trim()) {
       await scope.tx
         .update(turns)
         .set({ body: said, jobId: row.jobId })
@@ -1948,7 +1968,7 @@ export async function noteBridgeRecording(
       .limit(1);
     if (!found) return null;
     let row = await lockBridge(scope, found.id);
-    if (!row) return null;
+    if (!row || row.redactedAt) return null;
     if (row.recording === 'pending' || row.recordingDocumentId !== call.recordingDocumentId) {
       await note(
         scope,
