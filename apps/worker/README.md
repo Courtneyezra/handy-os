@@ -97,3 +97,7 @@ acknowledgement with one send key for the whole burst, including retries after a
 Scheduled outbound callbacks retain the job of the case that booked them, including their reminder
 and confirmed call facts, even if another enquiry changes the conversation’s current job. Proved by
 `src/call-first.test.ts` (tap callback followed by a separate fence enquiry).
+
+Post-call processing uses the shared call-file eligibility check: a handyman on a separate job does
+not block the selected enquiry’s transcript from seeding scoping. Proved by
+`src/call-first.test.ts` (tap callback beside a scheduled fence job).

@@ -45,3 +45,7 @@ System-SMS filtering requires recognizable automated notice wording: a verificat
 and delivery notices describe the recipient’s parcel or order status. Questions, requests and
 first-person messages always pass this filter. Proved by `src/prefilter.test.ts` and the router
 fixtures `spam-verification-code` and `spam-parcel` (`tools/evals/agents.test.ts`).
+
+Call facts and Ben’s call list judge handyman control on the bridge’s selected job. A separate live
+job does not hide or block an enquiry call; calls without a selected job retain the customer-wide
+restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside an assigned fence job).

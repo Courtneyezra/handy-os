@@ -61,7 +61,8 @@ export async function callFile(
   if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) return null;
   const customerPartyId = bridge.customerPartyId;
   const conversationId = bridge.conversationId;
-  if ((await liveJobsOf(scope, customerPartyId)).length) return null;
+  if ((await liveJobsOf(scope, customerPartyId)).some((job) => !bridge.jobId || job.jobId === bridge.jobId))
+    return null;
   let held = await storedCallFile(scope, bridge);
   const bridgeJobId = await unendedJob(scope, bridge.jobId);
   if (bridge.jobId && !bridgeJobId) return null;
@@ -251,7 +252,12 @@ export async function readBenCalls(scope: BusinessScope) {
     if (bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) continue;
     const principal = await loadPrincipal(scope, bridge.customerPartyId);
     if (principal && (can(principal, 'desk.view_all') || can(principal, 'offers.respond'))) continue;
-    if ((await liveJobsOf(scope, bridge.customerPartyId)).length) continue;
+    if (
+      (await liveJobsOf(scope, bridge.customerPartyId)).some(
+        (job) => !bridge.jobId || job.jobId === bridge.jobId,
+      )
+    )
+      continue;
     const held = await storedCallFile(scope, bridge);
     if (held && held.conversationId !== bridge.conversationId) continue;
     const [party] = await scope.tx

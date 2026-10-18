@@ -5,7 +5,6 @@ import {
   callFile,
   confirmedBenFacts,
   conversationControl,
-  liveJobsOf,
   sendMessage,
   type Providers,
 } from '@handy-os/comms';
@@ -79,8 +78,6 @@ export async function handleCallTurn(
       .from(schema.bridgeCalls)
       .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)));
     if (!bridge || bridge.contractorPartyId || !bridge.customerPartyId || !bridge.conversationId) return null;
-    // Call facts never take a customer's contact back from the handyman who accepted their job.
-    if ((await liveJobsOf(scope, bridge.customerPartyId)).length) return null;
     const held = await callFile(scope, bridge);
     if (!held) return null;
     if (held.file.turns.find((t) => t.id === turnId)?.handledBy?.startsWith('post-call:'))
