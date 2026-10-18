@@ -114,6 +114,11 @@ describe('a retention pass', () => {
     await sweep(366);
     expect(files.kept.has(history.documents.transcript.storageKey)).toBe(false);
     expect(await turn(history.callTurnId)).toBe('');
+    const [transcriptFile] = await t.admin<{ record: { turns: Array<{ body?: string }> } }>(
+      'select record from case_files where id = $1',
+      [history.caseFileId],
+    );
+    expect(transcriptFile?.record.turns[1]?.body).toBe('');
     expect(await turn(history.turnIds[0]!)).toContain('Leaking tap');
     expect(files.kept.has(history.documents.photo.storageKey)).toBe(true);
 

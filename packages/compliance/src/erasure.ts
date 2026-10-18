@@ -108,11 +108,21 @@ export async function eraseParty(
   const opened = await withBusiness(db, context, (scope) => openRequest(scope, ask));
   if ('outcome' in opened) return opened;
 
-  // The files go before the rows are marked: a delete that fails leaves its row unmarked, and the
-  // next attempt deletes it again.
-  for (const file of opened.files) await deps.files.delete(file.storageKey);
-
-  return withBusiness(db, context, (scope) => completeRequest(scope, ask, opened));
+  return withBusiness(db, context, async (scope) => {
+    for (const file of opened.files) {
+      const [current] = await scope.tx
+        .select()
+        .from(documents)
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, file.id)))
+        .for('update');
+      if (current && !current.erasedAt) {
+        await deps.files.delete(current.storageKey);
+        if (current.kind === 'customer_photo' || current.kind === 'customer_video')
+          await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
+      }
+    }
+    return completeRequest(scope, ask, opened);
+  });
 }
 
 async function openRequest(scope: BusinessScope, ask: ErasureAsk): Promise<Subject | ErasureOutcome> {

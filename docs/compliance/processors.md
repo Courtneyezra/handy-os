@@ -44,3 +44,5 @@ Every processor that sees customer content must be bound not to train on it ("No
 - **Provider retention.** Ruling 30 accepted the model provider's 30-day retention, and rulings 197 and
   206 leave Deepgram's own retention wording in the privacy notice. This register claims nothing
   stronger than the privacy notice states.
+
+Stripe’s missing training prohibition remains open for founder and adviser review before the live trial: obtain a prohibition, accept with justification, or limit what is sent.

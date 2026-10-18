@@ -17,6 +17,7 @@
  * Nothing runs while the policy is switched off (`compliance.retention_enabled`), which is the
  * default. Proved by the V1 journey `retention-ages-out-recordings-and-media` and retention.test.ts.
  */
+import { appendEvent } from '@handy-os/db';
 import { systemActor, type Actor, type DocumentKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, asc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
@@ -70,14 +71,72 @@ export async function sweepRetention(
   });
   if (!found) return { ran: false, documents: 0, turns: 0, caseFiles: 0 };
 
-  for (const file of found.documents) await deps.files.delete(file.storageKey);
-
   return withBusiness(db, context, async (scope) => {
     const how: Redaction = { reason: 'retention', actor: RETENTION_ACTOR, now: deps.now };
+    const policy = deps.policy ?? (await loadRetentionPolicy(scope));
+    const transcriptCutoff = retentionCutoff(policy, 'transcript', deps.now);
+    const records = await scope.tx
+      .select()
+      .from(caseFiles)
+      .where(and(eq(caseFiles.businessId, scope.businessId), isNull(caseFiles.redactedAt)))
+      .for('update');
+    for (const file of records) {
+      const data = structuredClone(file.record);
+      const expired = new Set<string>();
+      if (Array.isArray(data.turns))
+        for (const turn of data.turns) {
+          if (
+            turn &&
+            typeof turn === 'object' &&
+            turn.channel === 'call' &&
+            new Date(turn.at) < transcriptCutoff
+          )
+            expired.add(turn.id);
+        }
+      let changed = false;
+      for (const key of ['turns', 'amendments']) {
+        if (!Array.isArray(data[key])) continue;
+        data[key] = data[key].map((item: Record<string, unknown>) => {
+          if (!expired.has(String(key === 'turns' ? item.id : item.turnId))) return item;
+          const next = { ...item };
+          for (const field of ['body', 'text', 'summary'])
+            if (typeof next[field] === 'string' && next[field] !== '') {
+              next[field] = '';
+              changed = true;
+            }
+          return next;
+        });
+      }
+      if (!changed) continue;
+      await scope.tx
+        .update(caseFiles)
+        .set({ record: data, revision: file.revision + 1 })
+        .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, file.id)));
+      await appendEvent(scope, {
+        type: 'casefile.redacted',
+        actor: RETENTION_ACTOR,
+        subjectId: file.id,
+        payload: { reason: 'retention' },
+        idempotencyKey: `casefile.transcripts:${file.id}:${file.revision}`,
+        occurredAt: deps.now,
+      });
+    }
     let documentCount = 0;
     let turnCount = 0;
     let fileCount = 0;
-    for (const file of found.documents) if (await markDocumentErased(scope, file.id, how)) documentCount += 1;
+    for (const file of found.documents) {
+      const [current] = await scope.tx
+        .select()
+        .from(documents)
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, file.id)))
+        .for('update');
+      if (current && !current.erasedAt) {
+        await deps.files.delete(current.storageKey);
+        if (current.kind === 'customer_photo' || current.kind === 'customer_video')
+          await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);
+        if (await markDocumentErased(scope, file.id, how)) documentCount += 1;
+      }
+    }
     for (const id of found.turns) if (await redactTurn(scope, id, how)) turnCount += 1;
     for (const id of found.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
     return { ran: true, documents: documentCount, turns: turnCount, caseFiles: fileCount };

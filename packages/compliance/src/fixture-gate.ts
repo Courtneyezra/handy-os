@@ -20,7 +20,7 @@ import { fixtureDigest, PIPELINE_VERSION } from './pseudonymise';
 export const FIXTURE_SOURCES = ['production', 'invented', 'simulated'] as const;
 
 const PHOTO = /\.(jpe?g|png)$/i;
-const TEXT = /\.(json|md)$/i;
+const TEXT = /\.json$/i;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** What is wrong with one fixture object. `today` is a 'YYYY-MM-DD'. */
@@ -68,9 +68,8 @@ export function checkFixtureFile(name: string, bytes: Uint8Array, today: string)
       throw error;
     }
   }
-  if (!TEXT.test(name)) return ['only JSON fixtures, Markdown notes and JPEG or PNG photos are allowed'];
+  if (!TEXT.test(name)) return ['only JSON fixtures and JPEG or PNG photos are allowed'];
   const text = new TextDecoder().decode(bytes);
-  if (/\.md$/i.test(name)) return personalDataProblems(text, { allowPlaces: true });
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

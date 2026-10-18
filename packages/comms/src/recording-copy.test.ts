@@ -1,3 +1,6 @@
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { systemActor } from '@handy-os/contracts';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import {
   createTestDatabase,
@@ -160,4 +163,47 @@ it('gives up on a recording with neither a job nor a conversation without raisin
       [attached.callId],
     ),
   ).toEqual([{ n: 0 }]);
+});
+
+it('does not recreate a recording erased before its queued copy runs', async () => {
+  const context = seeded.first;
+  await recordCallStatus(
+    t.db,
+    context,
+    {
+      providerCallId: 'CAerasedcopy',
+      direction: 'inbound',
+      from: '+447700900813',
+      to: context.businessPhone,
+      status: 'completed',
+    },
+    {},
+  );
+  const attached = await recordCallRecording(t.db, context, {
+    providerCallId: 'CAerasedcopy',
+    recordingId: 'REerasedcopy',
+  });
+  if (attached.outcome !== 'recording_attached') throw new Error('not attached');
+  await withBusiness(t.db, context, async (scope) => {
+    await scope.tx
+      .update(schema.documents)
+      .set({ erasedAt: new Date() })
+      .where(eq(schema.documents.id, attached.documentId));
+    await appendEvent(scope, {
+      type: 'document.erased',
+      actor: systemActor('test'),
+      subjectId: attached.documentId,
+      payload: { reason: 'erasure' },
+      idempotencyKey: `erased:${attached.documentId}`,
+    });
+  });
+  const read = vi.fn(async () => ({ bytes: new Uint8Array([1]), contentType: 'audio/wav' }));
+  const put = vi.fn(async () => {});
+  await storeCallRecording(t.db, context, attached.documentId, {
+    store: { durability: 'stored', put, get: async () => null },
+    provider: { read },
+    bridge: { voice: createFakeVoiceProvider(), publicBaseUrl: 'https://example.invalid' },
+  });
+  expect(read).not.toHaveBeenCalled();
+  expect(put).not.toHaveBeenCalled();
 });

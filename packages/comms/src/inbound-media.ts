@@ -184,40 +184,46 @@ export async function storeCustomerTurnMedia(
       : [];
   });
   for (const doc of rows) {
-    if (!doc.storageKey.startsWith('provider/')) continue;
-    let contentHash: string;
-    let storageKey: string;
-    let stage: 'storage' | 'download' | 'validation' | 'put' | 'verification' = 'storage';
-    try {
-      if (deps.store.durability !== 'stored') throw new Error('customer files require durable storage');
-      stage = 'download';
-      const object = await deps.provider.read(doc.storageKey.slice('provider/'.length));
-      stage = 'validation';
-      if (!validCustomerMedia(doc.kind, object)) throw new Error('customer media validation failed');
-      contentHash = createHash('sha256').update(object.bytes).digest('hex');
-      storageKey = `${context.businessId}/customer-media/${doc.id}/${contentHash}`;
-      stage = 'put';
-      await deps.store.put(storageKey, object.bytes, object.contentType);
-      stage = 'verification';
-      const copied = await deps.store.get(storageKey);
-      if (
-        !copied ||
-        copied.contentType !== object.contentType ||
-        createHash('sha256').update(copied.bytes).digest('hex') !== contentHash
-      )
-        throw new Error('customer media copy verification failed');
-    } catch (error) {
-      // Provider and storage failures are represented by an unreadable document at intake.
-      deps.onFailure?.({
-        turnId,
-        documentId: doc.id,
-        stage,
-        ...(error instanceof CustomerMediaDownloadError ? { status: error.status } : {}),
-      });
-      continue;
-    }
-    // Database errors propagate to the queue; a failed commit must be retried.
     await withBusiness(db, context, async (scope) => {
+      const [current] = await scope.tx
+        .select()
+        .from(documents)
+        .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, doc.id)))
+        .for('update');
+      if (!current || current.erasedAt || !current.storageKey.startsWith('provider/')) return;
+      const sourceKey = current.storageKey;
+      let contentHash: string;
+      let storageKey: string;
+      let stage: 'storage' | 'download' | 'validation' | 'put' | 'verification' = 'storage';
+      try {
+        if (deps.store.durability !== 'stored') throw new Error('customer files require durable storage');
+        stage = 'download';
+        const object = await deps.provider.read(sourceKey.slice('provider/'.length));
+        stage = 'validation';
+        if (!validCustomerMedia(doc.kind, object)) throw new Error('customer media validation failed');
+        contentHash = createHash('sha256').update(object.bytes).digest('hex');
+        storageKey = `${context.businessId}/customer-media/${doc.id}`;
+        stage = 'put';
+        await deps.store.put(storageKey, object.bytes, object.contentType);
+        stage = 'verification';
+        const copied = await deps.store.get(storageKey);
+        if (
+          !copied ||
+          copied.contentType !== object.contentType ||
+          createHash('sha256').update(copied.bytes).digest('hex') !== contentHash
+        )
+          throw new Error('customer media copy verification failed');
+      } catch (error) {
+        // Provider and storage failures are represented by an unreadable document at intake.
+        deps.onFailure?.({
+          turnId,
+          documentId: doc.id,
+          stage,
+          ...(error instanceof CustomerMediaDownloadError ? { status: error.status } : {}),
+        });
+        return;
+      }
+      // Database errors propagate to the queue; a failed commit must be retried.
       const [updated] = await scope.tx
         .update(documents)
         .set({ storageKey, contentHash, durability: 'stored' })

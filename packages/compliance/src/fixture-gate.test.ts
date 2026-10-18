@@ -123,8 +123,9 @@ describe('the gate on the fixtures directory', () => {
       'photo metadata left in: exif (run stripPhotoMetadata)',
     ]);
     expect(checkFixtureFile('tap.jpg', stripPhotoMetadata(jpeg), TODAY)).toEqual([]);
+    expect(checkFixtureFile('conversation.md', new TextEncoder().encode('alice'), TODAY)).toHaveLength(1);
     expect(checkFixtureFile('note.ogg', Uint8Array.from([1]), TODAY)).toEqual([
-      'only JSON fixtures, Markdown notes and JPEG or PNG photos are allowed',
+      'only JSON fixtures and JPEG or PNG photos are allowed',
     ]);
   });
 

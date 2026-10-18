@@ -243,46 +243,28 @@ export async function redactExceptionNote(
   return true;
 }
 
-/** Keys whose string values are a person's words or contact details, whatever they look like. */
-const WORD_KEYS = new Set([
-  'name',
-  'canonical',
-  'address',
-  'text',
-  'body',
-  'value',
-  'words',
-  'said',
-  'subject',
-  'postcode',
-  'note',
-  'notes',
-  'detail',
-  'summary',
-  'title',
-  'caption',
-  'description',
-  'transcript',
-  'message',
-  'reply',
-  'draft',
+const STRUCTURAL_KEYS = new Set([
+  'id',
+  'personId',
+  'partyId',
+  'customerId',
+  'jobId',
+  'turnId',
+  'runId',
+  'mediaId',
+  'at',
+  'openedAt',
+  'updatedAt',
+  'since',
+  'stage',
+  'direction',
+  'channel',
+  'kind',
 ]);
 
-/** A string that is plainly not words: an id, a vocabulary word, a key, or an instant. */
-const NOT_WORDS =
-  /^(?:[a-z0-9_.:-]*|\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?)$/;
-
-/**
- * A JSON value with its words removed and its shape kept: every string under a word key, and every
- * other string that is not plainly an id, a vocabulary word or an instant, becomes `[erased]`.
- * Numbers, booleans, nulls, ids, stages and timestamps stay, so a reader of the shape still reads it.
- */
 export function redactWords(value: unknown, key?: string): unknown {
-  if (typeof value === 'string') {
-    if (value === '') return value;
-    if (key !== undefined && WORD_KEYS.has(key)) return ERASED_WORDS;
-    return NOT_WORDS.test(value) ? value : ERASED_WORDS;
-  }
+  if (typeof value === 'string')
+    return value === '' || (key !== undefined && STRUCTURAL_KEYS.has(key)) ? value : ERASED_WORDS;
   if (Array.isArray(value)) return value.map((item) => redactWords(item, key));
   if (value && typeof value === 'object')
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactWords(v, k)]));

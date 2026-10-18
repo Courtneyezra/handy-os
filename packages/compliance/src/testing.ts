@@ -295,7 +295,10 @@ export async function seedCustomerHistory(
         parties: [
           { personId: ids.partyId, name: input.name, channels: [{ kind: 'whatsapp', address: input.phone }] },
         ],
-        turns: [{ id: 'turn_1', direction: 'inbound', text: said, at: at.toISOString() }],
+        turns: [
+          { id: 'turn_1', direction: 'inbound', text: said, at: at.toISOString() },
+          { id: ids.callTurnId, channel: 'call', body: transcript, at: at.toISOString() },
+        ],
         facts: [
           { key: 'location', value: input.postcode },
           { key: 'job_type', value: 'Fix the dripping kitchen tap' },

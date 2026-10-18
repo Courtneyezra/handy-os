@@ -68,7 +68,7 @@ describe('the customer media copy', () => {
     );
     expect(doc!.durability).toBe('stored');
     expect(doc!.content_hash).toMatch(/^[a-f0-9]{64}$/);
-    expect(doc!.storage_key).toContain(`${seeded.first.businessId}/customer-media/${doc!.id}/`);
+    expect(doc!.storage_key).toBe(`${seeded.first.businessId}/customer-media/${doc!.id}`);
     expect(await store.get(doc!.storage_key)).toEqual({ bytes: png, contentType: 'image/png' });
     const events = await t.admin<{ payload: unknown }>(
       "select payload from events where subject_id=$1 and type='document.stored'",

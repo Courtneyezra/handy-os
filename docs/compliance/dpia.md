@@ -106,3 +106,5 @@ decisions: the PRD does not fix them.
 6. Stripping photo metadata on intake, and deleting Twilio's copy of each recording after the copy.
 
 Reviewed by: _(nobody yet)_ · Date: _(not reviewed)_
+
+Stripe’s missing training prohibition remains open for founder and adviser review before the live trial: obtain a prohibition, accept with justification, or limit what is sent.
