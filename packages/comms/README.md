@@ -49,3 +49,7 @@ fixtures `spam-verification-code` and `spam-parcel` (`tools/evals/agents.test.ts
 Call facts and Ben’s call list judge handyman control on the bridge’s selected job. A separate live
 job does not hide or block an enquiry call; calls without a selected job retain the customer-wide
 restriction. Proved by `apps/worker/src/call-first.test.ts` (tap callback beside an assigned fence job).
+
+Inbound missed calls use the existing approved `missed_call_ack` WhatsApp template through the
+one gate, including callers without an open WhatsApp window. Replayed dial callbacks send once.
+Proved by `apps/worker/src/call-first.test.ts`. SMS restrictions remain enforced by the gate.

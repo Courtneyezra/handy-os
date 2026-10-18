@@ -23,7 +23,7 @@ import {
   receiveMessage,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeTranscriber, createFakeVoiceProvider } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { APPROVED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -84,9 +84,9 @@ async function write(phone: string, text: string, business = seeded.first) {
     t.db,
     business,
     {
-      channel: 'sms',
-      from: phone,
-      to: business.businessPhone,
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
       body: text,
       providerMessageId: randomUUID(),
     },
@@ -270,6 +270,7 @@ describe('production call-first', () => {
         .slice(before)
         .map((message) => message.body),
     ).toEqual(["Sorry, I'm on a job right now. When would suit you for a quick call?"]);
+    expect(sentTo().slice(before).map((message) => message.channel)).toEqual(['whatsapp']);
     expect(sentTo().some((message) => message.body.includes('Sorry we missed your call'))).toBe(false);
     expect(await callBackNow()).toHaveLength(1);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
@@ -333,6 +334,7 @@ describe('production call-first', () => {
       await benMissed(t.db, seeded.first, missedId, useRetry ? bridge : noVoice, now);
       const followups = providers.messaging.sent.filter((message) => message.to === phone).slice(before);
       expect(followups).toHaveLength(1);
+      expect(followups[0]!.channel).toBe('whatsapp');
       expect(followups[0]!.body).toContain('turn off the water at the stopcock');
       expect(
         (await readFile())!.file.callOffer!.history.filter((event) => event.event === 'rung_now'),
@@ -429,7 +431,7 @@ describe('production call-first', () => {
     );
   });
 
-  it('rings Ben first for a new inbound caller and sends the missed-call text after his window', async () => {
+  it('rings Ben first for a new inbound caller and sends the approved WhatsApp acknowledgement', async () => {
     const phone = `+447700900${n++}`;
     const sid = 'CAnew-lead';
     const twiml = await beginInboundCall(
@@ -452,11 +454,22 @@ describe('production call-first', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
       bridge,
     );
-    expect(
-      providers.messaging.sent.filter(
-        (message) => message.to === phone && message.body.includes('Sorry we missed your call'),
-      ),
-    ).toHaveLength(1);
+    // A replay must reuse the approved send, even though the caller has no WhatsApp window.
+    await onInboundDialEnded(
+      t.db,
+      seeded.first,
+      row!.id,
+      'business',
+      { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+      bridge,
+    );
+    expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([
+      expect.objectContaining({
+        channel: 'whatsapp',
+        body: APPROVED_TEMPLATES.missed_call_ack!.body.replace('{{1}}', 'there'),
+        template: expect.objectContaining({ id: APPROVED_TEMPLATES.missed_call_ack!.id }),
+      }),
+    ]);
   });
 
   it('stops counting Ben as on a call once a bridge whose callback never came is stale', async () => {

@@ -20,8 +20,8 @@
  * customer; a machine, a fax, or no reading is a miss and the customer is not rung. On an inbound
  * call the assignee hears where the job is and presses 1 to accept; anything else, his voicemail
  * included, is a miss and the call goes on to the office handset. Once the call has moved past him,
- * he is not held busy by it. The missed-call text is one SMS through `sendMessage`, and a
- * do-not-contact stops the call and the text. A customer who does not answer a call the handyman
+ * he is not held busy by it. The inbound missed-call acknowledgement uses the approved WhatsApp
+ * template through `sendMessage`, and a do-not-contact stops the call and the text. A customer who does not answer a call the handyman
  * placed is sent `call.customer_missed_text` instead; when the handyman hangs up before they could
  * answer, nothing is sent. The inbound assignee must be the live lead from an accepted offer on
  * the same customer party's open job. Different eligible contractors go to Ben. A withheld caller
@@ -1399,6 +1399,7 @@ async function ensureMissedText(
       send: true as const,
       partyId: row.customerPartyId,
       jobId: row.jobId,
+      direction: row.direction,
       body: row.direction === 'outbound' ? settings.customerMissedText : settings.missedCallText,
     };
   });
@@ -1411,8 +1412,9 @@ async function ensureMissedText(
       sender: 'system.call_bridge',
       approver: BRIDGE,
       toPartyId: cue.partyId,
-      channel: 'sms',
+      channel: cue.direction === 'inbound' ? 'whatsapp' : 'sms',
       body: cue.body,
+      ...(cue.direction === 'inbound' ? { template: { id: 'missed_call_ack' } } : {}),
       idempotencyKey: `call.missed_text:${bridgeId}`,
       ...(cue.jobId ? { jobId: cue.jobId } : {}),
     },

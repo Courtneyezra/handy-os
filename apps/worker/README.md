@@ -101,3 +101,7 @@ and confirmed call facts, even if another enquiry changes the conversation’s c
 Post-call processing uses the shared call-file eligibility check: a handyman on a separate job does
 not block the selected enquiry’s transcript from seeding scoping. Proved by
 `src/call-first.test.ts` (tap callback beside a scheduled fence job).
+
+Ben’s missed-call follow-up and emergency advice use WhatsApp through the gate, within the
+customer’s open window, and record the delivered channel on the case. Proved by
+`src/call-first.test.ts` (retry and emergency missed-call advice cases).
