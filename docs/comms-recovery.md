@@ -167,6 +167,7 @@ available. A missing version event cannot certify freshness.
 | Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                                                                                                                   |
 | Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                                                                                                                         |
 | Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                           |
+| New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                 |
 | Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                      |
 | Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                             |
 | Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                                                                                                              |
@@ -210,3 +211,28 @@ skipped). Both preparation races captured zero transport and retained failed
 receipts after reconciliation; accepted/unknown, post-ack settlement and callback
 ordering controls passed. This is focused evidence, not full or combined journey
 acceptance.
+
+Offer acceptance compares the quote version recorded by `offer.made` with the
+shared current-version read, under the existing job lock and before assignment
+or contact transfer. That read also fences persisted unprocessed customer input.
+An already accepted receipt returns before this new-action check. Decline and
+expiry can still close stale offers and advance against current work.
+
+`offer.made` version 2 adds an optional `quoteVersionId`; new offers record it.
+There is no database migration or configuration addition, and 0042/0043/0044
+remain unchanged. Legacy unanswered offers without this proof cannot be newly
+accepted; decline or expire them and reoffer authorized current work through the
+existing chain. Historical accepted receipts remain readable and replayable.
+Before rollback to an accepter without these checks, drain or close pending
+offers; retaining the events alone cannot enforce currentness in older code.
+
+R11's first focused run passed 48 cases; one new fixture assertion incorrectly
+expected a deliberately repriced draft to remain draft rather than superseded.
+The corrected assertion captures history after authorized repricing and checks
+that refused acceptance leaves it unchanged.
+
+The corrected R11 focused run passed 49 cases across API routes and offer-chain
+tests with two workers (70 unrelated cases skipped), including actual API
+withdrawal refusal, scope advancement, repricing, replacement acceptance,
+historical replay and decline/expiry controls. Full/static validation and the
+separate combined journey acceptance remain with the outer pipeline.

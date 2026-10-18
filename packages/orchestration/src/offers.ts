@@ -322,7 +322,12 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     type: 'offer.made',
     actor: step.by,
     subjectId: offer.id,
-    payload: { jobId: job.id, contractorPartyId: offer.contractorPartyId, rank: offer.rank },
+    payload: {
+      jobId: job.id,
+      contractorPartyId: offer.contractorPartyId,
+      rank: offer.rank,
+      quoteVersionId: priced.id,
+    },
     idempotencyKey: `offer.made:${offer.id}`,
     occurredAt: now,
     jobId: job.id,
@@ -633,6 +638,20 @@ export async function respondToOffer(
   if (response === 'accepted') {
     if (now.getTime() >= offer.expiresAt.getTime()) throw new OfferClosedError(offer.id, 'timed_out');
     if (!isJobOpen(job)) throw new JobNotOpenError(job.id, job.closedAt ? 'closed' : job.stage);
+    const [made] = await scope.tx
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, offer.id),
+          eq(schema.events.type, 'offer.made'),
+        ),
+      );
+    const versionId = (made?.payload as { quoteVersionId?: string } | undefined)?.quoteVersionId;
+    const current = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
+    if (!versionId || !current || current.id !== versionId)
+      throw new OfferClosedError(offer.id, 'scope_changed');
     await close(scope, offer, 'accepted', himself, now);
     const assignmentId = await assign(
       scope,

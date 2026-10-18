@@ -51,11 +51,17 @@ import {
   createFakeVoiceProvider,
   type FakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { startOfferChain, type JobMatcher } from '@handy-os/orchestration';
+import { createStubAuthProvider, linkLogin, loadPrincipal, type AuthIdentity } from '@handy-os/identity';
+import { startOfferChain, respondToOffer, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { draftQuoteFromIntake, quoteLink } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import {
+  draftQuoteFromIntake,
+  quoteLink,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  reviewQuoteScope,
+} from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { createApp } from './app';
 import type { Auth } from './auth';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -2655,6 +2661,210 @@ describe('POST /v1/offers/:offerId/respond', () => {
     if (started.outcome !== 'offered') throw new Error('the chain did not offer the job');
     return { jobId, offerId: started.offerId };
   }
+
+  it.each(['pending', 'reviewed', 'repriced'] as const)(
+    'offer acceptance fences withdrawn work (%s)',
+    async (state) =>
+      isolatedRouteFixtures(async () => {
+        const offered = await offeredJob();
+        const quote = await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteForJob(scope, offered.jobId),
+        );
+        const history = await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, quote!.current!.id),
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          linkConversationJob(scope, {
+            conversationId: seeded.first.conversationId,
+            jobId: offered.jobId,
+            by: systemActor('test'),
+          }),
+        );
+        const assignments = await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+          seeded.first.businessId,
+          offered.jobId,
+        ]);
+        const owners = await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
+          seeded.first.businessId,
+          seeded.first.conversationId,
+        ]);
+        const inbound = await receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: seeded.first.customerPhone,
+            to: seeded.first.businessPhone,
+            body: 'Please withdraw all the work',
+            providerMessageId: randomUUID(),
+          },
+          { now: () => NOW },
+        );
+        expect(inbound.outcome).toBe('recorded');
+        if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+        if (state !== 'pending')
+          await withBusiness(t.db, seeded.first, (scope) =>
+            reviewQuoteScope(scope, {
+              jobId: offered.jobId,
+              turnId: inbound.turnId,
+              by: partyActor(seeded.first.parties.operator),
+            }),
+          );
+        if (state === 'repriced') {
+          await withBusiness(t.db, seeded.first, (scope) => priceTestJob(scope, offered.jobId, 90));
+          const replacement = await withBusiness(t.db, seeded.first, (scope) =>
+            loadQuoteForJob(scope, offered.jobId),
+          );
+          expect(replacement!.current!.id).not.toBe(history!.id);
+        }
+        const beforeAcceptance = await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, history!.id),
+        );
+        expect(beforeAcceptance).toEqual({
+          ...history,
+          status: state === 'repriced' ? 'superseded' : history!.status,
+        });
+        const response = await ask(API_ROUTES.offerRespond.path.replace(':offerId', offered.offerId), {
+          as: 'handyman',
+          method: 'POST',
+          body: { response: 'accepted' },
+        });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ error: 'closed' });
+        expect(
+          await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+            seeded.first.businessId,
+            offered.jobId,
+          ]),
+        ).toEqual(assignments);
+        expect(
+          await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
+            seeded.first.businessId,
+            seeded.first.conversationId,
+          ]),
+        ).toEqual(owners);
+        expect(
+          (
+            await t.admin('select response from offers where business_id=$1 and id=$2', [
+              seeded.first.businessId,
+              offered.offerId,
+            ])
+          )[0],
+        ).toEqual({ response: null });
+        expect(
+          await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, history!.id)),
+        ).toEqual(beforeAcceptance);
+        if (state === 'repriced') {
+          const next = await withBusiness(t.db, seeded.first, async (scope) =>
+            respondToOffer(
+              scope,
+              {
+                offerId: offered.offerId,
+                response: 'declined',
+                by: (await loadPrincipal(scope, seeded.first.parties.contractor))!,
+              },
+              NOW,
+              {
+                match: async () => [
+                  {
+                    contractorPartyId: fixtures.first.otherHandyman,
+                    skills: ['general'],
+                    distanceMiles: 1,
+                    firstFreeDay: '2026-10-08',
+                    freeDays: 4,
+                  },
+                ],
+              },
+            ),
+          );
+          if (next.response !== 'declined' || next.next?.outcome !== 'offered')
+            throw new Error('replacement not offered');
+          const accepted = await command(
+            'offerRespond',
+            { response: 'accepted' },
+            { as: 'other', offerId: next.next.offerId },
+          );
+          expect(accepted).toMatchObject({ response: 'accepted', changed: true, jobId: offered.jobId });
+        }
+      }),
+  );
+
+  it('offer acceptance replays its prior receipt after withdrawal and scope advancement', async () =>
+    isolatedRouteFixtures(async () => {
+      const offered = await offeredJob();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        linkConversationJob(scope, {
+          conversationId: seeded.first.conversationId,
+          jobId: offered.jobId,
+          by: systemActor('test'),
+        }),
+      );
+      expect(
+        await command('offerRespond', { response: 'accepted' }, { as: 'handyman', offerId: offered.offerId }),
+      ).toMatchObject({ response: 'accepted', changed: true });
+      const assignments = await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+        seeded.first.businessId,
+        offered.jobId,
+      ]);
+      const owners = await t.admin('select control from conversations where business_id=$1 and id=$2', [
+        seeded.first.businessId,
+        seeded.first.conversationId,
+      ]);
+      const inbound = await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: seeded.first.customerPhone,
+          to: seeded.first.businessPhone,
+          body: 'Please withdraw all the work',
+          providerMessageId: randomUUID(),
+        },
+        { now: () => NOW },
+      );
+      if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+      for (const reviewed of [false, true]) {
+        if (reviewed)
+          await withBusiness(t.db, seeded.first, (scope) =>
+            reviewQuoteScope(scope, {
+              jobId: offered.jobId,
+              turnId: inbound.turnId,
+              by: partyActor(seeded.first.parties.operator),
+            }),
+          );
+        expect(
+          await command(
+            'offerRespond',
+            { response: 'accepted' },
+            { as: 'handyman', offerId: offered.offerId },
+          ),
+        ).toMatchObject({ response: 'accepted', changed: false });
+        expect(
+          await t.admin('select * from assignments where business_id=$1 and job_id=$2', [
+            seeded.first.businessId,
+            offered.jobId,
+          ]),
+        ).toEqual(assignments);
+        expect(
+          await t.admin('select control from conversations where business_id=$1 and id=$2', [
+            seeded.first.businessId,
+            seeded.first.conversationId,
+          ]),
+        ).toEqual(owners);
+      }
+    }));
+
+  it('offer acceptance requires provenance for a legacy unanswered offer', async () =>
+    isolatedRouteFixtures(async () => {
+      const response = await ask(
+        API_ROUTES.offerRespond.path.replace(':offerId', fixtures.first.openOfferId),
+        { as: 'handyman', method: 'POST', body: { response: 'accepted' } },
+      );
+      expect(response.status).toBe(409);
+      expect(
+        (await t.admin('select response from offers where id=$1', [fixtures.first.openOfferId]))[0],
+      ).toEqual({ response: null });
+    }));
 
   it('lets him accept his own offer, and decline another, without touching the fixture offer', async () => {
     const accepted = await offeredJob();

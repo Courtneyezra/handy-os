@@ -347,8 +347,13 @@ export const EVENT_REGISTRY = {
   },
   'offer.made': {
     subject: 'offers',
-    version: 1,
-    payload: z.strictObject({ jobId: id, contractorPartyId: id, rank: z.number().int().min(1) }),
+    version: 2,
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      rank: z.number().int().min(1),
+      quoteVersionId: id.optional(),
+    }),
   },
   'offer.responded': {
     subject: 'offers',
