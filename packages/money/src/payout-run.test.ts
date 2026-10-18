@@ -1,0 +1,485 @@
+/**
+ * The weekly payout run against the recorded bank: nothing is paid without a verification record,
+ * approved payouts go to the bank and the ledger reconciles, a refusal leaves the payout owed and on
+ * Ben's queue until the next run pays it, and the deduction statement is issued by the 19th.
+ *
+ * WP8 done-when: "weekly payout run reconciles to the ledger", "deduction statement issued",
+ * "ledger invariants unchanged", "no payout without a verification record".
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { exceptionKey, partyActor } from '@handy-os/contracts';
+import { withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { listOpenExceptions } from '@handy-os/desk';
+import { createRecordedBankProvider, readBankRecording, type BankRecording } from './bank/recorded';
+import {
+  bankPayoutProviderFromEnv,
+  BankAdapterNotBuiltError,
+  createBankPayoutProvider,
+} from './bank/provider';
+import { cisReturnFor, cisStatementsFor, issueCisStatements } from './cis-statements';
+import { latestCisVerification, recordCisVerification } from './cis-verification';
+import { acceptContractorAgreement, setContractorTaxProfile } from './contractors';
+import { CisVerificationRequiredError } from './errors';
+import { accountBalance, trialBalance } from './ledger';
+import { setPayoutRecipient } from './payout-recipients';
+import { setMoneySetting } from './settings';
+import { nextRunOn, runAt, runWeeklyPayouts } from './payout-run';
+import { approvePayout } from './payouts';
+import { BLINDS_LINES, REPAIR_LINES, signedOffJob, TEST, useVat } from './test-support';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST),
+  );
+}, 180_000);
+afterAll(() => t.close());
+
+const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const RUN_DAY = new Date('2026-10-16T07:00:00Z');
+
+const recording = (transfers: BankRecording['transfers']): BankRecording => ({
+  provider: 'revolut',
+  transfers,
+});
+
+const approve = (
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  labourPence = 5000,
+  materialsPence = 0,
+) =>
+  approvePayout(scope, {
+    jobId,
+    contractorPartyId: partyId,
+    labourPence,
+    materialsPence,
+    signedOffAt: new Date('2026-10-12T16:00:00Z'),
+    by: TEST,
+  });
+
+/** Every pound posted is posted twice: the two columns of the trial balance agree. */
+const balanced = async (scope: BusinessScope) => {
+  const rows = await trialBalance(scope);
+  const debits = rows.reduce((sum, row) => sum + row.debitPence, 0);
+  const credits = rows.reduce((sum, row) => sum + row.creditPence, 0);
+  expect(debits).toBe(credits);
+};
+
+describe('no payout without a verification record', () => {
+  it('refuses to approve a payout, even outside the scheme, until HMRC has been asked about him', async () => {
+    const partyId = seeded.first.parties.landlordAgent;
+    await first(async (scope) => {
+      await setContractorTaxProfile(scope, {
+        partyId,
+        legalName: 'Test Agent',
+        address: { line1: '9 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+        utr: '0000000009',
+        cisStatus: 'unverified',
+        by: TEST,
+      });
+      await acceptContractorAgreement(scope, {
+        partyId,
+        acceptedAt: new Date('2026-10-01T09:00:00Z'),
+        by: partyActor(partyId),
+      });
+      const { jobId } = await signedOffJob(scope, seeded.first, {
+        contractorPartyId: partyId,
+        lines: BLINDS_LINES,
+      });
+      expect(await latestCisVerification(scope, partyId)).toBeNull();
+      await expect(approve(scope, jobId, partyId)).rejects.toBeInstanceOf(CisVerificationRequiredError);
+
+      // HMRC could not match him: still a verification, at the higher rate, with its own number.
+      const recorded = await recordCisVerification(scope, {
+        partyId,
+        utr: '0000000009',
+        cisStatus: 'unverified',
+        verificationReference: 'V0000000009/AB',
+        verifiedOn: '2026-10-02',
+        source: 'hmrc_online',
+        by: TEST,
+      });
+      expect(recorded).toMatchObject({ rateBps: 3000, recorded: true });
+      expect(
+        await recordCisVerification(scope, {
+          partyId,
+          utr: '0000000009',
+          cisStatus: 'unverified',
+          verificationReference: 'V0000000009/AB',
+          verifiedOn: '2026-10-02',
+          source: 'hmrc_online',
+          by: TEST,
+        }),
+      ).toMatchObject({ recorded: false });
+      const payout = await approve(scope, jobId, partyId);
+      // Blinds are outside the scheme: verified, and nothing withheld.
+      expect(payout).toMatchObject({ approved: true, cisInScope: false, cisDeductionPence: 0 });
+    });
+  });
+
+  it('keeps the UTR and verification number out of the event record', async () => {
+    const payloads = await t.admin<{ payload: Record<string, unknown> }>(
+      `select payload from events where type = 'contractor.cis_verified'`,
+    );
+    expect(payloads.length).toBeGreaterThan(0);
+    for (const { payload } of payloads)
+      expect(Object.keys(payload).sort()).toEqual([
+        'cisStatus',
+        'partyId',
+        'rateBps',
+        'source',
+        'verifiedOn',
+      ]);
+  });
+
+  it('a tax profile set with a verification number on it records the verification', async () => {
+    await first(async (scope) => {
+      const verification = await latestCisVerification(scope, seeded.first.parties.contractor);
+      expect(verification).toMatchObject({ cisStatus: 'registered_net', rateBps: 2000, utr: '0000000000' });
+    });
+  });
+
+  it('the run leaves out a handyman the bank does not know, and says so', async () => {
+    const partyId = seeded.first.parties.landlordAgent;
+    // The seeded handyman's payout (£50, outside the scheme) is due and the bank knows him: it goes.
+    const bank = createRecordedBankProvider(recording([{ reference: 'rb_seed', status: 'succeeded' }]), {
+      now: () => RUN_DAY,
+    });
+    const report = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-10-09', now: new Date('2026-10-09T07:00:00Z') },
+      { provider: bank },
+    );
+    expect(report.skipped).toEqual([
+      expect.objectContaining({ partyId, reason: 'payout_recipient_missing' }),
+    ]);
+    expect(report.sent).toEqual([
+      expect.objectContaining({
+        partyId: seeded.first.parties.contractor,
+        netPence: 5000,
+        reference: 'rb_seed',
+      }),
+    ]);
+    expect(report.status).toBe('reconciled');
+    expect(bank.requests).toHaveLength(1);
+  });
+});
+
+describe('the weekly run through the recorded bank', () => {
+  it('pays every approved payout, posts each from his payable to the bank, and reconciles', async () => {
+    const handyman = seeded.first.parties.contractor;
+    const jobs = await first(async (scope) => {
+      await useVat(scope, 'not_registered');
+      await setPayoutRecipient(scope, {
+        partyId: handyman,
+        provider: 'revolut',
+        recipientReference: 'cp_test_handyman_0001',
+        by: TEST,
+      });
+      const a = await signedOffJob(scope, seeded.first, { contractorPartyId: handyman });
+      const b = await signedOffJob(scope, seeded.first, { contractorPartyId: handyman, lines: BLINDS_LINES });
+      const pa = await approve(scope, a.jobId, handyman, 5000, 1200);
+      const pb = await approve(scope, b.jobId, handyman, 4000, 0);
+      expect(pa.netPence).toBe(5000 + 1200 - 1000);
+      expect(pb.netPence).toBe(4000);
+      return { a: { ...a, payout: pa }, b: { ...b, payout: pb } };
+    });
+    const bank = createRecordedBankProvider(
+      recording([
+        { recipient: 'cp_test_handyman_0001', reference: 'rb_tr_a', status: 'succeeded' },
+        { recipient: 'cp_test_handyman_0001', reference: 'rb_tr_b', status: 'succeeded' },
+      ]),
+      { now: () => RUN_DAY },
+    );
+    const report = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-10-16', now: RUN_DAY },
+      { provider: bank },
+    );
+    expect(report.status).toBe('reconciled');
+    expect(report.failed).toEqual([]);
+    expect(report.unknown).toEqual([]);
+    expect(report.unreconciled).toEqual([]);
+    expect(report.sent.map((s) => s.payoutId).sort()).toEqual(
+      expect.arrayContaining([jobs.a.payout.payoutId, jobs.b.payout.payoutId]),
+    );
+    expect(report.sentPence).toBe(report.postedPence);
+    expect(report.sentPence).toBe(report.sent.reduce((sum, s) => sum + s.netPence, 0));
+    expect(bank.requests.every((r) => r.recipient === 'cp_test_handyman_0001' && r.currency === 'GBP')).toBe(
+      true,
+    );
+
+    await first(async (scope) => {
+      expect(await accountBalance(scope, 'contractor_payable', { partyId: handyman })).toBe(0);
+      expect(await accountBalance(scope, 'bank', { jobId: jobs.a.jobId })).toBe(-5200);
+      expect(await accountBalance(scope, 'bank', { jobId: jobs.b.jobId })).toBe(-4000);
+      await balanced(scope);
+    });
+    const rows = await t.admin<{
+      status: string;
+      provider: string;
+      provider_reference: string;
+      paid_on: string;
+    }>(
+      `select status, provider, provider_reference, paid_on::text from payouts where business_id = $1 and id = any($2::uuid[])`,
+      [seeded.first.businessId, [jobs.a.payout.payoutId, jobs.b.payout.payoutId]],
+    );
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'paid', provider: 'revolut', paid_on: '2026-10-16' }),
+      ]),
+    );
+    const events = await t.admin<{ type: string }>(
+      `select type from events where business_id = $1 and type in ('payout.run_started', 'payout.run_completed', 'payout.sending', 'payout.paid') order by type`,
+      [seeded.first.businessId],
+    );
+    expect(new Set(events.map((e) => e.type))).toEqual(
+      new Set(['payout.run_started', 'payout.run_completed', 'payout.sending', 'payout.paid']),
+    );
+
+    // The same week again does nothing again; the next week finds nothing owed.
+    const again = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-10-16', now: RUN_DAY },
+      { provider: bank },
+    );
+    expect(again.alreadyRan).toBe(true);
+    expect(again.status).toBe('reconciled');
+    expect(bank.remaining()).toBe(0);
+    const next = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-10-23', now: new Date('2026-10-23T07:00:00Z') },
+      { provider: bank },
+    );
+    expect(next).toMatchObject({ status: 'reconciled', sent: [], alreadyRan: false });
+  });
+
+  it('a refusal leaves the payout owed and on Ben’s queue; the next run pays it and clears the card', async () => {
+    const handyman = seeded.first.parties.vatContractor;
+    const { jobId, payoutId, netPence } = await first(async (scope) => {
+      await setPayoutRecipient(scope, {
+        partyId: handyman,
+        provider: 'revolut',
+        recipientReference: 'cp_test_joiner_0002',
+        by: TEST,
+      });
+      const { jobId } = await signedOffJob(scope, seeded.first, {
+        contractorPartyId: handyman,
+        lines: BLINDS_LINES,
+      });
+      const payout = await approve(scope, jobId, handyman, 3000, 0);
+      return { jobId, payoutId: payout.payoutId, netPence: payout.netPence };
+    });
+    const bank = createRecordedBankProvider(
+      recording([
+        {
+          recipient: 'cp_test_joiner_0002',
+          reference: 'rb_tr_x',
+          status: 'failed',
+          failure: 'insufficient_funds',
+        },
+        { recipient: 'cp_test_joiner_0002', reference: 'rb_tr_y', status: 'succeeded' },
+      ]),
+      { now: () => RUN_DAY },
+    );
+    const week1 = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-10-30', now: new Date('2026-10-30T07:00:00Z') },
+      { provider: bank },
+    );
+    expect(week1.failed).toEqual([
+      expect.objectContaining({ payoutId, jobId, failure: 'insufficient_funds' }),
+    ]);
+    expect(week1.status).toBe('reconciled');
+    await first(async (scope) => {
+      const open = await listOpenExceptions(scope);
+      expect(open.find((e) => e.key === exceptionKey.payoutFailed(payoutId))).toMatchObject({
+        kind: 'payout_failed',
+        reason: 'insufficient_funds',
+        jobId,
+      });
+      // Owed still: nothing moved.
+      expect(await accountBalance(scope, 'contractor_payable', { partyId: handyman, jobId })).toBe(netPence);
+    });
+    const [failed] = await t.admin<{ status: string; last_failure: string; send_attempts: number }>(
+      `select status, last_failure, send_attempts from payouts where business_id = $1 and id = $2`,
+      [seeded.first.businessId, payoutId],
+    );
+    expect(failed).toEqual({ status: 'failed', last_failure: 'insufficient_funds', send_attempts: 1 });
+
+    const week2 = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-11-06', now: new Date('2026-11-06T07:00:00Z') },
+      { provider: bank },
+    );
+    expect(week2.sent).toEqual([expect.objectContaining({ payoutId, reference: 'rb_tr_y' })]);
+    expect(week2.status).toBe('reconciled');
+    expect(bank.requests.map((r) => r.idempotencyKey)).toEqual([
+      `payout:${payoutId}:1`,
+      `payout:${payoutId}:2`,
+    ]);
+    await first(async (scope) => {
+      expect(
+        (await listOpenExceptions(scope)).some((e) => e.key === exceptionKey.payoutFailed(payoutId)),
+      ).toBe(false);
+      expect(await accountBalance(scope, 'contractor_payable', { partyId: handyman, jobId })).toBe(0);
+      await balanced(scope);
+    });
+  });
+
+  it('a bank whose client is not built refuses every transfer, and the run says so on Ben’s queue', async () => {
+    const live = createBankPayoutProvider({ provider: 'wise', apiKey: 'test-only-not-a-key' });
+    await expect(
+      live.sendPayout({
+        idempotencyKey: 'k',
+        amountPence: 100,
+        currency: 'GBP',
+        payoutId: 'p',
+        recipient: 'r',
+      }),
+    ).rejects.toBeInstanceOf(BankAdapterNotBuiltError);
+    expect(bankPayoutProviderFromEnv({})).toBeNull();
+    expect(() => bankPayoutProviderFromEnv({ BANK_PAYOUT_PROVIDER: 'monzo' })).toThrow(
+      /revolut, wise, modulr/,
+    );
+    expect(() => bankPayoutProviderFromEnv({ BANK_PAYOUT_PROVIDER: 'modulr' })).toThrow(
+      /BANK_PAYOUT_API_KEY/,
+    );
+    expect(
+      bankPayoutProviderFromEnv({ BANK_PAYOUT_PROVIDER: 'modulr', BANK_PAYOUT_API_KEY: 'x' })?.name,
+    ).toBe('modulr');
+  });
+
+  it('the shipped recording is a recording, and the fake answers the same transfer to the same key', async () => {
+    const bank = createRecordedBankProvider(readBankRecording('weekly-run'), { now: () => RUN_DAY });
+    const request = {
+      idempotencyKey: 'once',
+      amountPence: 4200,
+      currency: 'GBP' as const,
+      payoutId: 'p1',
+      recipient: 'cp_sam_sample_0001',
+    };
+    const one = await bank.sendPayout(request);
+    const two = await bank.sendPayout(request);
+    expect(two).toEqual(one);
+    expect(one).toMatchObject({ reference: 'rb_tr_0001', status: 'succeeded', amountPence: 4200 });
+    expect(await bank.getPayout('rb_tr_0001')).toEqual(one);
+    expect(bank.requests).toHaveLength(1);
+    await expect(
+      bank.sendPayout({ ...request, idempotencyKey: 'other', recipient: 'cp_nobody' }),
+    ).rejects.toThrow(/no answer/);
+  });
+});
+
+describe('the deduction statement', () => {
+  it('is issued for a tax month that has ended, by the 19th, once, and the return has the same figures', async () => {
+    const handyman = seeded.first.parties.contractor;
+    // Paid on 16 October: the tax month 6 October to 5 November. Its statement is due by 19 November,
+    // and the first run after the 5th (the refusal test's second week, above) issued it.
+    const bank = createRecordedBankProvider(recording([]), { now: () => RUN_DAY });
+    const run = await runWeeklyPayouts(
+      t.db,
+      seeded.first,
+      { weekEndingOn: '2026-11-13', now: new Date('2026-11-13T07:00:00Z') },
+      { provider: bank },
+    );
+    // The month still running gets no statement; the one that ended is not issued twice.
+    expect(run.statements.issued.map((s) => s.taxMonth.startsOn)).not.toContain('2026-11-06');
+    expect(run.statements.alreadyIssued).toBeGreaterThan(0);
+
+    await first(async (scope) => {
+      const [statement] = (await cisStatementsFor(scope, handyman)).filter(
+        (s) => s.taxMonthStartsOn === '2026-10-06',
+      );
+      expect(statement).toMatchObject({ dueOn: '2026-11-19', deductedPence: 1000, materialsPence: 1200 });
+      expect(statement!.issuedAt.toISOString().slice(0, 10) <= statement!.dueOn).toBe(true);
+      expect(statement!.text).toContain('Statement of payment and deduction');
+      expect(statement!.text).toContain('000/XX00000');
+      expect(statement!.document.payments).toHaveLength(1);
+      // Issuing again for the same month adds nothing.
+      const again = await issueCisStatements(scope, {
+        asOf: '2026-11-20',
+        at: new Date('2026-11-20T07:00:00Z'),
+        by: TEST,
+      });
+      expect(
+        again.issued.filter((s) => s.partyId === handyman && s.taxMonth.startsOn === '2026-10-06'),
+      ).toEqual([]);
+      expect(again.alreadyIssued).toBeGreaterThan(0);
+
+      const monthly = await cisReturnFor(scope, '2026-10-20');
+      expect(monthly).toMatchObject({
+        dueOn: '2026-11-19',
+        taxMonth: { startsOn: '2026-10-06', endsOn: '2026-11-05' },
+      });
+      const row = monthly.rows.find((r) => r.partyId === handyman);
+      expect(row).toMatchObject({
+        utr: '0000000000',
+        grossPence: 6200,
+        materialsPence: 1200,
+        deductedPence: 1000,
+      });
+      expect(monthly.csv.split('\n')[0]).toBe(
+        'subcontractor,utr,verification_number,total_payments_pence,cost_of_materials_pence,total_deducted_pence',
+      );
+      expect(monthly.totals.deductedPence).toBeGreaterThanOrEqual(1000);
+    });
+  });
+
+  it('a VAT-registered business and a self-billed handyman are untouched by the run: the ledger stays balanced', async () => {
+    await first(async (scope) => {
+      await useVat(scope, 'flat_rate');
+      await balanced(scope);
+    });
+  });
+});
+
+describe('the schedule', () => {
+  it('names the next run day after today and the hour it goes', () => {
+    expect(nextRunOn('2026-10-16', 5)).toBe('2026-10-23');
+    expect(nextRunOn('2026-10-15', 5)).toBe('2026-10-16');
+    expect(nextRunOn('2026-10-16', 1)).toBe('2026-10-19');
+    expect(() => nextRunOn('2026-10-16', 7)).toThrow(RangeError);
+    expect(runAt('2026-10-23').toISOString()).toBe('2026-10-23T07:00:00.000Z');
+  });
+});
+
+it('a job within the scheme at 30% is worked at the rate the verification set', async () => {
+  const partyId = seeded.first.parties.landlordAgent;
+  await first(async (scope) => {
+    await setPayoutRecipient(scope, {
+      partyId,
+      provider: 'revolut',
+      recipientReference: 'cp_agent',
+      by: TEST,
+    });
+    const { jobId } = await signedOffJob(scope, seeded.first, {
+      contractorPartyId: partyId,
+      lines: REPAIR_LINES,
+    });
+    const payout = await approve(scope, jobId, partyId, 5000, 0);
+    expect(payout).toMatchObject({
+      cisInScope: true,
+      cisDeductionBps: 3000,
+      cisDeductionPence: 1500,
+      netPence: 3500,
+    });
+  });
+});

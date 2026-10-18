@@ -1,0 +1,18 @@
+{
+  "about": "An invented week at the bank, as the recorded fake plays it: Sam Sample's payouts go, Morgan Example's is refused for want of funds and goes the week after, and the seeded Test Handyman's go. Counterparty references and transfer references are the bank's own invented words; no account number appears anywhere.",
+  "provider": "revolut",
+  "transfers": [
+    { "recipient": "cp_sam_sample_0001", "reference": "rb_tr_0001", "status": "succeeded" },
+    { "recipient": "cp_sam_sample_0001", "reference": "rb_tr_0002", "status": "succeeded" },
+    { "recipient": "cp_sam_sample_0001", "reference": "rb_tr_0003", "status": "succeeded" },
+    {
+      "recipient": "cp_morgan_example_0002",
+      "reference": "rb_tr_0004",
+      "status": "failed",
+      "failure": "insufficient_funds"
+    },
+    { "recipient": "cp_morgan_example_0002", "reference": "rb_tr_0005", "status": "succeeded" },
+    { "recipient": "cp_test_handyman_0003", "reference": "rb_tr_0006", "status": "succeeded" },
+    { "recipient": "cp_test_handyman_0003", "reference": "rb_tr_0007", "status": "succeeded" }
+  ]
+}

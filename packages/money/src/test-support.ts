@@ -7,7 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { partyActor, systemActor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
+import { acceptContractorAgreement, setContractorTaxProfile } from './contractors';
 import { issueInvoice, recordCustomerPayment, type IssuedInvoice } from './invoices';
+import { setPayoutRecipient } from './payout-recipients';
 import { setMoneySetting, setVatRegistration } from './settings';
 import { pricedLine } from './vat';
 
@@ -172,4 +174,43 @@ export async function addValidatedCompletion(scope: BusinessScope, jobId: string
     idempotencyKey: `test:completion:${id}`,
     jobId,
   });
+}
+
+/**
+ * A handyman the weekly run can pay: a tax profile with HMRC's verification on it (which records
+ * the verification), the contractor agreement accepted, and the bank's reference for him. Invented
+ * numbers: no taxpayer holds all zeros.
+ */
+export async function payableHandyman(
+  scope: BusinessScope,
+  partyId: string,
+  options: {
+    legalName?: string;
+    utr?: string;
+    cisStatus?: 'unverified' | 'registered_net' | 'registered_gross';
+    verificationReference?: string;
+    recipient?: string | null;
+    provider?: 'revolut' | 'wise' | 'modulr';
+    at?: Date;
+  } = {},
+): Promise<void> {
+  const at = options.at ?? new Date('2026-10-01T09:00:00Z');
+  await setContractorTaxProfile(scope, {
+    partyId,
+    legalName: options.legalName ?? 'Sam Sample',
+    address: { line1: '1 Example Lane', town: 'Nottingham', postcode: 'NG1 1AA' },
+    utr: options.utr ?? '0000000000',
+    cisStatus: options.cisStatus ?? 'registered_net',
+    cisVerificationReference: options.verificationReference ?? 'V0000000000',
+    cisVerifiedAt: at,
+    by: TEST,
+  });
+  await acceptContractorAgreement(scope, { partyId, acceptedAt: at, by: partyActor(partyId) });
+  if (options.recipient !== null)
+    await setPayoutRecipient(scope, {
+      partyId,
+      provider: options.provider ?? 'revolut',
+      recipientReference: options.recipient ?? 'cp_sam_sample_0001',
+      by: TEST,
+    });
 }

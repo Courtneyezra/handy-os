@@ -37,7 +37,12 @@ change.
 | `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                   |
 | `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                         |
 | `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                           |
-| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`                                                                                        |
+| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`, `markPayoutSending`, `markPayoutFailed`                                               |
+| `cis-verification.ts`                             | The verification record: HMRC's answer each time a handyman was verified. No payout without one                                             |
+| `payout-recipients.ts`                            | The handyman as the bank knows him: a counterparty reference, never an account number                                                       |
+| `payout-run.ts`                                   | The weekly payout run: approved payouts to the bank, each confirmed transfer posted, the run reconciled to the ledger; the schedule         |
+| `cis-statements.ts`                               | Issuing the monthly payment and deduction statement, due by the 19th; the monthly return's figures as an export                             |
+| `bank/provider.ts`, `bank/recorded.ts`            | The bank side of the `sendPayout` seam, its configuration, and the recorded fake that plays a bank in tests                                 |
 | `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                            |
 | `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                               |
 | `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated |
@@ -81,6 +86,38 @@ nothing if he has gross payment status. The database holds the same line (`payou
 
 **Payout approval is separate from dual job completion.** See [the balance invoice](#the-balance-invoice)
 for payout approval and manual payment requirements.
+
+**No payout without a verification record** (PRD requirement 24). HMRC is asked about every handyman
+before his first payment and its answer is kept in `cis_verifications`: his status, the rate it sets,
+the verification number and the date. A handyman HMRC could not match is `unverified` at 30%, with a
+verification number of his own; that is still a verification. `approvePayout` refuses a handyman with
+none, whatever the job, and the weekly run leaves him out. A tax profile set with a verification
+number on it records the verification, so the two never disagree. Proved by
+`payout-run.test.ts` ("no payout without a verification record") and the V1 journey
+`weekly-payout-run-reconciles-to-ledger`.
+
+**Labour and materials are separated per line** before anything is withheld: `payoutLines` splits
+the accepted lines, so a labour figure never carries materials inside it. Proved by
+`payout-lines.test.ts`.
+
+**The weekly run** (PRD requirement 25) pays every approved payout through the bank behind the one
+`sendPayout` seam, once a week on the business's run day (`payout.run_weekday`, Friday unless set).
+It pays only what Ben approved, for the payout's own net figure, to the counterparty the bank holds
+for him. Each confirmed transfer is posted by `markPayoutPaid` from his payable to `bank`, and the
+run then reconciles: for each transfer the bank made, the ledger must hold one payment of the same
+pence; the run row records what was sent against what was posted, and a mismatch puts the payout on
+Ben's queue (`payout_failed`, `unreconciled`) and marks the run `unreconciled`. A bank refusal leaves
+the payout owed, on Ben's queue with the bank's word for it, and the next run asks again under a new
+attempt key; an answer that never came leaves it in flight and the next run asks again under the
+same key, so the bank answers the same. Nothing is reversed without a person. Proved by
+`payout-run.test.ts` and the V1 journeys `weekly-payout-run-reconciles-to-ledger` and
+`deduction-statement-issued` (played by `apps/api/src/v1-journeys.test.ts` with the recorded bank).
+
+**The deduction statement is issued within 14 days of the tax month.** The first run after the 5th
+issues each handyman paid under the scheme in the month his payment and deduction statement, due by
+the 19th, kept as issued with its words (`cis_statements`); he reads it under Statements in his app.
+The monthly return's figures (CIS300) are an export from the same payouts; nothing is filed. Proved
+by `payout-run.test.ts` ("the deduction statement") and the V1 journey `deduction-statement-issued`.
 
 **A VAT-registered handyman** is self-billed (with a self-billing agreement in force, started on a
 date and reviewed yearly). On a job within the scheme the construction reverse charge applies: he
@@ -132,17 +169,35 @@ Each of these is a reading of the guidance that the tax adviser has yet to confi
 Income is taken at the tax point, when the money arrives. Year-end adjustments for work paid for
 but not yet done are the accountant's.
 
+## The bank
+
+The bank provider (Revolut Business, Wise or Modulr: an open question in the PRD) sits behind the
+`sendPayout` seam as `PayoutProvider` (`bank/provider.ts`), configured by `BANK_PAYOUT_PROVIDER` and
+`BANK_PAYOUT_API_KEY` ([docs/deploy.md](../../docs/deploy.md#weekly-handyman-payouts)). The live
+client for each bank is not built in this release (production payouts and the bank's onboarding are
+outside it): a named provider refuses every transfer rather than pretend, and the run puts each
+refused payout on Ben's queue. Tests and the V1 journeys run against the recorded fake
+(`bank/recorded.ts`), which plays a recording of what a bank answered
+(`bank/recordings/weekly-run.json`: invented counterparties and references, no account numbers) and
+keeps every request it was asked. It refuses to exist on the production host.
+
 ## Not built
 
-- **No live contractor payout provider.** `stripe.ts` takes customer card payments and refunds;
-  V1's manual bank-transfer recording is described under [the balance invoice](#the-balance-invoice).
+- **No live bank client.** The seam, its configuration and the recorded fake are built; the HTTP
+  client for the chosen bank is not, and the bank is not chosen. `stripe.ts` takes customer card
+  payments and refunds; V1's manual bank-transfer recording is described under
+  [the balance invoice](#the-balance-invoice) and remains Ben's way to pay while no bank is configured.
+- **The run is a queue job, not yet a durable scheduled workflow.** WP0's workflow engine is not on
+  main; `payout.weekly_run` enqueues the following week's run itself. The schedule moves onto the
+  engine when it lands and calls the same `runWeeklyPayouts`.
 - **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
   S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
   row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
   `local_only`: a restart loses the bytes. The variables and the boot rules are in
   [docs/object-storage.md](../../docs/object-storage.md).
-- **Nothing is filed with HMRC.** No verification call, no monthly return, no VAT return. The
-  figures those need are in the ledger (`vat_control`, `cis_control`) and on the payouts.
+- **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
+  return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in
+  the ledger (`vat_control`, `cis_control`) and on the payouts.
 - A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
   the provider's `refundPayment` first. Only when the provider confirms it is it one ledger adjustment
   (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.

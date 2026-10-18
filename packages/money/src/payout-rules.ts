@@ -1,4 +1,4 @@
-import type { CisStatus, InvoiceStatus } from '@handy-os/contracts';
+import type { CisStatus, InvoiceStatus, PricedLine } from '@handy-os/contracts';
 import { cisDeduction } from './cis';
 import { pence, portion } from './pence';
 import { TODAYS_VAT_RATE_BPS } from './vat';
@@ -82,4 +82,44 @@ export function payoutBlockers(job: {
   else if (job.invoiceStatus !== 'paid') blockers.push('balance_unpaid');
   if (job.completionPhotos < 1) blockers.push('no_completion_photos');
   return blockers;
+}
+
+/** One line of the accepted quote, as the payout sees it: its labour apart from its materials. */
+export interface PayoutLine {
+  category: PricedLine['category'];
+  labourPence: number;
+  materialsPence: number;
+}
+
+/**
+ * Labour and materials, separated per line and summed (PRD requirement 24). The scheme deduction
+ * is worked on the labour total and never on the materials, so the split is made once, here, from
+ * the lines themselves; a caller cannot hand in a labour figure with materials inside it.
+ *
+ * Proved by: packages/money/src/rules.test.ts "separates labour from materials per line".
+ */
+export function payoutLines(lines: readonly PricedLine[]): {
+  lines: PayoutLine[];
+  labourPence: number;
+  materialsPence: number;
+} {
+  const byCategory = new Map<PricedLine['category'], PayoutLine>();
+  for (const line of lines) {
+    const amount = pence(line.grossPence, `a ${line.kind} line`);
+    const held = byCategory.get(line.category) ?? {
+      category: line.category,
+      labourPence: 0,
+      materialsPence: 0,
+    };
+    if (line.kind === 'labour') held.labourPence += amount;
+    else if (line.kind === 'materials') held.materialsPence += amount;
+    // A fee line (a late date change) is the business's, not the handyman's: it is neither.
+    byCategory.set(line.category, held);
+  }
+  const split = [...byCategory.values()];
+  return {
+    lines: split,
+    labourPence: split.reduce((sum, line) => sum + line.labourPence, 0),
+    materialsPence: split.reduce((sum, line) => sum + line.materialsPence, 0),
+  };
 }

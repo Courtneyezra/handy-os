@@ -1,5 +1,5 @@
 import type { CisStatus, DocumentIssuer, DocumentSubcontractor } from '@handy-os/contracts';
-import { taxMonthOf, taxYearOf, withinSpan, type DateSpan, type TaxYear } from './dates';
+import { addDays, taxMonthOf, taxYearOf, withinSpan, type DateSpan, type TaxYear } from './dates';
 import { MissingDocumentFactError } from './errors';
 
 /**
@@ -295,5 +295,115 @@ export function yearSummary(
     cisDeductedPence: sum((p) => p.cisDeductionPence),
     vatPence: sum((p) => p.vatPence),
     netPaidPence: sum((p) => p.netPence),
+  };
+}
+
+// ---------------------------------------------------------------- the monthly return
+
+/** One payment as the return counts it: who, when, and the three figures. */
+export interface CisReturnPayment {
+  partyId: string;
+  paidOn: string;
+  cisStatus: CisStatus;
+  labourPence: number;
+  materialsPence: number;
+  cisDeductionPence: number;
+  /** The handyman as he stood when paid. */
+  subcontractor: Subcontractor;
+}
+
+export interface CisReturnRow {
+  partyId: string;
+  legalName: string;
+  utr: string | null;
+  /** Shown where a payment in the month was made at the higher rate. */
+  verificationReference: string | null;
+  grossPence: number;
+  materialsPence: number;
+  deductedPence: number;
+}
+
+/**
+ * The contractor's monthly return (CIS300) for a tax month: one line per subcontractor paid under
+ * the scheme in it, with the total payments, the cost of materials and the total deducted, and the
+ * contractor's totals. Due to HMRC by the 19th. An export of the figures; nothing here files it.
+ */
+export interface CisReturn {
+  document: 'cis_monthly_return';
+  issuer: Issuer;
+  taxMonth: DateSpan;
+  dueOn: string;
+  rows: CisReturnRow[];
+  totals: { grossPence: number; materialsPence: number; deductedPence: number };
+  csv: string;
+}
+
+const csvCell = (value: string | number | null) => {
+  const text = value === null ? '' : String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+export function cisReturn(
+  issuer: Issuer,
+  payments: readonly CisReturnPayment[],
+  taxMonth: DateSpan,
+): CisReturn {
+  const inMonth = payments.filter((p) => withinSpan(taxMonth, p.paidOn));
+  const byParty = new Map<string, CisReturnRow>();
+  for (const p of inMonth) {
+    const row = byParty.get(p.partyId) ?? {
+      partyId: p.partyId,
+      legalName: p.subcontractor.legalName,
+      utr: p.subcontractor.utr,
+      verificationReference: null,
+      grossPence: 0,
+      materialsPence: 0,
+      deductedPence: 0,
+    };
+    row.legalName = p.subcontractor.legalName;
+    row.utr = p.subcontractor.utr;
+    if (p.cisStatus === HIGHER_RATE) row.verificationReference = p.subcontractor.cisVerificationReference;
+    row.grossPence += p.labourPence + p.materialsPence;
+    row.materialsPence += p.materialsPence;
+    row.deductedPence += p.cisDeductionPence;
+    byParty.set(p.partyId, row);
+  }
+  const rows = [...byParty.values()].sort((a, b) => a.legalName.localeCompare(b.legalName));
+  const totals = rows.reduce(
+    (sum, row) => ({
+      grossPence: sum.grossPence + row.grossPence,
+      materialsPence: sum.materialsPence + row.materialsPence,
+      deductedPence: sum.deductedPence + row.deductedPence,
+    }),
+    { grossPence: 0, materialsPence: 0, deductedPence: 0 },
+  );
+  const csv = [
+    [
+      'subcontractor',
+      'utr',
+      'verification_number',
+      'total_payments_pence',
+      'cost_of_materials_pence',
+      'total_deducted_pence',
+    ],
+    ...rows.map((row) => [
+      row.legalName,
+      row.utr,
+      row.verificationReference,
+      row.grossPence,
+      row.materialsPence,
+      row.deductedPence,
+    ]),
+  ]
+    .map((cells) => cells.map(csvCell).join(','))
+    .join('\n');
+  return {
+    document: 'cis_monthly_return',
+    issuer,
+    taxMonth,
+    dueOn: addDays(taxMonth.endsOn, 14),
+    rows,
+    totals,
+    csv,
   };
 }

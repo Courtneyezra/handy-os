@@ -1,4 +1,4 @@
-import type { CisStatus, LineCategory, PricedLine } from '@handy-os/contracts';
+import { CIS_DEDUCTION_BPS, type LineCategory, type PricedLine } from '@handy-os/contracts';
 import { pence, portion } from './pence';
 
 /**
@@ -46,12 +46,8 @@ export function jobWithinCis(lines: readonly Pick<PricedLine, 'category'>[]): bo
   return lines.some((line) => CIS_TREATMENT[line.category] === 'construction');
 }
 
-/** What is withheld from labour for each standing: 30% unverified, 20% registered, nothing with gross payment status. */
-export const CIS_DEDUCTION_BPS: Readonly<Record<CisStatus, number>> = {
-  unverified: 3000,
-  registered_net: 2000,
-  registered_gross: 0,
-};
+/** What is withheld from labour for each standing: 30% unverified, 20% registered, nothing with gross payment status. The table is the contract's (`CIS_DEDUCTION_BPS`). */
+export { CIS_DEDUCTION_BPS };
 
 export interface CisDeduction {
   /** The rate that applies to this handyman, whether or not this job is within the scheme. */
@@ -66,7 +62,7 @@ export interface CisDeduction {
 export function cisDeduction(payment: {
   labourPence: number;
   cisInScope: boolean;
-  cisStatus: CisStatus;
+  cisStatus: keyof typeof CIS_DEDUCTION_BPS;
 }): CisDeduction {
   const bps = CIS_DEDUCTION_BPS[payment.cisStatus];
   return { bps, pence: payment.cisInScope ? portion(pence(payment.labourPence, 'labour'), bps) : 0 };
