@@ -70,23 +70,38 @@ export function applyCommunicationPreference(file: CaseFile, turn: Turn): void {
   });
 }
 
-/** Explicit amendment language is held even when model extraction misses the changed task. */
-export function changesQuotedScope(text: string): boolean {
-  return /(?:^|[.!;\n])\s*(?:please\s+)?(?:remove|withdraw|cancel|drop|replace|change|update|revise)\b[^.?!\n]{0,100}\b(?:quote|work|job|fitting|repair|blinds?|tap|scope)\b/i.test(
-    text,
-  );
-}
-
-export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | null {
-  if (changesQuotedScope(text)) return 'explicit';
+export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | 'clarify' | null {
   const statements = text.split(/(?<=[.?!;])|\n/);
-  return statements.some((part) =>
-    /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b|\b(?:actually|instead|correction|incorrect(?:ly)?|wrong)\b/i.test(
-      part,
-    ),
-  )
-    ? 'uncertain'
-    : null;
+  for (const statement of statements) {
+    const part = statement.trim().replace(/^(?:actually|instead)[,:]?\s*/i, '');
+    if (
+      /^(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:cancel|withdraw|remove|drop|change|replace)\b/i.test(
+        part,
+      )
+    )
+      continue;
+    if (
+      /^(?:please\s+)?(?:cancel|withdraw|remove|drop)\b[^.?!]{0,80}\b(?:both|either|other|jobs)\b/i.test(part)
+    )
+      return 'clarify';
+    if (
+      /^(?:please\s+)?(?:remove|withdraw|cancel|drop|replace|change|update|revise)\b[^.?!]{0,100}\b(?:everything|all\s+of\s+it|quote|work|job|fitting|repair|blinds?|tap|scope)\b/i.test(
+        part,
+      ) ||
+      /^(?:i\s+)?(?:no\s+longer\s+want|don['’]t\s+want|do\s+not\s+want)\s+(?:(?:any|all)\s+of\s+it|everything|(?:this|the)\s+(?:work|job|quote))\b/i.test(
+        part,
+      )
+    )
+      return 'explicit';
+    if (/^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b/i.test(part)) return 'uncertain';
+    if (
+      !/^(?:does|do|is|are|can|could|would|will|what|when|where|how)\b/i.test(part) &&
+      /\b(?:correction|incorrect(?:ly)?|wrong|instead)\b/i.test(part) &&
+      /\b(?:work|job|quote|scope|blinds?|tap|wall|plaster|tiles?|tiled|fixing|surface)\b/i.test(part)
+    )
+      return 'uncertain';
+  }
+  return null;
 }
 
 export function supersedePricedScopeRequests(file: CaseFile, turn: Turn): void {

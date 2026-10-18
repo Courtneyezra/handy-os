@@ -962,12 +962,12 @@ export class Desk implements DeskLike {
     if (turn.direction !== 'inbound')
       return this.nothing(file, party.personId, runId, calls, 'not a customer turn');
     applyCommunicationPreference(file, turn);
-    const reviewAmendment = async () => {
+    const reviewAmendment = async (pendingOnly = false, clarify = false) => {
       if (!file.job.quoteRef || file.scopeReviewTurnId === turn.id) return null;
       const item = this.holdFor(
         file,
         'no_source',
-        'scope_changed: the existing quote needs review against the changed or withdrawn work',
+        `scope_changed:${turn.id}: possible amendment to quote ${file.job.quoteRef}; ${clarify ? 'clarify which job or quoted work the customer means before deciding' : 'review the source against the current work before deciding'}`,
         {
           turn,
           asked: turn.body,
@@ -982,6 +982,12 @@ export class Desk implements DeskLike {
     };
     // An opt-out: no reply, no model call, and the thread held, which is the flag on a person's desk (tier one).
     const optOut = this.deps.detectOptOut?.(turn.body) ?? null;
+    const controlled = controlOn(file);
+    const optedOut = optOutItem(file);
+    if (optOut || controlled || optedOut) {
+      const evidence = restrictedScopeReview(turn.body);
+      if (evidence) await reviewAmendment(evidence !== 'explicit', evidence === 'clarify');
+    }
     if (optOut) {
       const remainder = turn.body.toLowerCase().replace(optOut.keyword.toLowerCase(), '').trim();
       if (

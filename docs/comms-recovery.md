@@ -303,3 +303,44 @@ release restores eligibility, unrelated closure cannot clear the block, and
 received money/duplicate receipts retain the existing unallocated semantics.
 These results are focused evidence; outer full/static checks and separately
 identified combined journey acceptance remain required.
+
+R15 finite restricted-input recognition table (defined before implementation):
+
+| Category                          | Review evidence                                                          | Close negative control                                                   |
+| --------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Contextual withdrawal command     | Cancel everything!; Please cancel this job.; Withdraw all the work.      | Do not cancel this job.; Don't cancel everything!                        |
+| Negative desire for bound work    | I no longer want any of it.; I don't want this job anymore.              | I still want this job.; I no longer want phone calls.                    |
+| Quantity/substrate contrast       | Actually there are two blinds, not one?; The wall is tiled, not plaster. | Actually, does the quote include materials?; Does fitting include tiles? |
+| Sourced uncertainty               | I may have given the wrong number of blinds.; Plaster was wrong.         | Actually, what time is the visit?; Is this the wrong phone number?       |
+| Multiple-job withdrawal ambiguity | Cancel both jobs.; Cancel the other job.                                 | Do not cancel either job.                                                |
+
+The last positive category requests clarification from the current owner on the
+bound case only; it does not interpret which other job was meant. All positives
+use the existing visible material-review fence, not commercial cancellation.
+Questions and discourse markers alone are not material evidence. Recognition is
+finite and model-free, not an exhaustive interpretation of natural language.
+The shared restricted boundary covers human control, prior opt-out and mixed
+opt-out turns; downstream quote actions/reads, sends/notices, offer acceptance
+and payment settlement retain the same shared material-review predicate.
+
+R15 focused verification: `pnpm exec vitest run
+ tools/v1/scope-review-currentness.test.ts
+ apps/worker/src/desk-currentness.test.ts --maxWorkers=2 -t
+ 'restricted processed scope review|restricted scope matrix'` passed 35 tests
+(two files; 24 unrelated tests skipped). The executable table receives actual
+inbound messages, runs restricted Desk intake to handled state, checks the bound
+source/job/version and owner, then submits signed synthetic payment callbacks.
+It proves blocked versus healthy booking, retained money and duplicate receipts,
+zero model calls/outbound messages, approved-history preservation and unchanged
+unrelated job/history. Multi-job withdrawal evidence remains a bound-case owner
+clarification; it does not cancel or mutate the other job. Existing restricted
+matrix controls retain prior opt-out, human ownership and mixed-turn behavior.
+The exact-owner release and unrelated-hold closure controls remain in this run.
+
+This corrects classification at the shared pre-early-return boundary; all action
+consumers in the existing inventory continue using the same durable review fence.
+No migration, configuration, cancellation or refund policy changed. Rollback must
+retain withdrawal blocking and informational exclusions alongside the existing
+material-review and payment-recovery semantics. The finite forms above leave
+other language uncertain; these tests do not establish exhaustive recognition.
+Outer Test/static/CI and separate combined journey acceptance remain required.
