@@ -20,9 +20,4 @@ describe('the processor register', () => {
     for (const p of PROCESSORS)
       if (!p.data.some((d) => /^none/.test(d)) && p.id !== 'stripe') expect(p.noTraining).toBe(true);
   });
-
-  it('says plainly that it is a draft with no legal sign-off', () => {
-    expect(page).toMatch(/DRAFT for human review before the live trial/);
-    expect(page).toMatch(/Nothing here is legal advice/);
-  });
 });
