@@ -2,7 +2,7 @@
  * The desk: one pipeline per customer turn, with one exit.
  *
  *   route        the router names the intent and at most two lanes, with its deterministic belts
- *                under the reading (./router.ts).
+ *                under the reading (./router/).
  *   stop         an opt-out, a person in control, a turn that is not a customer's, or a reading
  *                that failed and named something only a person should read: nothing is composed.
  *   fixed lines  a complaint, a refund, a trust doubt, gas or asbestos get the business's own line,

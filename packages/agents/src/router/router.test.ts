@@ -14,8 +14,8 @@ import {
   type Intent,
   type TurnMedia,
 } from '@handy-os/desk';
-import { buildComposerUser } from './composer';
-import { FakeModelClient } from './models/clients';
+import { buildComposerUser } from '../composer';
+import { FakeModelClient } from '../models/clients';
 import {
   NO_BELTS,
   isSalesMessageTurn,
@@ -28,8 +28,8 @@ import {
   route,
   routerOutputSchema,
   type QuotingRouteHook,
-} from './router';
-import { openedOn, readingFor } from './test-support';
+} from '.';
+import { openedOn, readingFor } from '../test-support';
 
 const fixture = (text: string): CaseFile => openedOn(text);
 
