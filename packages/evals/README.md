@@ -65,6 +65,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | `handyman_extra`       | The handyman proposes extra work found on site; the customer answers with `accept`                                                                                                                                                              |
 | `pay_balance`          | The fake payment provider takes the balance and the ledger records it                                                                                                                                                                           |
 | `ben_record_transfer`  | Ben records a verified manual bank transfer with its reference and date; the handyman sees it as paid                                                                                                                                           |
+| `payout_run`           | The week's payout run goes, as the worker's clock runs it: approved payouts go to the recorded bank, the ledger is reconciled, and the deduction statements that fell due are issued                                                            |
 | `ben_sign_off`         | Ben signs the paid job off and records it on the property                                                                                                                                                                                       |
 | `inbound_call`         | A customer calls the business number                                                                                                                                                                                                            |
 | `ben_erase`            | Ben carries out the customer's request to be forgotten, with `verifiedBy`: `same_number`, `call_back` or `written`                                                                                                                              |
@@ -110,6 +111,9 @@ operator, saw and when, and nothing else:
 | `eventRecordIntact`                         | every event recorded before the beat is still there, unchanged                                                                                                                     |
 | `judge`                                     | a rubric for a model-graded column. Kept on the row and scored by nothing: the judge is not built                                                                                  |
 | `rulings`                                   | the answers in `docs/rulings.md` the expectation is taken from, by number. A citation the record does not hold fails the tests                                                     |
+| `handymanPay`                               | what the handyman sees of his pay: `awaiting_sign_off`, `owed` or `paid`                                                                                                       |
+| `payoutRun`                                 | what Ben sees of the week's run: `reconciled` to the ledger, `unreconciled`, or `none` has gone                                                                                |
+| `deductionStatement`                        | the handyman has his payment and deduction statement for the last tax month in his app (`issued`), or not yet (`none`)                                                         |
 
 A checkpoint never names a lane, an agent, a tool or a guard, and the schema refuses one that does: a
 journey has to survive the design changing under it.

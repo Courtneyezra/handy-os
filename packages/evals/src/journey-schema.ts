@@ -111,6 +111,10 @@ export interface Checkpoint {
   /** Customer attachments readable from the store and bound to this job. */
   storedCustomerMedia?: ('photo' | 'video')[];
   handymanPay?: 'awaiting_sign_off' | 'owed' | 'paid';
+  /** After the week's payout run: Ben sees it reconciled to the ledger, or no run has gone. */
+  payoutRun?: 'reconciled' | 'unreconciled' | 'none';
+  /** The handyman has his payment and deduction statement for the last tax month in his app, or not yet. */
+  deductionStatement?: 'issued' | 'none';
   /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
   benNotified?: string;
   benNotifiedCount?: number;
@@ -177,7 +181,9 @@ export type Beat =
   | (BeatBase & { do: 'ben_sign_off' })
   | (BeatBase & { do: 'ben_record_transfer'; reference: string; paidOn: string })
   /** Ben carries out the customer's request to be forgotten, saying how he knew it was them. */
-  | (BeatBase & { do: 'ben_erase'; verifiedBy: ErasureVerification });
+  | (BeatBase & { do: 'ben_erase'; verifiedBy: ErasureVerification })
+  /** The week's payout run goes, as the worker's clock runs it: approved payouts go to the bank and the statements that fell due are issued. */
+  | (BeatBase & { do: 'payout_run' });
 
 /** The customer's records a compliance checkpoint names: who they are, what they said and sent, and what they paid. */
 export const PERSONAL_RECORDS = [
@@ -241,6 +247,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_sign_off',
   'ben_record_transfer',
   'ben_erase',
+  'payout_run',
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -263,6 +270,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'ben_sign_off',
   'ben_record_transfer',
   'ben_erase',
+  'payout_run',
 ];
 
 export interface Stage {
@@ -355,6 +363,8 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'handymanNotified',
   'storedCustomerMedia',
   'handymanPay',
+  'payoutRun',
+  'deductionStatement',
   'benNotified',
   'benNotifiedCount',
   'forBen',
@@ -603,6 +613,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: eventRecordIntact must be true or false`);
           if (c.handymanPay !== undefined && !['awaiting_sign_off', 'owed', 'paid'].includes(c.handymanPay))
             problems.push(`${cat}: handymanPay must be awaiting_sign_off, owed or paid`);
+          if (c.payoutRun !== undefined && !['reconciled', 'unreconciled', 'none'].includes(c.payoutRun))
+            problems.push(`${cat}: payoutRun must be reconciled, unreconciled or none`);
+          if (c.deductionStatement !== undefined && !['issued', 'none'].includes(c.deductionStatement))
+            problems.push(`${cat}: deductionStatement must be issued or none`);
           if (c.saysLinePrice !== undefined) {
             try {
               if (typeof c.saysLinePrice !== 'string') throw new Error();

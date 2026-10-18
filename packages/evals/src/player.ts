@@ -31,6 +31,8 @@ export interface BeatObservation {
   handymanNotified?: boolean;
   storedCustomerMedia?: ('photo' | 'video')[];
   handymanPay?: 'awaiting_sign_off' | 'owed' | 'paid';
+  payoutRun?: 'reconciled' | 'unreconciled' | 'none';
+  deductionStatement?: 'issued' | 'none';
   /** The booked day's name, when one is booked and the door knows it. */
   bookedFor?: string | null;
   forBen: boolean;
@@ -248,6 +250,15 @@ export function scoreCheckpoint(
 
   if (checkpoint.handymanPay !== undefined && observed.handymanPay !== checkpoint.handymanPay)
     fail(`handyman pay was ${observed.handymanPay}, wanted ${checkpoint.handymanPay}`);
+  if (checkpoint.payoutRun !== undefined && (observed.payoutRun ?? 'none') !== checkpoint.payoutRun)
+    fail(`the payout run was ${observed.payoutRun ?? 'none'}, wanted ${checkpoint.payoutRun}`);
+  if (
+    checkpoint.deductionStatement !== undefined &&
+    (observed.deductionStatement ?? 'none') !== checkpoint.deductionStatement
+  )
+    fail(
+      `the deduction statement was ${observed.deductionStatement ?? 'none'}, wanted ${checkpoint.deductionStatement}`,
+    );
   if (checkpoint.invoiceFeePence !== undefined && observed.invoiceFeePence !== checkpoint.invoiceFeePence)
     fail(`invoice fees were ${observed.invoiceFeePence}, wanted ${checkpoint.invoiceFeePence}`);
   if (checkpoint.handymanNotified !== undefined && observed.handymanNotified !== checkpoint.handymanNotified)
