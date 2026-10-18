@@ -77,6 +77,18 @@ export function changesQuotedScope(text: string): boolean {
   );
 }
 
+export function restrictedScopeReview(text: string): 'explicit' | 'uncertain' | null {
+  if (changesQuotedScope(text)) return 'explicit';
+  const statements = text.split(/(?<=[.?!;])|\n/);
+  return statements.some((part) =>
+    /^\s*not\b|,\s*not\b|\bnot\b.+\bbut\b|\b(?:actually|instead|correction|incorrect(?:ly)?|wrong)\b/i.test(
+      part,
+    ),
+  )
+    ? 'uncertain'
+    : null;
+}
+
 export function supersedePricedScopeRequests(file: CaseFile, turn: Turn): void {
   for (const request of file.requests ?? []) {
     if (request.turnId !== turn.id && request.intent === 'quote_request' && request.outcome === 'action')

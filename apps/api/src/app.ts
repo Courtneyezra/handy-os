@@ -80,6 +80,7 @@ import {
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
+  StaleQuoteScopeError,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -234,7 +235,8 @@ function refusalOf(error: unknown): Response | null {
     return refuse(400, 'rejected');
   if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');
   if (error instanceof ManualQuoteConflictError) return refuse(409, 'stale');
-  if (error instanceof StaleQuoteVersionError) return refuse(409, 'stale');
+  if (error instanceof StaleQuoteVersionError || error instanceof StaleQuoteScopeError)
+    return refuse(409, 'stale');
   if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
   if (error instanceof QuoteVersionNotFoundError || error instanceof JobNotFoundError)
     return refuse(404, 'not_found');

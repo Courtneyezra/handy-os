@@ -150,3 +150,46 @@ to a gate that lacks these checks, drain delayed callback/fallback work or keep 
 guarded gate serving callback routes until those sends have settled. Stopping only
 the worker does not prevent callback-triggered SMS. Keep
 unknown/pending sends and their recovery work for reconciliation, not replay.
+
+## Currentness consumer inventory
+
+`hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
+inbound event sequence against the version's first event and uses the durable
+Desk's existing `handledBy`/reply coverage as processing receipts. It takes the
+customer lock used by inbound recording. An unprocessed customer turn on that
+job's conversation is conservatively pending; this is not language interpretation.
+Acknowledged informational turns cease blocking; material amendments still need
+scope reconciliation or explicit owner review. Historical version reads remain
+available. A missing version event cannot certify freshness.
+
+| Boundary                                                   | Executable synthetic proof                                                                                             |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                       |
+| Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                             |
+| Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                               |
+| Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                          |
+| Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives |
+| Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                  |
+| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, input/scope/owner changes and healthy/duplicate controls             |
+| Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call            |
+| Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                              |
+
+Definitely unattempted obsolete calls transition through the existing failed
+bridge state before the obsolete-work error escapes. An attempted call is not
+settled by that branch. Prior provider receipts and unknown sends retain their
+existing reconciliation semantics. These changes add no migration or configuration;
+0042/0043/0044 remain in place. Rollback requires retaining the input checks while
+pending customer turns and prepared calls drain; do not replay uncertain delivery.
+These regressions are boundary evidence, separate from combined batch journey
+acceptance and the outer pipeline's full validation.
+
+The first focused review run passed 20 cases and failed two new fixture assertions:
+the API correctly returned its existing 404 for an unavailable current quote, and
+an operator's out-of-envelope edit was correctly approved rather than held. The
+regressions now assert that HTTP contract and use the contractor approval path to
+prepare an actual held version. No live calls or messages were attempted.
+
+The corrected focused run passed 30 cases across six files with two workers
+(162 unrelated cases skipped): Desk currentness, API routes, signed fallback,
+agent currentness, call currentness and worker call-first. This does not replace
+full-suite/static validation or the separate combined journey acceptance.

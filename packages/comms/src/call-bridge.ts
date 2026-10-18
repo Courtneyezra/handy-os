@@ -306,6 +306,16 @@ async function bridgeByParent(scope: BusinessScope, sid: string): Promise<Bridge
   return row ?? null;
 }
 
+function priorCallResult(
+  row: Bridge,
+):
+  | { ok: false; reason: 'dial_failed' }
+  | { ok: true; duplicate: true; bridgeId: string; status: BridgeStatus } {
+  if (row.status === 'failed' && row.error === 'stale' && !row.parentCallSid)
+    return { ok: false, reason: 'dial_failed' };
+  return { ok: true, duplicate: true, bridgeId: row.id, status: row.status };
+}
+
 async function bridgeByRun(scope: BusinessScope, runId: string): Promise<Bridge | null> {
   const [row] = await scope.tx
     .select()
@@ -749,7 +759,7 @@ export async function placeAssignedCall(
 
       await closeStale(scope, lead, now, job.id);
       const prior = await bridgeByRun(scope, runId);
-      if (prior) return { ok: true, duplicate: true, bridgeId: prior.id, status: prior.status };
+      if (prior) return priorCallResult(prior);
       if (await openFor(scope, lead)) return { ok: false, reason: 'assignee_busy' };
 
       const existingConversation = await conversationOf(scope, job.customerPartyId);
@@ -802,7 +812,7 @@ export async function placeAssignedCall(
     if (!/bridge_calls_(run_key|open_contractor_key)|duplicate key|unique/i.test(constraint)) throw error;
     return withBusiness(db, principal, async (scope) => {
       const prior = await bridgeByRun(scope, runId);
-      if (prior) return { ok: true, duplicate: true, bridgeId: prior.id, status: prior.status };
+      if (prior) return priorCallResult(prior);
       return { ok: false, reason: 'assignee_busy' };
     });
   }
@@ -821,9 +831,11 @@ async function dialPrepared(
   if (!deps.voice) return { ok: false, reason: 'dial_failed' };
   const urls = bridgeUrls(deps.publicBaseUrl, context.businessId, prepared.bridgeId);
   let sid: string;
+  let attempted = false;
   try {
-    const dial = () =>
-      deps.voice!.placeCall({
+    const dial = () => {
+      attempted = true;
+      return deps.voice!.placeCall({
         to: prepared.to,
         from: prepared.from,
         answerUrl: urls.answer,
@@ -831,6 +843,7 @@ async function dialPrepared(
         timeoutSeconds: ASSIGNEE_RING_SECONDS,
         machineDetection: true,
       });
+    };
     sid = (
       await (deps.assertCurrent
         ? withBusiness(db, context, async (scope) => {
@@ -843,8 +856,15 @@ async function dialPrepared(
     if (
       error instanceof Error &&
       (error.name === 'LostQueueClaimError' || ('code' in error && error.code === 'stale_desk_input'))
-    )
+    ) {
+      if (!attempted)
+        await withBusiness(db, context, async (scope) => {
+          const row = await lockBridge(scope, prepared.bridgeId);
+          if (row && !row.parentCallSid && row.status === 'ringing_assignee')
+            await advance(scope, row, ['ringing_assignee'], 'failed', { error: 'stale' }, now);
+        });
       throw error;
+    }
     await withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, prepared.bridgeId);
       if (!row || row.parentCallSid || row.status !== 'ringing_assignee') return;
@@ -871,8 +891,7 @@ export async function placeBenCall(
   const runId = `ben:${input.runId}`;
   const prepared = await withBusiness(db, context, async (scope) => {
     const receipt = await bridgeByRun(scope, runId);
-    if (receipt)
-      return { ok: true as const, duplicate: true as const, bridgeId: receipt.id, status: receipt.status };
+    if (receipt) return priorCallResult(receipt);
     await deps.assertCurrent?.(scope);
     // Serialize Ben's claims even though he is not a job's assigned contractor.
     await scope.tx
@@ -881,8 +900,7 @@ export async function placeBenCall(
       .where(eq(businesses.id, scope.businessId))
       .for('no key update');
     const prior = await bridgeByRun(scope, runId);
-    if (prior)
-      return { ok: true as const, duplicate: true as const, bridgeId: prior.id, status: prior.status };
+    if (prior) return priorCallResult(prior);
     const settings = await loadCallSettings(scope);
     if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
     const line = await businessLine(scope);

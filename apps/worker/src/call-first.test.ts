@@ -135,6 +135,30 @@ async function work(client: FakeModelClient, business = seeded.first) {
   expect(result.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
 }
 
+it('callback transport fencing settles the preparation without a successful retry receipt', async () => {
+  const phone = `+447700900${n++}`;
+  const arrived = await write(phone, 'My tap is leaking.');
+  await work(models());
+  const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+  const count = voice.placed.length;
+  let checks = 0;
+  const obsolete = Object.assign(new Error('claim lost before transport'), { name: 'LostQueueClaimError' });
+  const acts = callFirst(t.db, seeded.first, bridge, now, async () => {
+    if (++checks === 2) throw obsolete;
+  }).acts!;
+  await expect(acts.ringNow(stored!.file, 'unattempted-callback')).rejects.toBe(obsolete);
+  expect(voice.placed).toHaveLength(count);
+  expect(await acts.ringNow(stored!.file, 'unattempted-callback')).toEqual({
+    ok: false,
+    detail: 'dial_failed',
+  });
+  const rows = await t.admin(
+    'select status,parent_call_sid from bridge_calls where business_id=$1 and run_id=$2',
+    [seeded.first.businessId, 'ben:unattempted-callback'],
+  );
+  expect(rows).toEqual([{ status: 'failed', parent_call_sid: null }]);
+});
+
 describe('production call-first', () => {
   it('uses arrival time and keeps every opening-burst turn when processing after closing', async () => {
     const previous = at;

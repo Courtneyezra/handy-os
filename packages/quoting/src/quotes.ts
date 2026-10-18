@@ -2,6 +2,7 @@
  * Reading quotes: a version with its lines and their materials, a job's quote as it stands, and the
  * versions waiting for the operator. Nothing here writes; the one price writer is price-writer.ts.
  */
+import { hasPendingQuoteInput } from '@handy-os/desk';
 import type { EnvelopeBreach } from '@handy-os/domain';
 import { vatWithin } from '@handy-os/domain';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -163,7 +164,10 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
     .select({ scopeVersion: jobs.scopeVersion })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  const views = (await viewsOf(scope, rows)).filter((v) => v.scopeVersion === job?.scopeVersion);
+  const views = [];
+  for (const view of await viewsOf(scope, rows))
+    if (view.scopeVersion === job?.scopeVersion && !(await hasPendingQuoteInput(scope, jobId, view.id)))
+      views.push(view);
   return {
     quoteId: quote.id,
     current: views.find((v) => v.status === 'draft' || v.status === 'approved') ?? null,
@@ -192,7 +196,8 @@ export async function loadCurrentQuoteVersions(
   for (const view of await viewsOf(scope, rows))
     if (
       !out.has(view.jobId) &&
-      currentJobs.some((j) => j.id === view.jobId && j.scopeVersion === view.scopeVersion)
+      currentJobs.some((j) => j.id === view.jobId && j.scopeVersion === view.scopeVersion) &&
+      !(await hasPendingQuoteInput(scope, view.jobId, view.id))
     )
       out.set(view.jobId, view);
   return out;

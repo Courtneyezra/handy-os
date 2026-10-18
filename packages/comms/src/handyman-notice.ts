@@ -12,7 +12,7 @@
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
-import { raiseMessageUnsent } from '@handy-os/desk';
+import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
@@ -221,7 +221,7 @@ export async function notifyHandyman(
         ),
       )
       .for('no key update', { of: jobs });
-    if (!current) {
+    if (!current || (await hasPendingQuoteInput(scope, notice.jobId, notice.quoteVersionId))) {
       const error = new Error('the quote notice describes an obsolete scope or version');
       error.name = 'ObsoleteHandymanQuoteError';
       throw error;

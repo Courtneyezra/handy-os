@@ -44,7 +44,7 @@ import {
   recordCustomerPayment,
   refundCustomer,
 } from '@handy-os/money';
-import { beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
+import { receiveMessage, linkConversationJob, beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
 import {
   setTestSetting,
   createFakeProviders,
@@ -1888,6 +1888,41 @@ async function freshDraft(business: SeededBusiness = seeded.first) {
 const PRICE_LEAK = /totalPence|depositPence|labourPence|materialsPence|unitCost|vatPence|£/;
 
 describe('the handyman’s quote', () => {
+  it('refuses immediate API approval of a pending customer correction before Desk consumes it', async () => {
+    const { jobId, versionId } = await freshDraft();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkConversationJob(scope, {
+        conversationId: seeded.first.conversationId,
+        jobId,
+        by: systemActor('test'),
+      }),
+    );
+    const arrived = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: seeded.first.customerPhone,
+        to: seeded.first.businessPhone,
+        body: 'There are two shelves, not three',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => NOW },
+    );
+    expect(arrived.outcome).toBe('recorded');
+    const response = await ask(pathOf('handymanQuoteDecision', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId },
+    });
+    expect(response.status).toBe(404);
+    const [version] = await t.admin<{ status: string }>(
+      'select status from quote_versions where business_id=$1 and id=$2',
+      [seeded.first.businessId, versionId],
+    );
+    expect(version!.status).toBe('draft');
+  });
+
   it('shows the seeded draft as his pay and his steps, and no customer price', async () => {
     const quote = await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId });
     expect(quote).toMatchObject({

@@ -80,3 +80,5 @@ export {
 } from './transition';
 
 export * from './requests';
+
+export * from './pending-input';

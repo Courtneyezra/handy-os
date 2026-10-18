@@ -9,18 +9,28 @@ import {
   composerWrites,
   boundedScope,
 } from '@handy-os/agents/testing';
-import { receiveMessage, setConversationControl } from '@handy-os/comms';
+import { receiveMessage, setConversationControl, notifyHandyman } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { loadQuoteForJob, loadQuoteVersion, approveOrEditQuote } from '@handy-os/quoting';
+import {
+  loadCurrentQuoteVersions,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  approveOrEditQuote,
+  deliverApprovedQuote,
+  reissueQuote,
+  decideHeldQuote,
+  acceptOfferedQuote,
+} from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
+import { startDraftOfferChain } from '@handy-os/orchestration';
 import { openCaseFileOf } from '@handy-os/desk';
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
@@ -389,5 +399,240 @@ it.each(['Does the quote include fitting into tiles?', 'Does fitting through bri
         byPartyId: seeded.first.parties.operator,
       }),
     ).resolves.toBeDefined();
+  },
+);
+
+it.each([
+  ['stopped', 'Actually there are two blinds, not one?', false],
+  ['human', 'Actually the wall is tiled, not plaster?', false],
+  ['mixed', 'Stop messaging me. Actually there are two blinds, not one?', false],
+  ['stopped', 'There are two blinds, not one', false],
+  ['stopped', 'The wall is tiled, not plaster', false],
+  ['human', 'There are two blinds, not one', false],
+  ['human', 'The wall is tiled, not plaster', false],
+  ['mixed', 'Stop messaging me. The wall is tiled, not plaster', false],
+  ['stopped', 'There are two blinds, not one', true],
+  ['human', 'The wall is tiled, not plaster', true],
+  ['stopped', 'Thanks for your help.', false],
+  ['human', 'Does the quote include fitting into tiles?', false],
+  ['stopped', 'The dog is asleep.', false],
+] as const)('restricted scope matrix %s / %s / approved=%s', async (mode, text, approved) => {
+  const { providers, writes } = fixture();
+  const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+  await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now,
+    quietMs: 0,
+    desk: { client: model({ price: true }) },
+  });
+  const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
+  if (approved)
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId: quote!.current!.id,
+      byPartyId: seeded.first.parties.operator,
+    });
+  const historical = await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, quote!.current!.id),
+  );
+  let models = 0;
+  const client = new FakeModelClient({
+    router: () => {
+      models++;
+      throw Error('restricted turn must not call a model');
+    },
+  });
+  const deps = { providers, now, quietMs: 0, desk: { client } };
+  if (mode === 'human')
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: lead.conversationId,
+        control: 'human',
+        by: partyActor(seeded.first.parties.operator),
+      }),
+    );
+  if (mode === 'stopped') {
+    await writes('Stop messaging me');
+    await workDeskQueue(t.db, seeded.first, deps);
+  }
+  const owners = await t.admin('select control from conversations where business_id=$1 and id=$2', [
+    seeded.first.businessId,
+    lead.conversationId,
+  ]);
+  const sent = providers.messaging.sent.map((send) => send.body);
+  const correction = await writes(text);
+  await workDeskQueue(t.db, seeded.first, deps);
+  const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+  const material = text.includes('not one') || text.includes('not plaster');
+  const held = after!.file.held.filter((item) => item.reason.startsWith('scope_changed:'));
+  expect(held).toHaveLength(material ? 1 : 0);
+  if (material) {
+    expect(held[0]!.turnId).toBe(correction.turnId);
+    expect(held[0]!.missing.name).toContain(quote!.current!.id);
+    expect(held[0]!.missing.name).toContain(quote!.quoteId);
+  }
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, quote!.current!.id)),
+  ).toEqual(historical);
+  const current = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
+  if (material && !approved) {
+    expect(current!.current).toBeNull();
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: historical!.id,
+        byPartyId: seeded.first.parties.operator,
+      }),
+    ).rejects.toThrow(/current scope/);
+  } else expect(current!.current).toEqual(historical);
+  expect(
+    await t.admin('select control from conversations where business_id=$1 and id=$2', [
+      seeded.first.businessId,
+      lead.conversationId,
+    ]),
+  ).toEqual(owners);
+  expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
+  expect(models).toBe(0);
+});
+
+it.each(['draft', 'approved', 'held', 'offered'] as const)(
+  'pending inbound fences quote consumers before Desk reconciliation (status=%s)',
+  async (status) => {
+    const { providers, writes } = fixture();
+    const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+    const deps = { providers, now, quietMs: 0, desk: { client: model({ price: true }) } };
+    await workDeskQueue(t.db, seeded.first, deps);
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+    const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, stored!.jobId!));
+    let version = quote!.current!;
+    if (status === 'held') {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const id = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id,
+          businessId: scope.businessId,
+          jobId: version.jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: partyActor(seeded.first.parties.operator),
+          subjectId: id,
+          payload: { jobId: version.jobId, contractorPartyId: seeded.first.parties.contractor, role: 'lead' },
+          idempotencyKey: `test:${id}`,
+          jobId: version.jobId,
+        });
+      });
+      const held = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: version.id,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: version.lines[0]!.lineKey, minutes: 400 }] },
+      });
+      expect(held.status).toBe('held');
+      version = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, held.versionId)))!;
+    }
+    if (status === 'offered') {
+      const offered = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: version.id,
+        byPartyId: seeded.first.parties.operator,
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            {
+              lineKey: 'extra_1',
+              add: { title: 'Fit another blind', category: 'curtain_blinds', minutes: 40 },
+            },
+          ],
+        },
+      });
+      expect(offered.status).toBe('offered');
+      version = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, offered.versionId),
+      ))!;
+    }
+    if (status === 'approved')
+      await approveOrEditQuote(t.db, seeded.first, {
+        versionId: version.id,
+        byPartyId: seeded.first.parties.operator,
+      });
+    const history = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, version.id));
+    const sent = providers.messaging.sent.length;
+    await writes('There are two blinds, not one');
+    expect(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, version.jobId)))!.current,
+    ).toBeNull();
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => loadCurrentQuoteVersions(scope, [version.jobId])),
+    ).toEqual(new Map());
+    for (const edit of [undefined, { lines: [] }])
+      await expect(
+        approveOrEditQuote(t.db, seeded.first, {
+          versionId: version.id,
+          byPartyId: seeded.first.parties.operator,
+          ...(edit ? { edit } : {}),
+        }),
+      ).rejects.toThrow(/current scope/);
+    if (status === 'offered')
+      await expect(
+        acceptOfferedQuote(t.db, seeded.first, {
+          versionId: version.id,
+          byPartyId: seeded.first.parties.operator,
+        }),
+      ).rejects.toThrow(/current scope/);
+    await expect(
+      reissueQuote(
+        t.db,
+        seeded.first,
+        { versionId: version.id, by: partyActor(seeded.first.parties.operator) },
+        now(),
+      ),
+    ).rejects.toThrow(/current scope/);
+    await expect(
+      decideHeldQuote(t.db, seeded.first, {
+        versionId: version.id,
+        byPartyId: seeded.first.parties.operator,
+        decision: 'approve',
+      }),
+    ).rejects.toThrow(/current scope/);
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        startDraftOfferChain(scope, { jobId: version.jobId, versionId: version.id }, now()),
+      ),
+    ).toBeNull();
+    const notice = await notifyHandyman(
+      t.db,
+      seeded.first,
+      {
+        kind: 'quote_to_approve',
+        jobId: version.jobId,
+        quoteVersionId: version.id,
+        contractorPartyId: seeded.first.parties.contractor,
+        idempotencyKey: `pending:${version.id}`,
+      },
+      { providers, now },
+    );
+    expect(notice.outcome).toBe('skipped');
+    if (status === 'approved')
+      expect(
+        await deliverApprovedQuote(t.db, seeded.first, {
+          providers,
+          now: now(),
+          jobId: version.jobId,
+          quoteId: quote!.quoteId,
+          versionId: version.id,
+          publicSiteOrigin: 'https://quotes.example.invalid',
+        }),
+      ).toBe(false);
+    expect(providers.messaging.sent).toHaveLength(sent);
+    expect(await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, version.id))).toEqual(
+      history,
+    );
+    await workDeskQueue(t.db, seeded.first, {
+      ...deps,
+      desk: { client: model({ amendment: () => 'There are two blinds, not one' }) },
+    });
+    expect(
+      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, version.jobId)))!.current,
+    ).toBeNull();
   },
 );

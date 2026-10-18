@@ -12,6 +12,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { approveOrEditQuote, deliverApprovedQuote, reviewQuoteScope } from '@handy-os/quoting';
+import { appendTurn, loadCaseFile, saveCaseFile } from '@handy-os/desk';
 import { createChannelRoutes } from './webhooks';
 
 let t: TestDatabase;
@@ -88,6 +89,37 @@ async function fixture(kind: 'quote' | 'agent' | 'approval', legacy = false, unk
     });
   expect((await inbound('Please quote for the work.')).status).toBe(200);
   expect((await inbound('Ready to review.', business.contractorPhone)).status).toBe(200);
+  await withBusiness(t.db, business, async (scope) => {
+    const held = await loadCaseFile(scope, business.caseFileId);
+    const inputs = await scope.tx
+      .select()
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.conversationId, business.conversationId),
+          eq(schema.turns.direction, 'inbound'),
+        ),
+      );
+    for (const input of inputs) {
+      if (held!.file.turns.some((turn) => turn.id === input.id)) continue;
+      const added = appendTurn(held!.file, {
+        id: input.id,
+        at: NOW.toISOString(),
+        channel: 'whatsapp',
+        direction: 'inbound',
+        partyId: business.parties.customer,
+        kind: 'text',
+        body: input.body ?? '',
+        media: [],
+        runId: null,
+        approver: null,
+        handledBy: 'synthetic-owner-review',
+      });
+      expect(added.ok).toBe(true);
+    }
+    await saveCaseFile(scope, held!, { by: partyActor(business.parties.operator), now: NOW });
+  });
   if (unknown) {
     const accept = providers.messaging.sendWhatsApp.bind(providers.messaging);
     providers.messaging.sendWhatsApp = async (message) => {

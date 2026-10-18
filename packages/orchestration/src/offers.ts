@@ -32,7 +32,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseUnassigned, resolveException } from '@handy-os/desk';
+import { hasPendingQuoteInput, raiseUnassigned, resolveException } from '@handy-os/desk';
 import { ensureConversation, setConversationControl, liveJobsOf } from '@handy-os/comms';
 import {
   can,
@@ -405,7 +405,7 @@ export async function startDraftOfferChain(
         eq(schema.quotes.jobId, input.jobId),
       ),
     );
-  if (!draft) return null;
+  if (!draft || (await hasPendingQuoteInput(scope, input.jobId, input.versionId))) return null;
   const lead = await liveLead(scope, job.id);
   if (lead) {
     await queueQuoteToApprove(scope, { jobId: job.id, contractorPartyId: lead, versionId: draft.id }, now);

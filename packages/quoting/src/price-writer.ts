@@ -52,6 +52,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import {
+  hasPendingQuoteInput,
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
   resolveException,
@@ -2299,6 +2300,7 @@ export async function acceptOfferedWithin(
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
   const by = await authoriseOffered(scope, input.byPartyId, version.jobId);
   if (version.status === 'approved') return offeredDecision(version, 'approved');
+  await assertQuoteScopeCurrent(scope, version);
   if (version.status !== 'offered')
     throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
   // Held until this transaction ends, and only while it is still offered: a decline or a withdrawal
@@ -2939,7 +2941,12 @@ export async function assertQuoteScopeCurrent(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
     .for('no key update');
-  if (!job || job.scopeVersion !== version.scopeVersion) throw new StaleQuoteScopeError(version.id);
+  if (
+    !job ||
+    job.scopeVersion !== version.scopeVersion ||
+    (await hasPendingQuoteInput(scope, version.jobId, version.id))
+  )
+    throw new StaleQuoteScopeError(version.id);
 }
 
 export class StaleQuoteScopeError extends Error {
