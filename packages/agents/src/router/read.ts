@@ -265,6 +265,9 @@ async function readRoute(
   };
   return {
     ...rest,
+    ...(file.job.quoteRef && reading?.scopeAmendment && turn.body.includes(reading.scopeAmendment.words)
+      ? { scopeAmendment: reading.scopeAmendment }
+      : {}),
     continuity,
     intent,
     asks,

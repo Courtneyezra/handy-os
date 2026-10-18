@@ -38,6 +38,7 @@ const INTENT_LINES: Record<Intent, string> = {
 };
 
 const SYSTEM = [
+  'scopeAmendment: independently of intent and lane selection, read whether the marked turn corrects, withdraws or replaces the already quoted work. Include quantity and substrate corrections, paraphrases, reversed order and corrections split across messages, using the thread for context. Return {words: an exact nonempty excerpt from the marked turn} for an explicit correction or an ambiguous possible amendment requiring review, otherwise null. Informational questions about unchanged quote inclusions, materials or availability are not amendments. Do not infer permission to change an approved price.',
   "You route one customer turn for a small handyman business's desk. You classify; you never write to the customer and never see a tool.",
   'First read what the conversation is about now (its intent), then decide the continuity: continue (the turn carries on with that intent), shift (it moves to another intent, for example quote request to after quote to booking to paying), or further_job (it asks for another job beside the one in hand).',
   'intent: what the person wants from the conversation after this turn, one of:',

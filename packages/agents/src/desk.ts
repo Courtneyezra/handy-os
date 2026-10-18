@@ -1503,7 +1503,7 @@ export class Desk implements DeskLike {
       heldThisTurn = true;
       return this.holdFor(file, kind, reason, { turn, ...opts });
     };
-    if (file.job.quoteRef && changesQuotedScope(turn.body)) {
+    if (file.job.quoteRef && (route.scopeAmendment || changesQuotedScope(turn.body))) {
       const item = holdFor(
         'no_source',
         'scope_changed: the existing quote needs review against the changed or withdrawn work',
@@ -1513,11 +1513,9 @@ export class Desk implements DeskLike {
           detail: 'the current scope and quote version',
         },
       );
-      if (changesQuotedScope(turn.body)) {
-        await this.deps.reviewScopeChange?.(file, turn);
-        file.scopeReviewTurnId = turn.id;
-        supersedePricedScopeRequests(file, turn);
-      }
+      await this.deps.reviewScopeChange?.(file, turn);
+      file.scopeReviewTurnId = turn.id;
+      supersedePricedScopeRequests(file, turn);
       for (const request of requests) {
         if (request.outcome === 'unresolved') {
           request.outcome = 'human';

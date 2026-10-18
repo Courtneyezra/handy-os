@@ -123,6 +123,7 @@ import {
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
+  StaleQuoteScopeError,
   type QuoteMessaging,
   type QuoteVersionView,
 } from '@handy-os/quoting';
@@ -1072,7 +1073,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         error instanceof QuoteNotLapsedError ||
         error instanceof ReissueSpentError ||
         error instanceof QuoteAlreadyAcceptedError ||
-        error instanceof StaleQuoteVersionError
+        error instanceof StaleQuoteVersionError ||
+        error instanceof StaleQuoteScopeError
       )
         return json(409, { error: 'quote_changed' }, cors);
       throw error;

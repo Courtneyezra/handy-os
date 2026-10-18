@@ -59,11 +59,21 @@ function fixture() {
   return { phone, providers, writes };
 }
 function model(
-  options: { price?: boolean; onCompose?: () => Promise<void>; onPrice?: () => Promise<void> } = {},
+  options: {
+    amendment?: () => string | null;
+    price?: boolean;
+    onCompose?: () => Promise<void>;
+    onPrice?: () => Promise<void>;
+  } = {},
 ): ModelClient {
   let answer: unknown;
   const backend = new FakeModelClient({
-    router: () => routerReading(),
+    router: () => {
+      const words = options.amendment?.();
+      return routerReading(
+        words ? { intent: 'after_quote', proposedStage: 'quoted', scopeAmendment: { words } } : {},
+      );
+    },
     specialist: () => answer,
     composer: async () => {
       await options.onCompose?.();
@@ -135,10 +145,20 @@ function model(
   };
 }
 
-it('M4 routes withdrawal to a visible review backed by real scope and price records', async () => {
+it.each([
+  'Please remove the blind fitting from the quote and replace it with tap repair.',
+  'There are two blinds, not one',
+  'The wall is tiled, not plaster',
+  'Not one blind: a pair need fitting',
+  'Plaster was wrong. The fixing surface is ceramic.',
+  'I may have given the wrong number of blinds.',
+  'There are two blinds.\nNot one.',
+  'Not plaster.\nThe wall is tiled.',
+])('M4 reviews sourced amendments with authoritative records: %s', async (text) => {
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
-  const client = model({ price: true });
+  let amendment: string | null = null;
+  const client = model({ price: true, amendment: () => amendment });
   const deps = { providers, now, quietMs: 0, desk: { client } };
   await workDeskQueue(t.db, seeded.first, deps);
   const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
@@ -148,18 +168,17 @@ it('M4 routes withdrawal to a visible review backed by real scope and price reco
   expect(before!.file.requests?.find((q) => q.outcome === 'action')?.evidenceId).toBe(first!.current!.id);
   const wordsBefore = providers.messaging.sent.map((send) => send.body);
   expect(wordsBefore.join('\n')).toContain('quote');
-  const correction = await writes(
-    'Please remove the blind fitting from the quote and replace it with tap repair.',
-  );
+  amendment = text;
+  let correction = await writes(text.split('\n')[0]!);
+  for (const part of text.split('\n').slice(1)) correction = await writes(part);
+  if (text.includes('\n')) amendment = text.split('\n').at(-1)!;
   await workDeskQueue(t.db, seeded.first, deps);
   const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   expect(after!.file.job.quoteRef).toBe(first!.quoteId);
   expect(after!.file.scopeReviewTurnId).toBe(correction.turnId);
   expect(
     after!.file.held.some(
-      (item) =>
-        item.reason.startsWith('scope_changed:') &&
-        item.asked === 'Please remove the blind fitting from the quote and replace it with tap repair.',
+      (item) => item.reason.startsWith('scope_changed:') && item.asked.includes(text.split('\n')[0]!),
     ),
   ).toBe(true);
   expect(providers.messaging.sent.map((send) => send.body)).toEqual(wordsBefore);

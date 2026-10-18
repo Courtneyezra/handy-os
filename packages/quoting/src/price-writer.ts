@@ -2531,6 +2531,7 @@ export async function reissueQuote(
   return withBusiness(db, context, async (scope) => {
     const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
     if (!base) throw new QuoteVersionNotFoundError(input.versionId);
+    await assertQuoteScopeCurrent(scope, base);
     if (base.status !== 'approved')
       throw new StaleQuoteVersionError(base.id, base.status, 'the approved version that stands');
     const [job] = await scope.tx

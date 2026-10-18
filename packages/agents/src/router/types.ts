@@ -83,6 +83,7 @@ export const EXCEPTION_GRAVITY: Record<Exception, number> = {
 };
 
 export interface Route extends Omit<RouterOutput, 'exception'> {
+  scopeAmendment?: { words: string };
   /** Continue, shift, a further job, or a new job on a conversation with no intent yet. */
   continuity: RouteContinuity;
   /** The intent the router named for this turn; null when it could not classify it (X30) or failed. */

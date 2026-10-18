@@ -233,3 +233,31 @@ it('keeps the actual preference source when separate asks form one burst', async
     file.requests!.every((q) => q.sourceTurnIds.includes(preferenceId) && q.sourceTurnIds.includes(next.id)),
   ).toBe(true);
 });
+
+it.each(['Does the quote include materials?', 'Is Friday available?', 'What surface did you allow for?'])(
+  'an informational after-quote question leaves scope current: %s',
+  async (text) => {
+    const file = quoted('Please quote for one blind.');
+    const turn = inbound(file, text);
+    let reviews = 0;
+    await new Desk({
+      gate: new RecordingGate(),
+      now: () => at,
+      client: new FakeModelClient({
+        router: () =>
+          routerReading({
+            intent: 'after_quote',
+            proposedStage: 'quoted',
+            scopeAmendment: null,
+            asks: [{ intent: 'after_quote', words: text }],
+          }),
+      }),
+      reviewScopeChange: async () => {
+        reviews++;
+      },
+    }).handleTurn(file, turn);
+    expect(reviews).toBe(0);
+    expect(file.scopeReviewTurnId).toBeUndefined();
+    expect(file.job.quoteRef).toBe('quote-history');
+  },
+);
