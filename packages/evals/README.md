@@ -230,10 +230,10 @@ it, twelve turns at most; the words come from an injected writer, so no model is
 simulated result never gates (EVALS.md section 1, principle 7). The scripted writer speaks goal
 changes on their scheduled turn and includes every revealed fact in every persona style
 (`src/simulate.test.ts`). `src/decision-log.ts` holds the
-`agent.decided` field list as a schema (the event type itself is WP0's; no competing type is defined
-here; the rationale comes from the erasable `decision_rationales` row the event names, joined by the
-desk's `readDecisionLog`, and is null once erased), the review verdict as a pure function, and the autonomy ladder's metrics and promotion rule
-over a list of decisions.
+joined reader output as a schema (see the [desk guide](../desk/README.md) for the storage and reader
+contract). Optional `eventId` supports review references; contact-detail checks apply to arguments
+only, because the rationale is erasable. It also holds the review verdict as a pure function and the
+autonomy ladder's metrics and promotion rule over a list of decisions.
 
 ## The spend cap and the run lock
 

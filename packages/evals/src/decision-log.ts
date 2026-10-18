@@ -8,7 +8,7 @@
  * erased.
  *
  * The event type itself is WP0's (`EVENT_REGISTRY` in packages/contracts); this file does not
- * define a competing one. It holds the field list as a schema the event's payload must satisfy,
+ * define a competing one. It holds the joined reader output as a schema,
  * the review capture as a pure function (the ops console's write is WP9's), and the autonomy
  * ladder's metrics as a pure query over a list of decisions: agreement rate, approval time, edit
  * rate, per segment, and whether promotion holds (unedited-send 90% over 100 consecutive reviewed

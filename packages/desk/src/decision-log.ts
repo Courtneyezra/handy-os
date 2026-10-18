@@ -11,8 +11,8 @@
  * erasure empties it (@handy-os/compliance). `readDecisionLog` joins the two back together.
  *
  * The vocabulary (`AGENT_TOOLS`, `AGENT_NAMES`, `AUTONOMY_LEVELS`, `DECISION_VERDICTS`) and the
- * shapes that keep words out of the log are in @handy-os/contracts; `appendEvent` refuses what does
- * not fit.
+ * shapes that keep words out of event payloads are in @handy-os/contracts; `appendEvent` refuses
+ * what does not fit.
  */
 import { randomUUID } from 'node:crypto';
 import type {
