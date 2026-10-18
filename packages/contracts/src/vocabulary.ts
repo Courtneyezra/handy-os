@@ -129,8 +129,8 @@ export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;
 export type DocumentDurability = (typeof DOCUMENT_DURABILITIES)[number];
 
 /**
- * How long a record is kept. PROVISIONAL: the periods behind each class are set with the record of
- * processing, which is a later change; the column exists now so no document or turn lands without one.
+ * How long a record is kept. The periods behind each class are configuration in @handy-os/compliance
+ * (`retention-policy.ts`), with conservative defaults until the record of processing fixes them.
  */
 export const RETENTION_CLASSES = [
   'financial_record',
@@ -140,6 +140,23 @@ export const RETENTION_CLASSES = [
   'transient',
 ] as const;
 export type RetentionClass = (typeof RETENTION_CLASSES)[number];
+
+/**
+ * Why a row's personal content was removed. `erasure`: the person asked (a verified erasure request).
+ * `retention`: its retention period ran out. Either way the row stays, so nothing that points at it
+ * breaks, and the event record is untouched.
+ */
+export const REDACTION_REASONS = ['erasure', 'retention'] as const;
+export type RedactionReason = (typeof REDACTION_REASONS)[number];
+
+/**
+ * How the person asking for erasure was shown to be the person whose data it is. A code, never the
+ * evidence itself. `same_number`: the request came from the number on record; `call_back`: Ben rang
+ * the number on record and they confirmed; `written`: a signed or emailed request matched to the
+ * address on record.
+ */
+export const ERASURE_VERIFICATIONS = ['same_number', 'call_back', 'written'] as const;
+export type ErasureVerification = (typeof ERASURE_VERIFICATIONS)[number];
 
 /** The automatic desk, the assigned handyman, or Ben's explicit takeover. */
 export const CONVERSATION_CONTROLS = ['desk', 'handyman', 'human'] as const;
@@ -182,6 +199,8 @@ export const SEND_REFUSALS = [
   'switched_off',
   'person_in_control',
   'opted_out',
+  /** Marketing to a person who has not given marketing consent, while the business requires it. */
+  'no_marketing_consent',
   'window_shut',
   'no_address',
   'no_sender_identity',

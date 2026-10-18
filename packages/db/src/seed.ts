@@ -538,6 +538,42 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       .where(and(eq(s.exceptions.businessId, businessId), eq(s.exceptions.id, exceptionId)));
     await record('exception.resolved', exceptionId, { resolution: 'checked' }, { jobId });
 
+    // An erasure carried out for someone who wrote once and asked to be forgotten. Their party row
+    // stays (nothing is deleted) with the name gone; the request is the record that it was done.
+    const erasedPartyId = randomUUID();
+    await tx.insert(s.parties).values({
+      id: erasedPartyId,
+      businessId,
+      kind: 'person',
+      displayName: 'Erased person',
+      createdFrom: 'whatsapp',
+      erasedAt: new Date('2026-10-06T09:00:00Z'),
+    });
+    await record('party.created', erasedPartyId, { kind: 'person', createdFrom: 'whatsapp' });
+    const erasureRequestId = randomUUID();
+    await tx.insert(s.erasureRequests).values({
+      id: erasureRequestId,
+      businessId,
+      partyId: erasedPartyId,
+      requestedBy: SEED,
+      verifiedBy: 'same_number',
+      requestedAt: new Date('2026-10-06T09:00:00Z'),
+      completedAt: new Date('2026-10-06T09:00:00Z'),
+      summary: { redacted: { parties: 1 }, kept: {} },
+    });
+    await record(
+      'erasure.requested',
+      erasureRequestId,
+      { partyId: erasedPartyId, verifiedBy: 'same_number' },
+      { partyId: erasedPartyId },
+    );
+    await record(
+      'erasure.completed',
+      erasureRequestId,
+      { redacted: { parties: 1 }, kept: {} },
+      { partyId: erasedPartyId },
+    );
+
     const templateSettingId = randomUUID();
     await tx.insert(s.settings).values({
       id: templateSettingId,

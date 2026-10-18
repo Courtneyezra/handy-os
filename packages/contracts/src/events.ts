@@ -9,6 +9,7 @@ import {
   CONSENT_SCOPES,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  ERASURE_VERIFICATIONS,
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
   ENVELOPE_CHECKS,
@@ -27,6 +28,7 @@ import {
   PARTY_KINDS,
   PARTY_SOURCES,
   QUOTE_REISSUE_KINDS,
+  REDACTION_REASONS,
   SEND_REFUSALS,
   SENDER_CHANNELS,
   SKU_KINDS,
@@ -112,6 +114,7 @@ export const DOMAIN_TABLES = [
   'job_completions',
   'extra_work',
   'estimate_adjustments',
+  'erasure_requests',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -141,6 +144,8 @@ const id = z.uuid();
 const day = z.iso.date();
 const pence = z.number().int().min(0);
 const versionNo = z.number().int().min(1);
+/** Why a row's personal content was removed, and the erasure request behind it when there was one. */
+const redaction = z.strictObject({ reason: z.enum(REDACTION_REASONS), requestId: id.optional() });
 
 export const EVENT_REGISTRY = {
   'business.created': {
@@ -895,6 +900,34 @@ export const EVENT_REGISTRY = {
       source: z.enum(TRAVEL_TIME_SOURCES),
     }),
   },
+  /**
+   * Erasure and retention (@handy-os/compliance). A row's personal content was removed in place: the
+   * row stays so nothing that points at it breaks, the stored file is deleted, and these events say
+   * that it happened and why. Ids and state only.
+   */
+  'erasure.requested': {
+    subject: 'erasure_requests',
+    version: 1,
+    payload: z.strictObject({ partyId: id, verifiedBy: z.enum(ERASURE_VERIFICATIONS) }),
+  },
+  'erasure.completed': {
+    subject: 'erasure_requests',
+    version: 1,
+    payload: z.strictObject({
+      /** How many rows of each kind were redacted, and how many kept for a legal obligation. */
+      redacted: z.record(z.string().regex(/^[a-z_]+$/), z.number().int().min(0)),
+      kept: z.record(z.string().regex(/^[a-z_]+$/), z.number().int().min(0)),
+    }),
+  },
+  'party.erased': { subject: 'parties', version: 1, payload: redaction },
+  'party.identifier_erased': { subject: 'party_identifiers', version: 1, payload: redaction },
+  'property.redacted': { subject: 'properties', version: 1, payload: redaction },
+  'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
+  'casefile.redacted': { subject: 'case_files', version: 1, payload: redaction },
+  'document.erased': { subject: 'documents', version: 1, payload: redaction },
+  'bridge.redacted': { subject: 'bridge_calls', version: 1, payload: redaction },
+  /** The note Ben wrote closing a card about the person was removed under erasure. */
+  'exception.redacted': { subject: 'exceptions', version: 1, payload: redaction },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_REGISTRY;
