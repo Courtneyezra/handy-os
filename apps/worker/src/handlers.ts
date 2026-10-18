@@ -20,6 +20,7 @@ import {
   type InvoicePdfDelivery,
   type DocumentStore,
   type PaymentProvider,
+  type PayoutProvider,
 } from '@handy-os/money';
 import {
   revalidateCustomerCompletion,
@@ -32,6 +33,7 @@ import {
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
+import { weeklyPayoutRun } from './payout-run';
 import type { DeadHandlers, QueueHandlers } from './queue';
 
 export interface HandlerDependencies {
@@ -46,6 +48,8 @@ export interface HandlerDependencies {
   providers?: Providers | null;
   /** The payment provider whose payments a closed checkout withdraws. The fake, until a live one is built. */
   payments: PaymentProvider;
+  /** The bank the weekly run pays handymen through. Null when none is configured: the run then does nothing. */
+  payouts?: PayoutProvider | null;
   /** Channel providers for the balance invoice and its reminders. Absent, a reminder is tried again. */
   comms?: GateDeps;
   invoicePdf?: InvoicePdfDelivery;
@@ -61,6 +65,7 @@ export function queueHandlers({
   notifier,
   providers,
   payments,
+  payouts = null,
   comms,
   offerChain,
   bridge,
@@ -140,6 +145,8 @@ export function queueHandlers({
         },
       );
     },
+    'payout.weekly_run': (work, now) =>
+      weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
     'invoice.remind': async (work, now) => {
       if (!comms) throw new Error('invoice.remind has no channel providers');
       return runInvoiceReminder(

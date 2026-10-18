@@ -1,8 +1,10 @@
 /**
  * The production worker: the same boot check as the API, the queue, one business's desk, and its
  * hourly retention pass, which removes nothing until the business switches retention on.
- * Stripe collects cards and refunds; contractor payouts remain unavailable. The model gateway stays off unless the environment
- * sets `COMMS_MODEL_GATEWAY=1`, which this process does not.
+ * Stripe collects cards and refunds. The weekly payout run goes through the bank named by
+ * `BANK_PAYOUT_PROVIDER`; with none named it runs and pays nothing, and Ben records transfers by
+ * hand. The model gateway stays off unless the environment sets `COMMS_MODEL_GATEWAY=1`, which
+ * this process does not.
  */
 import { createMediaDescriber } from '@handy-os/agents';
 import {
@@ -23,6 +25,7 @@ import { loadProductionConfig, reportFailure, type ProductionConfig } from '@han
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
 import {
+  bankPayoutProviderFromEnv,
   createStripePaymentProvider,
   createUnavailablePaymentProvider,
   s3ObjectStore,
@@ -33,14 +36,21 @@ import { startHealthServer } from './health';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
+import { scheduleWeeklyPayoutRun } from './payout-run';
 import { postcodeLocations } from './postcode-locations';
 import { workDeskQueue } from './desk-worker';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
-export function workerComposition(db: Database, config: ProductionConfig, fetchImpl?: typeof fetch) {
+export function workerComposition(
+  db: Database,
+  config: ProductionConfig,
+  fetchImpl?: typeof fetch,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const fetched = fetchImpl ? { fetch: fetchImpl } : {};
+  const payouts = bankPayoutProviderFromEnv(env);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -119,6 +129,7 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
       notifier: createHandymanNotifier(db, providers),
       providers,
       payments,
+      payouts,
       comms: { providers },
       invoicePdf: { documents, publicBaseUrl: config.publicBaseUrl },
       completionEvidence: objects,
@@ -131,7 +142,12 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const config = loadProductionConfig(env);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
-  const { providers, bridge, media, files, scoping, handlers } = workerComposition(handle.db, config);
+  const { providers, bridge, media, files, scoping, handlers } = workerComposition(
+    handle.db,
+    config,
+    undefined,
+    env,
+  );
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,
@@ -157,6 +173,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   });
   worker.start();
   started = true;
+  await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
   const desk = startDeskLoop((draining) =>
     workDeskQueue(
       handle.db,
