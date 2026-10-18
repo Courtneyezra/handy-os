@@ -1,5 +1,6 @@
 /**
- * The production worker: the same boot check as the API, the queue, and one business's desk.
+ * The production worker: the same boot check as the API, the queue, one business's desk, and its
+ * hourly retention pass, which removes nothing until the business switches retention on.
  * Stripe collects cards and refunds; contractor payouts remain unavailable. The model gateway stays off unless the environment
  * sets `COMMS_MODEL_GATEWAY=1`, which this process does not.
  */
@@ -17,6 +18,7 @@ import {
   stagingVoice,
   type BridgeDeps,
 } from '@handy-os/comms';
+import { sweepRetention } from '@handy-os/compliance';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
@@ -33,6 +35,8 @@ import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { postcodeLocations } from './postcode-locations';
 import { workDeskQueue } from './desk-worker';
+
+const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(db: Database, config: ProductionConfig, fetchImpl?: typeof fetch) {
@@ -87,6 +91,8 @@ export function workerComposition(db: Database, config: ProductionConfig, fetchI
     providers,
     bridge,
     media,
+    /** Where a retention pass deletes aged-out files from. */
+    files: objects,
     scoping: {
       describe: createMediaDescriber({
         read: (path) => objects.get(path),
@@ -125,7 +131,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const config = loadProductionConfig(env);
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
-  const { providers, bridge, media, scoping, handlers } = workerComposition(handle.db, config);
+  const { providers, bridge, media, files, scoping, handlers } = workerComposition(handle.db, config);
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,
@@ -171,10 +177,20 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       (error: unknown) => reportFailure({ about: 'desk queue' }, error),
     ),
   );
+  // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
+  const retention = startDeskLoop(
+    () =>
+      sweepRetention(handle.db, { businessId: config.businessId }, { files, now: new Date() }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'retention' }, error),
+      ),
+    RETENTION_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
+    const retentionStopped = retention.stop();
     server.close(() => {
-      void Promise.all([worker.stop(), deskStopped])
+      void Promise.all([worker.stop(), deskStopped, retentionStopped])
         .then(() => handle.close())
         .then(() => process.exit(0));
     });
