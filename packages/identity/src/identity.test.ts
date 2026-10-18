@@ -58,7 +58,12 @@ describe('roles and permissions as data', () => {
   });
 
   it('the operator sees and decides, but does not hand out roles or change settings', () => {
-    expect(granted('operator').sort()).toEqual(['approvals.decide', 'desk.reply', 'desk.view_all']);
+    expect(granted('operator').sort()).toEqual([
+      'approvals.decide',
+      'data.erase',
+      'desk.reply',
+      'desk.view_all',
+    ]);
   });
 
   it('a handyman has his own work and nothing of the office’s', () => {
