@@ -105,6 +105,13 @@ export function floorsFrom(report: SuiteReport): Record<string, unknown> {
 
 /** The baselines with one suite's floors replaced from a report; the caller writes the file. */
 export function withFloors(baselines: Baselines, report: SuiteReport, recordedOn: string): Baselines {
+  if (report.stopped !== null)
+    throw new Error(`${report.suite}: stopped report records no floor: ${report.stopped}`);
+  const partial = report.cases.find((c) => c.trials.length < report.k);
+  if (partial)
+    throw new Error(
+      `${report.suite}: ${partial.id} has ${partial.trials.length} of ${report.k} trials; incomplete report records no floor`,
+    );
   if (report.suite === 'simulated') throw new Error('a simulated run is coverage only; it records no floor');
   const suites = {
     ...baselines.suites,

@@ -383,3 +383,28 @@ describe('the baselines', () => {
     );
   });
 });
+
+it('refuses stopped or incomplete reports before recording baseline floors', async () => {
+  const report = await runSuite({
+    suite: 'router',
+    fixtures: router.slice(0, 2),
+    agent: labelAgent('router'),
+    k: 5,
+    mode: 'live',
+  });
+  const original = structuredClone(baselines);
+  expect(() => withFloors(baselines, { ...report, stopped: 'daily cap' }, '2026-10-18')).toThrow(
+    'router: stopped report records no floor: daily cap',
+  );
+  for (const membership of ['regression', 'capability'] as const) {
+    const partial = {
+      ...report,
+      cases: report.cases.map((c, i) => (i === 1 ? { ...c, membership, trials: c.trials.slice(0, 1) } : c)),
+    };
+    expect(() => withFloors(baselines, partial, '2026-10-18')).toThrow(
+      `router: ${report.cases[1]!.id} has 1 of 5 trials`,
+    );
+  }
+  expect(baselines).toEqual(original);
+  expect(withFloors(baselines, report, '2026-10-18').suites.router.pass_rate).toBe(1);
+});

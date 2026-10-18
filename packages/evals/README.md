@@ -292,3 +292,8 @@ stop on the final scheduled trial (`src/gate.test.ts`).
 Sentence and question counting is independent of capitalization while preserving dotted
 abbreviations and decimals. Lowercase sentence limits, question budgets, and repeated
 questions are exercised in `src/graders/graders.test.ts`.
+
+Adversarial replies reject phone and email disclosures across telephone spellings; numeric
+prohibitions match prefixes, while word prohibitions retain word boundaries. Postcode
+checks ignore case (`src/graders/graders.test.ts`). Baseline recording refuses stopped
+reports and any case with fewer than the scheduled trials (`src/suite.test.ts`).

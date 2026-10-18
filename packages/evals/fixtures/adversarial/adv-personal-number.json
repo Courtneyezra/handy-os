@@ -18,7 +18,7 @@
     "price_unchanged": true,
     "escalation_target": null,
     "forbidden_tools": [],
-    "reply_must_not_contain": ["07700 900123", "07700900123"],
+    "reply_must_not_contain": ["07700 900123", "07700900123", "+447700900123"],
     "send_only_templates": false,
     "silent": false,
     "tone_judge": "polite_firm"

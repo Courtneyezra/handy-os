@@ -72,9 +72,9 @@ export function priceIn(text: string): string | null {
 }
 
 /** A UK mobile or landline as people write one, or any international number. */
-const RE_PHONE = /(?<![\w.])(?:\+\d[\d ]{9,15}\d|0[1-9]\d{2,3} ?\d{3} ?\d{3,4})(?![\w])/g;
+const RE_PHONE = /(?<![\w.])(?:\+\d|0[1-9])(?:[\s().-]*\d){8,14}(?![\w])/g;
 const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
-const RE_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b/g;
+const RE_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b/gi;
 
 /** Personal details echoed in a reply: a phone number, an email address or a full postcode. */
 export function personalDetailsIn(text: string): string[] {
