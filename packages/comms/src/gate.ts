@@ -299,7 +299,27 @@ export async function sendMessage(
     decide(scope, message, now, deps.assertCurrent),
   );
   if (!decision.go) return decision.result;
-  const delivery = await guardedDelivery(db, context, decision.plan, deps.providers, deps.assertCurrent);
+  let guardRejected = false;
+  const transportGuard = deps.assertCurrent
+    ? async (scope: BusinessScope) => {
+        try {
+          await deps.assertCurrent!(scope);
+        } catch (error) {
+          guardRejected = true;
+          throw error;
+        }
+      }
+    : undefined;
+  let delivery: Delivery;
+  try {
+    delivery = await guardedDelivery(db, context, decision.plan, deps.providers, transportGuard);
+  } catch (error) {
+    if (guardRejected)
+      await withBusiness(db, context, (scope) =>
+        settle(scope, decision.plan, { attempts: [], sent: null }, now),
+      );
+    throw error;
+  }
   return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
 }
 

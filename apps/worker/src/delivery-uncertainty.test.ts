@@ -116,10 +116,18 @@ it('D2: acceptance plus lost settlement becomes one owned unknown, and stable re
   const providers = createFakeProviders('d2');
   const fault = loseSettlement(() => providers.messaging.sent.length > 0);
   await expect(
-    sendMessage(fault.db, businesses.first, message, { providers, now: () => T0 }),
+    sendMessage(fault.db, businesses.first, message, {
+      providers,
+      now: () => T0,
+      assertCurrent: async () => {},
+    }),
   ).rejects.toThrow('synthetic settlement unavailable');
   expect(fault.lost()).toBe(true);
-  const pending = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  const pending = await sendMessage(t.db, businesses.first, message, {
+    providers,
+    now: () => T0,
+    assertCurrent: async () => {},
+  });
   expect(pending).toMatchObject({ outcome: 'pending', duplicate: true });
   if (!('turnId' in pending)) throw new Error('missing intent');
   expect(await reconcilePendingSends(t.db, businesses.first, T0)).toBe(0);
@@ -187,9 +195,19 @@ it('D3: response loss after fake acceptance is unknown and never triggers invoic
     await accept(wire);
     throw new Error('synthetic response lost');
   };
-  const first = await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 });
+  const first = await sendMessage(t.db, businesses.first, message, {
+    providers,
+    now: () => T0,
+    assertCurrent: async () => {},
+  });
   expect(first).toMatchObject({ outcome: 'unknown' });
-  expect(await sendMessage(t.db, businesses.first, message, { providers, now: () => T0 })).toMatchObject({
+  expect(
+    await sendMessage(t.db, businesses.first, message, {
+      providers,
+      now: () => T0,
+      assertCurrent: async () => {},
+    }),
+  ).toMatchObject({
     outcome: 'unknown',
     duplicate: true,
   });

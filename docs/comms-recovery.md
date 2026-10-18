@@ -162,17 +162,18 @@ Acknowledged informational turns cease blocking; material amendments still need
 scope reconciliation or explicit owner review. Historical version reads remain
 available. A missing version event cannot certify freshness.
 
-| Boundary                                                   | Executable synthetic proof                                                                                             |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                       |
-| Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                             |
-| Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                               |
-| Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                          |
-| Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives |
-| Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                  |
-| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, input/scope/owner changes and healthy/duplicate controls             |
-| Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call            |
-| Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                              |
+| Boundary                                                   | Executable synthetic proof                                                                                                                                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Approval/edit, held decision, reissue                      | `desk-currentness.test.ts`: pending inbound matrix, unchanged inclusion controls                                                                                                                                   |
+| Initial quote link, approval notice, draft offer handoff   | `desk-currentness.test.ts`: pending inbound matrix with captured transport                                                                                                                                         |
+| Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                           |
+| Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                      |
+| Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                             |
+| Identity, picker and emergency returns                     | `currentness.test.ts`: existing mixed amendment early-return controls                                                                                                                                              |
+| Delayed fallback authorization and transport               | `fallback-currentness.test.ts`: signed callbacks, input/scope/owner changes and healthy/duplicate controls                                                                                                         |
+| Message preparation-to-transport                           | `claim-fencing.test.ts`: real queued correction/claim loss, zero transport, failed receipt and no aged unknown recovery; `delivery-uncertainty.test.ts`: guarded accepted/unknown and post-ack settlement controls |
+| Assigned call and Ben preparation-to-transport             | `call-currentness.test.ts`: zero attempted calls, terminal bridge, truthful retry and subsequent fresh call                                                                                                        |
+| Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                          |
 
 Definitely unattempted obsolete calls transition through the existing failed
 bridge state before the obsolete-work error escapes. An attempted call is not
@@ -193,3 +194,19 @@ The corrected focused run passed 30 cases across six files with two workers
 (162 unrelated cases skipped): Desk currentness, API routes, signed fallback,
 agent currentness, call currentness and worker call-first. This does not replace
 full-suite/static validation or the separate combined journey acceptance.
+
+A transport currentness guard rejection settles the already prepared message
+through the gate's existing failed transition before propagating the original
+obsolete-work error. This branch records zero provider attempts and keeps the
+captured words and business key. It does not surround provider entry or final
+settlement: attempted uncertainty and accepted-but-unsettled sends retain their
+existing receipts and recovery. Prior receipts still return before currentness
+checks. There is no migration or configuration addition; rollback must retain
+this settlement boundary until prepared work drains.
+
+R10 focused verification passed 12 cases across claim fencing, delivery
+uncertainty and signed fallback tests with two workers (42 unrelated cases
+skipped). Both preparation races captured zero transport and retained failed
+receipts after reconciliation; accepted/unknown, post-ack settlement and callback
+ordering controls passed. This is focused evidence, not full or combined journey
+acceptance.
