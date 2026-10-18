@@ -2,6 +2,7 @@
  * The desk's result for one turn, and the shape the gateway calls. Kept apart from desk.ts so the
  * gateway and its tests do not import the models.
  */
+import type { RouterEscalation } from '@handy-os/contracts';
 import type { CaseFile, Turn, ModelCallRecord, RenderedBubble, HeldItem } from './case-file';
 import type { HoldException } from './route-types';
 import type { QuoteChaseState, ReissueKind, ToolCallRecord } from './record-types';
@@ -96,6 +97,14 @@ export interface TurnOptions {
    * and otherwise sends nothing so the turn stays his.
    */
   pickerOnly?: boolean;
+  /**
+   * Why the case router sent this message to Ben's queue before any reply beyond an acknowledgement
+   * (PRD.md requirement 2; @handy-os/agents `routeCase`). The desk's own deterministic answer to such
+   * a message stands: Ben's fixed line for a complaint, a refund, a trust doubt or regulated work, and
+   * the emergency path's safety advice and call. Anything else gets the acknowledgement alone and is
+   * held for Ben.
+   */
+  escalation?: readonly RouterEscalation[];
 }
 
 export interface DeskLike {

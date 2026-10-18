@@ -46,6 +46,14 @@ export interface BeatObservation {
   readable?: PersonalRecord[];
   /** Every event recorded before the beat is still there, unchanged, when the door looks. */
   eventRecordIntact?: boolean;
+  /** A case was opened for the customer on this beat, when the door looks. */
+  caseOpened?: boolean;
+  /** The beat's message went on the case they had open before it, when the door looks. */
+  sameCase?: boolean;
+  /** The customer's open cases after the beat, when the door looks. */
+  openCases?: number;
+  /** A decision about where the beat's message belongs is on the record with its confidence, when the door looks. */
+  decisionRecorded?: boolean;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -300,6 +308,24 @@ export function scoreCheckpoint(
   )
     fail(checkpoint.eventRecordIntact ? 'the event record changed' : 'the event record did not change');
 
+  if (checkpoint.caseOpened !== undefined && observed.caseOpened !== checkpoint.caseOpened)
+    fail(checkpoint.caseOpened ? 'no case was opened for them' : 'a new case was opened for them');
+  if (checkpoint.sameCase !== undefined && observed.sameCase !== checkpoint.sameCase)
+    fail(
+      checkpoint.sameCase
+        ? 'the message did not go on the case they had open'
+        : 'the message went on the case they had open',
+    );
+  if (checkpoint.openCases !== undefined && observed.openCases !== checkpoint.openCases)
+    fail(
+      `they have ${observed.openCases ?? 'an unknown number of'} open cases, wanted ${checkpoint.openCases}`,
+    );
+  if (checkpoint.decisionRecorded !== undefined && observed.decisionRecorded !== checkpoint.decisionRecorded)
+    fail(
+      checkpoint.decisionRecorded
+        ? 'where the message belongs is not on the record with its confidence'
+        : 'a decision about the message is on the record',
+    );
   if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
     fail('the accepted job has no invoice');
   if (checkpoint.offerPackReady !== undefined && observed.offerPackReady !== checkpoint.offerPackReady)

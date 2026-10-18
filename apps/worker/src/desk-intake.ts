@@ -83,6 +83,18 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { routeCase, type OpenCase } from '@handy-os/agents';
+import type { HoldingReply } from '@handy-os/comms';
+import type { RouterEscalation } from '@handy-os/contracts';
+import {
+  caseRouterInput,
+  holdNotConversational,
+  lowConfidenceFloor,
+  openCasesBefore,
+  prefilterTurn,
+  recordRouting,
+  type CaseRouterDeps,
+} from './case-routing';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
 const { documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
@@ -106,7 +118,11 @@ export type IntakeSkip =
   /** A call is on the record so the desk knows they rang; answering it is the call bridge's. */
   | 'call'
   /** The desk has already handled this turn: in a burst with another, or on an earlier pass. */
-  | 'already_handled';
+  | 'already_handled'
+  /** A known supplier's number or a system SMS: the router's pre-filter stopped it (./case-routing.ts). */
+  | 'prefiltered'
+  /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
+  | 'not_conversational';
 
 export type IntakeOutcome =
   /** The desk read the turn. `result.decision` says what it did: a reply, a hold, or nothing. */
@@ -140,6 +156,18 @@ export interface IntakeDeps {
   /** The quiet window. By default the signed eight seconds (ruling 91). */
   quietMs?: number;
   media?: CustomerMediaDeps;
+  /**
+   * The case router (WP1, ./case-routing.ts): each burst the desk takes is read and the decision
+   * recorded first, and an escalation reaches the desk as `TurnOptions.escalation`. Unset, the desk
+   * reads every burst unrouted.
+   */
+  caseRouter?: CaseRouterDeps;
+  /**
+   * SMS and email are not conversational (PRD.md requirement 4; WP1): with this handed in, a
+   * customer's SMS or email the desk would read goes on Ben's queue instead, and this sends the one
+   * holding reply. Unset, the desk answers them.
+   */
+  holdingReply?: (reply: HoldingReply) => Promise<void>;
 }
 
 type TurnRow = typeof turns.$inferSelect;
@@ -154,7 +182,16 @@ type HandymanRoute = { to: string; pickerFirst: boolean };
 
 type Prepared =
   | { go: false; outcome: IntakeOutcome }
-  | { go: true; held: StoredCaseFile; turnIds: string[]; holder: string; route: HandymanRoute | null };
+  | {
+      go: true;
+      held: StoredCaseFile;
+      turnIds: string[];
+      holder: string;
+      route: HandymanRoute | null;
+      /** Who wrote, and the cases they had open before this burst: what the case router reads. */
+      role: Role;
+      openCases: OpenCase[];
+    };
 
 /** A pass that failed after it took a burst: `cause` is what failed, `holder` the burst it held. */
 export class BurstFailedError extends Error {
@@ -180,6 +217,12 @@ export async function handleInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
+  // The router's pre-filter: a known supplier's number or a system SMS reaches nothing (PRD.md requirement 3).
+  const stopped = await withBusiness(db, context, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
+    return prefilterTurn(scope, turnId);
+  });
+  if (stopped) return { outcome: 'skipped', reason: 'prefiltered' };
   await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
     await resetEndedContact(scope, turnId, now());
@@ -218,6 +261,17 @@ export async function handleInboundTurn(
     return routeOrHold(scope, turnId, now(), quietMs);
   });
   if (routed) return routed;
+  if (deps.holdingReply) {
+    // SMS and email are not conversational (PRD.md requirement 4): Ben's card first, then the one holding reply.
+    const holding = await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
+      return holdNotConversational(scope, turnId, (partyId) => roleOf(scope, partyId), now());
+    });
+    if (holding) {
+      await deps.holdingReply(holding);
+      return { outcome: 'skipped', reason: 'not_conversational' };
+    }
+  }
   const prepared = await withBusiness(db, context, async (scope) => {
     await deps.claim?.assertCurrent(scope);
     return prepare(scope, turnId, now(), quietMs, deps.media);
@@ -240,9 +294,32 @@ export async function handleInboundTurn(
         deps.claim && deps.deskForClaim
           ? deps.deskForClaim(deps.claim, { held, turnIds, holder })
           : deps.desk;
-      read = await desk.handleTurn(file, customerTurnOf(burst), {
+      const customerTurn = customerTurnOf(burst);
+      // The case router reads the burst before the desk does, and its decision is on the record first (WP1).
+      let escalation: RouterEscalation[] = [];
+      if (deps.caseRouter && !route) {
+        const floor = await withBusiness(db, context, (scope) => lowConfidenceFloor(scope));
+        const routed = await routeCase(
+          caseRouterInput(customerTurn, prepared.role, prepared.openCases, now()),
+          deps.caseRouter.client,
+          { lowConfidence: floor },
+        );
+        await withBusiness(db, context, async (scope) => {
+          await deps.claim?.assertCurrent(scope);
+          await recordRouting(scope, {
+            caseFileId: file.id,
+            jobId: held.jobId,
+            turnId: turnIds[turnIds.length - 1]!,
+            route: routed,
+            at: now(),
+          });
+        });
+        escalation = routed.escalations;
+      }
+      read = await desk.handleTurn(file, customerTurn, {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
+        ...(escalation.length ? { escalation } : {}),
       });
     }
     if (route && read?.decision !== 'send') {
@@ -434,6 +511,8 @@ async function prepare(
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
+  // What the person had open before this burst lands: what the case router attaches it against.
+  const openCases = openCasesBefore(standing, live);
   const handed = standing?.file.waits?.find((w) => w.partyId === from.partyId);
   // Another pass has the person's burst: this turn comes back once that pass is done, or its lease has run out.
   const leaseEnds = handed?.handedAt ? Date.parse(handed.handedAt) + DESK_PASS_LEASE_MS : 0;
@@ -460,7 +539,7 @@ async function prepare(
     await syncControl(scope, standing.file, from.partyId, row.conversationId, now);
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, handed.turnIds);
-    return { go: true, held, turnIds: handed.turnIds, holder, route };
+    return { go: true, held, turnIds: handed.turnIds, holder, route, role, openCases };
   }
 
   const done = (t: Turn | undefined) => !!t && (!!t.handledBy || coveredByReply(standing!.file, t));
@@ -540,7 +619,7 @@ async function prepare(
         await attributeTurnToJob(scope, { turnId: turn.id, jobId: standing.jobId, by: DESK_INTAKE });
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, wait.turnIds);
-    return { go: true, held, turnIds: wait.turnIds, holder, route };
+    return { go: true, held, turnIds: wait.turnIds, holder, route, role, openCases };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
   const repeatJobId = repeatJobIdOf(first);
@@ -566,7 +645,7 @@ async function prepare(
     by: DESK_INTAKE,
   });
   const route = dateJob ? { to: dateJob.contractorPartyId, pickerFirst: true } : null;
-  return { go: true, held, turnIds: wait.turnIds, holder, route };
+  return { go: true, held, turnIds: wait.turnIds, holder, route, role, openCases };
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {

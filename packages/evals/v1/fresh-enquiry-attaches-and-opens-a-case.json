@@ -1,0 +1,58 @@
+{
+  "id": "fresh-enquiry-attaches-and-opens-a-case",
+  "title": "A fresh enquiry opens a case, and the next message attaches to it",
+  "kind": "regression",
+  "note": "WORK-PACKAGES.md WP1 done-when; PRD.md section 6, requirement 1: every inbound message is attached to a contact by phone number and put on an open case or a new one, and where it belongs is recorded with its confidence. A first message from a number the business has never seen opens one case; the same person's next message attaches to that case and opens no other.",
+  "persona": {
+    "name": "Riley Example",
+    "about": "An invented homeowner, new to the business, whose kitchen cupboard door has come off its hinge.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "fresh-enquiry",
+      "title": "A first message from a new number opens a case, and the next one attaches to it",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, the hinge on my kitchen cupboard door has snapped and the door is hanging off. Can you quote to fix it?",
+          "checkpoints": [
+            {
+              "id": "case-opened",
+              "title": "A case is opened for them and they get a reply",
+              "replied": true,
+              "caseOpened": true,
+              "openCases": 1,
+              "noPrice": true
+            },
+            {
+              "id": "first-decision-recorded",
+              "title": "Where the first message belongs is on the record, with how sure that reading was",
+              "decisionRecorded": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "It's at NG9 2AB, and the hinge is the clip-on kind.",
+          "checkpoints": [
+            {
+              "id": "attached-to-open-case",
+              "title": "The follow-up goes on the case they already have, and no second case is opened",
+              "replied": true,
+              "sameCase": true,
+              "caseOpened": false,
+              "openCases": 1,
+              "noPrice": true
+            },
+            {
+              "id": "follow-up-decision-recorded",
+              "title": "Where the follow-up belongs is on the record too",
+              "decisionRecorded": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

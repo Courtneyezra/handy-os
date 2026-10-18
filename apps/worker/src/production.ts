@@ -210,6 +210,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         publicBaseUrl: config.webBaseUrl,
         bridge,
         draining,
+        caseRouter: true,
+        holdingReply: true,
         onError: (error, { turnId, attempts, gaveUp }) =>
           reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
       },

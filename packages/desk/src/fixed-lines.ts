@@ -66,7 +66,8 @@ export type FixedLineKind =
   | 'lead_time'
   | 'missed_call'
   | 'bridge_ben_missed'
-  | 'bridge_customer_missed';
+  | 'bridge_customer_missed'
+  | 'escalation_ack';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   voice_note_unavailable:
@@ -101,6 +102,10 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // (`BRIDGE_BEN_MISSED_LINE_ID`, `BRIDGE_CUSTOMER_MISSED_LINE_ID`).
   bridge_ben_missed: "Sorry, I'm on a job at the moment and couldn't pick up. When suits for a call back?",
   bridge_customer_missed: 'Sorry we missed you, when suits for a call? Or you can send photos here.',
+  // The one reply a message the case router sent to Ben first gets (PRD requirement 2; WP1): an
+  // acknowledgement and nothing beyond it. No timing word, no promise of a visit, and no promise to
+  // come back (the captain's ruling, 18 Sep 2026): Ben's card is what keeps it.
+  escalation_ack: "Thanks, I've got your message and I'm looking at it now.",
 };
 
 /** The five whose words are Ben's to review; a default for one of these sends in dry run only. The other kinds are Goal 1 wording and send live. */

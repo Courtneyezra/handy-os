@@ -123,6 +123,13 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
   },
+  /** SMS and email are not conversational channels in the first release (PRD.md requirement 4; WP1). */
+  'system.inbound_holding': {
+    what: 'the one holding reply to an SMS or an email, pointing to WhatsApp, while a person takes it',
+    actor: { is: 'system', name: 'inbound_holding' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
 } as const satisfies Record<string, SenderEntry>;
 
 export type SenderKey = keyof typeof SENDER_REGISTRY;

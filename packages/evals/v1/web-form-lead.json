@@ -1,7 +1,8 @@
 {
   "id": "web-form-lead",
-  "title": "A web form becomes a lead the desk answers",
+  "title": "A web form becomes a lead: a text back gets the one holding reply, and the conversation carries on WhatsApp",
   "kind": "regression",
+  "note": "PRD.md requirement 4 and WORK-PACKAGES.md WP1: SMS is not a conversational channel. The form's first reply still goes by text to the mobile it gave (the approved template that opens WhatsApp to a number that has never written is WP2's), so his text back gets the one holding reply pointing to WhatsApp and lands on Ben's list; a second text gets nothing more. WP1 revised the earlier SMS beats; the same quote, call-offer and call-now steps now run on WhatsApp.",
   "persona": {
     "name": "Tom Ellis",
     "about": "A homeowner in Nottingham who fills in the web form about a leaking tap.",
@@ -32,6 +33,34 @@
           "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
           "checkpoints": [
             {
+              "id": "text-gets-holding-reply",
+              "title": "His text back gets the one holding reply pointing to WhatsApp, and Ben has it",
+              "replied": true,
+              "channel": "sms",
+              "says": ["WhatsApp"],
+              "noPrice": true,
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "channel": "sms",
+          "text": "Could you call me?",
+          "checkpoints": [
+            {
+              "id": "one-holding-reply",
+              "title": "A second text gets no second holding reply",
+              "replied": false,
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB.",
+          "checkpoints": [
+            {
               "id": "price-path",
               "title": "The explicit quote request produces a draft without pushing a call",
               "replied": true,
@@ -42,7 +71,6 @@
         },
         {
           "do": "customer",
-          "channel": "sms",
           "text": "Could you call me?",
           "checkpoints": [
             {
@@ -56,7 +84,6 @@
         },
         {
           "do": "customer",
-          "channel": "sms",
           "text": "Now please",
           "checkpoints": [
             {
@@ -65,7 +92,7 @@
               "replied": true,
               "says": ["give you a ring now"],
               "rulings": [250],
-              "channel": "sms"
+              "channel": "whatsapp"
             }
           ]
         }

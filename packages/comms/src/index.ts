@@ -204,3 +204,4 @@ export {
   type Prefiltered,
   type PrefilterInput,
 } from './prefilter';
+export { holdingReplyKey, sendHoldingReply, type HoldingReply } from './inbound-holding';

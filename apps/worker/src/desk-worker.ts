@@ -8,6 +8,7 @@ import { Desk, modelLayer, type DeskDeps, type ModelLayer } from '@handy-os/agen
 import {
   reconcilePendingSends,
   detectOptOut,
+  sendHoldingReply,
   type Providers,
   type BridgeDeps,
   type CustomerMediaDeps,
@@ -44,6 +45,16 @@ export interface DeskWorkerDeps {
   media?: CustomerMediaDeps;
   onError?: QueueDeps['onError'];
   draining?: QueueDeps['draining'];
+  /**
+   * The case router (WP1; ./case-routing.ts) reads each burst before the desk, on the desk's model
+   * client, and records what it decided. The production worker switches it on.
+   */
+  caseRouter?: boolean;
+  /**
+   * SMS and email are not conversational (PRD.md requirement 4): a customer's goes on Ben's queue
+   * with the one holding reply. The production worker switches it on.
+   */
+  holdingReply?: boolean;
 }
 
 /** The desk of one business, sending through THE ONE GATE and reading an opt-out as the channel layer does. */
@@ -131,5 +142,13 @@ export async function workDeskQueue(
     media: deps.media,
     onError: deps.onError,
     draining: deps.draining,
+    ...(deps.caseRouter ? { caseRouter: { client } } : {}),
+    ...(deps.holdingReply
+      ? {
+          holdingReply: async (reply) => {
+            await sendHoldingReply(db, context, reply, { providers: deps.providers, now: deps.now });
+          },
+        }
+      : {}),
   });
 }

@@ -21,6 +21,8 @@ const PLAYED = [
   'ben-call-facts-to-scoping',
   'ben-call-missing-transcript',
   'fresh-enquiry-job-pack',
+  'fresh-enquiry-attaches-and-opens-a-case',
+  'urgent-enquiry-to-ben-first',
   'fresh-enquiry-unplaced-location',
   'cold-window-handyman-notice',
   'cold-window-handyman-notice-held-for-ben',
