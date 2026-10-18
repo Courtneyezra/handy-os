@@ -361,10 +361,13 @@ describe('the exceptions queue', () => {
     await within(card!).findByRole('list', { name: 'Her message' });
     expect(within(card!).queryByRole('button', { name: 'Put it on this job' })).toBeNull();
     Object.assign(answers, answer('deskExceptions', { items: [] }));
+    expect(within(card!).getByRole('button', { name: 'Done, I have answered her' })).toBeDisabled();
+    await userEvent.type(within(card!).getByLabelText('How you settled it'), 'Answered; no work remains.');
     await userEvent.click(within(card!).getByRole('button', { name: 'Done, I have answered her' }));
     expect(await screen.findByText('Nothing needs you')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')).toMatchObject({
       path: `/v1/desk/held-turns/${turnId}/done`,
+      body: { note: 'Answered; no work remains.' },
     });
   });
 

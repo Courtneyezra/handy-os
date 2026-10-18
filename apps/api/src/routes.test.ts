@@ -44,7 +44,15 @@ import {
   recordCustomerPayment,
   refundCustomer,
 } from '@handy-os/money';
-import { receiveMessage, linkConversationJob, beginInboundCall, onAssigneeStatus } from '@handy-os/comms';
+import {
+  receiveMessage,
+  linkConversationJob,
+  setConversationControl,
+  conversationOf,
+  attributeTurnToJob,
+  beginInboundCall,
+  onAssigneeStatus,
+} from '@handy-os/comms';
 import {
   setTestSetting,
   createFakeProviders,
@@ -1903,6 +1911,17 @@ describe('the handyman’s quote', () => {
         by: systemActor('test'),
       }),
     );
+    // Ben holds this job's correction; unrelated seeded live jobs must not claim it.
+    const previousControl = await withBusiness(t.db, seeded.first, async (scope) =>
+      (await conversationOf(scope, seeded.first.parties.customer))!.control,
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: seeded.first.conversationId,
+        control: 'human',
+        by: systemActor('test'),
+      }),
+    );
     const arrived = await receiveMessage(
       t.db,
       seeded.first,
@@ -1916,6 +1935,17 @@ describe('the handyman’s quote', () => {
       { now: () => NOW },
     );
     expect(arrived.outcome).toBe('recorded');
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      attributeTurnToJob(scope, { turnId: arrived.turnId, jobId, by: systemActor('test') }),
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: seeded.first.conversationId,
+        control: previousControl,
+        by: systemActor('test'),
+      }),
+    );
     const response = await ask(pathOf('handymanQuoteDecision', jobId), {
       as: 'handyman',
       method: 'POST',
@@ -2684,10 +2714,16 @@ describe('POST /v1/offers/:offerId/respond', () => {
           seeded.first.businessId,
           offered.jobId,
         ]);
-        const owners = await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
-          seeded.first.businessId,
-          seeded.first.conversationId,
-        ]);
+        const previousControl = await withBusiness(t.db, seeded.first, async (scope) =>
+          (await conversationOf(scope, seeded.first.parties.customer))!.control,
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          setConversationControl(scope, {
+            conversationId: seeded.first.conversationId,
+            control: 'human',
+            by: systemActor('test'),
+          }),
+        );
         const inbound = await receiveMessage(
           t.db,
           seeded.first,
@@ -2702,6 +2738,24 @@ describe('POST /v1/offers/:offerId/respond', () => {
         );
         expect(inbound.outcome).toBe('recorded');
         if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+        await withBusiness(t.db, seeded.first, (scope) =>
+          attributeTurnToJob(scope, {
+            turnId: inbound.turnId,
+            jobId: offered.jobId,
+            by: systemActor('test'),
+          }),
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          setConversationControl(scope, {
+            conversationId: seeded.first.conversationId,
+            control: previousControl,
+            by: systemActor('test'),
+          }),
+        );
+        const owners = await t.admin('select id,control from conversations where business_id=$1 and id=$2', [
+          seeded.first.businessId,
+          seeded.first.conversationId,
+        ]);
         if (state !== 'pending')
           await withBusiness(t.db, seeded.first, (scope) =>
             reviewQuoteScope(scope, {

@@ -9,6 +9,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import {
   receiveMessage,
   linkConversationJob,
+  setConversationControl,
+  conversationOf,
+  attributeTurnToJob,
   registerSenderIdentity,
   retireSenderIdentity,
 } from '@handy-os/comms';
@@ -780,6 +783,17 @@ describe('the payment provider’s webhook', () => {
       await withBusiness(t.db, seeded.first, (scope) =>
         linkConversationJob(scope, { conversationId: seeded.first.conversationId, jobId, by: TEST }),
       );
+      // Attribute Ben's pending withdrawal explicitly despite other live fixture jobs.
+      const previousControl = await withBusiness(t.db, seeded.first, async (scope) =>
+        (await conversationOf(scope, seeded.first.parties.customer))!.control,
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setConversationControl(scope, {
+          conversationId: seeded.first.conversationId,
+          control: 'human',
+          by: TEST,
+        }),
+      );
       const inbound = await receiveMessage(
         t.db,
         seeded.first,
@@ -793,6 +807,16 @@ describe('the payment provider’s webhook', () => {
         { now: () => minutesOn(1) },
       );
       if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        attributeTurnToJob(scope, { turnId: inbound.turnId, jobId, by: TEST }),
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setConversationControl(scope, {
+          conversationId: seeded.first.conversationId,
+          control: previousControl,
+          by: systemActor('test'),
+        }),
+      );
       if (reviewed)
         await withBusiness(t.db, seeded.first, (scope) =>
           reviewQuoteScope(scope, { jobId, turnId: inbound.turnId, by: TEST }),
