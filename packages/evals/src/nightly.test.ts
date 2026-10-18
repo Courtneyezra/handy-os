@@ -5,13 +5,14 @@ import { main } from './nightly';
 import { loadFixtures } from './fixtures';
 import { labelTrial } from './label-trial';
 import { bindAgents, DEFAULT_AGENT_MODULE } from './binding';
+import type * as Binding from './binding';
 import * as guarded from './guarded-run';
 import { readBaselines, withFloors } from './baselines';
 import type { SuiteReport } from './suite';
 import { readLedger } from './spend-guard';
 
 vi.mock('./binding', async (original) => ({
-  ...(await original<typeof import('./binding')>()),
+  ...(await original<typeof Binding>()),
   bindAgents: vi.fn(async () =>
     Object.fromEntries(
       ['router', 'scoping', 'gate', 'quote', 'n1', 'adversarial'].map((suite) => [
