@@ -106,12 +106,16 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   message's own words (`belts.ts`). A belt only ever raises the reading: `complaint` over another
   customer intent, the urgency to its own level. So recall on complaints and urgent jobs rests on
   code. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), including the
-  ordinary jobs a belt must not fire on (an "asap" gate, a past flood, "can't get in touch"). All
-  belts check each candidate occurrence within its proposition for denied, historical and hypothetical
-  conditions; the same outcome
-  table covers active legal claims, including an instructed solicitor acting against the business. The
-  binding test also plays a model that misses every complaint and urgency, and every regression case
-  labelled `complaint` or `urgency != none` still passes.
+  ordinary jobs a belt must not fire on (weather, the name Sue, insurance liability questions and
+  positive attendance). The same outcome table covers contextual legal threats, including an
+  instructed solicitor acting against the business, and accepted over-escalations. The binding test
+  also plays a model that misses every complaint and urgency, and every regression case labelled
+  `complaint` or `urgency != none` still passes.
+
+  **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
+  and a card on Ben's desk. Precision per intent is tracked by the live router eval
+  (`pnpm evals:gate --suite router --mode live`, and nightly).
+
 - **Attachment.** By contact, recency and content (`attach.ts`):
   - a handyman's, recruit's or supplier's message, or spam, has no case;
   - no open case opens one, and a new job from a known sender opens one;

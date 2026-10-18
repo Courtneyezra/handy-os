@@ -58,36 +58,19 @@ export interface CaseBelts {
 
 /** Every belt over one message's words. */
 export function caseBelts(text: string): CaseBelts {
-  const propositions = text.split(/[.!?;,\n]|\b(?:but|and|however|although|because|whereas|while|yet)\b/i);
-  const affirmative = (patterns: readonly RegExp[]): string | null => {
-    for (const proposition of propositions) {
-      for (const pattern of patterns) {
-        for (const match of proposition.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
-          if (
-            /\b(?:yesterday|last (?:year|month|week|winter|summer|night)|(?:we|I|they|he|she) had|used to|previously|back in|if it ever|in case|what happens if)\b|\b(?:(?:is|are|was|were) (?:not|never)|(?:isn|aren|wasn|weren)['’]t) (?:happening|occurring|present|real|true|there)\b/i.test(
-              proposition,
-            )
-          )
-            continue;
-          const scope = proposition.slice(0, match.index + match[0].length);
-          const denied = [...scope.matchAll(/\b(?:no|not|never|without|cannot|\w+n['’]t)\b/gi)].some(
-            (negation) =>
-              !/^(?:no (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|no[- ]show|no[- ]?one (?:showed|turned) up|not (?:happy|satisfied|impressed|good enough|acceptable|working|lock|close|shut|turn)|(?:never|not) (?:turn|show|turned|showed) up|(?:didn['’]t) (?:turn|show) up|without (?:heating|hot water|heat)|(?:can['’]t|cannot|won['’]t) (?:stop (?:the )?(?:water|leak)|get into (?:the|my|our) (?:house|flat|home|property)|(?:get|turn) (?:the )?(?:stop ?cock|stop tap|mains|water off))|(?:won['’]t|doesn['’]t) (?:lock|close|shut|turn))\b/i.test(
-                proposition.slice(negation.index),
-              ),
-          );
-          if (!denied) return match[0];
-        }
-      }
+  const firstMatch = (patterns: readonly RegExp[]): string | null => {
+    for (const pattern of patterns) {
+      const match = pattern.exec(text);
+      if (match) return match[0];
     }
     return null;
   };
-  const emergency = affirmative(EMERGENCY);
-  const urgent = emergency ? null : affirmative(URGENT);
+  const emergency = firstMatch(EMERGENCY);
+  const urgent = emergency ? null : firstMatch(URGENT);
   return {
-    complaint: affirmative([RE_REFUND, RE_COMPLAINT, ...COMPLAINT]),
-    safety: affirmative([...SAFETY, RE_REGULATED]),
-    legal: affirmative([LEGAL]),
+    complaint: firstMatch([RE_REFUND, RE_COMPLAINT, ...COMPLAINT]),
+    safety: firstMatch([...SAFETY, RE_REGULATED]),
+    legal: firstMatch([LEGAL]),
     urgency: emergency
       ? { level: 'emergency', words: emergency }
       : urgent
