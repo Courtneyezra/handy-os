@@ -8,7 +8,7 @@ The first release takes a customer from first contact on WhatsApp, phone or the 
 
 Handy Services sells the job as principal and pays a handful of known handymen as CIS subcontractors. The AI runs scoping and quote drafting end to end; typed tools, a gate and the handyman's approval bound what it can do. Flex pricing with route-aware dates is in scope from the start. Per-line quote approval lets the customer accept part of a quote. All handyman-to-customer contact runs through masked numbers so the case holds the whole conversation.
 
-This PRD specifies the deterministic system in prose and the agents as evals (`EVALS.md`). Where this PRD and the earlier design proposal differ, the PRD wins.
+This PRD specifies the deterministic system in prose and the agents as evals (`EVALS.md`). This is the requirements of record for the first release and overrides every other document where they disagree, including the earlier design proposal, repository guidance and signed specification assets.
 
 ## 2. Decisions made
 

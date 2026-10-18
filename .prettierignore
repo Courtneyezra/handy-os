@@ -11,5 +11,5 @@ docs/design-system/
 
 playwright-report/
 test-results/
-# The handover set is the requirements of record, kept byte-for-byte as supplied.
+# Preserve the supplied handover formatting.
 docs/handover/

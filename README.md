@@ -1,6 +1,9 @@
 # Handy OS V1 — product requirements for the front end
 
-This is the brief for designing the V1 screens. It says what each person does, what each screen is for,
+The current first-release brief is in [docs/handover/](docs/handover/README.md). Read the
+[PRD's Summary](docs/handover/PRD.md#1-summary) for document precedence.
+
+This is the earlier brief for designing the V1 screens. It says what each person does, what each screen is for,
 and which choices are already made. The annotated prototypes, with those choices applied, are
 [docs/design/v1-screens.html](docs/design/v1-screens.html). Screen numbers below (S1, S4, S10) are anchors
 in that file. Journey steps (H1, M3, B2, F1) are the maps at the top of the same file.
@@ -16,8 +19,8 @@ Read with:
 The people, addresses, phone numbers and prices on the prototype board are invented. The photos are the
 free-licence fixtures in `packages/evals/journeys/media/`. Keep using invented people.
 
-What the web app has built today is in `apps/web/README.md`. This document is the target those views
-grow into.
+What the web app has built today is in `apps/web/README.md`. Use the handover brief above for the
+current target of those views.
 
 ## 1. Product summary and V1 scope
 
