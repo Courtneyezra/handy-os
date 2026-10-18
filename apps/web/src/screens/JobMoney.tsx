@@ -44,6 +44,7 @@ export const BLOCKER_WORDS: Record<string, string> = {
   lead_missing: 'No lead handyman',
   tax_profile_missing: 'Tax paperwork missing',
   agreement_missing: 'Agreement missing',
+  cis_verification_missing: 'Not yet verified with HMRC',
   receipt_not_checked: 'Receipt waiting for Ben to check',
 };
 

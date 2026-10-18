@@ -48,7 +48,7 @@ describe('a handyman', () => {
       within(bar)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Work', 'Today', 'Messages']);
+    ).toEqual(['Work', 'Today', 'Messages', 'Statements']);
     expect(within(bar).getByRole('link', { name: 'Work' })).toHaveAttribute('aria-current', 'page');
     expect(within(bar).getByRole('link', { name: 'Messages' })).toHaveAttribute('href', '/messages');
     expect(screen.queryByRole('link', { name: /Picks|Profile/ })).not.toBeInTheDocument();

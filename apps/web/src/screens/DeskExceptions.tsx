@@ -46,6 +46,7 @@ const KINDS: Record<ExceptionKind, { label: string; edge: ExceptionCardProps['ki
   message_unsent: { label: 'Message not sent', edge: 'quality' },
   call_to_reconcile: { label: 'Call to reconcile', edge: 'quality' },
   below_paid: { label: 'Below what was paid', edge: 'unassigned' },
+  payout_failed: { label: 'Payment not made', edge: 'unassigned' },
   held: { label: 'Held', edge: 'complaint' },
 };
 
@@ -188,6 +189,23 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         happened: <p>A call is waiting to be reconciled.</p>,
         stopped: `It has waited since ${timeLabel(item.since, now)}.`,
         options: ['Reconcile the call'],
+      };
+    case 'payout_failed':
+      return {
+        happened: (
+          <p>
+            {item.failure === 'unreconciled'
+              ? `The bank sent ${poundsLabel(item.sentPence ?? 0)} to ${item.handymanName} and the ledger holds ${poundsLabel(item.postedPence ?? 0)}.`
+              : item.failure === 'outcome_unknown'
+                ? `The bank gave no answer about ${item.handymanName}'s payment of ${poundsLabel(item.owedPence)}.`
+                : `The bank refused ${item.handymanName}'s payment of ${poundsLabel(item.owedPence)} (${wordsOf(item.failure).toLowerCase()}).`}
+          </p>
+        ),
+        stopped: `He is still owed it. ${item.attempts} ${item.attempts === 1 ? 'run has' : 'runs have'} tried.`,
+        options:
+          item.failure === 'unreconciled'
+            ? ['Check the bank and the ledger, then resolve']
+            : ['Fix the bank account or balance; the next run tries again', 'Record a bank transfer by hand'],
       };
     case 'below_paid':
       return {
