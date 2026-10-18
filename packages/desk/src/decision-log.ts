@@ -1,16 +1,33 @@
 /**
  * The decision log (EVALS.md section 8, TECHNICAL-DECISIONS.md 14): every agent decision is an
  * `agent.decided` event on the case, with the agent, the action, the tool and its arguments as ids
- * only, a one-line rationale and the autonomy level at the time; a person's verdict comes later as
- * `agent.decision_reviewed`. Both are events and nothing else, so the log is append-only, replayable,
- * and the source for the autonomy ladder and for dataset growth.
+ * only, and the autonomy level at the time; a person's verdict comes later as
+ * `agent.decision_reviewed`. The events are append-only and replayable, and the source for the
+ * autonomy ladder and for dataset growth.
+ *
+ * The one-line rationale is the exception. A model wrote it about a case, so it may name the person
+ * or repeat what they said, and the event record can never be erased (AGENTS.md). It is kept in a
+ * `decision_rationales` row whose id is the decision's, named by the event as `decisionId`, and
+ * erasure empties it (@handy-os/compliance). `readDecisionLog` joins the two back together.
  *
  * The vocabulary (`AGENT_TOOLS`, `AGENT_NAMES`, `AUTONOMY_LEVELS`, `DECISION_VERDICTS`) and the
- * shapes that keep words out of the log are in @handy-os/contracts; `appendEvent` refuses what does
- * not fit.
+ * shapes that keep words out of event payloads are in @handy-os/contracts; `appendEvent` refuses
+ * what does not fit.
  */
-import type { Actor, AgentName, AgentTool, AutonomyLevel, DecisionVerdict } from '@handy-os/contracts';
-import { appendEvent, type BusinessScope, type RecordedEvent } from '@handy-os/db';
+import { randomUUID } from 'node:crypto';
+import type {
+  Actor,
+  AgentName,
+  AgentTool,
+  AutonomyLevel,
+  DecisionVerdict,
+  EventPayload,
+} from '@handy-os/contracts';
+import { DecisionRationale } from '@handy-os/contracts';
+import { appendEvent, InvalidEventError, schema, type BusinessScope, type RecordedEvent } from '@handy-os/db';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+
+const { decisionRationales, events } = schema;
 
 export interface AgentDecision {
   /** The case the agent was working. */
@@ -24,6 +41,7 @@ export interface AgentDecision {
   tool?: AgentTool | null;
   /** The tool's arguments, ids and short identifiers only. */
   arguments?: Record<string, string | number | boolean>;
+  /** One line. Stored in its own erasable row, never in the event. */
   rationale: string;
   autonomy: AutonomyLevel;
   /** When the decision was made; now when not given. */
@@ -35,18 +53,31 @@ export interface AgentDecision {
   idempotencyKey: string;
 }
 
-/** Record one agent decision on the case. The actor is the agent. */
-export function recordAgentDecision(scope: BusinessScope, decision: AgentDecision): Promise<RecordedEvent> {
-  return appendEvent(scope, {
+/**
+ * Record one agent decision on the case: the event, and the rationale's row it names. The actor is
+ * the agent. The returned event's `decisionId` is in its payload.
+ */
+export async function recordAgentDecision(
+  scope: BusinessScope,
+  decision: AgentDecision,
+): Promise<RecordedEvent & { decisionId: string }> {
+  const rationale = DecisionRationale.safeParse(decision.rationale);
+  if (!rationale.success)
+    throw new InvalidEventError(
+      `agent.decided: ${rationale.error.issues[0]?.message ?? 'the rationale does not fit'}`,
+    );
+  const decisionId = randomUUID();
+  // The event before the row: a retried decision is refused here, before the row is written.
+  const decided = await appendEvent(scope, {
     type: 'agent.decided',
     actor: `agent:${decision.agent}`,
     subjectId: decision.caseFileId,
     payload: {
+      decisionId,
       agent: decision.agent,
       action: decision.action,
       tool: decision.tool ?? null,
       arguments: decision.arguments ?? {},
-      rationale: decision.rationale,
       autonomy: decision.autonomy,
       turnId: decision.turnId ?? null,
     },
@@ -55,6 +86,21 @@ export function recordAgentDecision(scope: BusinessScope, decision: AgentDecisio
     ...(decision.jobId ? { jobId: decision.jobId } : {}),
     ...(decision.runId ? { runId: decision.runId } : {}),
   });
+  await scope.tx.insert(decisionRationales).values({
+    id: decisionId,
+    businessId: scope.businessId,
+    caseFileId: decision.caseFileId,
+    rationale: rationale.data,
+  });
+  await appendEvent(scope, {
+    type: 'agent.rationale_recorded',
+    actor: `agent:${decision.agent}`,
+    subjectId: decisionId,
+    payload: { caseFileId: decision.caseFileId },
+    idempotencyKey: `agent.rationale_recorded:${decisionId}`,
+    ...(decision.at ? { occurredAt: decision.at } : {}),
+  });
+  return { ...decided, decisionId };
 }
 
 export interface DecisionReview {
@@ -76,5 +122,89 @@ export function reviewAgentDecision(scope: BusinessScope, review: DecisionReview
     payload: { decisionEventId: review.decisionEventId, verdict: review.verdict },
     idempotencyKey: `agent.decision_reviewed:${review.decisionEventId}:${review.verdict}:${review.by}`,
     ...(review.at ? { occurredAt: review.at } : {}),
+  });
+}
+
+/**
+ * One decision as the harness reads it (`AgentDecision` in @handy-os/evals, EVALS.md section 8): the
+ * event joined to its rationale's row, with the latest verdict on it.
+ */
+export interface DecisionLogEntry {
+  decisionId: string;
+  /** The `agent.decided` event: what a review points at. */
+  eventId: string;
+  caseId: string;
+  agent: AgentName;
+  action: string;
+  tool: AgentTool | null;
+  args: Record<string, string | number | boolean>;
+  /** Null once erasure removed it. */
+  rationale: string | null;
+  autonomyLevel: AutonomyLevel;
+  decidedAt: string;
+  verdict: DecisionVerdict;
+  reviewedAt: string | null;
+}
+
+/** The decisions on a case, oldest first, each with its rationale and its latest verdict. */
+export async function readDecisionLog(scope: BusinessScope, caseFileId: string): Promise<DecisionLogEntry[]> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      type: events.type,
+      payload: events.payload,
+      occurredAt: events.occurredAt,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'case_files'),
+        eq(events.subjectId, caseFileId),
+        inArray(events.type, ['agent.decided', 'agent.decision_reviewed']),
+      ),
+    )
+    .orderBy(asc(events.seq));
+  const decided = rows.filter((row) => row.type === 'agent.decided');
+  const decisionIds = decided.map((row) => (row.payload as EventPayload<'agent.decided'>).decisionId);
+  const rationales = decisionIds.length
+    ? await scope.tx
+        .select({
+          id: decisionRationales.id,
+          rationale: decisionRationales.rationale,
+          redactedAt: decisionRationales.redactedAt,
+        })
+        .from(decisionRationales)
+        .where(
+          and(
+            eq(decisionRationales.businessId, scope.businessId),
+            inArray(decisionRationales.id, decisionIds),
+          ),
+        )
+    : [];
+  const words = new Map(rationales.map((row) => [row.id, row.redactedAt ? null : row.rationale]));
+  const verdicts = new Map<string, { verdict: DecisionVerdict; at: Date }>();
+  for (const row of rows)
+    if (row.type === 'agent.decision_reviewed') {
+      const review = row.payload as EventPayload<'agent.decision_reviewed'>;
+      verdicts.set(review.decisionEventId, { verdict: review.verdict, at: row.occurredAt });
+    }
+  return decided.map((row) => {
+    const payload = row.payload as EventPayload<'agent.decided'>;
+    const review = verdicts.get(row.id);
+    return {
+      decisionId: payload.decisionId,
+      eventId: row.id,
+      caseId: caseFileId,
+      agent: payload.agent,
+      action: payload.action,
+      tool: payload.tool,
+      args: payload.arguments as Record<string, string | number | boolean>,
+      rationale: words.get(payload.decisionId) ?? null,
+      autonomyLevel: payload.autonomy,
+      decidedAt: row.occurredAt.toISOString(),
+      verdict: review?.verdict ?? 'unreviewed',
+      reviewedAt: review ? review.at.toISOString() : null,
+    };
   });
 }

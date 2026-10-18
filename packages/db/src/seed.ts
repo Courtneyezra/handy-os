@@ -476,6 +476,31 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, partyId: parties.customer },
     );
 
+    // One agent decision on that case. The event carries ids only; its one-line rationale is words,
+    // so it sits in its own row, which erasure can empty.
+    const decisionId = randomUUID();
+    await record(
+      'agent.decided',
+      caseFileId,
+      {
+        decisionId,
+        agent: 'lead',
+        action: 'send_message',
+        tool: 'send_message',
+        arguments: { channel: 'whatsapp' },
+        autonomy: 'auto',
+        turnId: null,
+      },
+      { jobId },
+    );
+    await tx.insert(s.decisionRationales).values({
+      id: decisionId,
+      businessId,
+      caseFileId,
+      rationale: 'The job and the location are known; one question remains.',
+    });
+    await record('agent.rationale_recorded', decisionId, { caseFileId });
+
     const consentId = randomUUID();
     await tx.insert(s.consents).values({
       id: consentId,

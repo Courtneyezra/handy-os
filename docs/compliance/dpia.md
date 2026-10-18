@@ -45,13 +45,13 @@ treats testing and evaluation as a purpose of its own that needs its own assessm
 
 ### 3. The decision log
 
-|                     |                                                                                                                                                                                                                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What                | Every agent decision is to be recorded as an `agent.decided` event (EVALS.md section 8). The event writer and review event are implemented; see [the desk guide](../../packages/desk/README.md) for implementation and regression proofs. Recording every turn is WP3 work.              |
-| Purpose and basis   | Accountability for automated decisions, replay, and promotion or demotion on the autonomy ladder. Legitimate interests.                                                                                                                                                                  |
-| Retention           | The event record is append-only and is never erased (AGENTS.md).                                                                                                                                                                                                                         |
-| Risks               | **The one-line rationale is words a model wrote about a person.** If it names the customer or repeats what they said, that personal data enters a record that cannot be erased, which conflicts with erasure and with AGENTS.md's rule that an event payload carries ids and state only. |
-| Measures (proposed) | Keep the rationale in an erasable row the event points at, or restrict it to a closed vocabulary of reason codes, so the event itself stays ids and state. Raised in the WP11 report for decision.                                                                                       |
+|                   |                                                                                                                                                                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What              | Every agent decision is to be recorded as an `agent.decided` event (EVALS.md section 8). The event writer and review event are implemented; see [the desk guide](../../packages/desk/README.md) for implementation and regression proofs. Recording every turn is WP3 work.        |
+| Purpose and basis | Accountability for automated decisions, replay, and promotion or demotion on the autonomy ladder. Legitimate interests.                                                                                                                                                            |
+| Retention         | The event record is append-only and is never erased (AGENTS.md). The rationale is not in it: it is a `decision_rationales` row the event names by `decisionId`, emptied by erasure.                                                                                                |
+| Risks             | A model-written rationale may name a person or repeat their words, so it requires erasable storage and a retention policy. The immutable event no longer contains that text; see the [desk guide](../../packages/desk/README.md) for the storage contract.                         |
+| Measures          | The rationale is kept in an erasable `decision_rationales` row the event points at, so the event itself stays ids and state; erasure empties the row (`agent.rationale_redacted`), proved by `packages/compliance/src/erasure.test.ts`. The retention sweep does not reach it yet. |
 
 ### 4. The eval pipeline
 
@@ -89,7 +89,7 @@ Retention stays off until the business enables it after review of this assessmen
 
 1. Recorded-call notice wording (PRD section 11).
 2. Retention periods in the compliance configuration, and the six-year keep for job and financial records.
-3. The decision log's free-text rationale (entry 3).
+3. The decision log's rationale rows under the retention sweep (entry 3): erasure empties them, retention does not yet.
 4. Processor agreements and no-training terms (register).
 5. Whether marketing must wait for consent, or the soft opt-in stands for enquiry follow-ups.
 6. Stripping photo metadata on intake, and deleting Twilio's copy of each recording after the copy.

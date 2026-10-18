@@ -23,8 +23,10 @@ Tracing now belongs to [@handy-os/telemetry](../telemetry/README.md).
 `@handy-os/domain` before writing the row and `job.stage_changed` in the caller's transaction.
 [Transition tests](src/transition.test.ts) prove refusals leave no write and retries are idempotent;
 [domain tests](../domain/src/transition.test.ts) prove the allowed moves and terminal stages.
-`src/decision-log.ts` records decisions and human reviews through the event path;
-[decision-log tests](src/decision-log.test.ts) prove validation, retry handling and business isolation.
+`src/decision-log.ts` records decisions and human reviews through the event path, with each
+decision's one-line rationale in its own erasable `decision_rationales` row that the event names by
+`decisionId`; `readDecisionLog` joins them back together, with the rationale null once erased.
+[decision-log tests](src/decision-log.test.ts) prove validation, retry handling, the join and business isolation.
 
 Nothing here sends a message or reads a diary. It keeps the conversation record (the `case_files`
 row), projects confirmed enquiry facts into the service property and job through

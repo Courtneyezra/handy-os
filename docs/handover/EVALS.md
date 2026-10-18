@@ -195,7 +195,7 @@ Before a judge grades anything: a calibration set of 120 labelled examples per f
 
 ## 8. Decision log
 
-Every agent decision is an event (`agent.decided`) with: agent, case, action, tool and arguments (ids only, no personal data), one-line rationale, autonomy level at the time, and later the human verdict (`approved`, `edited`, `rejected`, `unreviewed`) with the review time. The log is the source for:
+Every agent decision is an event (`agent.decided`) with: agent, case, action, tool and arguments (ids only, no personal data), autonomy level at the time, and `decisionId`, and later the human verdict (`approved`, `edited`, `rejected`, `unreviewed`) with the review time. The one-line rationale (up to 300 characters) is not in the event: it is the `decision_rationales` row whose id is `decisionId`, joined back by the desk's `readDecisionLog`. Why: a model-written rationale may name the customer or repeat what they said, the event record can never be erased, and AGENTS.md (which wins over this document) keeps words out of event payloads, so the rationale lives where erasure can empty it. The log is the source for:
 
 - promotion and demotion on the autonomy ladder (agreement rate, approval time, edit rate, per segment, no high-severity failure in the window);
 - dataset growth (a reviewed decision becomes a fixture through the compliance pipeline);

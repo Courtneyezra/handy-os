@@ -22,14 +22,54 @@ describe('AgentDecision', () => {
     expect(d.reviewedAt).toBeNull();
   });
 
-  it('refuses contact details in the arguments or rationale, and a tool outside the vocabulary', () => {
+  it('parses a reader entry and preserves its event reference through review', () => {
+    const readerEntry = {
+      decisionId: base.decisionId,
+      eventId: '00000000-0000-4000-8000-000000000001',
+      caseId: base.caseId,
+      agent: base.agent,
+      action: base.action,
+      tool: base.tool,
+      args: base.args,
+      rationale: base.rationale,
+      autonomyLevel: base.autonomyLevel,
+      decidedAt: base.decidedAt,
+      verdict: 'unreviewed',
+      reviewedAt: null,
+    };
+    const decision = AgentDecision.parse(readerEntry);
+    expect(decision.eventId).toBe(readerEntry.eventId);
+    const reviewed = recordVerdict(decision, 'approved', new Date('2026-11-03T09:30:00.000Z'));
+    expect(reviewed.eventId).toBe(readerEntry.eventId);
+    expect(reviewed.verdict).toBe('approved');
+    expect(reviewed.reviewedAt).toBe('2026-11-03T09:30:00.000Z');
+  });
+
+  it('refuses contact details in the arguments, and a tool outside the vocabulary', () => {
     expect(() => AgentDecision.parse({ ...base, args: { phone: '0115 496 0000' } })).toThrow(
       /contact details/,
     );
-    expect(() => AgentDecision.parse({ ...base, rationale: 'rang jo@example.com' })).toThrow(
-      /contact details/,
-    );
     expect(() => AgentDecision.parse({ ...base, tool: 'set_price' })).toThrow();
+  });
+
+  it('accepts contact details in a rationale through parsing, review and ladder ingestion', () => {
+    // The rationale lives in an erasable row, so it may name the person.
+    const rationale = 'Contact Jo at jo@example.invalid to confirm the tap type.';
+    const decision = AgentDecision.parse({ ...base, rationale });
+    expect(decision.rationale).toBe(rationale);
+    const reviewed = recordVerdict(decision, 'approved', new Date('2026-11-03T09:30:00.000Z'));
+    expect(reviewed.rationale).toBe(rationale);
+    expect(ladderMetrics([reviewed], { action: base.action })).toMatchObject({
+      decisions: 1,
+      reviewed: 1,
+      agreementRate: 1,
+    });
+  });
+
+  it('reads an erased rationale as null, and the ladder still counts the decision', () => {
+    const erased = AgentDecision.parse({ ...base, rationale: null });
+    expect(erased.rationale).toBeNull();
+    expect(ladderMetrics([erased], { action: base.action }).decisions).toBe(1);
   });
 
   it('a reviewed decision carries its review time, and an unreviewed one none', () => {

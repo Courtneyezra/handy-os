@@ -2483,6 +2483,42 @@ export const exceptions = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------- the decision log's words
+
+/**
+ * The one-line rationale of an agent decision (@handy-os/desk, `recordAgentDecision`). The id is the
+ * decision's: its `agent.decided` event names it as `decisionId`. A model wrote it about a case, so it
+ * may name the person or repeat what they said; that is why it is a row and not part of the event,
+ * and erasure empties it (@handy-os/compliance).
+ */
+export const decisionRationales = pgTable(
+  'decision_rationales',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The case the decision was about, the same as its event's subject. */
+    caseFileId: uuid('case_file_id').notNull(),
+    /** One line. Empty once redacted. */
+    rationale: text('rationale').notNull(),
+    /** Set when the words were removed under erasure. */
+    redactedAt: at('redacted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'decision_rationales_case_file_fk',
+      [t.businessId, t.caseFileId],
+      [caseFiles.businessId, caseFiles.id],
+    ),
+    index('decision_rationales_case_file_idx').on(t.businessId, t.caseFileId),
+    check(
+      'decision_rationales_rationale_check',
+      sql`case when ${t.redactedAt} is null then length(${t.rationale}) between 1 and 300 and ${t.rationale} !~ ${sql.raw("'[\\n\\r]'")} else ${t.rationale} = '' end`,
+    ),
+  ],
+);
+
 // ---------------------------------------------------------------- erasure
 
 /**

@@ -124,6 +124,7 @@ export const DOMAIN_TABLES = [
   'extra_work',
   'estimate_adjustments',
   'erasure_requests',
+  'decision_rationales',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -180,7 +181,10 @@ export const DecisionArgumentValue = z.union([
   z.number().finite(),
   z.string().regex(/^[a-z0-9][a-z0-9_.:-]{0,79}$/i, 'an argument is an id or a short identifier'),
 ]);
-/** One line, so the log reads as a log; never a person's words. */
+/**
+ * One line, so the log reads as a log. A model wrote it about a case, so it may name a person or
+ * repeat what they said: it lives in the erasable `decision_rationales` row, never in an event.
+ */
 export const DecisionRationale = z
   .string()
   .trim()
@@ -435,23 +439,30 @@ export const EVENT_REGISTRY = {
   },
   /**
    * The decision log (EVALS.md section 8, TECHNICAL-DECISIONS.md 14): every agent decision, with the
-   * agent, the action, the tool and its arguments as ids only, a one-line rationale and the autonomy
-   * level at the time. The subject is the case the agent was working; the event's `jobId`, `turnId`
-   * in the payload and `runId` tie it to the job, the turn and the run. The source for the ladder,
-   * for dataset growth and for replay.
+   * agent, the action, the tool and its arguments as ids only, and the autonomy level at the time.
+   * The subject is the case the agent was working; the event's `jobId`, `turnId` in the payload and
+   * `runId` tie it to the job, the turn and the run. The one-line rationale is words, so it is not
+   * here: `decisionId` names the `decision_rationales` row that holds it, where erasure can reach
+   * it. The source for the ladder, for dataset growth and for replay.
    */
   'agent.decided': {
     subject: 'case_files',
-    version: 1,
+    version: 2,
     payload: z.strictObject({
+      decisionId: id,
       agent: z.enum(AGENT_NAMES),
       action: DecisionAction,
       tool: z.enum(AGENT_TOOLS).nullable(),
       arguments: z.record(DecisionArgumentName, DecisionArgumentValue),
-      rationale: DecisionRationale,
       autonomy: z.enum(AUTONOMY_LEVELS),
       turnId: id.nullable(),
     }),
+  },
+  /** A decision's rationale was stored, in the same transaction as its `agent.decided`. */
+  'agent.rationale_recorded': {
+    subject: 'decision_rationales',
+    version: 1,
+    payload: z.strictObject({ caseFileId: id }),
   },
   /** A person's verdict on a decision, after the fact. The reviewer is the actor, the review time is `occurredAt`. */
   'agent.decision_reviewed': {
@@ -1079,6 +1090,8 @@ export const EVENT_REGISTRY = {
   'bridge.redacted': { subject: 'bridge_calls', version: 1, payload: redaction },
   /** The note Ben wrote closing a card about the person was removed under erasure. */
   'exception.redacted': { subject: 'exceptions', version: 1, payload: redaction },
+  /** A decision's rationale was removed under erasure; the decision and its event stay. */
+  'agent.rationale_redacted': { subject: 'decision_rationales', version: 1, payload: redaction },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_REGISTRY;

@@ -23,6 +23,7 @@ const PERSONAL_TABLES = [
   'bridge_calls',
   'exceptions',
   'documents',
+  'decision_rationales',
 ];
 
 class Files implements FileEraser {
@@ -109,6 +110,7 @@ describe('erasing a customer', () => {
         bridge_calls: 1,
         properties: 1,
         exceptions: 1,
+        decision_rationales: 1,
         party_identifiers: 2,
         parties: 1,
       },
@@ -148,6 +150,19 @@ describe('erasing a customer', () => {
     const added = eventsAfter.slice(eventsBefore.length);
     expect(added.map((e) => e.type)).toContain('erasure.completed');
     for (const word of history.words) expect(JSON.stringify(added)).not.toContain(word);
+
+    // The agent's rationale about their case is emptied; the decision's event still names its row.
+    const [rationale] = await t.admin<{ rationale: string; redacted_at: Date | null }>(
+      'select rationale, redacted_at from decision_rationales where id = $1',
+      [history.decisionId],
+    );
+    expect(rationale).toEqual({ rationale: '', redacted_at: now });
+    const [decided] = await t.admin<{ payload: { decisionId: string } }>(
+      "select payload from events where type = 'agent.decided' and subject_id = $1",
+      [history.caseFileId],
+    );
+    expect(decided?.payload).toMatchObject({ decisionId: history.decisionId });
+    expect(decided?.payload).not.toHaveProperty('rationale');
 
     const [request] = await t.admin<{ verified_by: string; completed_at: Date | null }>(
       'select verified_by, completed_at from erasure_requests where party_id = $1',
